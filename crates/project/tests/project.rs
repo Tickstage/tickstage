@@ -100,6 +100,49 @@ fn prism_seed_7_uses_the_real_core() {
     assert_eq!(summary["outcome"]["digest"], "cef5ebfe7646514d");
 }
 
+/// The first differing JSON Pointer and both values; missing is shown as "<absent>".
+fn first_diff(a: &Value, b: &Value, at: String) -> (String, String, String) {
+    let child = |k: &str| format!("{at}/{}", k.replace('~', "~0").replace('/', "~1"));
+    let show = |v: Option<&Value>| v.map_or("<absent>".into(), |v| v.to_string());
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => {
+            for k in x.keys().chain(y.keys().filter(|k| !x.contains_key(*k))) {
+                match (x.get(k), y.get(k)) {
+                    (Some(p), Some(q)) if p == q => {}
+                    (Some(p), Some(q)) => return first_diff(p, q, child(k)),
+                    (p, q) => return (child(k), show(p), show(q)),
+                }
+            }
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            for i in 0..x.len().max(y.len()) {
+                match (x.get(i), y.get(i)) {
+                    (Some(p), Some(q)) if p == q => {}
+                    (Some(p), Some(q)) => return first_diff(p, q, child(&i.to_string())),
+                    (p, q) => return (child(&i.to_string()), show(p), show(q)),
+                }
+            }
+        }
+        _ => {}
+    }
+    (at, a.to_string(), b.to_string())
+}
+
+#[test]
+fn first_diff_reports_one_pointer() {
+    let a = json!({"a/b":[1,{"c~":2}],"same":true});
+    let b = json!({"a/b":[1,{"c~":3}],"same":true});
+    assert_eq!(
+        first_diff(&a, &b, String::new()),
+        ("/a~1b/1/c~0".into(), "2".into(), "3".into())
+    );
+    let (at, x, y) = first_diff(&json!({"k":[1]}), &json!({"k":[1,2]}), String::new());
+    assert_eq!(
+        (at.as_str(), x.as_str(), y.as_str()),
+        ("/k/1", "<absent>", "2")
+    );
+}
+
 #[test]
 fn all_examples_and_transitional_agent_inputs_agree() {
     let mut names = vec![];
@@ -117,11 +160,13 @@ fn all_examples_and_transitional_agent_inputs_agree() {
         if let Some(file) = ir.manifest.fields["preview"]["encounter"].as_str() {
             let input = doc(path.join(file));
             let output = materialize_encounter(ir, input["id"].as_str().unwrap(), None).unwrap();
-            assert_eq!(
-                output.encounter, input,
-                "{} preview.encounter drift",
-                ir.manifest.id
-            );
+            if output.encounter != input {
+                let (at, a, b) = first_diff(&output.encounter, &input, String::new());
+                panic!(
+                    "{} preview.encounter drift at {at:?}: materialized {a}, {file} has {b}",
+                    ir.manifest.id
+                );
+            }
             pinned.push(ir.manifest.id.clone());
         }
         for e in &ir.combat.encounters {
@@ -146,6 +191,8 @@ fn all_examples_and_transitional_agent_inputs_agree() {
     }
 }
 
+/// schemas/v1 is generated: `tickstage-project schema <topic>`, then formatted
+/// with two-space indentation.
 #[test]
 fn schemas_match_checked_in_artifacts_and_core() {
     assert_eq!(
@@ -376,6 +423,147 @@ fn paths_cannot_escape() {
     ir.assets.insert("../outside.json".into(), vec![]);
     assert!(write_project(&ir, &p).is_err());
     assert_eq!(doc(parent.join("outside.json")), json!([]));
+}
+
+/// Every manifest field that names a file or directory of the project, in
+/// every example, rejects a non-canonical spelling with exactly one report.
+#[test]
+fn every_manifest_path_is_reported_once() {
+    fn leaves(v: &Value, at: String, out: &mut Vec<(String, String)>) {
+        let key = |k: &str| format!("{at}/{}", k.replace('~', "~0").replace('/', "~1"));
+        match v {
+            Value::Object(m) => m.iter().for_each(|(k, x)| leaves(x, key(k), out)),
+            Value::Array(a) => a
+                .iter()
+                .enumerate()
+                .for_each(|(i, x)| leaves(x, key(&i.to_string()), out)),
+            Value::String(s) => out.push((at, s.clone())),
+            _ => {}
+        }
+    }
+    let mut checked = vec![];
+    for dir in fs::read_dir(projects()).unwrap() {
+        let src = dir.unwrap().path();
+        let p = temp("every-path");
+        write_project(&load_project(&src).unwrap().ir, &p).unwrap();
+        let root = doc(p.join(MANIFEST));
+        let mut all = vec![];
+        leaves(&root, String::new(), &mut all);
+        let paths: Vec<_> = all
+            .into_iter()
+            .filter(|(_, v)| v.contains(['/', '.']) && p.join(v).exists())
+            .collect();
+        assert!(!paths.is_empty(), "{}", src.display());
+        for (pointer, value) in paths {
+            let mut broken = root.clone();
+            *broken.pointer_mut(&pointer).unwrap() = json!(if value.contains('/') {
+                value.replacen('/', "//", 1)
+            } else {
+                format!("./{value}")
+            });
+            put(p.join(MANIFEST), &broken);
+            let report = validate_project(&p, false);
+            let n = report
+                .errors
+                .iter()
+                .filter(|d| d.code == "path_escape" && d.source.pointer == pointer)
+                .count();
+            assert_eq!(n, 1, "{} {pointer}: {:#?}", src.display(), report.errors);
+            checked.push(pointer);
+        }
+    }
+    assert!(checked.len() >= 70, "{checked:#?}");
+}
+
+#[test]
+fn non_canonical_paths_are_reported_once_where_written() {
+    let p = temp("canonical");
+    write_project(
+        &load_project(&projects().join("lantern-orbit")).unwrap().ir,
+        &p,
+    )
+    .unwrap();
+    assert!(validate_project(&p, false).ok);
+    let mut root = doc(p.join(MANIFEST));
+    let fx = &mut root["fx"]["lantern-orbit"];
+    fx["base"] = json!("scene//base.json");
+    fx["include"][0] = json!("scene/./embers.json");
+    root["models"] = json!({"m":{"bbmodel":"assets/m.bbmodel/"}});
+    root["combat"] = json!({"skills":["a:b.json"]});
+    put(p.join(MANIFEST), &root);
+    let report = validate_project(&p, false);
+    for pointer in [
+        "/fx/lantern-orbit/base",
+        "/fx/lantern-orbit/include/0",
+        "/models/m/bbmodel",
+        "/combat/skills/0",
+    ] {
+        let n = report
+            .errors
+            .iter()
+            .filter(|d| d.code == "path_escape" && d.source.pointer == pointer)
+            .count();
+        assert_eq!(n, 1, "{pointer}: {:#?}", report.errors);
+    }
+    // Keep in step with agent/test/project-paths.test.ts.
+    for (path, ok) in [
+        ("scene/base.json", true),
+        (".hidden/a.json", true),
+        ("...", true),
+        ("..b/x", true),
+        ("a//b", false),
+        ("./a", false),
+        ("a/.", false),
+        ("a/", false),
+        ("/a", false),
+        ("a/../b", false),
+        ("..", false),
+        ("a:b", false),
+        ("C:/x", false),
+        ("a\\b", false),
+        ("a\0b", false),
+        ("a\n/../b", false),
+        ("", false),
+    ] {
+        let p = temp("case");
+        let mut root = basic();
+        root["combat"] = json!({ "skills": [path] });
+        put(p.join(MANIFEST), &root);
+        let report = validate_project(&p, false);
+        let escaped = report.errors.iter().any(|d| d.code == "path_escape");
+        assert_eq!(escaped, !ok, "{path:?}: {:#?}", report.errors);
+    }
+}
+
+#[test]
+fn script_dependencies_report_each_bad_path_once() {
+    let p = temp("deps");
+    let mut root = basic();
+    root["fx"] = json!({"spin":{"kind":"script","script":"spin.ts","deps":["assets//foo","deps"]}});
+    fs::write(p.join("spin.ts"), "").unwrap();
+    fs::create_dir(p.join("deps")).unwrap();
+    #[cfg(unix)]
+    for name in ["a:b", "c:d"] {
+        fs::write(p.join("deps").join(name), "").unwrap();
+    }
+    put(p.join(MANIFEST), &root);
+    let report = validate_project(&p, false);
+    let at = |pointer: &str| {
+        report
+            .errors
+            .iter()
+            .filter(|d| d.code == "path_escape" && d.source.pointer == pointer)
+            .map(|d| d.message.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(at("/fx/spin/deps/0").len(), 1, "{:#?}", report.errors);
+    // One directory entry, so each rejected file is named in its own report.
+    #[cfg(unix)]
+    {
+        let mut inside = at("/fx/spin/deps/1");
+        inside.sort();
+        assert_eq!(inside, ["deps/a:b", "deps/c:d"]);
+    }
 }
 
 #[test]

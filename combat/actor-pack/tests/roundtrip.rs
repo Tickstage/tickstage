@@ -137,9 +137,43 @@ fn committed_samples_are_reproducible_and_director_loadable() {
 
 #[test]
 fn manifest_builds_bundle_with_merge_and_hashes() {
-    let out = tmp("bundle");
+    bundle_with_merge(support::prism_spec(), "bundle", 7);
+}
+
+/// 旧的五角色样例（examples/actor-pack/*.bbmodel）仍走同一条清单 → 打包 → 合并 → 服务端索引流程。
+#[test]
+fn legacy_five_actor_samples_build_bundle_with_merge() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/actor-pack").canonicalize().unwrap();
+    let actor = |id: &str, model: &str| {
+        serde_json::json!({"id": id, "bbmodel": dir.join(format!("{id}.bbmodel")), "match": {"models": [model]}})
+    };
+    let mut colossus = actor("prism_colossus", "studio:prism_colossus");
+    colossus["forward"] = "+z".into();
+    colossus["scale"] = 1.0.into();
+    colossus["actions"] = serde_json::json!({"move": "walk", "cast": {"anim": "cast", "mode": "progress"}, "dead": "death"});
+    let manifest = serde_json::json!({
+        "format": "studio.actorpack",
+        "version": 1,
+        "namespace": "studioactor",
+        "description": "studio actor pack: prism colossus + party",
+        "limits": {"maxPartsPerActor": 24, "maxEntitiesPerSession": 240, "updateEveryTicks": 2},
+        "actors": [
+            colossus,
+            actor("hero_guardian", "studio:block_hero_guardian"),
+            actor("hero_healer", "studio:block_hero_healer"),
+            actor("hero_starcaller", "studio:block_hero_starcaller"),
+            actor("hero_binder", "studio:block_hero_binder"),
+        ],
+    });
+    let file = tmp("legacy-spec").join("actor-pack.json");
+    std::fs::write(&file, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+    bundle_with_merge(file, "legacy-bundle", 5);
+}
+
+fn bundle_with_merge(manifest: PathBuf, dir: &str, actors: usize) {
+    let out = tmp(dir);
     let o = bundle::BuildOptions {
-        manifest: support::prism_spec(),
+        manifest,
         out: out.clone(),
         merge: Some(support::fx("resourcepack.zip")),
         preview: false,
@@ -160,6 +194,7 @@ fn manifest_builds_bundle_with_merge_and_hashes() {
     assert_eq!(again.report["merge"]["merged"]["hash"], r["merge"]["merged"]["hash"]);
     // 服务端索引指向的骨架都存在且 sha1 一致
     let idx: serde_json::Value = serde_json::from_slice(&std::fs::read(out.join("server/plugins/StudioCombat/actor-pack/actors.json")).unwrap()).unwrap();
+    assert_eq!(idx["actors"].as_array().unwrap().len(), actors);
     for a in idx["actors"].as_array().unwrap() {
         let rig: serde_json::Value =
             serde_json::from_slice(&std::fs::read(out.join("server/plugins/StudioCombat/actor-pack").join(a["rig"].as_str().unwrap())).unwrap()).unwrap();

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     check::{cross, shape},
-    schema::DEFINITIONS,
+    schema::{DEFINITIONS, PATH},
 };
 use std::{collections::BTreeSet, fs, io};
 use studio_delivery::hash::{hex, sha256};
@@ -267,6 +267,24 @@ pub(super) fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(p, _)| p)
 }
 
+/// When the schema rejects a path field, loading stops at that same value, so a
+/// loader `path_escape` at that pointer repeats it. Files found inside a valid
+/// directory keep their own reports, which name the file.
+fn drop_repeated_escapes(ds: &mut ProjectDiagnostics) {
+    let schema = format!("expected {PATH}");
+    let rejected: BTreeSet<(String, String)> = ds
+        .errors
+        .iter()
+        .filter(|d| d.code == "path_escape" && d.message == schema)
+        .map(|d| (d.source.file.clone(), d.source.pointer.clone()))
+        .collect();
+    ds.errors.retain(|d| {
+        d.code != "path_escape"
+            || d.message == schema
+            || !rejected.contains(&(d.source.file.clone(), d.source.pointer.clone()))
+    });
+}
+
 pub fn load_project(root: &Path) -> Result<LoadedProject, ProjectDiagnostics> {
     let at = Source::new(MANIFEST, "");
     let mut r = Reader {
@@ -331,6 +349,7 @@ pub fn load_project(root: &Path) -> Result<LoadedProject, ProjectDiagnostics> {
     }
     cross(&mut r.ds, &m, &data, &r.sources, &visuals);
     fx::assets(&mut r, &m, &data);
+    drop_repeated_escapes(&mut r.ds);
     if !r.ds.errors.is_empty() {
         return Err(r.ds);
     }

@@ -117,6 +117,8 @@ combat/core/combat simulate out/prism.json --seed 7 --summary-only
 
 **过渡字段** `preview.encounter` 指向战斗 agent 读写的完整 `studio.encounter` v1 文件。U7 移除，届时 agent 改为直接编辑 combat.* 拆分文件。现阶段编译和工程物化使用拆分文件，agent 的编辑不会自动同步。修改示例时运行 `cargo test --offline -p tickstage-project`，逐字段核对两边的结果。
 
+**过渡限制** 特效 agent 工具只打开 `fx` 里恰好有一项 `scene` 或 `script` 特效的工程，`vanilla` 等其他类型不计入，且工程需带 `preview.fxVariants`、`preview.shots` 和 `preview.outputs`。U7 移除。
+
 ## 战斗回放
 
 [Java 战斗引擎](combat/core) 能离线运行 [JSON 遭遇](examples/combat)。先完成下方的 Maven 依赖准备，再运行这两条命令。模拟过程无需 GPU 或游戏服务器。

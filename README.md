@@ -117,6 +117,8 @@ Use `validate <dir> --strict` to fail on warnings. Diagnostics include a source 
 
 **Temporary field** `preview.encounter` points to the complete `studio.encounter` v1 file edited by the combat agent. U7 will remove this field and switch the agent to editing split `combat.*` files directly. Until then, compilation and materialization use the split definitions. Agent edits do not sync automatically. Run `cargo test --offline -p tickstage-project` after changing examples to check field-by-field agreement.
 
+**Temporary limit** The effect agent tools only open projects whose `fx` has exactly one entry of kind `scene` or `script`. Entries of other kinds such as `vanilla` are not counted. The project also needs `preview.fxVariants`, `preview.shots` and `preview.outputs`. U7 will remove this limit.
+
 ## Replay combat
 
 The [Java simulation engine](combat/core) runs [JSON encounters](examples/combat) offline. After the Maven setup in [Full build](#full-build), try the following commands. Simulation runs without a GPU or game server.

@@ -33,7 +33,8 @@ pub(crate) const REASON: &str = "^[^<]";
 pub(crate) const FEATURE: &str = r"^[a-z_]+\.[a-z_]+$";
 pub(crate) const NS: &str = "^[a-z0-9_]{2,32}$";
 pub(crate) const ANCHOR: &str = "^(actor|target|point|bone:.+)$";
-pub(crate) const PATH: &str = r"^(?![/\\])(?![A-Za-z]:)(?!.*(?:^|/)\.\.(?:/|$))[^\\]+$";
+pub(crate) const PATH: &str =
+    r"^(?!\.{1,2}(?:/|$))[^/\\:\u0000]+(?:/(?!\.{1,2}(?:/|$))[^/\\:\u0000]+)*$";
 pub(crate) const SIZE: &str = "^[0-9]+x[0-9]+$";
 pub(crate) const KEY: &str = "^[a-z0-9_.-]+:[a-z0-9_./-]+$";
 pub(crate) const SEMVER: &str = r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$";
