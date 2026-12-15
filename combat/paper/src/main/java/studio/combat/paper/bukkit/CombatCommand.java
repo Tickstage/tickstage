@@ -73,10 +73,11 @@ final class CombatCommand implements TabExecutor {
         say(s, "§e/scb start <局> <世界> <x> <y> <z> [场景] [种子]§7  控制台开局（y 为地面高度）");
         say(s, "§e/scb start <局> here [场景] [种子]§7  以执行者脚下为原点");
         say(s, "§e  …末尾加 ai:<配置名>§7  本局挂 AI 配置（数据目录 ai/<名>/<名>.runtime.json；场景省略或写 - 即用配置自带的 encounter，种子默认取配置）");
+        say(s, "§e  … <项目:遭遇战> [种子] --live [--players 玩家1,玩家2] §7真实战斗，加入后会受伤或死亡");
         say(s, "§e/scb ai list | ai check <名> | jobs§7  AI 配置校验（后台）/ 后台作业");
         say(s, "§e/scb list | status <局> | stats <局> | verify <局> | fx [局] | residue [purge]");
-        say(s, "§e/scb stop <局> [force] | export <局> | forget <局> | scenarios | reload");
-        say(s, "§e/scb join <局> | leave | take <角色> [skills] | untake | skills | cast <技能|序号> [目标|@self|@here] | release | cancel");
+        say(s, "§e/scb stop <局> [force] | export <局> | forget <局> | scenarios | reload [projects|fx|config]");
+        say(s, "§e/scb join <局> [槽位] | leave | take <角色> [skills] | untake | skills | cast <技能|序号> [目标|@self|@here] | release | cancel");
     }
 
     // ================================================================== admin
@@ -105,7 +106,11 @@ final class CombatCommand implements TabExecutor {
                 }
             }
             case "status" -> dump(s, need(arg(a, 0, "status <局>")).status());
-            case "stats" -> dump(s, need(arg(a, 0, "stats <局>")).perf());
+            case "stats" -> {
+                var stats = need(arg(a, 0, "stats <局>")).perf();
+                stats.put("residue", plugin.sessions().residue(false));
+                dump(s, stats);
+            }
             case "verify" -> verify(s, need(arg(a, 0, "verify <局>")));
             case "export" -> export(s, need(arg(a, 0, "export <局>")));
             case "ai" -> ai(s, a);
@@ -117,16 +122,16 @@ final class CombatCommand implements TabExecutor {
                 say(s, "§7已丢弃 " + c.id() + " 的记录");
             }
             case "scenarios" -> {
-                for (Map.Entry<String, String> e : plugin.scenarios().list().entrySet()) {
+                for (var e : plugin.registry().scenarios().entrySet()) {
                     String status;
                     try {
-                        EncounterLoader.Result r = EncounterLoader.check(plugin.scenarios().resolve(e.getKey()).json(), List.of());
+                        EncounterLoader.Result r = EncounterLoader.check(e.getValue().json(), List.of());
                         status = r.encounter() != null ? "§aok §7(" + r.encounter().id() + ", seed " + r.encounter().seed() + ")"
                                 : "§c" + r.errors().size() + " 个错误：" + r.errors().get(0).code() + " " + r.errors().get(0).path();
-                    } catch (IOException | RuntimeException ex) {
+                    } catch (RuntimeException ex) {
                         status = "§c读取失败：" + ex.getMessage();
                     }
-                    say(s, "§e" + e.getKey() + " §7" + e.getValue() + " " + status);
+                    say(s, "§e" + e.getKey() + " §7" + e.getValue().origin() + " " + status);
                 }
             }
             case "fx" -> {
@@ -137,9 +142,16 @@ final class CombatCommand implements TabExecutor {
             }
             case "residue" -> dump(s, plugin.sessions().residue(a.length > 0 && a[0].equalsIgnoreCase("purge")));
             case "reload" -> {
-                plugin.sessions().stopAll("reload");
-                plugin.loadSettings();
-                say(s, "§a已回收全部进行中的局并重载配置与 fx 映射（" + plugin.fxMap().entries().size() + " 条）");
+                if (a.length > 1 || a.length == 1 && !List.of("projects", "fx", "config").contains(a[0]))
+                    throw new IllegalArgumentException("用法 /scb reload [projects|fx|config]");
+                try {
+                    plugin.loadSettings();
+                } catch (RuntimeException ex) {
+                    say(s, "§c重载失败，原配置与进行中的对局已保留");
+                    for (String problem : String.valueOf(ex.getMessage()).split("\n")) say(s, "§c" + problem);
+                    return;
+                }
+                say(s, "§a已回收进行中的局并重载配置、特效与 " + plugin.registry().projects().size() + " 个项目场景");
                 // AI 配置每次开局都重新读取，无需缓存；在途的后台作业只读自己的快照，不受重载影响
                 if (plugin.jobs().pending() > 0) say(s, "§7仍有 " + plugin.jobs().pending() + " 个后台作业在跑（只读各自的快照），完成后照常回执");
             }
@@ -155,12 +167,26 @@ final class CombatCommand implements TabExecutor {
     private void start(CommandSender s, String[] args) {
         String aiName = null;
         List<String> rest0 = new ArrayList<>();
-        for (String t : args) {
-            if (t.regionMatches(true, 0, "ai:", 0, 3)) {
+        boolean live = false;
+        List<java.util.UUID> players = new ArrayList<>();
+        for (int i = 0; i < args.length; i++) {
+            String t = args[i];
+            if (t.equals("--live")) {
+                live = true;
+            } else if (t.equals("--players")) {
+                for (String name : arg(args, ++i, "start ... --live --players p1,p2").split(",", -1)) {
+                    Player p = Bukkit.getPlayerExact(name);
+                    if (p == null || players.contains(p.getUniqueId())) throw new IllegalArgumentException("玩家不在线或重复 " + name);
+                    players.add(p.getUniqueId());
+                }
+            } else if (t.startsWith("--")) throw new IllegalArgumentException("未知选项 " + t);
+            else if (t.regionMatches(true, 0, "ai:", 0, 3)) {
                 if (aiName != null) throw new IllegalArgumentException("只能指定一个 ai:<配置名>");
                 aiName = t.substring(3);
             } else rest0.add(t);
         }
+        if (!live && !players.isEmpty()) throw new IllegalArgumentException("--players 需要 --live");
+        if (live && aiName != null) throw new IllegalArgumentException("ai: 配置仅用于 sandbox");
         String[] a = rest0.toArray(new String[0]);
         if (a.length < 2) throw new IllegalArgumentException("用法：/scb start <局> <世界> <x> <y> <z> [场景] [种子]  或  /scb start <局> here [场景] [种子]");
         String id = a[0];
@@ -194,14 +220,14 @@ final class CombatCommand implements TabExecutor {
             return;
         }
         String scenario = a.length > rest ? a[rest] : "prism-choir";
-        ScenarioSource src;
-        try {
-            src = plugin.scenarios().resolve(scenario);
-        } catch (IOException e) {
-            throw new IllegalArgumentException("读取场景失败：" + e.getMessage());
+        if (a.length > rest + 2) throw new IllegalArgumentException("开局参数过多");
+        ScenarioSource src = plugin.registry().resolve(scenario);
+        if (live && !plugin.registry().projects().containsKey(scenario) && players.isEmpty()) {
+            live = false;
+            say(s, "§e独立场景没有项目元数据，按 sandbox 运行，不会造成真实伤害");
         }
         try {
-            for (String line : plugin.sessions().start(id, src, seed, w, x, y, z)) say(s, line);
+            for (String line : plugin.sessions().start(id, src, seed, w, x, y, z, null, live, players)) say(s, line);
         } catch (EncounterException e) {
             say(s, "§c场景 " + scenario + " 校验失败（" + e.diagnostics().size() + " 条）：");
             for (Diagnostic d : e.diagnostics().stream().limit(8).toList())
@@ -221,7 +247,7 @@ final class CombatCommand implements TabExecutor {
         record Prepared(AiBundle ai, ScenarioSource src) {}
         long job = submit(s, "AI 开局 " + id + " (" + aiName + ")", List.of("start:" + id), () -> {
             AiBundle b = plugin.aiConfigs().load(aiName);
-            return new Prepared(b, scenario == null ? b.scenario() : plugin.scenarios().resolve(scenario));
+            return new Prepared(b, scenario == null ? b.scenario() : plugin.registry().resolve(scenario));
         }, d -> {
             if (d.error() instanceof AiConfigs.Invalid inv) {
                 reply(s, "§cAI 配置 " + aiName + " 无效（" + inv.errors.size() + " 条），未开局，也不会回退到内置策略：");
@@ -380,7 +406,7 @@ final class CombatCommand implements TabExecutor {
             case "join" -> {
                 CombatSession cur = plugin.sessions().sessionOf(u);
                 if (cur != null) throw new IllegalArgumentException("你已在局 " + cur.id() + " 中，先 /scb leave");
-                say(p, need(arg(a, 0, "join <局>")).join(u));
+                say(p, need(arg(a, 0, "join <局> [槽位]")).join(u, a.length > 1 ? a[1] : null));
             }
             case "leave" -> say(p, mine(p).leave(u, "主动退出"));
             case "take" -> say(p, mine(p).take(u, arg(a, 0, "take <角色> [skills]"), a.length > 1 && a[1].equalsIgnoreCase("skills")));
@@ -434,7 +460,8 @@ final class CombatCommand implements TabExecutor {
                 case "start" -> {
                     if (i == 2) { out.add("here"); Bukkit.getWorlds().forEach(w -> out.add(w.getName())); }
                     boolean here = args.length > 2 && args[2].equalsIgnoreCase("here");
-                    if ((here && i == 3) || (!here && i == 6)) out.addAll(plugin.scenarios().list().keySet());
+                    if ((here && i == 3) || (!here && i == 6)) out.addAll(plugin.registry().scenarios().keySet());
+                    if (i > (here ? 3 : 6)) out.addAll(List.of("--live", "--players"));
                     if (i >= (here ? 3 : 6)) for (String n : plugin.aiNames()) out.add("ai:" + n);
                 }
                 case "ai" -> {
@@ -460,6 +487,7 @@ final class CombatCommand implements TabExecutor {
                         }
                     }
                 }
+                case "reload" -> { if (i == 1) out.addAll(List.of("projects", "fx", "config")); }
                 case "residue" -> { if (i == 1) out.add("purge"); }
                 default -> {}
             }

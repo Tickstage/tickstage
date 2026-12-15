@@ -1,0 +1,9 @@
+{
+  "format": "tickstage.fx-bindings", "version": 1,
+  "bindings": {
+    "fx.prism_shatter": {
+      "effectId": "prism_shatter", "at": "bone", "bone": "halo", "followYaw": true,
+      "yOffset": 0.25, "cooldownTicks": 2, "timeoutTicks": 100, "channel": "halo", "on": ["cast"]
+    }
+  }
+}

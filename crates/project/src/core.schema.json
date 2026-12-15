@@ -1101,7 +1101,8 @@
             "release",
             "stop",
             "pose",
-            "director"
+            "director",
+            "external_damage"
           ]
         },
         "actor": {
@@ -1117,7 +1118,11 @@
         "target": {
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9_.-]*$",
-          "description": "cast: target actor id"
+          "description": "cast or external_damage: target actor id"
+        },
+        "amount": {
+          "type": "number",
+          "description": "external_damage: positive base damage, checked at runtime"
         },
         "point": {
           "type": "array",

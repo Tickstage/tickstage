@@ -15,6 +15,14 @@ import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.TextDisplay;
+import org.bukkit.entity.Interaction;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
+import org.bukkit.entity.Player;
+import studio.combat.paper.engine.LiveRules;
+import studio.combat.paper.engine.FxSink;
+import studio.combat.sim.ActorView;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
@@ -58,7 +66,11 @@ final class DisplayStage implements Stage {
     private final ChunkTickets chunkTickets;
     private final World world;
     private final String sessionId, sessionTag;
-    private final NamespacedKey key;
+    private final NamespacedKey key, actorKey;
+    private final LiveRules live;
+    private final ActorPack pack;
+    private final Map<String, Interaction> interactions = new LinkedHashMap<>();
+    private final Map<String, BossBar> bars = new LinkedHashMap<>();
     private final Logger log;
     private final ActorPerf perf = new ActorPerf();
     private final Consumer<String> warn;
@@ -93,20 +105,22 @@ final class DisplayStage implements Stage {
     }
 
     DisplayStage(Plugin plugin, ChunkTickets chunkTickets, World world, String sessionId, double minX, double minZ, double maxX, double maxZ,
-                 Consumer<String> warn) {
+                 Consumer<String> warn, LiveRules live, ActorPack projectPack) {
         long c0 = System.nanoTime();
         this.chunkTickets = chunkTickets;
         this.world = world;
         this.sessionId = sessionId;
         this.sessionTag = TAG + ":" + sessionId;
         this.key = new NamespacedKey(plugin, "session");
+        this.actorKey = new NamespacedKey(plugin, "actor");
+        this.live = live;
         this.warn = warn;
         this.log = plugin.getLogger();
         Path packDir = plugin.getDataFolder().toPath().resolve("actor-pack");
         long p0 = System.nanoTime();
-        ActorPack.Loaded loaded = ActorPack.loadCached(packDir);
+        ActorPack.Loaded loaded = projectPack == null ? ActorPack.loadCached(packDir) : new ActorPack.Loaded(projectPack, false);
         long packNs = System.nanoTime() - p0;
-        ActorPack pack = loaded.pack();
+        this.pack = loaded.pack();
         if (pack != null && loaded.fresh()) {
             warn.accept("[actor-pack] 已加载 " + pack.entries().size() + " 个角色骨架（" + packDir + "），资源包 sha1 " + pack.packSha1()
                     + (pack.mergedSha1().isEmpty() ? "" : "（合并包 sha1 " + pack.mergedSha1() + "）")
@@ -146,16 +160,71 @@ final class DisplayStage implements Stage {
                 });
             }
         }, perf, warn, sessionId);
-        for (int cx = ((int) Math.floor(minX)) >> 4; cx <= ((int) Math.floor(maxX)) >> 4; cx++)
-            for (int cz = ((int) Math.floor(minZ)) >> 4; cz <= ((int) Math.floor(maxZ)) >> 4; cz++)
-            {
-                chunkTickets.acquire(world, cx, cz);
-                tickets.add(new long[]{cx, cz});
+        try {
+            for (int cx = ((int) Math.floor(minX)) >> 4; cx <= ((int) Math.floor(maxX)) >> 4; cx++) {
+                for (int cz = ((int) Math.floor(minZ)) >> 4; cz <= ((int) Math.floor(maxZ)) >> 4; cz++) {
+                    chunkTickets.acquire(world, cx, cz);
+                    tickets.add(new long[]{cx, cz});
+                }
             }
+        } catch (RuntimeException ex) {
+            releaseTickets();
+            throw ex;
+        }
         perf.outsideRender(System.nanoTime() - c0, packNs, loaded.fresh());
     }
 
-    int chunkTickets() { return tickets.size(); }
+    @Override public int chunkTickets() { return tickets.size(); }
+    @Override public FxSink.Pose bone(String actor, String name) { return models == null ? null : models.bone(actor, name); }
+    @Override public int liveInteractions() { return interactions.size(); }
+    @Override public int activeBossBars() { return bars.size(); }
+
+    boolean owns(String actor, Entity entity) { return entity.equals(interactions.get(actor)); }
+
+    @Override public void syncLive(ActorView actor, ActorFrame f, boolean controlled) {
+        if (live == null || disposed) return;
+        String id = actor.id(), def = actor.def().id();
+        if (!f.alive() || controlled || live.slots().containsKey(id)) {
+            removeLive(id);
+            return;
+        }
+        Location loc = new Location(world, f.x(), f.y(), f.z(), f.yaw(), 0);
+        Interaction hit = interactions.get(id);
+        if (hit == null || !hit.isValid()) {
+            LiveRules.Hitbox box = live.hitboxes().get(def);
+            ActorPack.Entry model = pack.resolve(actor.def().model(), actor.role());
+            double height = model == null ? ActorLook.of(actor).height() : model.rig().restHeight();
+            Interaction proxy = world.spawn(loc, Interaction.class, entity -> {
+                tag(entity);
+                entity.getPersistentDataContainer().set(actorKey, PersistentDataType.STRING, id);
+                entity.setInteractionWidth((float) (box == null ? Math.max(1, actor.radius() * 2) : box.width()));
+                entity.setInteractionHeight((float) (box == null ? height : box.height()));
+                entity.setResponsive(true);
+            });
+            interactions.put(id, proxy);
+            created++;
+            createdThisTick++;
+        } else move(hit, loc);
+        LiveRules.Bar spec = live.bars().get(def);
+        if (spec != null && spec.enabled()) {
+            BossBar bar = bars.computeIfAbsent(id, k -> Bukkit.createBossBar(spec.title() == null ? id : spec.title(),
+                    BarColor.valueOf(spec.color()), BarStyle.valueOf(spec.style())));
+            bar.setProgress(Math.clamp(f.hpFrac(), 0, 1));
+            for (Player p : world.getPlayers()) {
+                boolean visible = p.getLocation().distanceSquared(loc) <= spec.range() * spec.range();
+                if (visible && !bar.getPlayers().contains(p)) bar.addPlayer(p);
+            }
+            for (Player p : bar.getPlayers())
+                if (p.getWorld() != world || p.getLocation().distanceSquared(loc) > spec.range() * spec.range()) bar.removePlayer(p);
+        }
+    }
+
+    private void removeLive(String id) {
+        Interaction hit = interactions.remove(id);
+        if (hit != null) hit.remove();
+        BossBar bar = bars.remove(id);
+        if (bar != null) bar.removeAll();
+    }
 
     @Override
     public void beginTick() {
@@ -232,6 +301,7 @@ final class DisplayStage implements Stage {
         e.addScoreboardTag(TAG);
         e.addScoreboardTag(sessionTag);
         e.getPersistentDataContainer().set(key, PersistentDataType.STRING, sessionId);
+        if (plateOwner != null) e.getPersistentDataContainer().set(actorKey, PersistentDataType.STRING, plateOwner);
         e.setSilent(true);
     }
 
@@ -352,6 +422,7 @@ final class DisplayStage implements Stage {
     public void removeActor(String id) {
         long t0 = System.nanoTime();
         if (models != null) models.remove(id);
+        removeLive(id);
         Visual v = actors.remove(id);
         if (v != null) for (Entity e : v.all()) if (e.isValid()) e.remove();
         if (plates != null) plates.unbound(id);
@@ -420,25 +491,39 @@ final class DisplayStage implements Stage {
         }
         int lastCreated = entitiesCreatedThisTick(), lastParticles = particlesThisTick;
         long d0 = System.nanoTime();
-        for (Visual v : actors.values()) for (Entity e : v.all()) if (e.isValid()) e.remove();
+        for (Visual v : actors.values()) for (Entity e : v.all()) if (e.isValid()) cleanup(e::remove);
         actors.clear();
-        if (models != null) models.dispose();
-        // 兜底：清掉本局标签的任何遗留实体（例如补建前失效的旧实体重新加载回来）
-        for (Entity e : world.getEntitiesByClass(Display.class))
-            if (e.getScoreboardTags().contains(sessionTag)) e.remove();
-        if (plates != null) plates.releaseAll();
-        for (long[] t : tickets) chunkTickets.release(world, (int) t[0], (int) t[1]);
-        tickets.clear();
+        if (models != null) cleanup(models::dispose);
+        for (Interaction proxy : interactions.values()) cleanup(proxy::remove);
+        interactions.clear();
+        for (BossBar bar : bars.values()) cleanup(bar::removeAll);
+        bars.clear();
+        cleanup(() -> {
+            for (Entity e : world.getEntitiesByClasses(Display.class, Interaction.class))
+                if (e.getScoreboardTags().contains(TAG) && e.getScoreboardTags().contains(sessionTag)) cleanup(e::remove);
+        });
+        if (plates != null) cleanup(plates::releaseAll);
+        releaseTickets();
         extra.put("disposeMs", Math.round((System.nanoTime() - d0) / 1e3) / 1e3);
         // 局回收不在 render 计时内；每局只此一行
         if (perf.renders() > 0) log.info("[" + sessionId + "] [actor-perf] " + JsonWriter.write(perf.report(lastCreated, lastParticles, extra)));
+    }
+
+    private void releaseTickets() {
+        for (long[] t : tickets) cleanup(() -> chunkTickets.release(world, (int) t[0], (int) t[1]));
+        tickets.clear();
+    }
+
+    private void cleanup(Runnable release) {
+        try { release.run(); }
+        catch (RuntimeException ex) { warn.accept("[" + sessionId + "] 回收失败 " + ex); }
     }
 
     @Override
     public int liveEntities() {
         int n = 0;
         for (Visual v : actors.values()) for (Entity e : v.all()) if (e.isValid()) n++;
-        return n + (models == null ? 0 : models.live());
+        return n + liveInteractions() + (models == null ? 0 : models.live());
     }
 
     @Override public long entitiesCreated() { return created + (models == null ? 0 : models.created()); }

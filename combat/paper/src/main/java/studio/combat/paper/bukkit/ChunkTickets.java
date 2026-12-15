@@ -18,7 +18,9 @@ final class ChunkTickets {
     private static String key(World w, int cx, int cz) { return w.getUID() + ":" + cx + ":" + cz; }
 
     void acquire(World w, int cx, int cz) {
-        if (refs.merge(key(w, cx, cz), 1, Integer::sum) == 1) w.addPluginChunkTicket(cx, cz, plugin);
+        String k = key(w, cx, cz);
+        if (!refs.containsKey(k)) w.addPluginChunkTicket(cx, cz, plugin);
+        refs.merge(k, 1, Integer::sum);
     }
 
     void release(World w, int cx, int cz) {

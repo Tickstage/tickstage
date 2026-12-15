@@ -1,6 +1,17 @@
 package studio.combat.paper.bukkit;
 
-import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.entity.Interaction;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
+import studio.combat.paper.engine.ProjectRegistry;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.event.EventHandler;
@@ -19,7 +30,6 @@ import studio.combat.paper.engine.SessionConfig;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -37,9 +47,7 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
                     SessionAi.Ledger aiLedger, boolean aiInstallExamples, int jobsMaxPending) {}
 
     private SessionManager sessions;
-    private Settings settings;
-    private FxMap fxMap = FxMap.empty("none");
-    private Scenarios scenarios;
+    private final ProjectRegistry<Settings> projects = new ProjectRegistry<>();
     private AiConfigs aiConfigs;
     private Jobs jobs;
     /** Tab 补全用的配置名缓存：启用、重载和每次 /scb ai list 后刷新，补全本身不读盘。 */
@@ -51,12 +59,15 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
         if (!Files.exists(getDataFolder().toPath().resolve("fx-map.json"))) saveResource("fx-map.json", false);
         try {
             Files.createDirectories(getDataFolder().toPath().resolve("encounters"));
+            Files.createDirectories(getDataFolder().toPath().resolve("projects"));
             Files.createDirectories(getDataFolder().toPath().resolve("exports"));
             Files.createDirectories(getDataFolder().toPath().resolve("ai"));
         } catch (IOException e) {
             getLogger().warning("无法创建数据目录：" + e);
         }
         loadSettings();
+        Settings settings = settings();
+        aiConfigs = new AiConfigs(getDataFolder().toPath().resolve("ai"));
         if (settings.aiInstallExamples()) installAiExamples();
         aiNames = aiConfigs.names();
         jobs = new Jobs(Executors.newSingleThreadExecutor(r -> {
@@ -87,13 +98,32 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
     }
 
     void loadSettings() {
-        reloadConfig();
-        FileConfiguration c = getConfig();
-        String control = c.getString("takeover.control", "scripted");
-        if (!control.equals("scripted") && !control.equals("mixed")) {
-            warn("takeover.control 只能是 scripted 或 mixed，已用 scripted");
-            control = "scripted";
+        Path root = getDataFolder().toPath();
+        YamlConfiguration c = new YamlConfiguration();
+        try {
+            c.load(root.resolve("config.yml").toFile());
+        } catch (IOException | InvalidConfigurationException ex) {
+            throw new IllegalArgumentException("config.yml " + ex.getMessage(), ex);
         }
+        for (String k : List.of("session", "takeover", "fx", "jobs", "ai", "encounters", "visual"))
+            if (c.contains(k) && !c.isConfigurationSection(k)) throw new IllegalArgumentException("配置段无效 " + k);
+        for (String k : List.of("session.lingerTicks", "session.stopLingerTicks", "visual.actionBarEvery", "fx.maxActivePerSession",
+                "fx.maxPlaysPerTick", "visual.drawEveryTicks", "session.maxSessions", "session.keepClosed", "jobs.maxPending")) {
+            int min = List.of("visual.drawEveryTicks", "session.maxSessions", "session.keepClosed", "jobs.maxPending").contains(k) ? 1 : 0;
+            if (c.contains(k) && (!c.isInt(k) || c.getInt(k) < min)) throw new IllegalArgumentException("配置数值无效 " + k);
+        }
+        for (String k : List.of("takeover.control", "fx.mapFile", "ai.ledger"))
+            if (c.contains(k) && !c.isString(k)) throw new IllegalArgumentException("配置应为字符串 " + k);
+        for (String k : List.of("session.record", "fx.enabled", "ai.installExamples"))
+            if (c.contains(k) && !c.isBoolean(k)) throw new IllegalArgumentException("配置应为布尔值 " + k);
+        for (String k : List.of("takeover.leaveDistance", "visual.particleStep"))
+            if (c.contains(k) && (!(c.get(k) instanceof Number n) || !Double.isFinite(n.doubleValue())
+                    || n.doubleValue() < (k.startsWith("visual") ? 0.2 : 0))) throw new IllegalArgumentException("配置数值无效 " + k);
+        if (c.contains("encounters.extraFiles") && (!c.isList("encounters.extraFiles")
+                || c.getList("encounters.extraFiles").stream().anyMatch(v -> !(v instanceof String))))
+            throw new IllegalArgumentException("encounters.extraFiles 应为路径列表");
+        String control = c.getString("takeover.control", "scripted");
+        if (!control.equals("scripted") && !control.equals("mixed")) throw new IllegalArgumentException("takeover.control 无效");
         SessionConfig sc = new SessionConfig(
                 Math.max(0, c.getInt("session.lingerTicks", 200)),
                 Math.max(0, c.getInt("session.stopLingerTicks", 60)),
@@ -106,30 +136,28 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
                 Math.max(0, c.getInt("fx.maxActivePerSession", 8)),
                 Math.max(0, c.getInt("fx.maxPlaysPerTick", 2)));
         String ledger = c.getString("ai.ledger", "summary").toLowerCase(Locale.ROOT);
-        if (!ledger.equals("summary") && !ledger.equals("none")) {
-            warn("ai.ledger 只能是 summary 或 none，已用 summary");
-            ledger = "summary";
-        }
-        settings = new Settings(sc, Math.max(1, c.getInt("session.maxSessions", 4)), Math.max(1, c.getInt("session.keepClosed", 8)),
+        if (!ledger.equals("summary") && !ledger.equals("none")) throw new IllegalArgumentException("ai.ledger 无效");
+        Settings settings = new Settings(sc, Math.max(1, c.getInt("session.maxSessions", 4)), Math.max(1, c.getInt("session.keepClosed", 8)),
                 c.getBoolean("fx.enabled", true), c.getString("fx.mapFile", "fx-map.json"), c.getStringList("encounters.extraFiles"),
                 ledger.equals("none") ? SessionAi.Ledger.NONE : SessionAi.Ledger.SUMMARY, c.getBoolean("ai.installExamples", true),
                 Math.max(1, c.getInt("jobs.maxPending", 4)));
-        aiConfigs = new AiConfigs(getDataFolder().toPath().resolve("ai"));
-        aiNames = aiConfigs.names();
-        Path mapPath = getDataFolder().toPath().resolve(settings.fxMapFile());
-        try {
-            fxMap = FxMap.parse(Files.readString(mapPath, StandardCharsets.UTF_8), mapPath.toString());
-            for (String p : fxMap.problems()) warn("fx 映射 " + mapPath.getFileName() + "：" + p);
-        } catch (IOException e) {
-            fxMap = FxMap.empty(mapPath + "（读取失败：" + e.getMessage() + "）");
-            warn("读取 fx 映射失败，交付特效全部降级：" + e);
-        }
         List<Path> extra = new ArrayList<>();
         for (String f : settings.extraFiles()) {
             Path p = Path.of(f);
             extra.add(p.isAbsolute() ? p : getDataFolder().toPath().resolve(p));
         }
-        scenarios = new Scenarios(getDataFolder().toPath().resolve("encounters"), extra, getClass().getClassLoader());
+        Scenarios standalone = new Scenarios(root.resolve("encounters"), extra, getClass().getClassLoader());
+        try {
+            projects.reload(root, settings, standalone, settings.fxMapFile(), BukkitRewards::item, () -> {
+                if (sessions != null) sessions.stopAll("reload");
+            });
+        } catch (IOException ex) {
+            throw new IllegalArgumentException(ex.getMessage(), ex);
+        }
+        if (jobs != null) jobs.maxPending(settings.jobsMaxPending());
+        if (aiConfigs != null) aiNames = aiConfigs.names();
+        if (sessions != null && getServer().getPluginManager().isPluginEnabled("StudioFxPlayer"))
+            getLogger().info("若更换了播放文件，请同步重载 StudioFxPlayer 的效果表。");
     }
 
     /** 把 jar 内 ai-examples/ 释放到数据目录 ai/；已存在的文件一律不覆盖。 */
@@ -155,16 +183,16 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
     private int purgeOrphans() {
         int n = 0;
         for (var w : getServer().getWorlds())
-            for (Entity e : w.getEntitiesByClass(Display.class))
+            for (Entity e : w.getEntitiesByClasses(Display.class, Interaction.class))
                 if (e.getScoreboardTags().contains(DisplayStage.TAG)) { e.remove(); n++; }
         return n;
     }
 
     void warn(String msg) { getLogger().warning(msg); }
 
-    Settings settings() { return settings; }
-    FxMap fxMap() { return fxMap; }
-    Scenarios scenarios() { return scenarios; }
+    ProjectRegistry.Snapshot<Settings> registry() { return projects.current(); }
+    Settings settings() { return registry().settings(); }
+    FxMap fxMap() { return registry().fallback(); }
     AiConfigs aiConfigs() { return aiConfigs; }
     Jobs jobs() { return jobs; }
     List<String> aiNames() { return aiNames; }
@@ -172,6 +200,35 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
     Path workDir() { return getDataFolder().toPath().resolve("work"); }
     Path exportDir() { return getDataFolder().toPath().resolve("exports"); }
     SessionManager sessions() { return sessions; }
+
+    @EventHandler public void onLoad(EntitiesLoadEvent event) {
+        for (Entity entity : event.getEntities()) if (sessions.orphan(entity)) entity.remove();
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onAttack(PrePlayerAttackEntityEvent e) {
+        if (e.willAttack() && e.isCancelled()) return;
+        if (sessions.attack(e.getAttacked(), e.getPlayer(), false)) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onDamage(EntityDamageEvent e) {
+        if (e.getEntity() instanceof Player) sessions.lockDamage(e);
+        if (e instanceof EntityDamageByEntityEvent hit && hit.getEntity() instanceof Interaction) {
+            Entity source = hit.getDamager();
+            boolean projectile = source instanceof Projectile;
+            Player attacker = source instanceof Player p ? p : source instanceof Projectile shot && shot.getShooter() instanceof Player p ? p : null;
+            if (sessions.attack(hit.getEntity(), attacker, projectile)) hit.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onProjectile(ProjectileHitEvent e) {
+        if (sessions.attack(e.getHitEntity(), e.getEntity().getShooter() instanceof Player p ? p : null, true)) {
+            e.setCancelled(true);
+            e.getEntity().remove();
+        }
+    }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent e) { sessions.playerGone(e.getPlayer().getUniqueId(), "下线"); }

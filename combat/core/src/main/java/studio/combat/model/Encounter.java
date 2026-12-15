@@ -118,7 +118,12 @@ public record Encounter(String id, String name, long seed, int maxTicks, int dec
     /** {@code yaw}: pose facing; {@code face}: move/hold facing target. Both null for other kinds. */
     public record InputDef(int index, int tick, String kind, String actor, String ability, String target, Vec3 point, String op,
                            String phase, String template, Vec3 pos, String team, String control, String fx, String note,
-                           Double yaw, String face) {
+                           Double yaw, String face, Double amount) {
+        public InputDef(int index, int tick, String kind, String actor, String ability, String target, Vec3 point, String op,
+                        String phase, String template, Vec3 pos, String team, String control, String fx, String note, Double yaw, String face) {
+            this(index, tick, kind, actor, ability, target, point, op, phase, template, pos, team, control, fx, note, yaw, face, null);
+        }
+
         /** v1.0 shape, kept for source and binary compatibility. */
         public InputDef(int index, int tick, String kind, String actor, String ability, String target, Vec3 point, String op,
                         String phase, String template, Vec3 pos, String team, String control, String fx, String note) {

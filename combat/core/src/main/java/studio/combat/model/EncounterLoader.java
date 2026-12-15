@@ -508,6 +508,10 @@ public final class EncounterLoader {
                     if (ad != null && (ad.target().equals("enemy") || ad.target().equals("ally")) && m.get("target") == null) need.accept("target", ad.target() + "-target ability");
                 }
             }
+            if (kind.equals("external_damage")) {
+                need.accept("target", "name the opposing actor");
+                need.accept("amount", "positive base damage");
+            }
             if (kind.equals("move")) need.accept("point", "move destination");
             if (kind.equals("pose")) { need.accept("point", "authoritative position"); need.accept("yaw", "authoritative facing, degrees"); }
         } else {
@@ -519,6 +523,7 @@ public final class EncounterLoader {
             if (actor != null && !actorIds.contains(actor)) ref(actorIds, actor, p + ".actor", "actor");
         }
         return new Encounter.InputDef(index, tick, kind, actor, s(m, "ability"), s(m, "target"), point, s(m, "op"), s(m, "phase"), s(m, "template"),
-                pos, s(m, "team"), s(m, "control"), s(m, "fx"), s(m, "note"), m.get("yaw") == null ? null : ((Number) m.get("yaw")).doubleValue(), s(m, "face"));
+                pos, s(m, "team"), s(m, "control"), s(m, "fx"), s(m, "note"), m.get("yaw") == null ? null : ((Number) m.get("yaw")).doubleValue(), s(m, "face"),
+                m.get("amount") instanceof Number amount ? amount.doubleValue() : null);
     }
 }

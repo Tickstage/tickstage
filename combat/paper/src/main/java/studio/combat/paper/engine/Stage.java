@@ -1,5 +1,7 @@
 package studio.combat.paper.engine;
 
+import studio.combat.sim.ActorView;
+
 import java.util.List;
 
 /**
@@ -25,6 +27,12 @@ public interface Stage {
     void dispose();
 
     int liveEntities();
+
+    default FxSink.Pose bone(String actor, String name) { return null; }
+    default void syncLive(ActorView actor, ActorFrame frame, boolean controlled) {}
+    default int liveInteractions() { return 0; }
+    default int activeBossBars() { return 0; }
+    default int chunkTickets() { return 0; }
 
     long entitiesCreated();
 

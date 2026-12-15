@@ -108,6 +108,8 @@ public final class Simulation implements WorldView, AutoCloseable {
     }
 
     private static Input toInput(Encounter.InputDef in) {
+        if (in.kind().equals("external_damage"))
+            return Input.externalDamage(in.tick(), in.actor(), in.target(), in.amount(), in.note());
         if (in.kind().equals("director"))
             return new Input(in.tick(), in.actor(), null,
                     new Input.Director(in.op(), in.actor(), in.phase(), in.template(), in.pos(), in.team(), in.control(), in.fx()), in.note());
@@ -544,6 +546,10 @@ public final class Simulation implements WorldView, AutoCloseable {
         if (closing) return;
         if (in.director() != null) { director(in.director(), in.note()); return; }
         ActorState a = byId.get(in.actor());
+        if (in.damage() != null) {
+            externalDamage(in, a);
+            return;
+        }
         if (a == null) { runtimeReject(in.actor(), "unknown_actor", "no actor \"" + in.actor() + "\"", null); return; }
         if (a.control.equals("auto")) {
             runtimeReject(a.id, "not_controllable", a.id + " has control=auto", "set control to scripted or mixed");
@@ -562,6 +568,24 @@ public final class Simulation implements WorldView, AutoCloseable {
             if (a.control.equals("mixed")) a.externalLock = true;
             if (a.cast != null && in.decision() instanceof Decision.Cast) a.cast.external = true;
         }
+    }
+
+    private void externalDamage(Input in, ActorState a) {
+        ActorState target = byId.get(in.damage().target());
+        double amount = in.damage().amount();
+        String code;
+        if (a == null) code = "unknown_actor";
+        else if (!a.alive()) code = "dead";
+        else if (a.control.equals("auto")) code = "not_controllable";
+        else if (target == null || !target.targetable() || a.team.equals(target.team)) code = "invalid_target";
+        else if (!(amount > 0) || !Double.isFinite(amount * a.mod(0) * target.mod(1))) code = "invalid_amount";
+        else {
+            damage(a, target, amount * a.mod(0) * target.mod(1), "external_attack", null);
+            if (a.control.equals("mixed")) a.externalLock = true;
+            return;
+        }
+        runtimeReject(in.actor(), code, "external_damage: " + code, null);
+        emit("reject", a, target, null, null, "code", code, "reason", code, "source", "input", "choice", "external_damage");
     }
 
     // ================================================================== poses

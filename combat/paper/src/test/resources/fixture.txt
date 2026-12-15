@@ -1,0 +1,55 @@
+# StudioCombat 真实遭遇战
+
+Paper 1.21.11，Java 21。默认 `sandbox` 只运行模拟。管理员显式加 `--live` 后，玩家会受伤、被击退、死亡并获得战利品。请在有实心地板、上方留空的封闭场地开局。客户端需加载与项目配套的资源包。
+
+将编译产物放在 `plugins/StudioCombat/projects/<projectId>/`，目录中应有 `project-bundle.json`、`encounters/<id>.encounter.json`、`encounters/<id>.meta.json`、`fx-bindings.json` 和 `actor-pack/`。把播放文件放进 `plugins/StudioFxPlayer/effects/`。独立场景保留在 `plugins/StudioCombat/encounters/`，只使用沙盒和旧的 `fx-map.json`。
+
+```text
+/scb reload projects
+/scb start trial here crystal:duel 7 --live
+/scb join trial hero
+/scb cast restore
+/scb leave
+/scb stop trial force
+/scb start trial2 world 0.5 64 0.5 crystal:duel 7 --live --players PlayerOne
+/scb stats trial2
+/scb residue
+/scb export trial2
+/scb verify trial2
+```
+
+- 管理命令需要 `studiocombat.admin`，玩家命令需要 `studiocombat.play`。加入者须已在场内。省略槽位时按遭遇战中角色顺序选首个空位。没有玩家槽位时先加入再用 `/scb take <角色>`。
+- 默认 `damageMode=core` 与 `hpSyncMode=scaled`，真实血量按角色当前血量占比同步。`direct` 会临时调整最大生命，退出时按比例还原。原版属性无法表示该上限时拒绝接管。`vanilla_armor` 允许原版减伤，实际血量可能偏离模拟。
+- 左键优先尝试 `primaryAbility`。未指定普攻技能或技能处于冷却且允许原版攻击时，使用带冷却系数的攻击属性。每名玩家每 tick 最多接受一次代理命中。导出的 `*.inputs.json` 含实测位姿、施法、控制切换及 `external_damage`，可交给核心 CLI 的 `simulate --inputs`。
+- 骨骼挂点要求播放文件采用 `anchor.mode=caster`。挂点读取该帧发给 ItemDisplay 的烘焙部件中心和水平朝向，按部件名或 `bones` 别名查找。合并到同一部件的静态骨骼共享挂点。通过 `followYaw` 控制水平旋转，`yOffset` 使用世界高度偏移。相同角色的同名 `channel` 共享冷却。
+- `/scb reload [projects|fx|config]` 的三个入口均完整校验配置、独立场景和所有项目，成功后回收已有对局并整体替换。失败时旧快照和对局继续使用。播放文件改变后还需 `/studiofx reload`。
+- 最终帧保留期由 `session.lingerTicks` 控制。回收后 `/scb residue` 中实体、BossBar、特效、活动任务、票据及孤儿应全部为 0，`taskCancelled` 为 true。`/scb residue purge` 仅清理孤儿展示实体和碰撞代理。
+
+## 测试夹具
+
+`src/test/resources/projects/crystal` 是手写的最小 v1 交付目录。双角色场景、两帧单部件骨架与占位哈希供纯 Java 测试，无需资源包。运行 `LiveCombatTest` 会在临时目录写出输入，调用核心 CLI 重演并比较胜方、阶段、施法、摘要和完整回放。构建时指向本地打包的 StudioFxPlayer 即可。
+
+```sh
+mvn -o -f combat/core/pom.xml package
+mvn -o -f delivery/plugin/pom.xml -DskipTests package
+mvn -o -f combat/paper/pom.xml test -Dstudiofx.jar="$PWD/delivery/plugin/target/studio-fx-player-0.1.0.jar"
+```
+
+实机检查可沿用夹具的遭遇战与元数据，换成真实的 prism-choir 角色包和特效。指定的 `halo` 对应 `prism_colossus` 的运动部件。以下命令在仓库根运行，要求三个 CLI 已在 PATH。临时特效只用于观察挂点，显式接受原版材质近似和提示轨省略。
+
+```sh
+root="$PWD/examples/projects/prism-choir"
+tmp="$(mktemp -d)"
+tickstage-project materialize "$root" --fx fx.prism_shatter --out "$tmp/scene.json"
+studio-fx from-scene "$tmp/scene.json" --layer-base "$root" --namespace studiofx --out "$tmp/source" \
+  --accept model.additive:approximate,model.cues:omit,model.fullbright:approximate,model.mesh_faces:approximate,model.opacity:approximate,model.spawn_lag:approximate,model.uv_scroll:approximate,timing.subtick:approximate
+jq '.id="prism_shatter" | .anchor={mode:"caster",followYaw:true}' \
+  "$tmp/source/fx_prism_shatter.fx.json" > "$tmp/source/ward.fx.json"
+studio-fx build "$tmp/source/ward.fx.json" --out "$tmp/effect"
+jq --arg root "$root" '{format:"studio.actorpack",version:1,namespace:.namespace,description:.description,
+  actors:[.models|to_entries[]|{id:.key,bbmodel:($root+"/"+.value.bbmodel),match:{models:[.value.legacyKey]},
+  forward:.value.forward,scale:.value.scale,actions:(.value.actions // {})}]}' "$root/tickstage.project.json" > "$tmp/actors.json"
+studio-actor-pack build "$tmp/actors.json" --out "$tmp/pack" --merge "$tmp/effect/resourcepack.zip" --no-preview
+```
+
+在服务器副本中使用 `$tmp/pack/server/plugins/StudioCombat/actor-pack` 替换夹具骨架目录，项目的 `resourcePack` 使用该目录 `actors.json` 的 `mergedResourcePack`。播放器加载 `$tmp/effect/effects/prism_shatter.fxp.json`，客户端加载 `$tmp/pack/pack/merged.zip`。

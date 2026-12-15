@@ -76,6 +76,15 @@ public final class Presenter implements CombatListener {
         last = List.copyOf(pending);
         pending.clear();
         actors(sim, tick);
+        fx.follow(stage);
+        for (CombatEvent e : last) {
+            if (!(e.data().get("fx") instanceof String id)) continue;
+            ActorView a = e.actor() == null ? null : sim.actor(e.actor());
+            ActorView t = e.target() == null ? null : sim.actor(e.target());
+            fx.route(id, e.type(), tick, tf.world(), a == null ? null : tf.toWorld(a.pos()),
+                    t == null ? null : tf.toWorld(t.pos()), e.pos() == null ? null : tf.toWorld(e.pos()),
+                    a == null ? 0 : (float) a.yaw(), e.actor(), stage);
+        }
         telegraphs(sim, tick);
         projectiles(sim, tick);
     }
@@ -89,6 +98,7 @@ public final class Presenter implements CombatListener {
             ActorFrame f = frame(sim, v, tick);
             if (shown.add(v.id())) stage.spawnActor(v.id(), ActorLook.of(v), f);
             else stage.updateActor(v.id(), f);
+            stage.syncLive(v, f, controllers.controllerName(v.id()) != null);
         }
         for (Iterator<String> it = shown.iterator(); it.hasNext(); ) {
             String id = it.next();
@@ -262,10 +272,6 @@ public final class Presenter implements CombatListener {
             case "cue" -> { if (at != null) burst(Stage.Fx.FIREWORK, at, 1.0, 0.8, 12, WHITE); }
             case "displace" -> { if (ap != null) burst(Stage.Fx.CLOUD, ap, 0.2, 0.3, 6, GREY); }
             default -> {}
-        }
-        if (d.get("fx") instanceof String fxId) {
-            float yaw = a != null ? (float) a.yaw() : 0f;
-            fx.route(fxId, e.type(), tick, tf.world(), ap, tp, ep, yaw);
         }
     }
 

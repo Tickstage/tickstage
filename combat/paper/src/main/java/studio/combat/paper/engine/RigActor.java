@@ -65,6 +65,17 @@ public final class RigActor {
         return want;
     }
 
+    /** 与显示实体使用同一帧。烘焙矩阵含 ItemDisplay 的 180° 补偿，骨骼朝向要去掉它。 */
+    public FxSink.Pose bone(String name) {
+        int part = rig.partIndex(name);
+        if (!primed || part < 0) return null;
+        float[] m = sent[part];
+        double yaw = Math.toRadians(myaw), c = Math.cos(yaw), s = Math.sin(yaw);
+        double local = Math.hypot(m[2], m[10]) < 1e-8 ? 0 : Math.atan2(m[2], -m[10]);
+        return new FxSink.Pose(mx + c * m[3] - s * m[11], my + m[7], mz + s * m[3] + c * m[11],
+                (float) (myaw + Math.toDegrees(local)));
+    }
+
     private void moved(ActorFrame f) {
         mx = f.x();
         my = f.y();

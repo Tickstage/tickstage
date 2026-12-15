@@ -5,6 +5,12 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Display;
+import org.bukkit.entity.Interaction;
+import org.bukkit.entity.Player;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.NamespacedKey;
+import org.bukkit.persistence.PersistentDataType;
+import studio.combat.paper.engine.ProjectRegistry;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.scheduler.BukkitTask;
@@ -71,6 +77,22 @@ final class SessionManager {
 
     /** ai 非空时本局挂该 AI 配置快照（场景必须是配置里的 encounter 文本）；ai 为 null 与旧入口完全相同。 */
     List<String> start(String id, ScenarioSource src, Long seed, World world, double x, double y, double z, AiBundle ai) {
+        return start(id, src, seed, world, x, y, z, ai, false, List.of());
+    }
+
+    List<String> start(String id, ScenarioSource src, Long seed, World world, double x, double y, double z, AiBundle ai,
+                       boolean live, List<UUID> players) {
+        ProjectRegistry.Project project = plugin.registry().projects().get(src.name());
+        if (live && project == null) throw new IllegalArgumentException("真实战斗需要项目:遭遇战，独立场景请使用 sandbox");
+        if (live && players.size() > project.rules().slots().size())
+            throw new IllegalArgumentException("玩家槽位不足，没有预设槽位时请用 join 和 take");
+        Map<UUID, Double> previousHealth = new LinkedHashMap<>();
+        for (UUID player : players) {
+            if (sessionOf(player) != null) throw new IllegalArgumentException(port.name(player) + " 已经加入战斗");
+            Player p = Bukkit.getPlayer(player);
+            if (p == null || p.isDead() || p.getWorld() != world) throw new IllegalArgumentException("玩家必须在战斗世界内存活");
+            previousHealth.put(player, p.getHealth());
+        }
         Entry old = sessions.get(id);
         if (old != null && old.session.state() != CombatSession.State.CLOSED)
             throw new IllegalArgumentException("局 " + id + " 仍在进行或保留最终帧中，先 /scb stop " + id + " force");
@@ -86,15 +108,17 @@ final class SessionManager {
         }
         if (old != null) sessions.remove(id);
         evictClosed(st.keepClosed());
-        DisplayStage stage = new DisplayStage(plugin, chunkTickets, world, id, b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 4, plugin::warn);
+        DisplayStage stage = new DisplayStage(plugin, chunkTickets, world, id, b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 4, plugin::warn,
+                live ? project.rules() : null, project == null ? null : project.actors());
         PlateVisibility<TextDisplay> plates = new PlateVisibility<>(new BukkitPlateViewers(plugin, plugin::warn));
         stage.plates(plates);
         FxSink sink = FxSinks.create(plugin, st.fxEnabled());
-        FxMap map = plugin.fxMap();
+        FxMap map = project == null ? plugin.fxMap() : project.fx();
         SessionConfig cfg = st.session();
         CombatSession s;
         try {
-            s = ai == null ? CombatSession.open(id, src, seed, world.getName(), x, y, z, stage, sink, map, caps, cfg, port, plugin::warn)
+            s = live ? CombatSession.openLive(id, project, seed, world.getName(), x, y, z, stage, sink, caps, cfg, port, plugin::warn)
+                    : ai == null ? CombatSession.open(id, src, seed, world.getName(), x, y, z, stage, sink, map, caps, cfg, port, plugin::warn)
                     : CombatSession.open(id, src, seed, world.getName(), x, y, z, stage, sink, map, caps, cfg, port, plugin::warn, ai, st.aiLedger());
         } catch (RuntimeException ex) {
             stage.dispose();
@@ -107,9 +131,21 @@ final class SessionManager {
             plates.releaseAll();
             plugin.getLogger().info("[" + id + "] 已回收：" + s.status().get("closeReason") + "，残留实体 " + s.residualEntities());
         });
-        entry.task = Bukkit.getScheduler().runTaskTimer(plugin, entry::tick, 1L, 1L);
         List<String> out = new ArrayList<>();
-        out.add("§a开局 " + id + "：" + src.name() + "（" + enc.id() + "）seed " + s.seed() + "，世界 " + world.getName()
+        try {
+            for (UUID player : players) {
+                String message = s.join(player);
+                if (s.controlledBy(player) == null) throw new IllegalArgumentException(port.name(player) + " 无法绑定玩家槽位 " + message);
+                out.add(message);
+            }
+            entry.task = Bukkit.getScheduler().runTaskTimer(plugin, entry::tick, 1L, 1L);
+        } catch (RuntimeException ex) {
+            s.cleanup("start_failed");
+            sessions.remove(id);
+            previousHealth.forEach(port::syncHealth);
+            throw ex;
+        }
+        out.add("§a开局 " + id + (live ? " [live]" : " [sandbox]") + "：" + src.name() + "（" + enc.id() + "）seed " + s.seed() + "，世界 " + world.getName()
                 + String.format(" 原点 (%.2f, %.2f, %.2f)", x, y, z));
         out.add("§7核心能力：" + caps.describe() + "；特效：" + sink.status() + "；区块票据 " + stage.chunkTickets());
         if (ai != null) {
@@ -169,6 +205,23 @@ final class SessionManager {
         for (Entry e : sessions.values()) if (e.session.hasParticipant(player)) e.session.leave(player, reason);
     }
 
+    void lockDamage(org.bukkit.event.entity.EntityDamageEvent event) { port.lockDamage(event); }
+
+    boolean attack(Entity target, Player player, boolean projectile) {
+        if (!(target instanceof Interaction) || !target.getScoreboardTags().contains(DisplayStage.TAG)) return false;
+        var data = target.getPersistentDataContainer();
+        String sid = data.get(new NamespacedKey(plugin, "session"), PersistentDataType.STRING);
+        String actor = data.get(new NamespacedKey(plugin, "actor"), PersistentDataType.STRING);
+        if (sid == null || !target.getScoreboardTags().contains(DisplayStage.TAG + ":" + sid)) return false;
+        Entry entry = sessions.get(sid);
+        if (entry == null || actor == null || !entry.stage.owns(actor, target) || player == null) return true;
+        var stat = player.getAttribute(Attribute.ATTACK_DAMAGE);
+        double base = stat == null ? 1 : stat.getValue();
+        if (entry.session.attack(player.getUniqueId(), actor, base, projectile ? 1 : player.getAttackCooldown()) && !projectile)
+            player.resetCooldown();
+        return true;
+    }
+
     void playerDied(UUID player) {
         for (Entry e : sessions.values()) if (e.session.controlledBy(player) != null) e.session.untakeAndNotify(player, "玩家死亡");
     }
@@ -178,30 +231,61 @@ final class SessionManager {
             if (e.session.transform().world().equals(w.getName())) e.session.cleanup("world_unload");
     }
 
+    boolean orphan(Entity e) {
+        if (!(e instanceof Display || e instanceof Interaction) || !e.getScoreboardTags().contains(DisplayStage.TAG)) return false;
+        Entry owner = sessions.get(sessionId(e));
+        return owner == null || owner.session.state() == CombatSession.State.CLOSED;
+    }
+
+    private String sessionId(Entity entity) {
+        for (String tag : entity.getScoreboardTags())
+            if (tag.startsWith(DisplayStage.TAG + ":")) return tag.substring(DisplayStage.TAG.length() + 1);
+        return "?";
+    }
+
     /** 残留扫描：已加载区块里带本插件标签的展示实体，按局归类；不属于任何未回收局的计为孤儿。 */
     Map<String, Object> residue(boolean purge) {
         TreeMap<String, Integer> owned = new TreeMap<>(), orphan = new TreeMap<>();
-        int removed = 0;
+        Map<String, Integer> proxyCounts = new TreeMap<>();
+        int removed = 0, displays = 0, interactions = 0;
         for (World w : Bukkit.getWorlds())
-            for (Entity ent : w.getEntitiesByClass(Display.class)) {
+            for (Entity ent : w.getEntitiesByClasses(Display.class, Interaction.class)) {
                 if (!ent.getScoreboardTags().contains(DisplayStage.TAG)) continue;
-                String sid = "?";
-                for (String t : ent.getScoreboardTags()) if (t.startsWith(DisplayStage.TAG + ":")) sid = t.substring(DisplayStage.TAG.length() + 1);
-                Entry e = sessions.get(sid);
-                boolean live = e != null && e.session.state() != CombatSession.State.CLOSED;
+                String sid = sessionId(ent);
+                boolean live = !orphan(ent);
+                if (live) {
+                    if (ent instanceof Interaction) {
+                        interactions++;
+                        proxyCounts.merge(sid, 1, Integer::sum);
+                    }
+                    else displays++;
+                }
                 (live ? owned : orphan).merge(sid, 1, Integer::sum);
                 if (!live && purge) { ent.remove(); removed++; }
             }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("owned", owned);
-        m.put("orphans", orphan);
+        m.put("orphans", orphan.values().stream().mapToInt(Integer::intValue).sum());
+        m.put("orphansBySession", orphan);
+        m.put("liveDisplays", displays);
+        m.put("liveInteractions", interactions);
+        m.put("activeBossBars", sessions.values().stream().mapToInt(e -> e.stage.activeBossBars()).sum());
+        m.put("fxActive", sessions.values().stream().mapToInt(e -> e.session.fx().active()).sum());
+        long tasks = sessions.values().stream().filter(e -> e.task != null && !e.task.isCancelled()).count();
+        m.put("activeTasks", tasks);
+        m.put("taskCancelled", tasks == 0);
         if (purge) m.put("removed", removed);
         TreeMap<String, Object> perSession = new TreeMap<>();
         for (Iterator<Entry> it = sessions.values().iterator(); it.hasNext(); ) {
             Entry e = it.next();
             Map<String, Object> s = new LinkedHashMap<>();
             s.put("state", e.session.state().name().toLowerCase());
-            s.put("liveEntities", e.stage.liveEntities());
+            int live = owned.getOrDefault(e.session.id(), 0);
+            int proxies = proxyCounts.getOrDefault(e.session.id(), 0);
+            s.put("liveEntities", live);
+            s.put("liveDisplays", live - proxies);
+            s.put("liveInteractions", proxies);
+            s.put("activeBossBars", e.stage.activeBossBars());
             s.put("residualAfterCleanup", e.session.residualEntities());
             s.put("fxActive", e.session.fx().active());
             s.put("taskCancelled", e.task == null || e.task.isCancelled());

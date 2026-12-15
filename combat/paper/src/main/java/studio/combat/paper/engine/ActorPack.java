@@ -79,11 +79,12 @@ public final class ActorPack {
                     continue;
                 }
                 Path rigPath = dir.resolve(rel).normalize();
-                if (!rigPath.startsWith(dir.normalize())) {
+                if (Path.of(rel).isAbsolute() || !rigPath.startsWith(dir.normalize())) {
                     problems.add(id + "：rig 路径越出 actor-pack 目录，已跳过");
                     continue;
                 }
                 try {
+                    if (!rigPath.toRealPath().startsWith(dir.toRealPath())) throw new IOException("rig 路径越界");
                     ActorRig rig = ActorRig.parse(Files.readString(rigPath), rel);
                     entries.add(new Entry(id, rig, lower(am.get("models")), lower(am.get("roles"))));
                 } catch (IOException e) {
@@ -120,6 +121,12 @@ public final class ActorPack {
         cachedStamp = stamp;
         cached = load(dir);
         return new Loaded(cached, true);
+    }
+
+    static synchronized void clearCache() {
+        cachedDir = null;
+        cachedStamp = null;
+        cached = null;
     }
 
     private static String stamp(Path dir) {

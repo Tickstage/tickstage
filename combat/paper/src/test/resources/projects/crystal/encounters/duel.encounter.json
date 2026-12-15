@@ -1,0 +1,20 @@
+{
+  "format": "studio.encounter", "version": 1, "id": "duel", "seed": 7, "maxTicks": 1800,
+  "arena": {"shape": "circle", "center": [0, 64, 0], "radius": 10},
+  "abilities": [
+    {"id": "pulse", "target": "enemy", "range": 12, "windupTicks": 4,
+     "fx": {"cast": "fx.prism_shatter"},
+     "effects": [{"type": "damage", "amount": 25}, {"type": "damage", "amount": 5},
+                 {"type": "move", "who": "target", "mode": "away", "distance": 0.6, "ticks": 3}]},
+    {"id": "restore", "target": "self", "triggersGcd": false, "effects": [{"type": "heal", "amount": 10}]},
+    {"id": "strike", "target": "enemy", "range": 5, "cooldownTicks": 80, "effects": [{"type": "damage", "amount": 6}]}
+  ],
+  "actors": [
+    {"id": "hero", "team": "party", "role": "hero", "pos": [0,64,0], "hp": 100, "control": "scripted",
+     "abilities": ["strike", "restore"]},
+    {"id": "prism", "team": "crystal", "role": "boss", "pos": [0,64,2], "yaw": 180,
+     "model": "studio:prism_colossus", "hp": 18, "radius": 0.8, "control": "scripted", "abilities": ["pulse"],
+     "phases": [{"id": "bright"}, {"id": "split", "hpBelow": 0.75}]}
+  ],
+  "inputs": [{"tick": 1, "actor": "prism", "kind": "cast", "ability": "pulse", "target": "hero"}]
+}

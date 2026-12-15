@@ -59,7 +59,7 @@ final class Fakes {
     static CoreCaps realCaps() { return CoreCaps.probe(Simulation.class); }
 
     /** 记录式 Stage：每个角色计 4 个实体（与 DisplayStage 一致），粒子只计数。 */
-    static final class FakeStage implements Stage {
+    static class FakeStage implements Stage {
         final Map<String, ActorFrame> actors = new LinkedHashMap<>();
         final Map<String, ActorLook> looks = new HashMap<>();
         long created;
@@ -104,7 +104,7 @@ final class Fakes {
         @Override public int particlesThisTick() { return particlesTick; }
     }
 
-    static final class FakePort implements PlayerPort {
+    static class FakePort implements PlayerPort {
         final Map<UUID, Pose> poses = new HashMap<>();
         final Map<UUID, List<String>> messages = new HashMap<>();
         final Map<UUID, String> lastBar = new HashMap<>();
@@ -117,7 +117,7 @@ final class Fakes {
         List<String> msgs(UUID p) { return messages.getOrDefault(p, List.of()); }
     }
 
-    static final class FakeHandle implements FxSink.Handle {
+    static class FakeHandle implements FxSink.Handle {
         boolean running = true;
         int stops;
         @Override public boolean running() { return running; }
@@ -125,7 +125,7 @@ final class Fakes {
     }
 
     /** 模拟 StudioFxPlayer：只认 effects 里的 id。 */
-    static final class FakeSink implements FxSink {
+    static class FakeSink implements FxSink {
         final Set<String> effects;
         final List<FakeHandle> handles = new ArrayList<>();
         final List<String> plays = new ArrayList<>();

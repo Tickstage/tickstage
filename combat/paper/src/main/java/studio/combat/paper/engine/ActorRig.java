@@ -16,7 +16,9 @@ public final class ActorRig {
     public enum Mode { LOOP, ONCE, HOLD, PROGRESS }
 
     /** {@code fullbright}：部件全部由自发光 cube 组成，整个实体亮度设为 15。 */
-    public record Part(String name, String item, boolean emissive, boolean fullbright) {}
+    public record Part(String name, String item, boolean emissive, boolean fullbright, List<String> bones) {
+        public Part(String name, String item, boolean emissive, boolean fullbright) { this(name, item, emissive, fullbright, List.of()); }
+    }
 
     /** 一个片段；{@code tracks[part]} 长度为 12（常量）或 12×frames。 */
     public record Clip(String key, Mode mode, int frames, float[][] tracks) {
@@ -62,6 +64,11 @@ public final class ActorRig {
 
     public String id() { return id; }
     public List<Part> parts() { return parts; }
+    public int partIndex(String bone) {
+        for (int i = 0; i < parts.size(); i++) if (parts.get(i).name().equals(bone)) return i;
+        for (int i = 0; i < parts.size(); i++) if (parts.get(i).bones().contains(bone)) return i;
+        return -1;
+    }
     /** 全部片段的最高点（剔除盒用）。 */
     public double height() { return height; }
     /** 静止姿态高度（名牌用）。 */
@@ -106,7 +113,13 @@ public final class ActorRig {
             Map<String, Object> p = (Map<String, Object>) pm;
             String item = str(p, "item", source);
             if (!item.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) throw new RigException(source + ": 非法 item `" + item + "`");
-            parts.add(new Part(str(p, "name", source), item, Boolean.TRUE.equals(p.get("emissive")), Boolean.TRUE.equals(p.get("fullbright"))));
+            List<String> bones = new ArrayList<>();
+            if (p.containsKey("bones")) for (Object bone : list(p, "bones", source)) {
+                if (!(bone instanceof String name)) throw new RigException(source + ": bones 应为字符串数组");
+                bones.add(name);
+            }
+            parts.add(new Part(str(p, "name", source), item, Boolean.TRUE.equals(p.get("emissive")), Boolean.TRUE.equals(p.get("fullbright")),
+                    List.copyOf(bones)));
         }
         if (parts.isEmpty()) throw new RigException(source + ": 没有部件");
         List<Object> restL = list(o, "rest", source);
@@ -148,11 +161,16 @@ public final class ActorRig {
                 actions.put(String.valueOf(e.getKey()), k);
             }
         }
-        double height = num(o.get("height"), 2.0), radius = num(o.get("radius"), 0.6);
-        return new ActorRig(id, List.copyOf(parts), rest, clips, actions, height, num(o.get("restHeight"), height), radius);
+        double height = dimension(o, "height", 2.0, source);
+        return new ActorRig(id, List.copyOf(parts), rest, clips, Map.copyOf(actions), height,
+                dimension(o, "restHeight", height, source), dimension(o, "radius", 0.6, source));
     }
 
-    private static double num(Object v, double def) { return v instanceof Number n ? n.doubleValue() : def; }
+    private static double dimension(Map<String, Object> o, String key, double def, String source) throws RigException {
+        if (!o.containsKey(key)) return def;
+        if (o.get(key) instanceof Number n && Float.isFinite(n.floatValue()) && n.floatValue() > 0) return n.doubleValue();
+        throw new RigException(source + ": " + key + " 应为有限正数");
+    }
 
     private static String str(Map<String, Object> o, String k, String source) throws RigException {
         if (o.get(k) instanceof String s && !s.isEmpty()) return s;
@@ -169,7 +187,7 @@ public final class ActorRig {
         if (!(v instanceof List<?> l)) throw new RigException(where + " 必须是数组");
         float[] out = new float[l.size()];
         for (int i = 0; i < out.length; i++) {
-            if (!(l.get(i) instanceof Number n) || !Double.isFinite(n.doubleValue())) throw new RigException(where + " 含非数字");
+            if (!(l.get(i) instanceof Number n) || !Float.isFinite(n.floatValue())) throw new RigException(where + " 含非数字");
             out[i] = n.floatValue();
         }
         return out;

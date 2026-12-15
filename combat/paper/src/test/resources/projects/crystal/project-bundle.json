@@ -1,0 +1,9 @@
+{
+  "format": "tickstage.studio-combat.bundle", "version": 1,
+  "projectId": "crystal", "packageVersion": "1.0.0", "minecraft": "1.21.11",
+  "resourcePack": {
+    "sha1": "0000000000000000000000000000000000000000",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "encounters": ["duel"], "fxBindingsFile": "fx-bindings.json", "actorPackDir": "actor-pack"
+}

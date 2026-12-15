@@ -1,0 +1,9 @@
+{
+  "format": "studio.actor.rig", "version": 1, "id": "prism_colossus", "restHeight": 3.5,
+  "parts": [{"name": "halo", "item": "studioactor:prism_colossus/halo", "bones": ["halo"]}],
+  "rest": [[-1,0,0,1, 0,1,0,2, 0,0,-1,0]],
+  "clips": {"pulse": {"mode": "hold", "frames": 2, "tracks": [
+    [-1,0,0,1, 0,1,0,2, 0,0,-1,0, 0,0,1,0, 0,1,0,3, 1,0,0,1]
+  ]}},
+  "actions": {"cast": "pulse"}
+}

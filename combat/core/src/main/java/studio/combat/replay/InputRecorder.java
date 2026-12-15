@@ -35,7 +35,14 @@ public final class InputRecorder implements CombatListener {
         if (fromEncounter) return;
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("tick", in.tick());
-        if (in.director() != null) {
+        if (in.damage() != null) {
+            if (!known(in.actor()) || !known(in.damage().target()) || !Double.isFinite(in.damage().amount())) { skipped++; return; }
+            m.put("kind", "external_damage");
+            m.put("actor", in.actor());
+            m.put("target", in.damage().target());
+            m.put("amount", in.damage().amount());
+            put(m, "note", in.note());
+        } else if (in.director() != null) {
             Input.Director d = in.director();
             m.put("kind", "director");
             m.put("op", d.op());

@@ -73,6 +73,11 @@ public final class ActorModels {
 
     public void beginTick() { createdThisTick = 0; }
 
+    public FxSink.Pose bone(String id, String bone) {
+        Model m = models.get(id);
+        return m == null || m.gone ? null : m.actor.bone(bone);
+    }
+
     public boolean has(String id) { return models.containsKey(id); }
 
     public boolean spawn(String id, ActorLook look, ActorFrame f) {

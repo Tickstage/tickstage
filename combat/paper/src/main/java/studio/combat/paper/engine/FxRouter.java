@@ -20,7 +20,8 @@ public final class FxRouter {
     private final int maxActive, maxPerTick;
     private final String tag;
     private final Consumer<String> warn;
-    private final List<FxSink.Handle> handles = new ArrayList<>();
+    private record Playing(FxSink.Handle handle, FxMap.Entry entry, String actor) {}
+    private final List<Playing> handles = new ArrayList<>();
     private final Map<String, Integer> lastPlay = new HashMap<>();
     private final TreeMap<String, Integer> counters = new TreeMap<>();
     private final TreeSet<String> warned = new TreeSet<>();
@@ -39,16 +40,39 @@ public final class FxRouter {
 
     public void beginTick() {
         playsThisTick = 0;
-        for (Iterator<FxSink.Handle> it = handles.iterator(); it.hasNext(); ) {
-            FxSink.Handle h = it.next();
+        for (Iterator<Playing> it = handles.iterator(); it.hasNext(); ) {
+            FxSink.Handle h = it.next().handle();
             boolean running;
             try { running = h.running(); } catch (RuntimeException e) { running = false; }
             if (!running) it.remove();
         }
     }
 
+    public void follow(Stage stage) {
+        for (Iterator<Playing> it = handles.iterator(); it.hasNext();) {
+            Playing p = it.next();
+            if (p.entry.bone() == null) continue;
+            try {
+                FxSink.Pose pose = stage.bone(p.actor, p.entry.bone());
+                if (pose != null) {
+                    p.handle.move(pose.offset(p.entry.yOffset()));
+                    continue;
+                }
+            } catch (RuntimeException ex) {
+                count("anchor_error", p.entry.fx(), ex.toString());
+            }
+            it.remove();
+            try { p.handle.stop(); } catch (RuntimeException ex) { warn.accept(ex.toString()); }
+        }
+    }
+
     /** @return true 表示已交给交付特效播放 */
     public boolean route(String fx, String eventType, int tick, String world, double[] actorPos, double[] targetPos, double[] eventPos, float yaw) {
+        return route(fx, eventType, tick, world, actorPos, targetPos, eventPos, yaw, null, null);
+    }
+
+    public boolean route(String fx, String eventType, int tick, String world, double[] actorPos, double[] targetPos,
+                         double[] eventPos, float yaw, String actor, Stage stage) {
         if (closed || fx == null) return false;
         FxMap.Entry e = map.get(fx);
         if (e == null) {
@@ -61,7 +85,8 @@ public final class FxRouter {
             count("unknown_effect", "effect:" + e.effect(), "交付特效 \"" + e.effect() + "\" 未在 StudioFxPlayer 中加载（映射自 " + fx + "），降级为内置粒子");
             return false;
         }
-        Integer last = lastPlay.get(fx);
+        String key = e.channel() == null ? fx : "channel:" + actor + ":" + e.channel();
+        Integer last = lastPlay.get(key);
         if (last != null && tick - last < e.cooldownTicks()) { count("cooldown", null, null); return false; }
         if (handles.size() >= maxActive || playsThisTick >= maxPerTick) {
             count("limited", "limit", "本局特效并发/每 tick 上限已到（maxActive=" + maxActive + ", maxPerTick=" + maxPerTick + "），超出部分降级");
@@ -72,12 +97,14 @@ public final class FxRouter {
             case "target" -> targetPos != null ? targetPos : actorPos;
             default -> eventPos != null ? eventPos : actorPos;
         };
-        if (at == null) { count("no_anchor", null, null); return false; }
+        FxSink.Pose pose = e.bone() != null ? (stage == null ? null : stage.bone(actor, e.bone()))
+                : at == null ? null : new FxSink.Pose(at[0], at[1], at[2], yaw);
+        if (pose == null) { count("no_anchor", "anchor:" + fx, "找不到特效挂点 " + fx + " " + actor + " " + e.bone()); return false; }
         try {
-            FxSink.Handle h = sink.playAt(e.effect(), world, at[0], at[1] + e.yOffset(), at[2], yaw, e.timeoutTicks(), tag);
-            handles.add(h);
+            FxSink.Handle h = sink.play(e, world, pose.offset(e.yOffset()), tag);
+            handles.add(new Playing(h, e, actor));
             playsThisTick++;
-            lastPlay.put(fx, tick);
+            lastPlay.put(key, tick);
             count("played", null, null);
             return true;
         } catch (FxSink.PlayException ex) {
@@ -100,7 +127,8 @@ public final class FxRouter {
     public int stopAll() {
         closed = true;
         int n = 0;
-        for (FxSink.Handle h : handles) {
+        for (Playing playing : handles) {
+            FxSink.Handle h = playing.handle;
             try {
                 if (h.running()) { h.stop(); n++; }
             } catch (RuntimeException ignored) {

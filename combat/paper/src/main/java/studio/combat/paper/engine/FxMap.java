@@ -20,7 +20,11 @@ import java.util.Set;
  * 解析问题逐条记录在 {@link #problems()}，坏条目被跳过，其余照常生效。
  */
 public final class FxMap {
-    public record Entry(String fx, String effect, String at, List<String> on, int cooldownTicks, Integer timeoutTicks, double yOffset) {
+    public record Entry(String fx, String effect, String at, List<String> on, int cooldownTicks, Integer timeoutTicks, double yOffset,
+                        String bone, Boolean followYaw, String channel) {
+        public Entry(String fx, String effect, String at, List<String> on, int cooldownTicks, Integer timeoutTicks, double yOffset) {
+            this(fx, effect, at, on, cooldownTicks, timeoutTicks, yOffset, null, null, null);
+        }
         public boolean triggersOn(String eventType) { return on.isEmpty() || on.contains(eventType); }
     }
 
@@ -71,13 +75,31 @@ public final class FxMap {
             Integer timeout = v.get("timeoutTicks") instanceof Number n ? Math.max(1, Math.min(72000, n.intValue())) : null;
             double yOff = v.get("yOffset") instanceof Number n ? n.doubleValue() : 0;
             if (bad) continue;
-            m.entries.put(fx, new Entry(fx, (String) v.get("effect"), at, List.copyOf(on), cd, timeout, yOff));
+            m.entries.put(fx, new Entry(fx, (String) v.get("effect"), at, List.copyOf(on), cd, timeout, yOff, null, null, null));
         }
         return m;
     }
 
+    static FxMap bindings(BundleJson root) {
+        root.header("tickstage.fx-bindings");
+        FxMap map = new FxMap(root.path());
+        BundleJson entries = root.child("bindings");
+        for (String key : entries.fields().keySet()) {
+            BundleJson b = entries.child(key);
+            String at = b.choice("at", "actor", "actor", "target", "point", "pos", "bone");
+            String bone = at.equals("bone") ? b.text("bone") : b.string("bone", null);
+            if (bone != null && !at.equals("bone")) throw b.bad("bone");
+            map.entries.put(key, new Entry(key, b.text("effectId"), at, b.strings("on"),
+                    b.integer("cooldownTicks", 0, 0, Integer.MAX_VALUE),
+                    b.get("timeoutTicks") == null ? null : b.integer("timeoutTicks", -1, 1, 72000),
+                    b.number("yOffset", 0, -Double.MAX_VALUE, Double.MAX_VALUE),
+                    bone, b.flag("followYaw", false), b.string("channel", null)));
+        }
+        return map;
+    }
+
     public Entry get(String fx) { return fx == null ? null : entries.get(fx); }
-    public Map<String, Entry> entries() { return entries; }
-    public List<String> problems() { return problems; }
+    public Map<String, Entry> entries() { return java.util.Collections.unmodifiableMap(entries); }
+    public List<String> problems() { return List.copyOf(problems); }
     public String source() { return source; }
 }

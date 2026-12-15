@@ -73,6 +73,7 @@ public final class CombatSession {
     private final CoreCaps caps;
     private final SessionConfig cfg;
     private final PlayerPort port;
+    private final LiveCombat live;
     private final Consumer<String> log;
     private final SessionStats stats = new SessionStats();
     private final Map<UUID, Participant> participants = new LinkedHashMap<>();
@@ -108,7 +109,7 @@ public final class CombatSession {
                          int inputsSkipped, List<String> trail) {}
 
     private CombatSession(String id, ScenarioSource source, Encounter enc, long seed, SceneTransform tf, Stage stage, FxSink sink, FxMap map,
-                          CoreCaps caps, SessionConfig cfg, PlayerPort port, Consumer<String> log, AiBundle aiBundle, SessionAi.Ledger ledger) {
+                          CoreCaps caps, SessionConfig cfg, PlayerPort port, Consumer<String> log, AiBundle aiBundle, SessionAi.Ledger ledger, LiveRules rules) {
         this.id = id;
         this.source = source;
         this.enc = enc;
@@ -121,6 +122,7 @@ public final class CombatSession {
         this.log = log;
         // 与 CLI simulate 相同的选项：explain 开启，检查点间隔 100
         this.sim = new Simulation(enc, SimOptions.defaults().withSeed(seed));
+        this.live = rules == null ? null : new LiveCombat(rules, (LivePlayerPort) port, sim, tf, seed, log);
         this.recorder = cfg.record() ? new ReplayRecorder(sim, 100) : null;
         this.inputRecorder = new InputRecorder(sim);
         this.trail = new Rerun.Trail(sim);
@@ -134,7 +136,7 @@ public final class CombatSession {
             @Override public boolean hideBody(String actorId) {
                 Participant p = controllerOf(actorId);
                 // 位姿暂停时显示身体，让玩家看到角色在模拟里的真实位置并走回去
-                return p != null && p.poseMode && p.poseHold == null;
+                return p != null && p.poseMode && (live != null || p.poseHold == null);
             }
         });
         sim.addListener(presenter);
@@ -165,7 +167,23 @@ public final class CombatSession {
         Encounter enc = EncounterLoader.load(source.json());
         long s = seed != null ? seed : ai != null ? ai.cfg().seed : enc.seed();
         SceneTransform tf = new SceneTransform(world, ox, oy, oz, enc.arena().center());
-        return new CombatSession(id, source, enc, s, tf, stage, sink, map, caps, cfg, port, log, ai, ledger == null ? SessionAi.Ledger.NONE : ledger);
+        return new CombatSession(id, source, enc, s, tf, stage, sink, map, caps, cfg, port, log, ai, ledger == null ? SessionAi.Ledger.NONE : ledger, null);
+    }
+
+    public static CombatSession openLive(String id, ProjectRegistry.Project project, Long seed, String world, double x, double y,
+                                         double z, Stage stage, FxSink sink, CoreCaps caps, SessionConfig cfg, LivePlayerPort port, Consumer<String> log) {
+        Encounter enc = EncounterLoader.load(project.source().json());
+        return new CombatSession(id, project.source(), enc, seed == null ? enc.seed() : seed, new SceneTransform(world, x, y, z, enc.arena().center()),
+                stage, sink, project.fx(), caps, cfg, port, log, null, SessionAi.Ledger.NONE, project.rules());
+    }
+
+    public boolean live() { return live != null; }
+
+    public boolean attack(UUID player, String target, double base, double cooldown) {
+        Participant p = participants.get(player);
+        if (state != State.RUNNING || live == null || p == null || !live.attack(player, p.actor, p.alias, target, base, cooldown)) return false;
+        externalInputs++;
+        return true;
     }
 
     public void onClosed(Runnable r) { this.onClosed = r; }
@@ -195,6 +213,7 @@ public final class CombatSession {
             presenter.render(sim, t);
             long c = System.nanoTime();
             stats.record(b - a, c - b, stage.entitiesCreatedThisTick(), stage.particlesThisTick());
+            if (live != null) live.apply(presenter.lastEvents(), participants::containsKey);
             relay();
             if (cfg.actionBarEvery() > 0 && t % cfg.actionBarEvery() == 0) actionBars();
         } catch (RuntimeException ex) {
@@ -231,6 +250,7 @@ public final class CombatSession {
         state = s;
         result = why;
         presenter.freeze();
+        if (live != null) live.close();
         for (Participant p : participants.values()) p.actor = null;
         closeCore();
     }
@@ -301,12 +321,26 @@ public final class CombatSession {
 
     public boolean hasParticipant(UUID u) { return participants.containsKey(u); }
 
-    public String join(UUID u) {
+    public String join(UUID u) { return join(u, null); }
+
+    public String join(UUID u, String requested) {
         if (state != State.RUNNING) return "§c本局不在进行中";
         if (participants.containsKey(u)) return "§7你已在本局中";
+        if (live != null && !live.rules.slots().isEmpty() && requested == null) {
+            requested = takeable().stream().findFirst().orElse(null);
+            if (requested == null) return "§c没有可用的玩家槽位";
+        }
         Participant p = new Participant(u, port.name(u), aliases.computeIfAbsent(u, k -> "player#" + (aliases.size() + 1)));
         participants.put(u, p);
         history(p, "join", null);
+        if (requested != null) {
+            String message = take(u, requested, false);
+            if (p.actor == null) {
+                leave(u, "绑定失败");
+                return message;
+            }
+            return "§a已加入战斗 " + id + "。" + message;
+        }
         return "§a已加入战斗 " + id + "。/scb take <角色> 接管一名角色，/scb skills 查看技能，/scb leave 退出。可接管："
                 + String.join(", ", takeable());
     }
@@ -315,7 +349,8 @@ public final class CombatSession {
         List<String> l = new ArrayList<>();
         if (state != State.RUNNING) return l;
         for (ActorView v : sim.actors())
-            if (v.owner() == null && v.alive() && controllerOf(v.id()) == null) l.add(v.id());
+            if ((live == null || live.rules.slots().isEmpty() || live.rules.slots().containsKey(v.id()))
+                    && v.owner() == null && v.alive() && controllerOf(v.id()) == null) l.add(v.id());
         return l;
     }
 
@@ -338,6 +373,11 @@ public final class CombatSession {
         Participant p = participants.get(u);
         if (p == null) return "§c先 /scb join " + id;
         if (state != State.RUNNING) return "§c本局不在进行中";
+        if (live != null) {
+            if (skillsOnly) return "§c真实战斗必须同步玩家位置";
+            if (!live.rules.slots().isEmpty() && !live.rules.slots().containsKey(actorId)) return "§c不是玩家槽位 " + actorId;
+            if (actorId.equals(p.actor)) return "§7你已接管 " + actorId;
+        }
         ActorView v = sim.actor(actorId);
         if (v == null || v.removedTick() >= 0) return "§c没有角色 " + actorId + "，可接管：" + String.join(", ", takeable());
         if (v.owner() != null) return "§c召唤物不能接管";
@@ -350,9 +390,19 @@ public final class CombatSession {
         PlayerPort.Pose pose = port.pose(u);
         if (pose == null || !pose.world().equals(tf.world()) || !enc.arena().contains(tf.toScene(pose.x(), pose.y(), pose.z()), -cfg.leaveDistance()))
             return String.format("§c请先走进场地再接管（世界 %s，原点 %.1f %.1f %.1f）", tf.world(), tf.ox(), tf.oy(), tf.oz());
+        if (live != null && (pose.dead() || !enc.arena().contains(tf.toScene(pose.x(), pose.y(), pose.z()), 0)))
+            return "§c请存活并站在战斗场地内";
         String switched = "";
         if (p.actor != null && !p.actor.equals(actorId)) switched = dropControl(p, "换接管角色") + "\n";
-        String mode = skillsOnly ? "mixed" : cfg.takeoverControl();
+        if (live != null) {
+            try {
+                live.bind(v, u);
+            } catch (RuntimeException ex) {
+                live.release(actorId);
+                return "§c绑定失败 " + ex.getMessage();
+            }
+        }
+        String mode = live != null ? "scripted" : skillsOnly ? "mixed" : cfg.takeoverControl();
         p.prevControl = p.actor == null ? v.control() : p.prevControl;
         submitControl(actorId, mode, p.alias + " take");
         p.actor = actorId;
@@ -417,6 +467,7 @@ public final class CombatSession {
     private String dropControl(Participant p, String reason) {
         String actor = p.actor;
         if (state == State.RUNNING) submitControl(actor, p.prevControl == null ? "auto" : p.prevControl, p.alias + " untake");
+        if (live != null) live.release(actor);
         history(p, "untake", reason);
         p.actor = null;
         p.inherited = null;
@@ -524,6 +575,7 @@ public final class CombatSession {
                 case "death" -> {
                     if (!p.deathNotified) port.message(p.id, "§c" + e.actor() + " 倒下了（/scb untake 或换一名角色）");
                     p.deathNotified = true;
+                    if (live != null) dropControl(p, "阵亡");
                 }
                 default -> {}
             }
@@ -578,6 +630,7 @@ public final class CombatSession {
     public String cast(UUID u, String ability, String target) {
         Participant p = participants.get(u);
         if (p == null || p.actor == null) return "§c先 /scb join 并 /scb take 一名角色";
+        if (live != null && !live.canAct(u)) return "§c当前状态不能施法";
         if (state != State.RUNNING) return "§c本局不在进行中";
         ActorView me = sim.actor(p.actor);
         String abId = ability;
@@ -610,6 +663,7 @@ public final class CombatSession {
     private String simple(UUID u, Decision d, String what) {
         Participant p = participants.get(u);
         if (p == null || p.actor == null) return "§c先 /scb take 一名角色";
+        if (live != null && !live.canAct(u)) return "§c当前状态不能施法";
         if (state != State.RUNNING) return "§c本局不在进行中";
         return submitChecked(sim.actor(p.actor), d, what);
     }
@@ -711,6 +765,8 @@ public final class CombatSession {
         m.put("state", state.name().toLowerCase());
         m.put("result", result);
         if (closeReason != null) m.put("closeReason", closeReason);
+        m.put("mode", live == null ? "sandbox" : "live");
+        if (live != null) m.put("skippedHealthEvents", live.skipped());
         m.put("scenario", source.name());
         m.put("encounter", enc.id());
         m.put("seed", seed);
@@ -765,6 +821,10 @@ public final class CombatSession {
         m.put("perf", stats.toJson());
         Map<String, Object> e = new LinkedHashMap<>();
         e.put("live", stage.liveEntities());
+        e.put("liveInteractions", stage.liveInteractions());
+        e.put("liveDisplays", stage.liveEntities() - stage.liveInteractions());
+        e.put("activeBossBars", stage.activeBossBars());
+        e.put("chunkTicketsHeld", stage.chunkTickets());
         e.put("createdTotal", stage.entitiesCreated());
         e.put("residualAfterCleanup", residualEntities);
         e.put("fxActive", fx.active());

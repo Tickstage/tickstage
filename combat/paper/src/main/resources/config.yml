@@ -1,4 +1,4 @@
-# StudioCombat 配置。修改后执行 /scb reload（会先强制回收所有进行中的局）。
+# StudioCombat 配置。修改后执行 /scb reload（完整校验通过后回收进行中的局）。
 
 session:
   # 自然结束后保留最终帧的 tick 数（20 tick = 1 秒），之后回收全部实体；0 = 立即回收
@@ -28,7 +28,7 @@ visual:
 fx:
   # 是否尝试接入 StudioFxPlayer；缺失时自动降级为内置粒子
   enabled: true
-  # 映射文件（相对插件数据目录），首次启动时写出默认文件
+  # 仅独立场景使用，项目读取自己的 fx-bindings.json。映射文件（相对插件数据目录），首次启动时写出默认文件
   mapFile: fx-map.json
   maxActivePerSession: 8
   maxPlaysPerTick: 2

@@ -19,7 +19,17 @@ public interface FxSink {
      */
     Handle playAt(String effectId, String world, double x, double y, double z, float yaw, Integer timeoutTicks, String tag) throws PlayException;
 
+    record Pose(double x, double y, double z, float yaw) {
+        public Pose offset(double dy) { return new Pose(x, y + dy, z, yaw); }
+    }
+
+    default Handle play(FxMap.Entry entry, String world, Pose pose, String tag) throws PlayException {
+        return playAt(entry.effect(), world, pose.x(), pose.y(), pose.z(), pose.yaw(), entry.timeoutTicks(), tag);
+    }
+
     interface Handle {
+        default void move(Pose pose) {}
+
         boolean running();
 
         void stop();

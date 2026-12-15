@@ -1,0 +1,5 @@
+{
+  "format": "studio.actorpack.server", "version": 1,
+  "actors": [{"id": "prism_colossus", "models": ["studio:prism_colossus"], "rig": "rigs/prism_colossus.rig.json"}],
+  "limits": {"updateEveryTicks": 1, "maxEntitiesPerSession": 40}
+}

@@ -1,0 +1,15 @@
+{
+  "live": {"allowVanillaWeaponDamage": true, "vanillaDamageScale": 2, "maxVanillaHitDamage": 12},
+  "playerSlots": {"hero": {"team": "party", "primaryAbility": "strike"}},
+  "mobHitboxes": {"prism": {"width": 1.6, "height": 3.5}},
+  "bossBars": {"prism": {"enabled": true, "title": "Crystal", "range": 16, "color": "PURPLE", "style": "SOLID"}},
+  "mobDrops": {"prism": {
+    "id": "crystal", "attribution": "all_contributors", "minDamageRatio": 0.25,
+    "delivery": "inventory", "xp": {"min": 5, "max": 10}, "rolls": {"min": 1, "max": 1},
+    "entries": [
+      {"mode": "chance", "chance": 1, "item": {"material": "minecraft:amethyst_shard", "amount": 3, "name": "<aqua>Crystal"}},
+      {"mode": "weighted", "weight": 1, "item": {"material": "minecraft:quartz", "amount": {"min": 1, "max": 2}}},
+      {"mode": "weighted", "weight": 2, "item": {"material": "minecraft:emerald", "amount": 1}}
+    ]
+  }}
+}

@@ -33,7 +33,7 @@ public final class Jobs {
 
     private final ExecutorService worker;
     private final Executor main;
-    private final int maxPending;
+    private int maxPending;
     private final Map<String, Running> busy = new HashMap<>();
     private final Map<Long, Running> pending = new HashMap<>();
     private long seq;
@@ -44,6 +44,8 @@ public final class Jobs {
         this.main = main;
         this.maxPending = Math.max(1, maxPending);
     }
+
+    public synchronized void maxPending(int limit) { maxPending = Math.max(1, limit); }
 
     /** 主线程调用。返回作业编号；冲突或已满时抛 {@link Busy}，什么都不提交。 */
     public synchronized <T> long submit(String what, Collection<String> keys, Work<T> work, Consumer<Done<T>> done) {

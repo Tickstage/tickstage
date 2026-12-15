@@ -3,7 +3,9 @@ package studio.combat.paper.bukkit;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.entity.TextDisplay;
 import org.bukkit.plugin.Plugin;
+import studio.combat.paper.engine.FxMap;
 import studio.combat.paper.engine.FxSink;
 import studio.fx.player.api.FxException;
 import studio.fx.player.api.FxHandle;
@@ -51,19 +53,51 @@ public final class StudioFxBridge implements FxSink {
     }
 
     @Override
+    public Handle play(FxMap.Entry entry, String world, Pose pose, String tag) throws PlayException {
+        return start(entry.effect(), world, pose, entry.timeoutTicks(), tag, entry.followYaw(), entry.bone() != null);
+    }
+
+    @Override
     public Handle playAt(String effectId, String world, double x, double y, double z, float yaw, Integer timeoutTicks, String tag) throws PlayException {
+        return start(effectId, world, new Pose(x, y, z, yaw), timeoutTicks, tag, null, false);
+    }
+
+    private Handle start(String effectId, String world, Pose pose, Integer timeoutTicks, String tag, Boolean followYaw,
+                         boolean attached) throws PlayException {
         World w = Bukkit.getWorld(world);
         if (w == null) throw new PlayException("INVALID_ANCHOR", "world " + world + " not loaded");
-        PlayOptions opt = PlayOptions.DEFAULT.withStopOnCasterDeath(false).withTag(tag);
+        PlayOptions opt = PlayOptions.DEFAULT.withStopOnCasterDeath(false).withTag(tag).withFollowYaw(followYaw);
         if (timeoutTicks != null) opt = opt.withTimeoutTicks(timeoutTicks);
+        Location at = new Location(w, pose.x(), pose.y(), pose.z(), pose.yaw(), 0);
+        TextDisplay anchor = attached ? w.spawn(at, TextDisplay.class, d -> {
+            d.setPersistent(false);
+            d.addScoreboardTag(DisplayStage.TAG);
+            d.addScoreboardTag(tag);
+        }) : null;
+        boolean started = false;
         try {
-            FxHandle h = api.playAt(effectId, new Location(w, x, y, z, yaw, 0), opt);
+            FxHandle h = anchor == null ? api.playAt(effectId, at, opt) : api.play(effectId, anchor, opt);
+            started = true;
             return new Handle() {
-                @Override public boolean running() { return h.isRunning(); }
-                @Override public void stop() { h.stop(); }
+                @Override public boolean running() {
+                    if (h.isRunning()) return true;
+                    if (anchor != null) anchor.remove();
+                    return false;
+                }
+
+                @Override public void move(Pose p) {
+                    if (anchor != null) anchor.teleport(new Location(w, p.x(), p.y(), p.z(), p.yaw(), 0));
+                }
+
+                @Override public void stop() {
+                    try { h.stop(); }
+                    finally { if (anchor != null) anchor.remove(); }
+                }
             };
         } catch (FxException e) {
             throw new PlayException(e.code().name(), e.getMessage());
+        } finally {
+            if (!started && anchor != null) anchor.remove();
         }
     }
 }

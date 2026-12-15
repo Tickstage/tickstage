@@ -2,7 +2,7 @@ name: StudioCombat
 version: '${project.version}'
 main: studio.combat.paper.bukkit.StudioCombatPlugin
 api-version: '1.21.11'
-description: studio-combat-core 战斗场景的 Paper 适配：每服务器 tick 推进一次模拟，用展示实体与粒子表现，不改地形、不伤害真实实体
+description: studio-combat-core 战斗场景的 Paper 适配：每服务器 tick 推进一次模拟，默认沙盒模拟，--live 开启真实遭遇战
 softdepend: [StudioFxPlayer]
 commands:
   studiocombat:

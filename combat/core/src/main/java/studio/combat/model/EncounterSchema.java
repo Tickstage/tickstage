@@ -175,10 +175,11 @@ public final class EncounterSchema {
         s.obj("CountNear", null, req("radius", num(0, 256), null), req("count", integer(1, 99), null));
         s.obj("Input", "External input. Actor kinds go through the same legality check as policy decisions.",
                 req("tick", ticks, "applied at the start of this tick"),
-                req("kind", oneOf("cast", "move", "hold", "release", "stop", "pose", "director"), null),
+                req("kind", oneOf("cast", "move", "hold", "release", "stop", "pose", "director", "external_damage"), null),
                 opt("actor", id(), null, "required for actor kinds"),
                 opt("ability", id(), null, "cast"),
-                opt("target", id(), null, "cast: target actor id"),
+                opt("target", id(), null, "cast or external_damage: target actor id"),
+                opt("amount", num(-BIG, BIG), null, "external_damage: positive base damage, checked at runtime"),
                 opt("point", vec3(), null, "cast at point / move destination / pose position"),
                 opt("yaw", num(-1e9, 1e9), null, "pose: facing in Minecraft yaw degrees (wrapped)"),
                 opt("face", str(), null, "move/hold: id of the actor to keep facing"),
