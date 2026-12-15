@@ -194,7 +194,7 @@ fn project(d: &mut Value) {
             ),
             "mythicMobs" => extend(
                 &mut target,
-                json!({"prefix":text(),"exportMobs":array(id())}),
+                json!({"prefix":text(),"exportMobs":array(id()),"modelProvider":choices(&["modelengine","ember"])}),
             ),
             "ember" => extend(&mut target, json!({"compiler":optional(file())})),
             _ => {}

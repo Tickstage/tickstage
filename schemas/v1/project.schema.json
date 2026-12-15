@@ -257,6 +257,13 @@
                 "type": "string",
                 "pattern": "^[a-z0-9][a-z0-9_.-]*$"
               }
+            },
+            "modelProvider": {
+              "type": "string",
+              "enum": [
+                "modelengine",
+                "ember"
+              ]
             }
           },
           "additionalProperties": false,

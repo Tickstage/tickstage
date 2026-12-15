@@ -21,6 +21,35 @@
     "vanillaFx": {
       "enabled": true,
       "accept": []
+    },
+    "studioCombat": {
+      "accept": [
+        {
+          "feature": "particle.alpha_fade",
+          "action": "omit",
+          "reason": "孢子用原版粒子自然消散，省略自定义透明度曲线。"
+        },
+        {
+          "feature": "particle.color_end",
+          "action": "approximate",
+          "reason": "孢子由浅黄向绿色或淡紫过渡，使用原版双色尘埃近似。"
+        },
+        {
+          "feature": "particle.lifetime",
+          "action": "approximate",
+          "reason": "保留孢子爆发的时刻和数量，单颗孢子的寿命由原版粒子决定。"
+        },
+        {
+          "feature": "particle.motion",
+          "action": "approximate",
+          "reason": "孢子的轻微上浮和散开使用原版粒子运动，不依赖精确落点。"
+        },
+        {
+          "feature": "scene.blocks",
+          "action": "omit",
+          "reason": "苔石和菌柄属于预览布景，播放孢子时保留服务器原有地形。"
+        }
+      ]
     }
   },
   "preview": {

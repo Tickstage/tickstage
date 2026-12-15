@@ -897,7 +897,54 @@
         "maxPartsPerActor": 24,
         "maxEntitiesPerSession": 240,
         "updateEveryTicks": 2
-      }
+      },
+      "accept": [
+        {
+          "feature": "studio.director_animation",
+          "action": "omit",
+          "reason": "角色骨架没有召唤入场动作槽，光灵与碎晶直接以待机姿态出现，保留召唤时刻和战斗行为。"
+        },
+        {
+          "feature": "model.additive",
+          "action": "approximate",
+          "reason": "棱镜护盾的加色发光改用全亮半透明贴图，允许背景混合亮度不同。"
+        },
+        {
+          "feature": "model.cues",
+          "action": "omit",
+          "reason": "原版播放器无法解析护盾动画内的 prism_bloom 与 prism_chime 提示，本示例只交付骨骼和材质动画。"
+        },
+        {
+          "feature": "model.fullbright",
+          "action": "approximate",
+          "reason": "护盾发光面使用原版亮度和自发光近似，允许保留少量法线明暗。"
+        },
+        {
+          "feature": "model.mesh_faces",
+          "action": "approximate",
+          "reason": "护盾网格面转为薄片和裁剪贴图，接受轮廓边缘的像素锯齿。"
+        },
+        {
+          "feature": "model.opacity",
+          "action": "approximate",
+          "reason": "护盾展开时用分档透明贴图表现淡入，接受低透明度像素被原版裁去。"
+        },
+        {
+          "feature": "model.spawn_lag",
+          "action": "approximate",
+          "reason": "护盾部件生成当刻无法开始插值，接受初始运动短暂滞后。"
+        },
+        {
+          "feature": "model.uv_scroll",
+          "action": "approximate",
+          "reason": "光纹滚动按整数纹素和游戏刻换图，允许纹理位置呈离散变化。"
+        },
+        {
+          "feature": "timing.subtick",
+          "action": "approximate",
+          "reason": "护盾动画中不足一刻的时间偏移按整刻播放，不影响战斗判定。"
+        }
+      ]
     },
     "vanillaFx": {
       "enabled": true

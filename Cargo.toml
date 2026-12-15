@@ -6,6 +6,7 @@ exclude = ["delivery/packer", "combat/actor-pack"]
 members = [
     "crates/core",
     "crates/project",
+    "crates/compiler",
     "crates/render",
     "crates/cli",
     "crates/model",

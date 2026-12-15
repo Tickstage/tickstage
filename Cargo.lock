@@ -856,6 +856,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-actor-pack"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "studio-delivery",
+ "studio-item-fx",
+ "studio-model",
+]
+
+[[package]]
 name = "studio-choreography"
 version = "0.1.0"
 dependencies = [
@@ -1002,6 +1012,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "tickstage-compiler"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "studio-actor-pack",
+ "studio-core",
+ "studio-delivery",
+ "studio-model",
+ "tickstage-project",
 ]
 
 [[package]]

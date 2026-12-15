@@ -1,0 +1,22 @@
+[package]
+name = "tickstage-compiler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tickstage-compile"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+studio-model.workspace = true
+studio-core.workspace = true
+tickstage-project = { path = "../project" }
+studio-delivery = { path = "../../delivery/packer" }
+studio-actor-pack = { path = "../../combat/actor-pack" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

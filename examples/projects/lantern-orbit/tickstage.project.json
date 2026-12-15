@@ -21,6 +21,35 @@
     "vanillaFx": {
       "enabled": true,
       "accept": []
+    },
+    "studioCombat": {
+      "accept": [
+        {
+          "feature": "particle.alpha_fade",
+          "action": "omit",
+          "reason": "余烬与脉冲的淡出由客户端粒子自行结束，不控制逐粒子透明度。"
+        },
+        {
+          "feature": "particle.color_end",
+          "action": "approximate",
+          "reason": "灯笼火星的橙红渐变和脉冲的紫色渐变使用原版双色尘埃近似。"
+        },
+        {
+          "feature": "particle.lifetime",
+          "action": "approximate",
+          "reason": "保留各组灯火的发射时段，单颗余烬的可见时长由原版粒子决定。"
+        },
+        {
+          "feature": "particle.motion",
+          "action": "approximate",
+          "reason": "火星上浮和光环扩散使用原版粒子运动，允许轨迹与预览有差异。"
+        },
+        {
+          "feature": "scene.blocks",
+          "action": "omit",
+          "reason": "灯笼底座只用于预览构图，播放时不在地图放置方块。"
+        }
+      ]
     }
   },
   "preview": {
