@@ -214,8 +214,17 @@ struct Key {
     action_since: f64,
 }
 
+/// 可选的逐快照显示状态。只影响已绑定演员的镜头、挂点回退和 HUD，不改回放内容。
+pub(crate) struct DisplaySample {
+    pub until: f64,
+    pub pos: V3,
+    pub yaw: f32,
+    pub visible: bool,
+}
+
 struct Track {
     keys: Vec<Key>,
+    display: Option<Vec<DisplaySample>>,
     /// 从帧中移除的 tick（合同：召唤物等被移除后不再出现在帧里）。
     gone: Option<f64>,
 }
@@ -377,7 +386,7 @@ impl ReplayIndex {
         r.events = events;
 
         // 轨道。
-        let mut tracks: Vec<Track> = (0..r.actors.len()).map(|_| Track { keys: Vec::new(), gone: None }).collect();
+        let mut tracks: Vec<Track> = (0..r.actors.len()).map(|_| Track { keys: Vec::new(), gone: None, display: None }).collect();
         for f in &r.frames {
             for s in &f.actors {
                 let ix = actor_ix[&s.id];
@@ -707,6 +716,11 @@ impl ReplayIndex {
         died
     }
 
+    pub(crate) fn set_display(&mut self, actor: usize, display: Vec<DisplaySample>) {
+        debug_assert_eq!(self.tracks[actor].keys.len(), display.len());
+        self.tracks[actor].display = Some(display);
+    }
+
     /// 纯函数插值采样。`t` 可为小数 tick。演员首帧之前 `present=false`；末帧之后保持末帧。
     pub fn sample(&self, actor: usize, t: f64) -> Option<Sample<'_>> {
         let keys = &self.tracks[actor].keys;
@@ -723,6 +737,8 @@ impl ReplayIndex {
             let span = (b.tick - a.tick).max(1e-9);
             (a, b, ((t - a.tick) / span).clamp(0.0, 1.0))
         };
+        let display = self.tracks[actor].display.as_ref().map(|states| &states[n.saturating_sub(1)]);
+        let u = if display.is_some() { 0.0 } else { u };
         let sa = &a.state;
         let sb = &b.state;
         let span = (b.tick - a.tick).max(1e-9);
@@ -750,9 +766,13 @@ impl ReplayIndex {
             [(dx / span) as f32, 0.0, (dz / span) as f32]
         };
         let travel = if teleport { a.travel } else { a.travel + (b.travel - a.travel) * uu };
-        let gone = self.tracks[actor].gone;
+        let gone = self.tracks[actor].gone.filter(|_| display.is_none());
+        let (pos, yaw, present) = match display {
+            Some(s) => (s.pos, s.yaw, s.visible && n > 0 && t < s.until),
+            None => (pos, yaw, t >= first.tick && gone.map_or(true, |g| t < g + GONE_LINGER)),
+        };
         Some(Sample {
-            present: t >= first.tick && gone.map_or(true, |g| t < g + GONE_LINGER),
+            present,
             gone_age: gone.filter(|g| t >= *g).map(|g| (t - g) as f32),
             pos,
             yaw: math::wrap_deg(yaw),

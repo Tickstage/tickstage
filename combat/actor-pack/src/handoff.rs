@@ -487,6 +487,35 @@ fn static_parity(e: &ActorEntry, c: &Compiled, binding: &Value, model_sha: &str,
     })
 }
 
+/// 保持 director/ 可单独搬走。直接复制交付给 Paper 的字节，编译器补充部件到源骨骼的反变换。
+fn write_paper_preview(o: &HandoffOptions, built: &Built, issues: &mut Issues) -> Result<Value, String> {
+    let server = o.out.join("server/plugins/StudioCombat/actor-pack");
+    let paper = o.out.join("director/paper");
+    let copy = |rel: &str| -> Result<String, String> {
+        let src = server.join(rel);
+        let bytes = fs::read(&src).map_err(|e| format!("{}: {e}", src.display()))?;
+        write(&paper.join(rel), &bytes)?;
+        Ok(pack::sha256_hex(&bytes))
+    };
+    let index_sha = copy("actors.json")?;
+    let mut bindings = Map::new();
+    for (e, c) in built.manifest.actors.iter().zip(&built.actors) {
+        let sha = copy(&format!("rigs/{}.rig.json", e.id))?;
+        let mut b = json!({
+            "rigSha256": sha, "parts": c.plan.preview_parts(),
+            "scale": e.scale, "facing": if e.forward_neg_z { 180 } else { 0 },
+        });
+        // 只有 role 的映射在影视模式下刻意不接管 byRole。同步模式也要能解析。
+        if e.models.is_empty() {
+            b["roleLook"] = director_binding(e, c, &format!("models/{}.bbmodel", e.id), None, issues);
+        }
+        bindings.insert(e.id.clone(), b);
+    }
+    let data = pretty(&json!({ "format": "studio.actor.preview", "version": 1, "indexSha256": index_sha, "bindings": bindings }));
+    write(&paper.join("bindings.json"), &data)?;
+    Ok(json!({ "directory": "paper", "bindingsSha256": pack::sha256_hex(&data), "sampling": "pose" }))
+}
+
 pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
     let fail = |stage: &str, problems: Vec<String>| json!({ "format": HANDOFF_FORMAT, "version": 1, "ok": false, "stage": stage, "problems": problems });
     if let Ok(mut rd) = fs::read_dir(&o.out) {
@@ -594,6 +623,8 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         }
         None => (json!({ "format": VISUALS_FORMAT, "version": 1 }), PathBuf::from("."), Value::Null),
     };
+    // 重新交接时不可沿用基础文档里的另一份角色包。
+    vis.as_object_mut().unwrap().remove("paperPreview");
     if !vis["actors"].is_object() {
         vis["actors"] = json!({});
     }
@@ -700,7 +731,12 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
     for (at, s) in &stray {
         issues.push("warning", "unrecognized_path", "director", at, format!("`{s}` 像文件路径，但不在已知的依赖字段里，未拷贝"));
     }
-    let vis_bytes = pretty(&vis);
+    write(&ddir.join("visuals.cinematic.json"), &pretty(&vis)).map_err(|e| fail("write", vec![e]))?;
+    let mut sync = vis.clone();
+    sync["paperPreview"] = write_paper_preview(o, &built, &mut issues).map_err(|e| fail("paperPreview", vec![e]))?;
+    let vis_bytes = pretty(&sync);
+    sync["paperPreview"]["sampling"] = json!("sent");
+    write(&ddir.join("visuals.sent.json"), &pretty(&sync)).map_err(|e| fail("write", vec![e]))?;
     write(&ddir.join("visuals.json"), &vis_bytes).map_err(|e| fail("write", vec![e]))?;
 
     // ---- 舞台与镜头
@@ -1002,7 +1038,8 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         "fidelity": {
             "claim": "approximate",
             "verifiedInClient": false,
-            "directorParity": "static（本文件 parity）；逐帧对照用真实导演层，见 tests/handoff.rs 与 examples/handoff_parity.rs 的 parity.replay.json",
+            "directorParity": "parity、coverage 与 animNameCollisions 保留影视模式的静态对照。默认同步模式以 paperPreview 为准，逐帧核验见 handoff_parity 和 paper_oracle。",
+            "staticVisuals": "director/visuals.cinematic.json",
             "levels": levels,
         },
         "inputs": {
@@ -1015,6 +1052,12 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         },
         "director": {
             "visuals": { "path": "director/visuals.json", "sha256": pack::sha256_hex(&vis_bytes) },
+            "paperPreview": {
+                "default": "pose", "pose": "director/visuals.json", "sent": "director/visuals.sent.json", "cinematic": "director/visuals.cinematic.json",
+                "index": "director/paper/actors.json", "binding": "director/paper/bindings.json",
+                "selection": "Paper 按 model 优先再 role 匹配，均忽略大小写。按连续在场实例计时，动作变化归零，alive=false 用 dead，离场即消失。",
+                "limits": "只还原回放输入下的目标或下发矩阵，未模拟网络、客户端插值、描边、名牌与原版光照。"
+            },
             "bindings": bindings.iter().map(|(k, (id, _))| (k.clone(), json!({ "actor": id, "path": format!("actors.byModel.{k}") }))).collect::<Map<_, _>>(),
             "replacedBindings": replaced,
             "dependencies": deps.copied.values().cloned().collect::<Vec<_>>(),
@@ -1078,7 +1121,7 @@ fn readme(r: &Value) -> String {
             b["maxEntitiesPerSession"], b["observedPeak"], b["observedPeakTick"], b["staticWorstCase"], b["refused"].as_array().map(Vec::len).unwrap_or(0)
         ));
     }
-    s.push_str("## 导演出片\n\n在本目录下执行（`D` 为 studio-director 可执行文件）：\n\n```sh\n");
+    s.push_str("## 导演出片\n\n默认 `director/visuals.json` 使用交付骨架逐 tick 目标姿态。`director/visuals.sent.json` 保持最近下发的姿态，动作切换立即更新。`director/visuals.cinematic.json` 保留影视淡化、出生、退场与叠加层。三种模式都只需离线导演和目录内的素材。回放精度、客户端插值、描边、名牌和光照仍可能造成视觉差异。\n\n在本目录下执行（`D` 为 studio-director 可执行文件）：\n\n```sh\n");
     let stage = if r["inputs"]["stage"].is_null() { "<stage.json>" } else { "director/stage.json" };
     let replay = if r["inputs"]["replay"].is_null() { "<replay.json>" } else { "director/replay.json" };
     s.push_str(&format!("$D validate --replay {replay} --visuals director/visuals.json --stage {stage}\n"));
@@ -1086,11 +1129,11 @@ fn readme(r: &Value) -> String {
     let shot = shots.first().cloned().unwrap_or_else(|| "<shot.json>".into());
     s.push_str(&format!("$D render --replay {replay} --visuals director/visuals.json --stage {stage} \\\n   --shot {shot} --out director-out --name handoff\n```\n\n"));
     s.push_str("validate 的诊断里不应出现 `actor.locator.derived` / `actor.model.fallback` / `actor.anim.missing`。\n\n");
-    s.push_str("## 已知不一致（不宣称一致）\n\n");
+    s.push_str("## 交接提示与影视模式差异\n\n");
     for i in r["issues"].as_array().into_iter().flatten().filter(|i| i["severity"] != "info") {
         s.push_str(&format!("- [{}] `{}` {}：{}\n", i["severity"].as_str().unwrap_or(""), i["code"].as_str().unwrap_or(""), i["subject"].as_str().unwrap_or(""), i["detail"].as_str().unwrap_or("")));
     }
-    s.push_str("\n## 导演 / Paper 对照汇总（静态）\n\n| 维度 | 结论 | 角色 | 说明 |\n|---|---|---|---|\n");
+    s.push_str("\n## 影视模式 visuals.cinematic.json / Paper 对照汇总（静态）\n\n| 维度 | 结论 | 角色 | 说明 |\n|---|---|---|---|\n");
     for p in r["paritySummary"].as_array().into_iter().flatten() {
         let ids: Vec<&str> = p["actors"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         s.push_str(&format!("| {} | {} | {} | {} |\n", p["dimension"].as_str().unwrap_or(""), p["level"].as_str().unwrap_or(""), ids.join(", "), p["note"].as_str().unwrap_or("").replace('|', "/")));

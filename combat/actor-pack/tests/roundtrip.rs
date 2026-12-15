@@ -2,6 +2,8 @@
 //! （studio-item-fx）→ ItemDisplay 链（含 Ry180 与 T(-0.5)）→ 烘焙矩阵」得到的三角形逐顶点一致
 //! （位置、UV、法线朝向）。
 
+mod support;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -140,7 +142,7 @@ fn manifest_builds_bundle_with_merge_and_hashes() {
     let o = bundle::BuildOptions {
         manifest: root.join("examples/actor-pack/actor-pack.json"),
         out: out.clone(),
-        merge: Some(root.join("delivery/dist/rune_crystal/resourcepack.zip")),
+        merge: Some(support::fx("resourcepack.zip")),
         preview: false,
     };
     let b = bundle::build(&o).unwrap_or_else(|e| panic!("{e:#}"));

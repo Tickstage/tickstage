@@ -10,6 +10,7 @@
 
 pub mod catalog;
 pub mod forge;
+pub mod paper;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -138,6 +139,7 @@ struct Trigger {
 #[derive(Debug)]
 pub struct ActorModel {
     pub asset: Arc<Asset>,
+    pub(crate) paper: Option<paper::Track>,
     pub rig: ModelRig,
     pub scale: f32,
     pub hover: f32,
@@ -297,7 +299,7 @@ impl ActorModel {
         let fp_hide = rig.fp_hide.iter().filter_map(|b| bone(b, "fpHide", diags)).collect();
         let roots = (0..m.bones.len()).filter(|&b| m.bones[b].parent.is_none()).collect();
         let first_tick = ix.first_tick(actor).unwrap_or(0.0);
-        Ok(ActorModel { asset, rig, scale: look.scale, hover: look.hover, locators, triggers, death, spawn, fp_hide, roots, phases, first_tick })
+        Ok(ActorModel { asset, paper: None, rig, scale: look.scale, hover: look.hover, locators, triggers, death, spawn, fp_hide, roots, phases, first_tick })
     }
 
     fn phase<'s>(&'s self, cx: &Ctx, id: &str, t: f64) -> (Option<&'s ResolvedPhase>, f64) {
@@ -398,8 +400,16 @@ impl ActorModel {
         None
     }
 
+    /// 同步模式选中的真实片段帧，便于检查 once 结束、跨快照保持与动作切换。
+    pub fn paper_sample(&self, t: f64) -> Option<&paper::Sample> {
+        self.paper.as_ref()?.at(t)
+    }
+
     /// 准备阶段的覆盖检查：在给定时刻采样，返回落空的映射。
     pub fn probe(&self, cx: &Ctx, a: usize, t: f64, d: &Drive) -> Vec<String> {
+        if self.paper.is_some() {
+            return Vec::new();
+        }
         let mut log = Vec::new();
         self.base(cx, a, t, d, Some(&mut log));
         log
@@ -413,6 +423,9 @@ impl ActorModel {
 
     /// 一帧：播放层 → 姿态 → 挂点。`drive_at` 用于回查切换前的状态（交叉淡化），保持纯函数。
     pub fn frame(&self, cx: &Ctx, a: usize, t: f64, d: &Drive, fp: bool, drive_at: &dyn Fn(f64) -> Option<Drive>) -> ModelFrame {
+        if let Some(paper) = &self.paper {
+            return paper.frame(self, t, d, fp);
+        }
         let m = &self.asset.model;
         let id = &cx.ix.actors()[a].id;
         let mut pb = Playback { life_origin_tick: self.first_tick, ..Default::default() };

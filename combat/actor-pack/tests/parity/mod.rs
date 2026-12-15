@@ -143,7 +143,11 @@ fn norm3(a: [f32; 3]) -> f32 {
 
 /// 对照一个交接目录（需含 director/replay.json、director/stage.json）。
 pub fn replay_parity(dir: &Path) -> Value {
-    let p = studio_director::prepare(&dir.join("director/replay.json"), &dir.join("director/visuals.json"), &dir.join("director/stage.json")).expect("导演层载入交接目录");
+    compare(dir, "visuals.json")
+}
+
+pub fn compare(dir: &Path, visuals: &str) -> Value {
+    let p = studio_director::prepare(&dir.join("director/replay.json"), &dir.join("director").join(visuals), &dir.join("director/stage.json")).expect("导演层载入交接目录");
     let replay = read(&dir.join("director/replay.json"));
     let rigs = rigs(dir);
     let cx = Ctx { ix: &p.ix, vis: &p.vis };
@@ -337,6 +341,7 @@ pub fn replay_parity(dir: &Path) -> Value {
     let count = |code: &str| p.diags.0.iter().filter(|d| d.code == code).count();
     json!({
         "format": PARITY_FORMAT,
+        "visuals": visuals,
         "version": 1,
         "note": "真实导演层（studio-director Prepared/ActorModel::frame）对 Paper RigActor 语义（rigs/*.rig.json + 回放帧 action/alive/progress）。animSame = 导演基础层的目标动画与 Paper 片段是同一 bbmodel 动画；visibleAnimSame = 交叉淡化时取权重 ≥ 0.5 的一层（画面上占主导的动画）；frameDelta = 同一动画时片段内帧号差（tick）。不涉及客户端像素。",
         "directorWarnings": p.diags.0.iter().filter(|d| d.code.starts_with("actor.") && d.level != Level::Info).count(),

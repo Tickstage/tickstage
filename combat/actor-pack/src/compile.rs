@@ -141,6 +141,8 @@ pub struct Part {
     pub fit: f32,
     pub elements: Vec<PElem>,
     pub bones: Vec<String>,
+    // 导演反解烘焙轨道时用源下标，避免骨骼重名或合批后按部件名猜测。
+    source_bones: Vec<Option<usize>>,
 }
 
 impl Part {
@@ -298,6 +300,28 @@ impl RigPlan {
     /// 部件的 ItemDisplay `transformation` 矩阵（角色本地，脚底原点，+Z 为前）。
     pub fn entity_matrix(&self, pose: &studio_model::Pose, part: &Part) -> Mat4 {
         self.frame(pose, part) * Mat4::translation(part.center) * Mat4::scale([16.0 / part.fit; 3]) * Mat4::rotation_y(180.0)
+    }
+
+    /// 交接专用的反变换。E 为实际发送的 ItemDisplay 矩阵，E · offset 恢复
+    /// 对应 bbmodel 骨骼的像素→方块变换。静态子骨骼可能合批，旋转 cube 也可能拆件。
+    pub(crate) fn preview_parts(&self) -> Value {
+        let mut parts = Vec::new();
+        for p in &self.parts {
+            let (anchor, unrotate) = match &p.anchor {
+                Anchor::Bone(b) => (Some(*b), Mat4::IDENTITY),
+                Anchor::Root => (None, Mat4::IDENTITY),
+                Anchor::Rotated { bone, rot } => (*bone, Mat4::rotation_x(-rot[0]) * Mat4::rotation_y(-rot[1]) * Mat4::rotation_z(-rot[2])),
+            };
+            let undo = Mat4::rotation_y(-180.0) * Mat4::scale([p.fit / 16.0; 3]) * Mat4::translation(p.center.map(|v| -v)) * unrotate;
+            let mut targets = vec![anchor];
+            targets.extend(p.source_bones.iter().copied().filter(|b| *b != anchor));
+            let offsets: Vec<_> = targets.into_iter().map(|bone| {
+                let m = undo * static_chain(&self.model, anchor, bone);
+                json!({ "bone": bone, "cols": m.cols })
+            }).collect();
+            parts.push(json!({ "name": p.name, "offsets": offsets }));
+        }
+        Value::Array(parts)
     }
 
     pub fn pose(&self, pb: &Playback, tick: f64) -> studio_model::Pose {
@@ -595,11 +619,15 @@ pub fn compile(src: &str, opts: &CompileOptions) -> Compiled {
                     fit: 1.0,
                     elements: vec![],
                     bones: vec![],
+                    source_bones: vec![],
                 });
                 part_keys.push(key);
                 parts.len() - 1
             }
         };
+        if !parts[pi].source_bones.contains(&e.bone) {
+            parts[pi].source_bones.push(e.bone);
+        }
         let bn = bone_name(&model, e.bone);
         if !parts[pi].bones.contains(&bn) {
             parts[pi].bones.push(bn);

@@ -20,6 +20,9 @@ pub struct VisualsDoc {
     pub version: u32,
     #[serde(default)]
     pub actors: ActorLooks,
+    /// handoff 自动附带的离线 Paper 预览。未配置时沿用影视动作与淡化。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_preview: Option<crate::actors::paper::Preview>,
     /// 回放 action 字符串 → 内置动作片段名。支持前缀通配 `"cast_*"`。
     #[serde(default)]
     pub actions: BTreeMap<String, String>,

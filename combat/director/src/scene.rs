@@ -11,7 +11,7 @@ use studio_render::{
     Renderer, RendererConfig, Shading, TextureId, UvRect,
 };
 
-use crate::actors::{ActorModel, Asset, Ctx};
+use crate::actors::{paper, ActorModel, Asset, Ctx};
 use crate::camera::{Cam, World};
 use crate::diag::Diags;
 use crate::fx::{FxCtx, FxOut, FxPlan};
@@ -43,7 +43,7 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    pub fn new(ix: ReplayIndex, vis: VisualsDoc, vis_dir: PathBuf, stage: Stage) -> Prepared {
+    pub fn new(mut ix: ReplayIndex, vis: VisualsDoc, vis_dir: PathBuf, stage: Stage) -> Prepared {
         let mut diags = Diags::default();
         diags.extend(ix.diags.clone());
         vis.validate(&mut diags);
@@ -55,17 +55,45 @@ impl Prepared {
         if let Some(t) = &ix.terrain {
             stage.apply_terrain(t, &mut diags);
         }
+        let pack = vis.paper_preview.as_ref().and_then(|cfg| match paper::Pack::load(&vis_dir, cfg, &ix) {
+            Ok(pack) => {
+                diags.info("paper.preview", "paperPreview", format!("离线 Paper 姿态 {:?}，不含客户端插值", cfg.sampling));
+                Some(pack)
+            }
+            Err(e) => {
+                diags.error("paper.pack", "paperPreview", e);
+                None
+            }
+        });
         let mut looks = Vec::new();
         let mut look_src = Vec::new();
         let mut models = Vec::new();
         let mut cache = HashMap::new();
         for (ai, a) in ix.actors().iter().enumerate() {
-            let (mut l, src) = vis.look_for(a);
+            let bound = pack.as_ref().and_then(|pack| pack.resolve(a));
+            let (mut l, src) = match bound {
+                Some(b) => b.look(&vis, a).filter(|(l, _)| l.archetype == "model").unwrap_or_else(|| {
+                    diags.error("paper.binding", &a.id, "缺少对应的交接模型绑定");
+                    vis.look_for(a)
+                }),
+                None => vis.look_for(a),
+            };
             let mut model = None;
             if l.archetype == "model" {
                 match ActorModel::resolve(&l, &src, &vis_dir, &mut cache, &ix, ai, &mut diags) {
-                    Ok(m) => model = Some(m),
+                    Ok(mut m) => {
+                        if let Some(b) = bound {
+                            match paper::Track::build(b, &m, &ix, ai) {
+                                Ok(track) => m.paper = Some(track),
+                                Err(e) => diags.error("paper.binding", &a.id, e),
+                            }
+                        }
+                        model = Some(m);
+                    }
                     Err(e) => {
+                        if bound.is_some() {
+                            diags.error("paper.model", &a.id, &e);
+                        }
                         let fb = l.fallback.as_deref().cloned().unwrap_or_default();
                         diags.warn("actor.model.fallback", src.clone(), format!("{} 演员 {}：{e}；改画回退外观 \"{}\"", a.id, l.model.as_deref().unwrap_or("-"), fb.archetype));
                         l = Look { tag_color: l.tag_color.or(fb.tag_color), ..fb };
@@ -77,6 +105,11 @@ impl Prepared {
             looks.push(l);
             look_src.push(src);
             models.push(model);
+        }
+        for (ai, model) in models.iter().enumerate() {
+            if let Some(track) = model.as_ref().and_then(|m| m.paper.as_ref()) {
+                ix.set_display(ai, track.display());
+            }
         }
         let mut assets: Vec<Arc<Asset>> = Vec::new();
         for m in models.iter().flatten() {
@@ -177,6 +210,9 @@ impl Prepared {
 
     /// 演员在 t 的骨架输入。
     pub fn drive(&self, a: usize, t: f64) -> Option<Drive> {
+        if let Some(paper) = self.models[a].as_ref().and_then(|m| m.paper.as_ref()) {
+            return paper.drive(&self.ix.actors()[a].id, t);
+        }
         let s = self.ix.sample(a, t)?;
         if !s.present {
             return None;

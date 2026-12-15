@@ -39,5 +39,10 @@ pub fn prepare(replay: &Path, visuals: &Path, stage: &Path) -> Result<scene::Pre
     let vis = visual::load_str(&vis_src)?;
     let st = stage::load_file(stage)?;
     let dir = visuals.parent().map(Path::to_path_buf).unwrap_or_default();
-    Ok(scene::Prepared::new(ix, vis, dir, st))
+    let prepared = scene::Prepared::new(ix, vis, dir, st);
+    // 请求了同步模式时，损坏的包不能悄悄改画影视回退姿态。
+    if let Some(error) = prepared.diags.0.iter().find(|d| d.level == diag::Level::Error && d.code.starts_with("paper.")) {
+        return Err(format!("{} @ {}：{}", error.code, error.path, error.message));
+    }
+    Ok(prepared)
 }
