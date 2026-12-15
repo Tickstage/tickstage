@@ -1,5 +1,5 @@
 /**
- * 战斗项目（encounter.project.json）：一份 studio.encounter v1 + 外挂输入 + 变体覆盖 + 决策档案 + 导演配置。
+ * 战斗项目（tickstage.project.json）：一份 studio.encounter v1 + 外挂输入 + 变体覆盖 + 决策档案 + 导演配置。
  * 负责：清单校验、把「遭遇 + 变体 set + 外挂 inputs」物化成一份内容寻址的遭遇文件（core 与 BridgeMain 吃同一份）、
  * 把后端报的 $.path 映射回 源文件:行:列、记录写入修订。
  * 覆盖语法与 combat/core 的 Overrides 一致（key、[n]、[id=x]），在 TS 里应用，所以调用方字符串不会进入后端 argv。
@@ -10,82 +10,14 @@ import Ajv from 'ajv';
 import { runtimeRefs } from './combat-runtime-config.ts';
 import { JsonSyntaxError, joinPointer, locate, parseWithPositions } from './jsonpos.ts';
 import type { Pos } from './jsonpos.ts';
-import type { Workspace } from './project.ts';
+import { MANIFEST, PROJECT_SCHEMA, type Workspace } from './project.ts';
 import { EXIT, ToolError, ensureDir, isFile, isInside, readJson, realish, rel, sha256, stableStringify, writeAtomic } from './util.ts';
 
-export const COMBAT_MANIFEST = 'encounter.project.json';
+export const COMBAT_MANIFEST = MANIFEST;
 export const COMBAT_STATE = '.studio-agent/encounter';
 export const COMBAT_OUT = 'out/encounter';
 
-const NAME = '^[a-z0-9][a-z0-9-]{0,31}$';
-const REL_PATH = '^(?![/\\\\])(?!.*(^|[/\\\\])\\.\\.([/\\\\]|$)).+\\.json$';
-
-export const COMBAT_PROJECT_SCHEMA = {
-  $id: 'studio-agent-encounter-project.v1',
-  type: 'object',
-  additionalProperties: false,
-  required: ['format', 'formatVersion', 'id', 'title', 'encounter', 'policies'],
-  properties: {
-    format: { const: 'studio-agent-encounter-project' },
-    formatVersion: { const: 1 },
-    id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,47}$' },
-    title: { type: 'string', minLength: 1 },
-    note: { type: 'string' },
-    encounter: { type: 'string', pattern: REL_PATH, description: 'studio.encounter v1 文件（schema 见 encounter_schema {"topic":"encounter"}）' },
-    inputs: { type: 'array', items: { type: 'string', pattern: REL_PATH }, description: '所有变体共用的外挂输入文件（每个是 Input 数组），按顺序追加到遭遇的 inputs 之后' },
-    policies: {
-      type: 'object', minProperties: 1,
-      propertyNames: { pattern: NAME },
-      additionalProperties: {
-        oneOf: [
-          { type: 'object', additionalProperties: false, required: ['kind'], properties: { kind: { const: 'builtin' }, note: { type: 'string' } }, description: 'core 内置数据驱动策略（遭遇里的 brain）' },
-          {
-            type: 'object', additionalProperties: false, required: ['kind', 'profiles'],
-            description: 'combat-ai 档案经 bridge-core 的 BridgeMain 驱动真实 core 规则（外部 DecisionPolicy）；未列出的角色仍由 core 内置策略驱动',
-            properties: {
-              kind: { const: 'utility' },
-              profiles: { type: 'object', minProperties: 1, additionalProperties: { type: 'string', pattern: REL_PATH }, description: 'actor id → studio.combat.ai.profile 文件' },
-              teams: { type: 'object', additionalProperties: { type: 'string', pattern: REL_PATH }, description: 'team → 队伍协调文件；省略时 BridgeMain 用默认 party 职责' },
-              note: { type: 'string' },
-            },
-          },
-          {
-            type: 'object', additionalProperties: false, required: ['kind'],
-            description: 'studio-ai 运行时（combat-ai 档案挂在 core Simulation 上，core 唯一结算）：config 指向项目内的 studio.combat.ai.runtime v1 配置（与 Paper 插件 ai:<名> 用的是同一种文件），按配置绑定小队、Boss 各阶段与召唤模板。省略 config 的旧占位写法报 unavailable',
-            properties: {
-              kind: { const: 'studio-ai' },
-              config: { type: 'string', pattern: REL_PATH, description: '项目内 *.runtime.json；它引用的 encounter / 档案 / 协调器相对它所在目录解析，必须都在项目内，encounter 必须与清单 encounter 是同一份' },
-              note: { type: 'string' },
-            },
-          },
-        ],
-      },
-    },
-    variants: {
-      type: 'object', propertyNames: { pattern: NAME },
-      additionalProperties: {
-        type: 'object', additionalProperties: false,
-        properties: {
-          set: { type: 'object', additionalProperties: true, description: 'core 覆盖路径 → JSON 值，例如 {"abilities[id=facet_cleave].effects[0].warnTicks": 18}' },
-          inputs: { type: 'array', items: { type: 'string', pattern: REL_PATH }, description: '本变体额外追加的输入文件' },
-          note: { type: 'string' },
-        },
-      },
-    },
-    director: {
-      type: 'object', additionalProperties: false, required: ['visuals', 'stage', 'shots'],
-      properties: {
-        visuals: { type: 'string', pattern: REL_PATH },
-        stage: { type: 'string', pattern: REL_PATH },
-        shots: { type: 'object', minProperties: 1, propertyNames: { pattern: NAME }, additionalProperties: { type: 'string', pattern: REL_PATH } },
-      },
-    },
-    defaults: {
-      type: 'object', additionalProperties: false,
-      properties: { variant: { type: 'string' }, policy: { type: 'string' }, seed: { type: 'integer', minimum: 0 }, shot: { type: 'string' } },
-    },
-  },
-} as const;
+export const COMBAT_PROJECT_SCHEMA = PROJECT_SCHEMA;
 
 const ajv = new Ajv({ allErrors: true, strict: false });
 const validateManifest = ajv.compile(COMBAT_PROJECT_SCHEMA);
@@ -97,7 +29,7 @@ export type Policy =
 
 export interface CombatManifest {
   format: string;
-  formatVersion: number;
+  version: number;
   id: string;
   title: string;
   encounter: string;
@@ -162,7 +94,14 @@ export class CombatProject {
       });
       throw new ToolError('manifest_invalid', `${COMBAT_MANIFEST} 不符合 schema（encounter_schema {"topic":"project"}）`, EXIT.INVALID, { diagnostics: diags });
     }
-    p.manifest = m.value as CombatManifest;
+    const doc = m.value as any;
+    const preview = doc.preview;
+    if (!preview?.encounter || !preview.policies) throw new ToolError('manifest_invalid', '战斗工具需要 preview.encounter 和 preview.policies', EXIT.INVALID);
+    p.manifest = {
+      format: doc.format, version: doc.version, id: doc.id, title: doc.title ?? doc.id,
+      encounter: preview.encounter, inputs: preview.inputs, policies: preview.policies,
+      variants: preview.encounterVariants, director: preview.director, defaults: preview.defaults,
+    };
     return p;
   }
 
@@ -413,7 +352,7 @@ export function materialize(p: CombatProject, variant: string): Materialized {
   }
   const sets: Materialized['sets'] = [];
   for (const [k, val] of Object.entries(v.set ?? {})) {
-    const manifestPointer = joinPointer(['variants', variant, 'set', k]);
+    const manifestPointer = joinPointer(['preview', 'encounterVariants', variant, 'set', k]);
     try {
       sets.push({ pointer: applyOverride(tree, k, structuredClone(val)), path: k, manifestPointer });
     } catch (e) {

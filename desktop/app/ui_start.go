@@ -33,7 +33,7 @@ func (a *App) sampleCards() []card {
 		out = append(out, card{Path: d.Path, Title: title, Kind: d.Kind, Note: note})
 	}
 	add("examples/effects/astral-lotus.ts", "星莲机关", "examples/effects")
-	add("examples/agent/lantern-orbit", "灯笼环绕", "examples/agent")
+	add("examples/projects/lantern-orbit", "灯笼环绕", "examples/projects")
 	add("fixtures/core/showcase.json", "showcase", "fixtures/core")
 	add("examples/layers/crystal-ripple.json", "水晶涟漪", "examples/layers")
 	add("examples/layers/prism-ward.json", "棱晶结界", "examples/layers")

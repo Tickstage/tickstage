@@ -46,7 +46,7 @@ function lantern(ws: string, accept: unknown[]): { dir: string; T: (name: string
   return { dir, T };
 }
 
-const setAccept = (T: (n: string, a?: Record<string, unknown>) => any, accept: unknown[]) => must(T('patch_json', { file: 'studio.project.json', ops: [{ op: 'set', pointer: '/export/accept', value: accept }] }));
+const setAccept = (T: (n: string, a?: Record<string, unknown>) => any, accept: unknown[]) => must(T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/targets/vanillaFx/accept', value: accept }] }));
 const render = (T: (n: string, a?: Record<string, unknown>) => any, args: Record<string, unknown> = {}) => must(T('render', args)).items[0].versionId as string;
 const report = (T: (n: string, a?: Record<string, unknown>) => any, version: string) => must(T('report', { version }));
 const problemCodes = (rep: any, pkg: string) => rep.packageBinding.candidates.find((c: any) => c.package === pkg)?.problems.map((q: any) => q.code) ?? [];
@@ -135,7 +135,7 @@ describe('report 只把逐项对上的包绑定到版本', { skip }, () => {
     assert.ok(problemCodes(r3, o.package).includes('intent_mismatch'));
     // 换 namespace（配置）同样不绑定
     setAccept(T, KEEP);
-    must(T('patch_json', { file: 'studio.project.json', ops: [{ op: 'set', pointer: '/export/namespace', value: 'other_ns' }] }));
+    must(T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/namespace', value: 'other_ns' }] }));
     const r4 = report(T, v);
     assertNotBound(r4);
     assert.ok(problemCodes(r4, k.package).includes('target_mismatch'));

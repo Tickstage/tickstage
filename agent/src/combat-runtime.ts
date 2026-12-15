@@ -79,7 +79,7 @@ export function scrub<T>(v: T, p: CombatProject, stageDir?: string): T {
 
 function runtimeUnavailable(p: CombatProject, name: string): Diag {
   const probe = cb.probeStudioAi();
-  return { code: 'runtime_unavailable', severity: 'error', stage: 'policy', message: `studio-ai 后端不可用：${probe.reason}`, hint: String(probe.hint ?? ''), detail: probe, source: manifestAt(p, joinPointer(['policies', name, 'kind'])) };
+  return { code: 'runtime_unavailable', severity: 'error', stage: 'policy', message: `studio-ai 后端不可用：${probe.reason}`, hint: String(probe.hint ?? ''), detail: probe, source: manifestAt(p, joinPointer(['preview', 'policies', name, 'kind'])) };
 }
 
 // ---------------- 静态检查（不调后端） ----------------
@@ -91,7 +91,7 @@ export function checkRuntimeStatic(p: CombatProject, name: string, pol: SaiPolic
       code: 'policy_unavailable', severity: 'error', stage: 'policy',
       message: `策略 ${name} 没有 config：studio-ai 需要 config 指向项目内的 studio.combat.ai.runtime 配置（不带 config 的旧占位写法不可运行）`,
       hint: '例：{"kind":"studio-ai","config":"ai/party-warden-first/party-warden-first.runtime.json"}；范例 encounter_create {"example":"paper-party-ai"}',
-      detail: cb.probeStudioAi(), source: manifestAt(p, joinPointer(['policies', name])),
+      detail: cb.probeStudioAi(), source: manifestAt(p, joinPointer(['preview', 'policies', name])),
     });
     return { status: 'unavailable', diagnostics: ds };
   }
@@ -102,7 +102,7 @@ export function checkRuntimeStatic(p: CombatProject, name: string, pol: SaiPolic
   } catch (e) {
     if (!(e instanceof ToolError)) throw e;
     const own = (e.details.diagnostics as Diag[] | undefined) ?? [];
-    ds.push(...(own.length ? own : [{ code: e.code === 'file_missing' ? 'missing_file' : e.code, severity: 'error' as const, stage: 'policy', message: e.message, source: manifestAt(p, joinPointer(['policies', name, 'config'])) }]));
+    ds.push(...(own.length ? own : [{ code: e.code === 'file_missing' ? 'missing_file' : e.code, severity: 'error' as const, stage: 'policy', message: e.message, source: manifestAt(p, joinPointer(['preview', 'policies', name, 'config'])) }]));
     return { status: 'invalid', diagnostics: ds, config: configRel };
   }
   if (!value || typeof value !== 'object' || value.format !== RUNTIME_FORMAT || value.version !== 1) {

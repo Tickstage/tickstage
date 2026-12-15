@@ -1,0 +1,36 @@
+{
+  "id": "prism_colossus_drops",
+  "attribution": "all_contributors",
+  "minDamageRatio": 0.05,
+  "delivery": "inventory",
+  "xp": {
+    "min": 400,
+    "max": 600
+  },
+  "rolls": {
+    "min": 1,
+    "max": 2
+  },
+  "entries": [
+    {
+      "mode": "chance",
+      "chance": 1,
+      "item": {
+        "material": "minecraft:amethyst_shard",
+        "name": "<light_purple>棱镜核心碎片",
+        "amount": {
+          "min": 3,
+          "max": 5
+        }
+      }
+    },
+    {
+      "mode": "weighted",
+      "weight": 1,
+      "item": {
+        "material": "minecraft:amethyst_block",
+        "amount": 1
+      }
+    }
+  ]
+}

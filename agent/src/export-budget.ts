@@ -286,8 +286,8 @@ export function preflight(inp: PreflightInput) {
         if (omitted(g.feature)) return { g, state: support.mode === 'unknown' ? 'unknown' : 'omitted', text: `${g.kind} 已确认 omit（交付里没有它${support.mode === 'unknown' ? '；但后端能力未知，export 会阻断' : ''}）` };
         const st = kindStatus(support, g.kind);
         if (st.status === 'exportable') return { g, state: 'exported', text: `${g.kind} 会由后端导出为实体（${st.source}），实例数取决于时间线（每个亮度段/循环轮次各占 1 个）` };
-        if (st.status === 'not_exportable') return { g, state: 'blocked', text: `${g.kind} 不能导出（${st.source}），尚未在 export.accept 确认 omit，export 会先以 layer_not_exportable 拦下` };
-        return { g, state: 'unknown', text: `${g.kind} 能否导出未知（${st.source}），尚未在 export.accept 确认，export 会阻断` };
+        if (st.status === 'not_exportable') return { g, state: 'blocked', text: `${g.kind} 不能导出（${st.source}），尚未在 targets.vanillaFx.accept 确认 omit，export 会先以 layer_not_exportable 拦下` };
+        return { g, state: 'unknown', text: `${g.kind} 能否导出未知（${st.source}），尚未在 targets.vanillaFx.accept 确认，export 会阻断` };
       });
       const extraUnknown = parts.some((x) => x.state !== 'omitted');
       ent.detail = `场景有 x-layers：${parts.map((x) => x.text).join('；')}。${extraUnknown ? '分层实体会与展示体共用实体总额（亮度段/循环轮次各占 1 个），数量无法从场景静态得知，这里只计入展示体' : '全部分层已省略：实体数只来自展示体'}`;
@@ -354,6 +354,6 @@ export function preflight(inp: PreflightInput) {
       ? '预览仍可渲染；但直接 export 会因上述交付预算失败'
       : unknown
         ? '有无法静态确定的项（见 checks[].detail）：不能据此判断能否导出'
-        : '静态可查的交付预算都没超；能力确认（export.accept）、播放指令数、build 与 verify 仍以 export 结果为准';
+        : '静态可查的交付预算都没超；能力确认（targets.vanillaFx.accept）、播放指令数、build 与 verify 仍以 export 结果为准';
   return { ...base, verdict, checks, suggestions, notChecked, note };
 }

@@ -108,12 +108,13 @@ const exampleName = ex.examples[0].name;
 // 2. 在空目录建项目，并写入原创内容
 const created = await call('create_project', { dir: PROJECT, example: exampleName, id: 'ember-lantern', title: '余烬灯笼' }, '从范例复制出可修改的项目');
 const variants: string[] = created.variants;
-const manifest = JSON.parse((await call('read_file', { project: PROJECT, path: 'studio.project.json' }, '看清单结构')).content);
+const manifest = JSON.parse((await call('read_file', { project: PROJECT, path: 'tickstage.project.json' }, '看清单结构')).content);
 // 以下目标全部从清单推导：数据源的 include 列表、默认机位的相机文件、带独有片段的变体
-const includePtr = Array.isArray(manifest.source.include) ? '/source/include' : undefined;
-const mainShot: string = manifest.defaults?.shot ?? Object.keys(manifest.shots)[0];
-const mainCamFile: string = manifest.shots[mainShot];
-const [depVariant, depVariantDef] = Object.entries<any>(manifest.variants).find(([, v]) => v.include?.length) ?? [];
+const fxId = Object.keys(manifest.fx)[0];
+const includePtr = Array.isArray(manifest.fx[fxId].include) ? `/fx/${fxId}/include` : undefined;
+const mainShot: string = manifest.preview.defaults?.shot ?? Object.keys(manifest.preview.shots)[0];
+const mainCamFile: string = manifest.preview.shots[mainShot];
+const [depVariant, depVariantDef] = Object.entries<any>(manifest.preview.fxVariants).find(([, v]) => v.include?.length) ?? [];
 if (!includePtr || typeof mainCamFile !== 'string' || !depVariant) throw new Error('范例清单缺少演示需要的结构');
 // 新的原创片段：萤火环绕 + 收尾的上升螺旋；故意带两个错误（字段拼写、结束 tick 越界），模拟真实创作中的失误
 const fireflies = {
@@ -125,7 +126,7 @@ const fireflies = {
   ],
 };
 await call('write_file', { project: PROJECT, path: 'scene/fireflies.json', content: JSON.stringify(fireflies, null, 2) + '\n' }, '写入原创片段');
-await call('patch_json', { project: PROJECT, file: 'studio.project.json', ops: [{ op: 'append', pointer: includePtr, value: 'scene/fireflies.json' }] }, '把片段接入清单');
+await call('patch_json', { project: PROJECT, file: 'tickstage.project.json', ops: [{ op: 'append', pointer: includePtr, value: 'scene/fireflies.json' }] }, '把片段接入清单');
 
 // 3. 校验 → 按诊断里的 fix 修正 → 再校验
 const v1 = await call('validate', { project: PROJECT }, '首次校验（预期报错）');

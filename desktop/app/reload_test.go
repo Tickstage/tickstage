@@ -144,7 +144,7 @@ func TestRevisionSwitchDuringReadAndLoad(t *testing.T) {
 	h.checkRevisions(0)
 
 	project := filepath.Join(t.TempDir(), "project")
-	if err := os.CopyFS(project, os.DirFS(filepath.Join(h.root, "examples/agent/lantern-orbit"))); err != nil {
+	if err := os.CopyFS(project, os.DirFS(filepath.Join(h.root, "examples/projects/lantern-orbit"))); err != nil {
 		t.Fatal(err)
 	}
 	a.Open(project)

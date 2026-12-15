@@ -47,7 +47,7 @@ The app opens in viewing mode with a viewport and playback bar. Choose 编辑 (E
 Open a data project at a particular variant, camera and tick, or start from a combat replay. Set `TICKSTAGE_WINDOW=1000x720` to choose the initial window size.
 
 ```bash
-./desktop/run.sh examples/agent/lantern-orbit --variant storm --shot orbit --tick 60
+./desktop/run.sh examples/projects/lantern-orbit --variant storm --shot orbit --tick 60
 ./desktop/run.sh examples/combat/prism-choir.replay.json
 ```
 
@@ -100,6 +100,22 @@ node sdk/src/cli.ts build astral-lotus --out out/astral-lotus.json
 ```
 
 Start your own effect from the [minimal template](examples/effects/_template.ts). Effect scripts run with full Node.js permissions, so only execute code you trust. Run `./tickstage help` for commands and options.
+
+## Projects
+
+Each [example project](examples/projects) has one [`tickstage.project.json`](examples/projects/prism-choir/tickstage.project.json). Register assets by ID in `models` and `fx`. List combat definitions in declaration order under `combat`. Use `targets` for export settings and `preview` for variants, shots and policies. Manifest paths must stay inside the project. Use the [JSON schemas](schemas/v1) for field checks and the CPU-only CLI for cross-file references. Complete the Maven setup before simulation.
+
+```bash
+cargo build --offline -p tickstage-project
+target/debug/tickstage-project validate examples/projects/prism-choir
+target/debug/tickstage-project describe examples/projects/prism-choir
+target/debug/tickstage-project materialize examples/projects/prism-choir --encounter prism-choir --out out/prism.json
+combat/core/combat simulate out/prism.json --seed 7 --summary-only
+```
+
+Use `validate <dir> --strict` to fail on warnings. Diagnostics include a source file and JSON Pointer. Add `--variant short-warn` to select a variant. The CLI writes the native encounter to `--out` and returns metadata and effect bindings on stdout. It never runs scripts.
+
+**Temporary field** `preview.encounter` points to the complete `studio.encounter` v1 file edited by the combat agent. U7 will remove this field and switch the agent to editing split `combat.*` files directly. Until then, compilation and materialization use the split definitions. Agent edits do not sync automatically. Run `cargo test --offline -p tickstage-project` after changing examples to check field-by-field agreement.
 
 ## Replay combat
 
@@ -173,7 +189,7 @@ The viewport refreshes on saved changes. Orbit the camera or pause at a particul
 <details>
 <summary>Optional experiment · bounded parameter search</summary>
 
-Start with a fresh project name in the workspace above. The [spore bloom example](examples/agent/spore-bloom) sets numeric limits on particle coverage, clipping and occlusion. The local optimizer renders candidates and adjusts only the parameters listed in [the goal file](examples/agent/spore-bloom/goals/readable.json). It runs without an online model.
+Start with a fresh project name in the workspace above. The [spore bloom example](examples/projects/spore-bloom) sets numeric limits on particle coverage, clipping and occlusion. The local optimizer renders candidates and adjusts only the parameters listed in [the goal file](examples/projects/spore-bloom/goals/readable.json). It runs without an online model.
 
 ```bash
 local/agent.sh out/local cli create_project --root out/ws --dir spores --example spore-bloom

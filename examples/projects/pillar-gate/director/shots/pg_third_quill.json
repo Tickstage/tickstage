@@ -1,0 +1,5 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pg_third_quill",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 0, "toTick": 260 },
+  "camera": { "mode": "third_person", "actor": "quill" },
+  "keyframes": [ 10, 60, 108, 160, 210 ] }

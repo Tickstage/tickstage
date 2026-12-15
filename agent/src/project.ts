@@ -1,5 +1,5 @@
 /**
- * 作品项目：清单 studio.project.json + 数据文件（默认）或可信 TS 脚本。
+ * 作品项目：清单 tickstage.project.json + 数据文件（默认）或可信 TS 脚本。
  * 负责：加载与校验清单、把「内容 + 变体 + 机位」合成 v1 场景、维护合成后 pointer → 源文件字段的映射。
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -10,124 +10,36 @@ import { JsonSyntaxError, joinPointer, locate, parseWithPositions, splitPointer 
 import type { Pos } from './jsonpos.ts';
 import { EXIT, ToolError, isDir, isFile, isInside, realish, rel, sha256 } from './util.ts';
 
-export const MANIFEST = 'studio.project.json';
+export const MANIFEST = 'tickstage.project.json';
 export const STATE_DIR = '.studio-agent';
 export const OUT_DIR = 'out';
 export const EXPORT_TARGET = 'minecraft-java-1.21.11+paper';
 
-const NAME = '^[a-z0-9][a-z0-9-]{0,31}$';
-const REL_PATH = '^(?![/\\\\])(?!.*(^|[/\\\\])\\.\\.([/\\\\]|$)).+$';
+// 和 tickstage-project 共用一份规范，桌面运行包也包含此文件。
+export const PROJECT_SCHEMA = JSON.parse(readFileSync(new URL('../../schemas/v1/project.schema.json', import.meta.url), 'utf8'));
 
-/** 清单的 JSON Schema（schema 工具原样返回给调用方）。 */
-export const PROJECT_SCHEMA = {
-  $id: 'studio-agent-project.v1',
-  type: 'object',
-  additionalProperties: false,
-  required: ['format', 'formatVersion', 'id', 'title', 'source', 'variants', 'shots', 'outputs'],
-  properties: {
-    format: { const: 'studio-agent-project' },
-    formatVersion: { const: 1 },
-    id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,47}$', description: '项目 id，场景 id = <id>.<variant>' },
-    title: { type: 'string', minLength: 1 },
-    note: { type: 'string' },
-    source: {
-      description: '内容来源。data（默认、安全）：JSON 数据文件；ts：可信脚本，仅在宿主显式授信的目录内运行',
-      oneOf: [
-        {
-          type: 'object', additionalProperties: false, required: ['kind', 'base'],
-          properties: {
-            kind: { const: 'data' },
-            base: { type: 'string', pattern: REL_PATH, description: '基础场景片段：seed、durationTicks、environment，可含 blocks/emitters/displays' },
-            include: { type: 'array', items: { type: 'string', pattern: REL_PATH }, description: '追加的片段文件，每个只能含 blocks/emitters/displays/x-layers 数组' },
-          },
-        },
-        {
-          type: 'object', additionalProperties: false, required: ['kind', 'script'],
-          properties: {
-            kind: { const: 'ts' },
-            script: { type: 'string', pattern: REL_PATH, description: 'defineEffect 脚本（项目内）' },
-            deps: { type: 'array', items: { type: 'string', pattern: REL_PATH }, description: '脚本额外导入的项目内文件/目录，进入缓存键' },
-          },
-        },
-      ],
-    },
-    variants: {
-      type: 'object', minProperties: 1,
-      propertyNames: { pattern: NAME },
-      additionalProperties: {
-        type: 'object', additionalProperties: false,
-        properties: {
-          note: { type: 'string' },
-          seed: { type: 'integer', minimum: 0 },
-          durationTicks: { type: 'integer', minimum: 1 },
-          include: { type: 'array', items: { type: 'string', pattern: REL_PATH }, description: '仅本变体追加的片段文件（data）' },
-          set: { type: 'object', description: '合成后场景上的字段覆盖：{"/emitters/@spark/count": 12}，段 @id 按元素 id 匹配' },
-          remove: { type: 'array', items: { type: 'string' }, description: '删除的 pointer（同样支持 @id）' },
-          params: { type: 'object', description: 'ts：传给 SDK 的参数' },
-          sdkVariant: { type: 'string', description: 'ts：SDK 变体名' },
-        },
-      },
-    },
-    shots: {
-      type: 'object', minProperties: 1,
-      propertyNames: { pattern: NAME },
-      description: '机位：相机 JSON 文件路径、{"camera":{…}} 内联，或 "source"（使用内容里自带的 camera）',
-      additionalProperties: {
-        oneOf: [
-          { type: 'string', pattern: REL_PATH },
-          { type: 'object', additionalProperties: false, required: ['camera'], properties: { camera: { type: 'object' }, note: { type: 'string' } } },
-        ],
-      },
-    },
-    outputs: {
-      type: 'object', minProperties: 1,
-      propertyNames: { pattern: NAME },
-      additionalProperties: {
-        type: 'object', additionalProperties: false,
-        properties: {
-          size: { type: 'string', pattern: '^[0-9]+x[0-9]+$' },
-          fps: { type: 'integer', minimum: 1, maximum: 240 },
-          msaa: { enum: [1, 4] },
-          codec: { enum: ['libx264', 'videotoolbox', 'mpeg4', 'auto'] },
-          bitrate: { type: 'integer', minimum: 100 },
-          particles: { type: 'boolean' },
-          particleBlend: { enum: ['alpha', 'additive'] },
-          cover: { type: ['string', 'number'] },
-          stripCount: { type: 'integer', minimum: 1, maximum: 24 },
-        },
-      },
-    },
-    defaults: {
-      type: 'object', additionalProperties: false,
-      properties: { variant: { type: 'string' }, shot: { type: 'string' }, output: { type: 'string' } },
-    },
-    export: {
-      type: 'object', additionalProperties: false, required: ['target', 'namespace'],
-      properties: {
-        target: { const: EXPORT_TARGET },
-        namespace: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,31}$' },
-        accept: {
-          type: 'array',
-          items: {
-            type: 'object', additionalProperties: false, required: ['feature', 'action', 'reason'],
-            properties: {
-              feature: { type: 'string', pattern: '^[a-z_]+\\.[a-z_]+$', description: '打包器能力名（export 返回的 blocked[].feature），或 layer.<kind>（x-layers 分层，只能 omit）' },
-              action: { enum: ['approximate', 'omit'] },
-              reason: { type: 'string', minLength: 1, pattern: '^[^<]', description: '为什么可以接受这个降级（必须是真实理由，不能是占位符）' },
-            },
-          },
-        },
-      },
-    },
-  },
-} as const;
+/** 现有单特效工具只消费一个 scene 或 script 及其预览配置。 */
+export function effectManifest(doc: any): Manifest | undefined {
+  const ids = Object.keys(doc?.fx ?? {}).filter(id => ['scene', 'script'].includes(doc.fx[id]?.kind));
+  const preview = doc?.preview;
+  if (ids.length !== 1 || !preview?.fxVariants || !preview.shots || !preview.outputs) return;
+  const source = doc.fx[ids[0]];
+  const target = doc.targets?.vanillaFx;
+  return {
+    format: doc.format, version: doc.version, id: doc.id, title: doc.title ?? doc.id, note: doc.description,
+    fxId: ids[0], source: { ...source, kind: source.kind === 'scene' ? 'data' : 'ts' },
+    variants: preview.fxVariants, shots: preview.shots, outputs: preview.outputs, defaults: preview.defaults,
+    export: target && target.enabled !== false ? { target: EXPORT_TARGET, namespace: doc.namespace, accept: target.accept } : undefined,
+  };
+}
 
 const ajv = new Ajv({ allErrors: true, strict: false });
 const validateManifest = ajv.compile(PROJECT_SCHEMA);
 
 export interface Manifest {
   format: string;
-  formatVersion: number;
+  version: number;
+  fxId: string;
   id: string;
   title: string;
   note?: string;
@@ -300,30 +212,31 @@ export class Project {
       const errors = (validateManifest.errors ?? []).map((e) => this.ajvIssue(e));
       throw new ToolError('manifest_invalid', `${MANIFEST} 不符合项目 schema（schema 工具 topic=project 可查看）`, EXIT.INVALID, { errors });
     }
-    this.manifest = f.value as Manifest;
-    const m = this.manifest;
+    const m = effectManifest(f.value);
+    if (!m) throw new ToolError('manifest_invalid', '单特效工具需要一项 scene 或 script 和 preview.fxVariants、shots、outputs', EXIT.INVALID);
+    this.manifest = m;
     const errs: Issue[] = [];
     const d = m.defaults ?? {};
     for (const [k, table] of [['variant', m.variants], ['shot', m.shots], ['output', m.outputs]] as const) {
       const v = d[k];
-      if (v && !(v in table)) errs.push({ code: 'unknown_reference', severity: 'error', message: `defaults.${k} = "${v}" 不存在，可选：${Object.keys(table).join(', ')}`, ...this.where(MANIFEST, `/defaults/${k}`) });
+      if (v && !(v in table)) errs.push({ code: 'unknown_reference', severity: 'error', message: `defaults.${k} = "${v}" 不存在，可选：${Object.keys(table).join(', ')}`, ...this.where(MANIFEST, `/preview/defaults/${k}`) });
     }
     for (const [name, o] of Object.entries(m.outputs)) {
       if (o.size) {
         const [w, h] = o.size.split('x').map(Number);
         if (w % 2 || h % 2 || w < 16 || h < 16 || w > 7680 || h > 4320) {
-          errs.push({ code: 'out_of_range', severity: 'error', message: `outputs.${name}.size 宽高需为 16..7680 × 16..4320 的偶数，得到 ${o.size}`, ...this.where(MANIFEST, `/outputs/${name}/size`) });
+          errs.push({ code: 'out_of_range', severity: 'error', message: `outputs.${name}.size 宽高需为 16..7680 × 16..4320 的偶数，得到 ${o.size}`, ...this.where(MANIFEST, `/preview/outputs/${name}/size`) });
         }
       }
     }
     if (m.source.kind === 'ts') {
       for (const [name, v] of Object.entries(m.variants)) {
-        if (v.include?.length) errs.push({ code: 'invalid_value', severity: 'error', message: `ts 项目的变体不能用 include（片段只用于 data 项目）`, ...this.where(MANIFEST, `/variants/${name}/include`) });
+        if (v.include?.length) errs.push({ code: 'invalid_value', severity: 'error', message: `ts 项目的变体不能用 include（片段只用于 data 项目）`, ...this.where(MANIFEST, `/preview/fxVariants/${name}/include`) });
       }
     } else {
       for (const [name, v] of Object.entries(m.variants)) {
         for (const k of ['params', 'sdkVariant'] as const) {
-          if (v[k] !== undefined) errs.push({ code: 'invalid_value', severity: 'error', message: `data 项目的变体不支持 ${k}（用 set/include/seed）`, ...this.where(MANIFEST, `/variants/${name}/${k}`) });
+          if (v[k] !== undefined) errs.push({ code: 'invalid_value', severity: 'error', message: `data 项目的变体不支持 ${k}（用 set/include/seed）`, ...this.where(MANIFEST, `/preview/fxVariants/${name}/${k}`) });
         }
       }
     }
@@ -577,9 +490,9 @@ export function compileData(p: Project, variantName: string): Content {
     }
   };
 
-  loadFragment(m.source.base, 'base', true, '/source/base');
-  (m.source.include ?? []).forEach((f, i) => loadFragment(f, 'include', false, `/source/include/${i}`));
-  (v.include ?? []).forEach((f, i) => loadFragment(f, `variant:${variantName}`, false, `/variants/${variantName}/include/${i}`));
+  loadFragment(m.source.base, 'base', true, `/fx/${m.fxId}/base`);
+  (m.source.include ?? []).forEach((f, i) => loadFragment(f, 'include', false, `/fx/${m.fxId}/include/${i}`));
+  (v.include ?? []).forEach((f, i) => loadFragment(f, `variant:${variantName}`, false, `/preview/fxVariants/${variantName}/include/${i}`));
   map.add('', m.source.base, '', 'base');
   for (const k of ARRAY_KEYS) if (!scene[k].length && k !== 'blocks' && k !== 'emitters') delete scene[k];
 
@@ -589,7 +502,7 @@ export function compileData(p: Project, variantName: string): Content {
 
 export function applyVariantOps(p: Project, scene: Record<string, any>, map: SourceMap, variantName: string, issues: Issue[]): void {
   const v = p.manifest.variants[variantName];
-  const vp = `/variants/${variantName}`;
+  const vp = `/preview/fxVariants/${variantName}`;
   if (v.seed !== undefined) {
     scene.seed = v.seed;
     map.add('/seed', MANIFEST, `${vp}/seed`, `variant:${variantName}`);
@@ -651,16 +564,16 @@ function rewriteLayerRefs(p: Project, layer: unknown, srcDir: string, sceneDir: 
 /** 机位：返回 camera 对象与其源位置。 */
 export function shotCamera(p: Project, shot: string, content: Content): { camera?: Record<string, unknown>; ref?: { file: string; pointer: string }; issues: Issue[]; input?: { file: string; sha256: string } } {
   const s = p.manifest.shots[shot];
-  if (typeof s === 'object') return { camera: s.camera, ref: { file: MANIFEST, pointer: `/shots/${shot}/camera` }, issues: [] };
+  if (typeof s === 'object') return { camera: s.camera, ref: { file: MANIFEST, pointer: `/preview/shots/${shot}/camera` }, issues: [] };
   if (s === 'source') {
-    if (!content.camera) return { issues: [{ code: 'missing_field', severity: 'error', message: `机位 ${shot} = "source"，但内容里没有 camera`, hint: '在 base 文件写 camera，或把机位改为相机文件', ...p.where(MANIFEST, `/shots/${shot}`) }] };
+    if (!content.camera) return { issues: [{ code: 'missing_field', severity: 'error', message: `机位 ${shot} = "source"，但内容里没有 camera`, hint: '在 base 文件写 camera，或把机位改为相机文件', ...p.where(MANIFEST, `/preview/shots/${shot}`) }] };
     return { camera: content.camera, ref: undefined, issues: [] };
   }
   let f: LoadedFile;
   try {
     f = p.load(s);
   } catch (e) {
-    return { issues: [{ code: 'file_missing', severity: 'error', message: (e as Error).message, hint: '创建相机文件或修改 shots', ...p.where(MANIFEST, `/shots/${shot}`) }] };
+    return { issues: [{ code: 'file_missing', severity: 'error', message: (e as Error).message, hint: '创建相机文件或修改 shots', ...p.where(MANIFEST, `/preview/shots/${shot}`) }] };
   }
   if (f.syntax) return { issues: [f.syntax], input: { file: f.rel, sha256: f.sha256 } };
   return { camera: f.value as Record<string, unknown>, ref: { file: f.rel, pointer: '' }, issues: [], input: { file: f.rel, sha256: f.sha256 } };

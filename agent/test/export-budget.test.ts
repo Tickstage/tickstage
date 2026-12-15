@@ -175,13 +175,13 @@ describe('导出预检：不同方案', () => {
     const r = pf(scene(10, { layers: [{ kind: 'item-fx', id: 'glow' }] }));
     assert.equal(check(r, 'entities').status, 'unknown');
     assert.match(check(r, 'entities').detail!, /亮度段\/循环轮次各占 1 个/);
-    assert.match(check(r, 'entities').detail!, /尚未在 export\.accept 确认/);
+    assert.match(check(r, 'entities').detail!, /尚未在 targets\.vanillaFx\.accept 确认/);
     assert.equal(r.verdict, 'unknown');
   });
   test('x-layers 已按 omit 确认：打包器仍可能烘焙分层实体，照样 unknown', () => {
     const r = pf(scene(10, { layers: [{ kind: 'item-fx', id: 'glow' }] }), { accept: [{ feature: 'layer.item_fx', action: 'omit' }] });
     assert.equal(check(r, 'entities').status, 'unknown');
-    assert.doesNotMatch(check(r, 'entities').detail!, /尚未在 export\.accept 确认/);
+    assert.doesNotMatch(check(r, 'entities').detail!, /尚未在 targets\.vanillaFx\.accept 确认/);
     assert.equal(r.verdict, 'unknown');
   });
   test('x-layers 存在但展示体本身已超限：确定 blocked', () => {
@@ -354,16 +354,15 @@ function writeProject(dir: string, n: number, particles: boolean, o: ProjectOpts
     include.push('scene/fx.json');
   }
   w('cameras/front.json', { eye: [0, 4, 10], target: [0, 1.5, 0], fov: 50 });
-  w('studio.project.json', {
-    format: 'studio-agent-project', formatVersion: 1, id: `budget-${n}`, title: `budget ${n}`,
-    source: { kind: 'data', base: 'scene/base.json', include },
-    variants: o.variants ?? { main: {} }, shots: { front: 'cameras/front.json' },
+  w('tickstage.project.json', {
+    format: 'tickstage.project', version: 1, packageVersion: '1.0.0', minecraft: '1.21.11', id: `budget-${n}`, title: `budget ${n}`,
+    fx: { budget: { kind: 'scene', base: 'scene/base.json', include } },
+    preview: { fxVariants: o.variants ?? { main: {} }, shots: { front: 'cameras/front.json' },
     outputs: { draft: { size: '320x180', fps: 20, msaa: 1 } },
-    defaults: { variant: 'main', shot: 'front', output: 'draft' },
-    export: {
-      target: EXPORT_TARGET, namespace: `budget_${n}`,
+    defaults: { variant: 'main', shot: 'front', output: 'draft' } },
+    namespace: `budget_${n}`, targets: { vanillaFx: { enabled: true,
       accept: [...(particles ? [{ feature: 'particle.lifetime', action: 'approximate', reason: '测试用装饰粒子，寿命近似可接受' }, { feature: 'particle.rate', action: 'approximate', reason: '测试用装饰粒子，发射速率近似可接受' }] : []), ...(o.accept ?? [])],
-    },
+    } },
   });
 }
 

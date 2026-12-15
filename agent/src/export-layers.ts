@@ -6,7 +6,7 @@
  *   legacy    capabilities 只有 target/features、没有 layers 字段：旧版二进制，from-scene 只读 core 场景、不带出分层
  *   unknown   capabilities 不可用或 layers 结构不认识：含 x-layers 的场景一律阻断
  *
- * export.accept 里的 layer.<kind>:omit 的含义（与后端约定一致）：交付包里不含该类分层的任何实体、模型与资源。
+ * targets.vanillaFx.accept 里的 layer.<kind>:omit 的含义（与后端约定一致）：交付包里不含该类分层的任何实体、模型与资源。
  * reported 模式原样转交后端并核对它确实省略；legacy 模式后端本来就不带出分层，同样核对包内没有多出的实体。
  */
 import { readdirSync } from 'node:fs';
@@ -131,9 +131,9 @@ export function planLayers(scene: Record<string, any>, accept: AcceptEntry[], su
   const layerAccepts = accept.filter((a) => a.feature.startsWith('layer.'));
   for (const a of layerAccepts) {
     if (a.action !== 'omit') {
-      problems.push({ code: 'layer_accept_invalid', severity: 'error', kind: 'invalid', feature: a.feature, message: `export.accept 的 ${a.feature}:${a.action} 不成立：分层只能整类省略（omit），不能 ${a.action}`, hint: `想让该分层进包就删掉这条确认；想不进包就改成 {"feature":"${a.feature}","action":"omit","reason":"…"}` });
+      problems.push({ code: 'layer_accept_invalid', severity: 'error', kind: 'invalid', feature: a.feature, message: `targets.vanillaFx.accept 的 ${a.feature}:${a.action} 不成立：分层只能整类省略（omit），不能 ${a.action}`, hint: `想让该分层进包就删掉这条确认；想不进包就改成 {"feature":"${a.feature}","action":"omit","reason":"…"}` });
     } else if (!groups.some((g) => g.feature === a.feature)) {
-      problems.push({ code: 'layer_accept_unused', severity: 'warning', kind: 'warning', feature: a.feature, message: `export.accept 确认省略 ${a.feature}，但场景里没有这类分层：该确认不起作用`, hint: '删掉这条确认，免得以后加入该分层时被静默省略' });
+      problems.push({ code: 'layer_accept_unused', severity: 'warning', kind: 'warning', feature: a.feature, message: `targets.vanillaFx.accept 确认省略 ${a.feature}，但场景里没有这类分层：该确认不起作用`, hint: '删掉这条确认，免得以后加入该分层时被静默省略' });
     }
   }
   const items: LayerPlanItem[] = groups.map((g) => {
@@ -151,11 +151,11 @@ export function planLayers(scene: Record<string, any>, accept: AcceptEntry[], su
         problems.push({
           code: 'layer_not_exportable', severity: 'error', kind: 'blocked', pointer: it.pointers[0], feature: it.feature,
           message: `分层 ${it.kind}（${it.ids.join(', ')}）不能进入导出包（来源：${it.support.source}）：它只在预览渲染里出现`,
-          hint: `如果可以接受交付物里缺这一层，在 export.accept 加入 {"feature":"${it.feature}","action":"omit","reason":"…"}；否则换用后端能导出的分层种类（capabilities 的 targets 导出 layers）`,
+          hint: `如果可以接受交付物里缺这一层，在 targets.vanillaFx.accept 加入 {"feature":"${it.feature}","action":"omit","reason":"…"}；否则换用后端能导出的分层种类（capabilities 的 targets 导出 layers）`,
           acceptEntry: { feature: it.feature, action: 'omit', reason: '<填写为什么可以接受>' },
         });
       } else if (it.support.status === 'unknown') {
-        problems.push({ code: 'layer_capability_unknown', severity: 'error', kind: 'blocked', pointer: it.pointers[0], feature: it.feature, message: `studio-fx 没有报告分层种类 ${it.kind} 能否导出（${it.support.source}）：默认阻断`, hint: `更新 studio-fx；或在 export.accept 加入 {"feature":"${it.feature}","action":"omit","reason":"…"} 明确不进包`, acceptEntry: { feature: it.feature, action: 'omit', reason: '<填写为什么可以接受>' } });
+        problems.push({ code: 'layer_capability_unknown', severity: 'error', kind: 'blocked', pointer: it.pointers[0], feature: it.feature, message: `studio-fx 没有报告分层种类 ${it.kind} 能否导出（${it.support.source}）：默认阻断`, hint: `更新 studio-fx；或在 targets.vanillaFx.accept 加入 {"feature":"${it.feature}","action":"omit","reason":"…"} 明确不进包`, acceptEntry: { feature: it.feature, action: 'omit', reason: '<填写为什么可以接受>' } });
       }
     }
   }
@@ -226,10 +226,10 @@ export function reconcileReport(scene: Record<string, any>, plan: LayerPlan, fro
       problems.push({ code: 'layer_report_mismatch', severity: 'error', kind: 'invalid', pointer: ptr, feature, message: `from-scene 成功，却把分层 ${l?.id ?? i} 记为 blocked：无法确认它是否进包`, hint: '后端报告自相矛盾，默认阻断；更新 studio-fx' });
     }
     if (requested === 'omit' && EXPORTED.has(decision)) {
-      problems.push({ code: 'layer_omit_ignored', severity: 'error', kind: 'invalid', pointer: ptr, feature, message: `export.accept 要求省略 ${feature}，但后端仍把分层 ${l?.id ?? i} 导出进包（decision=${decision}）：不能一边记「已省略」一边把它打进包`, hint: `想要它进包：删掉 export.accept 里的 {"feature":"${feature}","action":"omit"}；想省略：这是后端没有遵守 omit，更新 studio-fx 后重试` });
+      problems.push({ code: 'layer_omit_ignored', severity: 'error', kind: 'invalid', pointer: ptr, feature, message: `targets.vanillaFx.accept 要求省略 ${feature}，但后端仍把分层 ${l?.id ?? i} 导出进包（decision=${decision}）：不能一边记「已省略」一边把它打进包`, hint: `想要它进包：删掉 targets.vanillaFx.accept 里的 {"feature":"${feature}","action":"omit"}；想省略：这是后端没有遵守 omit，更新 studio-fx 后重试` });
     }
     if (requested === 'export' && decision === 'omitted') {
-      problems.push({ code: 'layer_report_mismatch', severity: 'error', kind: 'invalid', pointer: ptr, feature, message: `没有确认省略 ${feature}，后端却报告分层 ${l?.id ?? i} 已省略：交付会缺这一层而没有任何确认`, hint: `若可接受，在 export.accept 加 {"feature":"${feature}","action":"omit","reason":"…"}；否则检查后端` });
+      problems.push({ code: 'layer_report_mismatch', severity: 'error', kind: 'invalid', pointer: ptr, feature, message: `没有确认省略 ${feature}，后端却报告分层 ${l?.id ?? i} 已省略：交付会缺这一层而没有任何确认`, hint: `若可接受，在 targets.vanillaFx.accept 加 {"feature":"${feature}","action":"omit","reason":"…"}；否则检查后端` });
     }
     if (requested === 'export' && EXPORTED.has(decision) && it?.support.status !== 'exportable') {
       problems.push({ code: 'layer_report_mismatch', severity: 'error', kind: 'invalid', pointer: ptr, feature, message: `capabilities 说 ${feature} 不能导出（${it?.support.source}），from-scene 却导出了它：能力报告与实际不一致`, hint: '确认 capabilities 与 from-scene 来自同一个 studio-fx 构建' });
@@ -314,7 +314,7 @@ export function checkPackage(facts: PackageFacts, records: LayerRecord[], displa
     const expect = displays + layerIds.length;
     if (facts.entities.length !== expect) {
       const why = mode === 'legacy' ? '旧版打包器按约定不带出分层，但包里多出了实体：后端实际行为与能力报告不符' : '包内实体与「展示体 + 已导出分层实例」对不上：可能有被记为省略的分层仍然进包';
-      problems.push({ code: 'layer_export_mismatch', severity: 'error', kind: 'invalid', message: `包内实体 ${facts.entities.length} 个（${facts.entities.slice(0, 8).join(', ')}${facts.entities.length > 8 ? ' …' : ''}），应为展示体 ${displays} + 分层实例 ${layerIds.length} = ${expect}：${why}`, hint: '不能交付：同一份交付说明不能既写「省略」又把它打进包。检查 export.accept 的 layer.* 条目与 studio-fx 版本' });
+      problems.push({ code: 'layer_export_mismatch', severity: 'error', kind: 'invalid', message: `包内实体 ${facts.entities.length} 个（${facts.entities.slice(0, 8).join(', ')}${facts.entities.length > 8 ? ' …' : ''}），应为展示体 ${displays} + 分层实例 ${layerIds.length} = ${expect}：${why}`, hint: '不能交付：同一份交付说明不能既写「省略」又把它打进包。检查 targets.vanillaFx.accept 的 layer.* 条目与 studio-fx 版本' });
     }
   }
   const omittedModels = new Set(records.filter((r) => !EXPORTED.has(r.decision)).flatMap((r) => r.itemModels));
@@ -350,7 +350,7 @@ export function exampleSteps(project: string, studioRoot: string): { tool?: stri
     { shell: ['cp', '-R', path.join(src, 'crystal_ripple_pack'), `${project}/assets/pack`] },
     { shell: ['cp', path.join(src, 'crystal_ripple.timeline.json'), `${project}/assets/ripple.timeline.json`] },
     { tool: 'patch_json', args: { project, file: 'scene/base.json', ops: [{ op: 'set', pointer: '/x-layers', value: EXAMPLE_LAYERS }] } },
-    { tool: 'patch_json', args: { project, file: 'studio.project.json', ops: [{ op: 'set', pointer: '/export/accept', value: EXAMPLE_ACCEPT }] } },
+    { tool: 'patch_json', args: { project, file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/targets/vanillaFx/accept', value: EXAMPLE_ACCEPT }] } },
     { tool: 'export', args: { project } },
     { tool: 'verify_package', args: { project, package: '<export 返回的 package>' } },
   ];
@@ -366,7 +366,7 @@ export function layerExportGuide(caps: unknown, studioRoot: string): Record<stri
     ...(s.reason ? { reason: s.reason } : {}),
     kinds: s.kinds.map((k) => ({ kind: k.kind, feature: k.feature, exported: k.exported, level: k.level })),
     ...(s.other ? { otherKinds: { exported: false, source: `capabilities.layers.kinds[${s.other.kind}]` } } : {}),
-    omit: 'export.accept 的 {"feature":"layer.<kind>","action":"omit","reason":"…"} 表示交付包里没有该类分层（实体、模型、资源都没有）。export 把它转交后端并核对后端 decision=omitted 与包内实体；后端仍把它打进包时拒绝交付',
+    omit: 'targets.vanillaFx.accept 的 {"feature":"layer.<kind>","action":"omit","reason":"…"} 表示交付包里没有该类分层（实体、模型、资源都没有）。export 把它转交后端并核对后端 decision=omitted 与包内实体；后端仍把它打进包时拒绝交付',
     rules: [
       '后端报告可导出（exported=true）且没有 omit 的分层会进包：实体按时间线的亮度段/循环轮次生成，计入实体总额；所需近似项由 export 以 blocked + acceptTemplate 给出',
       '后端报告不能导出、没有报告的种类、capabilities 读不到：默认阻断，只能 omit 或换种类',
@@ -392,7 +392,7 @@ export function layerExportGuide(caps: unknown, studioRoot: string): Record<stri
       cli: steps.map((x) => (x.shell ? x.shell.map(shq).join(' ') : `node ${shq(path.join(studioRoot, 'agent/src/cli.ts'))} ${x.tool} --json ${shq(JSON.stringify(x.args))}`)),
       cwd: '在要建项目的工作区目录下逐行执行（--root 缺省为当前目录）；verify_package 的 package 取 export 输出的 package',
       verifiedBy: 'agent/.layer-export-test/layer-export.test.ts「capabilities 给出的范例按步骤实跑可导出」',
-      omitVariant: '想要交付里没有分层：在 export.accept 追加 {"feature":"layer.item_fx","action":"omit","reason":"…"}，包内只剩 lantern',
+      omitVariant: '想要交付里没有分层：在 targets.vanillaFx.accept 追加 {"feature":"layer.item_fx","action":"omit","reason":"…"}，包内只剩 lantern',
     };
   }
   return out;
@@ -414,7 +414,7 @@ export function splitDegrade(accept: AcceptEntry[], facts: PackageFacts, mode: L
   return { applied: accept.filter(isApplied), unused: accept.filter((a) => !isApplied(a)), source: mode === 'legacy' ? 'package/effects/*.fxp.json notes（layer.* omit 由 agent 按旧版约定执行）' : 'package/effects/*.fxp.json notes' };
 }
 
-// ---------------- 导出意图（export.accept）比较与交付内容摘要 ----------------
+// ---------------- 导出意图（targets.vanillaFx.accept）比较与交付内容摘要 ----------------
 
 const acceptLine = (a: AcceptEntry) => `${a.feature}:${a.action}${a.reason === undefined ? '' : `:${a.reason}`}`;
 
@@ -469,5 +469,5 @@ export function unusedDegradeProblem(rec: DegradeRecord, layers: LayerRecord[]):
   const both = layerish.length && omittedKinds.length
     ? `其中 ${layerish.map((a) => a.feature).join('、')} 只对导出的分层起作用，而 ${omittedKinds.join('、')} 已按 omit 省略：想让分层进包就删掉 omit；确实要省略就删掉这些确认`
     : '删掉这些确认，免得以后内容变化时被静默套用';
-  return { code: 'accept_unused', severity: 'warning', kind: 'warning', message: `export.accept 里 ${rec.unused.map((a) => `${a.feature}:${a.action}`).join('、')} 在这次交付里没有用上（后端没有应用它们，交付说明不会把它们记为已降级）`, hint: both };
+  return { code: 'accept_unused', severity: 'warning', kind: 'warning', message: `targets.vanillaFx.accept 里 ${rec.unused.map((a) => `${a.feature}:${a.action}`).join('、')} 在这次交付里没有用上（后端没有应用它们，交付说明不会把它们记为已降级）`, hint: both };
 }

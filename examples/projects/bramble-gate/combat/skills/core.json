@@ -1,0 +1,209 @@
+[
+  {
+    "id": "lantern_volley",
+    "target": "enemy",
+    "range": 14,
+    "windupTicks": 6,
+    "cooldownTicks": 80,
+    "cost": {
+      "oil": 20
+    },
+    "charge": {
+      "minTicks": 8,
+      "maxTicks": 40,
+      "maxScale": 2
+    },
+    "anim": {
+      "cast": "lantern_raise",
+      "charge": "lantern_swing",
+      "release": "lantern_hurl"
+    },
+    "fx": {
+      "charge": "fx.lantern_glow"
+    },
+    "effects": [
+      {
+        "type": "projectile",
+        "speed": 20,
+        "fx": "fx.lantern_orb",
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 26
+          },
+          {
+            "type": "area",
+            "shape": "circle",
+            "at": "target",
+            "radius": 2,
+            "fx": "fx.lantern_splash",
+            "effects": [
+              {
+                "type": "status",
+                "status": "scorch"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "lamp_dash",
+    "target": "point",
+    "range": 7,
+    "cooldownTicks": 120,
+    "triggersGcd": false,
+    "effects": [
+      {
+        "type": "move",
+        "who": "caster",
+        "mode": "toward",
+        "distance": 6,
+        "ticks": 5,
+        "fx": "fx.lamp_trail"
+      }
+    ]
+  },
+  {
+    "id": "lamp_flick",
+    "target": "enemy",
+    "range": 10,
+    "windupTicks": 14,
+    "effects": [
+      {
+        "type": "repeat",
+        "count": 3,
+        "everyTicks": 4,
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 4
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thorn_lash",
+    "target": "enemy",
+    "range": 2.2,
+    "cooldownTicks": 20,
+    "recoveryTicks": 6,
+    "anim": {
+      "release": "lash"
+    },
+    "effects": [
+      {
+        "type": "damage",
+        "amount": 20,
+        "variance": 0.1
+      }
+    ]
+  },
+  {
+    "id": "briar_guard",
+    "target": "self",
+    "cooldownTicks": 300,
+    "effects": [
+      {
+        "type": "shield",
+        "amount": 80,
+        "durationTicks": 100,
+        "fx": "fx.briar_shell"
+      }
+    ]
+  },
+  {
+    "id": "sprout",
+    "target": "none",
+    "windupTicks": 30,
+    "cooldownTicks": 200,
+    "anim": {
+      "cast": "heart_pulse"
+    },
+    "effects": [
+      {
+        "type": "spawn",
+        "template": "thornling",
+        "count": 1,
+        "spread": 2.5
+      }
+    ]
+  },
+  {
+    "id": "root_snare",
+    "target": "enemy",
+    "range": 10,
+    "windupTicks": 20,
+    "cooldownTicks": 140,
+    "effects": [
+      {
+        "type": "status",
+        "status": "snared"
+      },
+      {
+        "type": "delay",
+        "ticks": 10,
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 10
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "thorn_nip",
+    "target": "enemy",
+    "range": 1.6,
+    "cooldownTicks": 24,
+    "recoveryTicks": 6,
+    "effects": [
+      {
+        "type": "damage",
+        "amount": 10
+      }
+    ]
+  },
+  {
+    "id": "ember_flutter",
+    "target": "enemy",
+    "range": 1.6,
+    "cooldownTicks": 16,
+    "effects": [
+      {
+        "type": "damage",
+        "amount": 9
+      }
+    ]
+  },
+  {
+    "id": "moth_dust",
+    "target": "none",
+    "cooldownTicks": 180,
+    "recoveryTicks": 20,
+    "effects": [
+      {
+        "type": "area",
+        "shape": "circle",
+        "at": "caster",
+        "radius": 3,
+        "warnTicks": 24,
+        "affects": "all",
+        "fx": "fx.moth_dust",
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 25
+          },
+          {
+            "type": "status",
+            "status": "scorch"
+          }
+        ]
+      }
+    ]
+  }
+]

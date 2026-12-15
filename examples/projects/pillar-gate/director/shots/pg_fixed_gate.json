@@ -1,0 +1,5 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pg_fixed_gate",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 0, "toTick": 240 },
+  "camera": { "mode": "fixed", "eye": [18, 80, -4], "target": [-2, 65, 1], "fov": 60 },
+  "keyframes": [ 20, 76, 166, 210 ] }

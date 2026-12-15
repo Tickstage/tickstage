@@ -1,5 +1,6 @@
 //! 可选的离线交叉验证。只用 JDK 编译仓库内纯 Java 引擎，播放器本身不依赖 Java。
 //! cargo test --locked --offline --test paper_oracle -- --ignored --nocapture
+mod support;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -152,7 +153,7 @@ fn compare(dir: &Path, lines: &str, compiled: &[Compiled], mode: &str) -> Value 
 #[test]
 #[ignore = "独立交叉验证需要本地 JDK 21，无需服务端或游戏客户端"]
 fn compare_paper_engine() {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/actor-pack/handoff/actor-pack.json");
+    let manifest = support::prism_spec();
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("paper-oracle-{nonce}"));
     fs::create_dir_all(&work).unwrap();

@@ -1,0 +1,500 @@
+use serde_json::{json, Value};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+use tickstage_project::*;
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+fn projects() -> PathBuf {
+    repo().join("examples/projects")
+}
+fn prism() -> LoadedProject {
+    load_project(&projects().join("prism-choir")).unwrap()
+}
+fn temp(name: &str) -> PathBuf {
+    let p = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "{name}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&p).unwrap();
+    p
+}
+fn doc(path: impl AsRef<Path>) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+fn put(path: impl AsRef<Path>, value: &Value) {
+    fs::write(path, format!("{value:#}\n")).unwrap();
+}
+fn cli(args: &[&str], ok: bool) -> Value {
+    let output = Command::new(env!("CARGO_BIN_EXE_tickstage-project"))
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.success(),
+        ok,
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+fn combat(args: &[&str]) -> Value {
+    let o = Command::new(repo().join("combat/core/combat"))
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+    serde_json::from_slice(&o.stdout).unwrap()
+}
+
+#[test]
+fn prism_seed_7_uses_the_real_core() {
+    let out = temp("seed").join("prism.json");
+    let report = cli(
+        &[
+            "materialize",
+            projects().join("prism-choir").to_str().unwrap(),
+            "--encounter",
+            "prism-choir",
+            "--out",
+            out.to_str().unwrap(),
+        ],
+        true,
+    );
+    assert_eq!(
+        doc(&out),
+        doc(repo().join("examples/combat/prism-choir.encounter.json"))
+    );
+    assert_eq!(
+        report["meta"]["playerSlots"]["warden"]["primaryAbility"],
+        "aegis_slam"
+    );
+    assert_eq!(
+        report["meta"]["mobDrops"]["colossus"]["id"],
+        "prism_colossus_drops"
+    );
+    assert_eq!(
+        report["fxBindings"]["bindings"]["fx.prism_shatter"]["on"],
+        json!(["phase"])
+    );
+    let summary = combat(&[
+        "simulate",
+        out.to_str().unwrap(),
+        "--seed",
+        "7",
+        "--summary-only",
+    ]);
+    assert_eq!(summary["outcome"]["digest"], "cef5ebfe7646514d");
+}
+
+#[test]
+fn all_examples_and_transitional_agent_inputs_agree() {
+    let mut names = vec![];
+    let mut pinned = vec![];
+    for dir in fs::read_dir(projects()).unwrap() {
+        let path = dir.unwrap().path();
+        if !path.is_dir() {
+            continue;
+        }
+        let loaded = load_project(&path).unwrap();
+        let ir = &loaded.ir;
+        names.push(ir.manifest.id.clone());
+        let report = cli(&["validate", path.to_str().unwrap()], true);
+        assert_eq!(report["ok"], true);
+        if let Some(file) = ir.manifest.fields["preview"]["encounter"].as_str() {
+            let input = doc(path.join(file));
+            let output = materialize_encounter(ir, input["id"].as_str().unwrap(), None).unwrap();
+            assert_eq!(
+                output.encounter, input,
+                "{} preview.encounter drift",
+                ir.manifest.id
+            );
+            pinned.push(ir.manifest.id.clone());
+        }
+        for e in &ir.combat.encounters {
+            let output = materialize_encounter(ir, &e.id, None).unwrap();
+            let file = temp("enc").join("out.json");
+            put(&file, &output.encounter);
+            assert_eq!(combat(&["validate", file.to_str().unwrap()])["ok"], true);
+        }
+    }
+    for name in [
+        "lantern-orbit",
+        "spore-bloom",
+        "pillar-gate",
+        "bramble-gate",
+        "prism-choir",
+        "paper-party-ai",
+    ] {
+        assert!(names.iter().any(|n| n == name));
+    }
+    for name in ["bramble-gate", "prism-choir", "paper-party-ai"] {
+        assert!(pinned.iter().any(|n| n == name));
+    }
+}
+
+#[test]
+fn schemas_match_checked_in_artifacts_and_core() {
+    assert_eq!(
+        combat(&["schema", "encounter"]),
+        doc(repo().join("crates/project/src/core.schema.json"))
+    );
+    for name in [
+        "project",
+        "mob",
+        "skill",
+        "drop",
+        "encounter",
+        "status",
+        "fx-ref",
+    ] {
+        assert_eq!(
+            cli(&["schema", name], true),
+            doc(repo().join(format!("schemas/v1/{name}.schema.json")))
+        );
+    }
+    assert_eq!(
+        json_schema(SchemaTopic::Skill)["$defs"]["Effect"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .len(),
+        15
+    );
+    assert_eq!(
+        cli(&["schema", "other"], false)["errors"][0]["code"],
+        "usage"
+    );
+}
+
+#[test]
+fn deterministic_snapshot_variants_and_round_trip() {
+    let p = prism();
+    let again = prism();
+    assert_eq!(p.input_hashes, again.input_hashes);
+    assert_eq!(
+        p.input_hashes["fx/rune_crystal/textures/disc_dormant.png"].len(),
+        64
+    );
+    let ir = &p.ir;
+    let short = materialize_encounter(ir, "prism-choir", Some("short-warn")).unwrap();
+    assert_eq!(
+        short.encounter["abilities"][16]["effects"][0]["warnTicks"],
+        18
+    );
+    let mixed = materialize_encounter(ir, "prism-choir", Some("mixed")).unwrap();
+    assert_eq!(mixed.encounter["inputs"].as_array().unwrap().len(), 7);
+    let base = materialize_encounter(ir, "prism-choir", None).unwrap();
+    assert_eq!(
+        base.encounter["abilities"][16]["effects"][0]["warnTicks"],
+        26
+    );
+    assert_eq!(
+        json!(base),
+        json!(materialize_encounter(&again.ir, "prism-choir", None).unwrap())
+    );
+    let a = temp("roundtrip");
+    write_project(ir, &a).unwrap();
+    let reloaded = load_project(&a).unwrap();
+    let b = temp("written");
+    write_project(&reloaded.ir, &b).unwrap();
+    assert_eq!(
+        reloaded.input_hashes,
+        load_project(&b).unwrap().input_hashes
+    );
+    assert_eq!(
+        json!(materialize_encounter(&reloaded.ir, "prism-choir", None).unwrap()),
+        json!(base)
+    );
+    assert_eq!(actor_pack_spec(ir).actors.len(), 7);
+}
+
+#[test]
+fn scenes_and_delivery_inputs_are_native() {
+    let p = prism();
+    let ward = materialize_fx_scene(&p.ir, "fx.prism_shatter", None).unwrap();
+    assert!(studio_core::parse_scene_value(&ward.input).is_ok());
+    assert_eq!(ward.input["x-layers"][0]["kind"], "model");
+    assert!(ward.material_tracks.unwrap().is_file());
+    let source = materialize_fx_scene(&p.ir, "rune_crystal", None).unwrap();
+    assert_eq!(source.input["format"], "studio-fx-source");
+    assert!(source.base_dir.join("models/crystal.json").is_file());
+    let spark = materialize_fx_scene(&p.ir, "fx.slam_hit", None).unwrap();
+    assert_eq!(spark.kind, "vanilla");
+    let p = load_project(&projects().join("lantern-orbit")).unwrap();
+    let storm = materialize_fx_scene(&p.ir, "lantern-orbit", Some("storm")).unwrap();
+    assert_eq!(storm.input["seed"], 9);
+    assert_eq!(storm.input["emitters"][0]["count"], 6);
+    assert_eq!(storm.input["emitters"].as_array().unwrap().len(), 4);
+    studio_core::parse_scene_value(&storm.input).unwrap();
+}
+
+#[test]
+fn aggregates_diagnostics_at_original_source_pointers() {
+    let p = temp("broken");
+    write_project(&prism().ir, &p).unwrap();
+    let m = p.join(MANIFEST);
+    let mut root = doc(&m);
+    root["namespace"] = json!("minecraft");
+    root["version"] = json!(2);
+    root["models"]["hero_guardian"]["actions"]["idle"] = json!("missing");
+    root["fx"]["fx.prism_shatter"]["play"][0]["animation"] = json!("missing");
+    root["fx"]["fx.slam_arc"]["anchor"] = json!({"at":"bone:unknown"});
+    root["unexpected/key~"] = json!(true);
+    root["x-tool"] = json!({"foo":"bar"});
+    put(&m, &root);
+    let edit = |table: &str, change: fn(&mut Value)| {
+        let f = p.join(root["combat"][table][0].as_str().unwrap());
+        let mut v = doc(&f);
+        change(&mut v);
+        put(f, &v);
+    };
+    edit("mobs", |v| {
+        v[0]["drops"] = json!("typo");
+        v[0]["abilities"][0] = json!("typo");
+        v[0]["phases"][1]["fx"]["ref"] = json!("typo");
+        v[1]["model"] = json!("typo");
+        v[0]["phases"][1]["onEnter"][1]["template"] = json!("typo");
+    });
+    edit("skills", |v| {
+        v[0]["effects"] =
+            json!([{"type":"delay","ticks":0,"effects":[{"type":"status","status":"bad"}]}]);
+        v[1]["id"] = v[0]["id"].clone();
+    });
+    edit("drops", |v| {
+        v[0]["entries"][0]["chance"] = json!(2);
+        v[0]["entries"][0]["item"]["amount"]["max"] = json!(1);
+    });
+    let report = validate_project(&p, false);
+    assert!(!report.ok);
+    let has = |code: &str, file: &str, pointer: &str| {
+        assert!(
+            report
+                .errors
+                .iter()
+                .any(|d| d.code == code && d.source.file == file && d.source.pointer == pointer),
+            "missing {code} {pointer} in {:#?}",
+            report.errors
+        )
+    };
+    has("unknown_field", MANIFEST, "/unexpected~1key~0");
+    has("invalid_value", MANIFEST, "/namespace");
+    has(
+        "unknown_model_anim",
+        MANIFEST,
+        "/models/hero_guardian/actions/idle",
+    );
+    has(
+        "unknown_model_anim",
+        MANIFEST,
+        "/fx/fx.prism_shatter/play/0/animation",
+    );
+    has("unknown_model_bone", MANIFEST, "/fx/fx.slam_arc/anchor/at");
+    let mobs = "combat/mobs/definitions.json";
+    has("unknown_drop_ref", mobs, "/0/drops");
+    has("unknown_skill_ref", mobs, "/0/abilities/0");
+    has("unknown_model_ref", mobs, "/1/model");
+    has("unknown_fx_ref", mobs, "/0/phases/1/fx/ref");
+    has("unknown_mob_ref", mobs, "/0/phases/1/onEnter/1/template");
+    has(
+        "unknown_status_ref",
+        "combat/skills/definitions.json",
+        "/0/effects/0/effects/0/status",
+    );
+    has("duplicate_id", "combat/skills/definitions.json", "/1/id");
+    has(
+        "out_of_range",
+        "combat/drops/definitions.json",
+        "/0/entries/0/chance",
+    );
+    has(
+        "invalid_range",
+        "combat/drops/definitions.json",
+        "/0/entries/0/item/amount/max",
+    );
+    assert_eq!(report.warnings[0].source.pointer, "/x-tool");
+}
+
+fn basic() -> Value {
+    json!({"format":"tickstage.project","version":1,"id":"test","packageVersion":"1.0.0","namespace":"tests","minecraft":"1.21.11"})
+}
+#[test]
+fn extensions_strict_mode_and_scripts() {
+    let p = temp("strict");
+    let mut root = basic();
+    root["x-editor"] = json!(42);
+    root["fx"] = json!({"spin":{"kind":"script","script":"spin.ts"}});
+    fs::write(p.join("spin.ts"), "throw new Error('do not run');").unwrap();
+    put(p.join(MANIFEST), &root);
+    assert!(validate_project(&p, false).ok);
+    assert!(!validate_project(&p, true).ok);
+    let ir = load_project(&p).unwrap().ir;
+    assert_eq!(
+        materialize_fx_scene(&ir, "spin", None).unwrap_err().errors[0].code,
+        "script_untrusted"
+    );
+    let out = temp("strict-copy");
+    write_project(&ir, &out).unwrap();
+    assert_eq!(doc(out.join(MANIFEST)), root);
+}
+
+#[test]
+fn paths_cannot_escape() {
+    let parent = temp("paths");
+    let p = parent.join("root");
+    fs::create_dir(&p).unwrap();
+    put(parent.join("outside.json"), &json!([]));
+    let mut root = basic();
+    let mut paths = vec!["../outside.json", "/etc/passwd", "C:\\outside.json"];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(parent.join("outside.json"), p.join("link.json")).unwrap();
+        paths.push("link.json");
+    }
+    root["combat"] = json!({"skills":paths});
+    put(p.join(MANIFEST), &root);
+    let report = validate_project(&p, false);
+    for i in 0..paths.len() {
+        assert!(report
+            .errors
+            .iter()
+            .any(|d| d.code == "path_escape" && d.source.pointer == format!("/combat/skills/{i}")));
+    }
+    let mut ir = ProjectIR::new(serde_json::from_value(basic()).unwrap());
+    ir.assets.insert("../outside.json".into(), vec![]);
+    assert!(write_project(&ir, &p).is_err());
+    assert_eq!(doc(parent.join("outside.json")), json!([]));
+}
+
+#[test]
+fn recursive_closure_local_overrides_and_binding_disambiguation() {
+    let p = temp("closure");
+    let mut root = basic();
+    root["fx"] =
+        json!({"spark":{"kind":"vanilla","sounds":[{"sound":"minecraft:block.bell.use"}]}});
+    root["combat"] = json!({"encounters":["enc.json"],"skills":["skills.json"],"statuses":["status.json"],"mobs":["mobs.json"]});
+    put(p.join(MANIFEST), &root);
+    put(
+        p.join("mobs.json"),
+        &json!([
+            {"id":"boss","role":"boss","defaultTeam":"one","hp":80,"abilities":["summon"]},
+            {"id":"minion","role":"add","hp":10,"abilities":["sting"]},
+            {"id":"unused","role":"mob","hp":15}
+        ]),
+    );
+    put(
+        p.join("skills.json"),
+        &json!([
+            {"id":"sting","target":"enemy","effects":[{"type":"damage","amount":2,"fx":{"ref":"spark","at":"target"}}]},
+            {"id":"unused","target":"self","effects":[]},
+            {"id":"summon","target":"self","fx":{"cast":"spark"},"effects":[{"type":"status","status":"hive"}],"damageProfile":{"kind":"magic"}}
+        ]),
+    );
+    put(
+        p.join("status.json"),
+        &json!({"id":"hive","durationTicks":2,"tickEveryTicks":1,"onTick":[{"type":"spawn","template":"minion"}]}),
+    );
+    put(
+        p.join("enc.json"),
+        &json!({"id":"duel","seed":3,"maxTicks":20,"arena":{"shape":"circle","center":[0,0,0],"radius":5},
+        "actors":[{"kind":"mob","mobRef":"boss","id":"b","pos":[0,0,0],"overrides":{"hp":42}},{"kind":"sim_actor","team":"two","id":"s","pos":[1,0,1],"role":"npc","hp":60}]}),
+    );
+    let loaded = load_project(&p).unwrap();
+    let m = materialize_encounter(&loaded.ir, "duel", None).unwrap();
+    let e = &m.encounter;
+    assert_eq!(e["actors"][0]["hp"], 42);
+    assert_eq!(e["actors"][0]["team"], "one");
+    assert_eq!(e["templates"][0]["id"], "minion");
+    assert_eq!(e["templates"].as_array().unwrap().len(), 1);
+    assert_eq!(e["abilities"][0]["id"], "sting");
+    assert_eq!(e["abilities"][1]["id"], "summon");
+    assert_eq!(e["abilities"].as_array().unwrap().len(), 2);
+    assert!(e["abilities"][1].get("damageProfile").is_none());
+    assert_eq!(m.meta.damage_profiles["summon"]["kind"], "magic");
+    assert_eq!(m.fx_bindings.bindings.len(), 2);
+    assert_eq!(m.fx_bindings.bindings["spark"]["on"], json!(["hit"]));
+    assert_eq!(m.fx_bindings.bindings["spark#1"]["at"], "actor");
+    assert_eq!(loaded.source_map["/combat/statuses/0"].pointer, "");
+}
+
+#[test]
+fn duplicate_registry_keys_are_not_silently_overwritten() {
+    let p = temp("duplicates");
+    let raw = basic().to_string();
+    let entries =
+        r#""fx":{"spark":{"kind":"vanilla","sounds":[]},"spark":{"kind":"vanilla","sounds":[]}}"#;
+    fs::write(
+        p.join(MANIFEST),
+        format!("{},{entries}}}", raw.trim_end_matches('}')),
+    )
+    .unwrap();
+    let report = validate_project(&p, false);
+    assert!(report
+        .errors
+        .iter()
+        .any(|e| e.code == "duplicate_id" && e.source.pointer == "/fx/spark"));
+}
+
+#[test]
+fn references_retain_source_locations_in_variants_and_external_inputs() {
+    let p = temp("variants");
+    let loaded = prism();
+    let src = loaded
+        .source("/combat/skills/16/effects/0/warnTicks")
+        .unwrap();
+    assert_eq!(src.file, "combat/skills/core.json");
+    assert_eq!(src.pointer, "/16/effects/0/warnTicks");
+    write_project(&loaded.ir, &p).unwrap();
+    let mut manifest = doc(p.join(MANIFEST));
+    manifest["preview"]["encounterVariants"]["short-warn"]["set"]
+        ["abilities[id=facet_cleave].effects[0].warnTicks"] = json!(-1);
+    put(p.join(MANIFEST), &manifest);
+    let report = validate_project(&p, false);
+    assert!(report.errors.iter().any(|e|e.source.file==MANIFEST&&e.source.pointer=="/preview/encounterVariants/short-warn/set/abilities[id=facet_cleave].effects[0].warnTicks"&&e.code=="out_of_range"));
+    let mut inputs = doc(p.join("inputs/mixed.json"));
+    inputs[2]["ability"] = json!("absent");
+    put(p.join("inputs/mixed.json"), &inputs);
+    let bad = validate_project(&p, false);
+    assert!(bad
+        .errors
+        .iter()
+        .any(|e| e.source.file == "inputs/mixed.json"
+            && e.source.pointer == "/2/ability"
+            && e.code == "unknown_skill_ref"));
+}
+
+#[test]
+fn fx_anchor_uses_the_casters_model_and_binding_overrides() {
+    let p = temp("anchor");
+    write_project(&prism().ir, &p).unwrap();
+    let file = p.join("combat/skills/definitions.json");
+    let mut skills = doc(&file);
+    skills[0]["fx"]["release"] = json!({"ref":"fx.slam_arc","at":"bone:hand_r","followYaw":true,"yOffset":1,"channel":"arc"});
+    put(&file, &skills);
+    let ir = load_project(&p).unwrap().ir;
+    let m = materialize_encounter(&ir, "prism-choir", None).unwrap();
+    let binding = &m.fx_bindings.bindings["fx.slam_arc"];
+    assert_eq!(binding["bone"], "hand_r");
+    assert_eq!(binding["at"], "bone");
+    assert_eq!(binding["followYaw"], true);
+    assert_eq!(binding["channel"], "arc");
+    skills[0]["fx"]["release"]["at"] = json!("bone:nonexistent");
+    put(&file, &skills);
+    let report = validate_project(&p, false);
+    assert!(report
+        .errors
+        .iter()
+        .any(|d| d.code == "unknown_model_bone" && d.source.pointer == "/0/fx/release/at"));
+}

@@ -1,0 +1,685 @@
+[
+  {
+    "id": "aegis_slam",
+    "name": "Aegis Slam",
+    "target": "enemy",
+    "range": 2.2,
+    "cooldownTicks": 36,
+    "recoveryTicks": 6,
+    "anim": {
+      "release": "slam"
+    },
+    "fx": {
+      "release": "fx.slam_arc",
+      "hit": "fx.slam_hit"
+    },
+    "effects": [
+      {
+        "type": "damage",
+        "amount": 34,
+        "variance": 0.1
+      },
+      {
+        "type": "threat",
+        "amount": 30
+      }
+    ]
+  },
+  {
+    "id": "aegis_cry",
+    "name": "Aegis Cry",
+    "target": "enemy",
+    "range": 12,
+    "cooldownTicks": 240,
+    "anim": {
+      "release": "shout"
+    },
+    "fx": {
+      "release": "fx.aegis_cry"
+    },
+    "effects": [
+      {
+        "type": "status",
+        "status": "aegis_taunt"
+      },
+      {
+        "type": "threat",
+        "amount": 250
+      },
+      {
+        "type": "cue",
+        "fx": "fx.aegis_banner",
+        "anim": "banner_flash",
+        "on": "caster"
+      }
+    ]
+  },
+  {
+    "id": "bulwark",
+    "name": "Bulwark",
+    "target": "self",
+    "cooldownTicks": 300,
+    "triggersGcd": false,
+    "anim": {
+      "release": "brace"
+    },
+    "fx": {
+      "release": "fx.bulwark"
+    },
+    "effects": [
+      {
+        "type": "status",
+        "status": "guarded"
+      },
+      {
+        "type": "shield",
+        "amount": 110,
+        "durationTicks": 100
+      }
+    ]
+  },
+  {
+    "id": "shatter_kick",
+    "name": "Shatter Kick",
+    "target": "enemy",
+    "range": 3.2,
+    "cooldownTicks": 360,
+    "triggersGcd": false,
+    "anim": {
+      "release": "kick"
+    },
+    "fx": {
+      "release": "fx.kick_spark"
+    },
+    "effects": [
+      {
+        "type": "interrupt",
+        "lockoutTicks": 80,
+        "fx": "fx.interrupt_shards"
+      },
+      {
+        "type": "damage",
+        "amount": 12
+      }
+    ]
+  },
+  {
+    "id": "mend_light",
+    "name": "Mend Light",
+    "target": "ally",
+    "range": 14,
+    "windupTicks": 28,
+    "cost": {
+      "mana": 26
+    },
+    "anim": {
+      "cast": "staff_raise",
+      "release": "staff_point"
+    },
+    "fx": {
+      "cast": "fx.mend_gather",
+      "release": "fx.mend_beam"
+    },
+    "effects": [
+      {
+        "type": "heal",
+        "amount": 125,
+        "variance": 0.08,
+        "fx": "fx.mend_bloom"
+      }
+    ]
+  },
+  {
+    "id": "radiant_pulse",
+    "name": "Radiant Pulse",
+    "target": "none",
+    "windupTicks": 20,
+    "cooldownTicks": 280,
+    "cost": {
+      "mana": 55
+    },
+    "anim": {
+      "cast": "staff_spin",
+      "release": "staff_slam"
+    },
+    "fx": {
+      "cast": "fx.pulse_gather"
+    },
+    "effects": [
+      {
+        "type": "area",
+        "shape": "circle",
+        "at": "caster",
+        "radius": 10,
+        "affects": "allies",
+        "fx": "fx.radiant_ring",
+        "effects": [
+          {
+            "type": "heal",
+            "amount": 55
+          },
+          {
+            "type": "status",
+            "status": "mending_glow"
+          },
+          {
+            "type": "cleanse",
+            "status": "dazzled"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "ward_seal",
+    "name": "Ward Seal",
+    "target": "ally",
+    "range": 14,
+    "cooldownTicks": 220,
+    "cost": {
+      "mana": 35
+    },
+    "anim": {
+      "release": "staff_point"
+    },
+    "fx": {
+      "release": "fx.ward_seal"
+    },
+    "effects": [
+      {
+        "type": "shield",
+        "amount": 140,
+        "durationTicks": 120,
+        "fx": "fx.ward_bubble"
+      }
+    ]
+  },
+  {
+    "id": "glint",
+    "name": "Glint",
+    "target": "enemy",
+    "range": 14,
+    "windupTicks": 22,
+    "anim": {
+      "cast": "staff_raise",
+      "release": "staff_flick"
+    },
+    "effects": [
+      {
+        "type": "projectile",
+        "speed": 18,
+        "fx": "fx.glint_mote",
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 15
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "star_bolt",
+    "name": "Star Bolt",
+    "target": "enemy",
+    "range": 15,
+    "windupTicks": 24,
+    "cost": {
+      "mana": 12
+    },
+    "anim": {
+      "cast": "orb_gather",
+      "release": "orb_throw"
+    },
+    "fx": {
+      "cast": "fx.star_gather"
+    },
+    "effects": [
+      {
+        "type": "projectile",
+        "speed": 22,
+        "fx": "fx.star_bolt",
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 44,
+            "variance": 0.08,
+            "fx": "fx.star_hit"
+          },
+          {
+            "type": "status",
+            "status": "starburn"
+          },
+          {
+            "type": "resource",
+            "resource": "mana",
+            "amount": 3,
+            "on": "caster"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "meteor_lattice",
+    "name": "Meteor Lattice",
+    "target": "point",
+    "range": 15,
+    "windupTicks": 30,
+    "cooldownTicks": 220,
+    "cost": {
+      "mana": 45
+    },
+    "anim": {
+      "cast": "sky_reach",
+      "release": "sky_pull"
+    },
+    "fx": {
+      "cast": "fx.lattice_gather"
+    },
+    "effects": [
+      {
+        "type": "area",
+        "shape": "circle",
+        "at": "point",
+        "radius": 3.5,
+        "warnTicks": 24,
+        "fx": "fx.meteor_lattice",
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 95,
+            "variance": 0.1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "nova_lance",
+    "name": "Nova Lance",
+    "target": "enemy",
+    "range": 15,
+    "windupTicks": 10,
+    "cooldownTicks": 180,
+    "cost": {
+      "mana": 30
+    },
+    "charge": {
+      "minTicks": 10,
+      "maxTicks": 50,
+      "maxScale": 2.4
+    },
+    "anim": {
+      "cast": "lance_draw",
+      "charge": "lance_hold",
+      "release": "lance_loose"
+    },
+    "fx": {
+      "charge": "fx.lance_charge"
+    },
+    "effects": [
+      {
+        "type": "projectile",
+        "speed": 32,
+        "fx": "fx.nova_lance",
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 60
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "call_lumen",
+    "name": "Call Lumen",
+    "target": "none",
+    "windupTicks": 30,
+    "cooldownTicks": 360,
+    "cost": {
+      "mana": 60
+    },
+    "anim": {
+      "cast": "tome_open",
+      "release": "tome_flare"
+    },
+    "fx": {
+      "cast": "fx.lumen_circle"
+    },
+    "effects": [
+      {
+        "type": "spawn",
+        "template": "lumen_sprite",
+        "count": 2,
+        "spread": 1.5
+      }
+    ]
+  },
+  {
+    "id": "tether_bind",
+    "name": "Tether Bind",
+    "target": "enemy",
+    "range": 12,
+    "windupTicks": 16,
+    "cooldownTicks": 120,
+    "cost": {
+      "mana": 20
+    },
+    "anim": {
+      "cast": "tome_open",
+      "release": "tome_thrust"
+    },
+    "fx": {
+      "release": "fx.tether_chain"
+    },
+    "effects": [
+      {
+        "type": "status",
+        "status": "thornlight"
+      }
+    ]
+  },
+  {
+    "id": "wisp_shot",
+    "name": "Wisp Shot",
+    "target": "enemy",
+    "range": 13,
+    "windupTicks": 20,
+    "anim": {
+      "cast": "tome_open",
+      "release": "tome_flick"
+    },
+    "effects": [
+      {
+        "type": "projectile",
+        "speed": 16,
+        "fx": "fx.wisp_shot",
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 22
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "sprite_spark",
+    "name": "Sprite Spark",
+    "target": "enemy",
+    "range": 1.6,
+    "cooldownTicks": 20,
+    "recoveryTicks": 8,
+    "anim": {
+      "release": "zap"
+    },
+    "effects": [
+      {
+        "type": "damage",
+        "amount": 9,
+        "fx": "fx.sprite_zap"
+      }
+    ]
+  },
+  {
+    "id": "colossal_strike",
+    "name": "Colossal Strike",
+    "target": "enemy",
+    "range": 2.6,
+    "windupTicks": 12,
+    "cooldownTicks": 30,
+    "interruptible": false,
+    "anim": {
+      "cast": "fist_raise",
+      "release": "fist_smash"
+    },
+    "fx": {
+      "hit": "fx.crystal_impact"
+    },
+    "effects": [
+      {
+        "type": "damage",
+        "amount": 70,
+        "variance": 0.1
+      }
+    ]
+  },
+  {
+    "id": "facet_cleave",
+    "name": "Facet Cleave",
+    "target": "enemy",
+    "range": 4,
+    "cooldownTicks": 110,
+    "recoveryTicks": 28,
+    "anim": {
+      "release": "cleave_wind"
+    },
+    "fx": {
+      "release": "fx.cleave_glow"
+    },
+    "effects": [
+      {
+        "type": "area",
+        "shape": "sector",
+        "at": "caster",
+        "radius": 6.5,
+        "angleDeg": 100,
+        "warnTicks": 26,
+        "fx": "fx.facet_cleave",
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 125,
+            "variance": 0.1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "prism_rain",
+    "name": "Prism Rain",
+    "target": "none",
+    "windupTicks": 20,
+    "cooldownTicks": 220,
+    "anim": {
+      "cast": "arms_up",
+      "release": "arms_spread"
+    },
+    "fx": {
+      "cast": "fx.prism_gather"
+    },
+    "effects": [
+      {
+        "type": "area",
+        "shape": "circle",
+        "at": "caster",
+        "radius": 32,
+        "maxTargets": 3,
+        "effects": [
+          {
+            "type": "area",
+            "shape": "circle",
+            "at": "target",
+            "radius": 2.6,
+            "warnTicks": 36,
+            "fx": "fx.prism_drop",
+            "effects": [
+              {
+                "type": "damage",
+                "amount": 95,
+                "variance": 0.1
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "refraction_beam",
+    "name": "Refraction Beam",
+    "target": "enemy",
+    "range": 22,
+    "windupTicks": 50,
+    "cooldownTicks": 320,
+    "anim": {
+      "cast": "core_charge",
+      "release": "core_fire"
+    },
+    "fx": {
+      "cast": "fx.beam_charge",
+      "interrupt": "fx.beam_fizzle"
+    },
+    "effects": [
+      {
+        "type": "area",
+        "shape": "rect",
+        "at": "caster",
+        "width": 2.4,
+        "length": 22,
+        "warnTicks": 8,
+        "fx": "fx.refraction_beam",
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 165
+          },
+          {
+            "type": "status",
+            "status": "dazzled"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shatter_nova",
+    "name": "Shatter Nova",
+    "target": "none",
+    "cooldownTicks": 300,
+    "recoveryTicks": 46,
+    "anim": {
+      "release": "core_flare"
+    },
+    "fx": {
+      "release": "fx.nova_core"
+    },
+    "effects": [
+      {
+        "type": "area",
+        "shape": "ring",
+        "at": "caster",
+        "innerRadius": 5,
+        "radius": 15,
+        "warnTicks": 44,
+        "fx": "fx.shatter_nova",
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 150,
+            "variance": 0.1
+          },
+          {
+            "type": "status",
+            "status": "prism_stun"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "crystal_requiem",
+    "name": "Crystal Requiem",
+    "target": "none",
+    "windupTicks": 20,
+    "recoveryTicks": 80,
+    "cooldownTicks": 400,
+    "interruptible": false,
+    "anim": {
+      "cast": "core_charge",
+      "release": "core_overload"
+    },
+    "fx": {
+      "cast": "fx.requiem_gather"
+    },
+    "effects": [
+      {
+        "type": "area",
+        "shape": "circle",
+        "at": "caster",
+        "radius": 40,
+        "warnTicks": 60,
+        "fx": "fx.crystal_requiem",
+        "effects": [
+          {
+            "type": "damage",
+            "amount": 2000
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "prism_storm",
+    "name": "Prism Storm",
+    "target": "none",
+    "windupTicks": 16,
+    "cooldownTicks": 200,
+    "anim": {
+      "cast": "arms_up",
+      "release": "arms_spread"
+    },
+    "fx": {
+      "cast": "fx.prism_gather"
+    },
+    "effects": [
+      {
+        "type": "area",
+        "shape": "circle",
+        "at": "caster",
+        "radius": 32,
+        "maxTargets": 4,
+        "effects": [
+          {
+            "type": "area",
+            "shape": "circle",
+            "at": "target",
+            "radius": 2.8,
+            "warnTicks": 30,
+            "fx": "fx.prism_drop",
+            "effects": [
+              {
+                "type": "damage",
+                "amount": 120,
+                "variance": 0.1
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "wisp_lash",
+    "name": "Wisp Lash",
+    "target": "enemy",
+    "range": 1.8,
+    "windupTicks": 10,
+    "cooldownTicks": 30,
+    "recoveryTicks": 8,
+    "anim": {
+      "cast": "lash_coil",
+      "release": "lash"
+    },
+    "effects": [
+      {
+        "type": "damage",
+        "amount": 14,
+        "fx": "fx.wisp_lash"
+      }
+    ]
+  }
+]

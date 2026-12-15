@@ -92,7 +92,7 @@ const summary: Record<string, any> = {};
   const S = 'A';
   cli('create_project', { dir: 'sb', example: 'spore-bloom' });
   const goal = JSON.parse(readFileSync(path.join(WS, 'sb/goals/readable.json'), 'utf8'));
-  const files = ['scene/bloom.json', 'scene/spores.json', 'scene/base.json', 'studio.project.json'];
+  const files = ['scene/bloom.json', 'scene/spores.json', 'scene/base.json', 'tickstage.project.json'];
   const h0 = srcHashes('sb', files);
   const vA = cli('render', { project: 'sb' }, '基线整片版本（之后用于 compare 与回退命中缓存）').json.items[0];
   const st = cli('iterate_start', { project: 'sb', goalFile: 'goals/readable.json', runId: 'auto-a' }).json;
@@ -110,7 +110,7 @@ const summary: Record<string, any> = {};
   const ex1 = cli('export', { project: 'sb', version: 'selected' }, '未确认降级：应被拦').json;
   const blockedSet = (ex1.blocked ?? []).map((b: any) => b.feature).sort();
   check(S, '导出先被能力检查拦下，工具未写 accept', ex1.status === 'blocked' && JSON.stringify(blockedSet) === JSON.stringify(Object.keys(OPERATOR_ACCEPT).sort()), blockedSet);
-  cli('patch_json', { project: 'sb', file: 'studio.project.json', ops: [{ op: 'set', pointer: '/export/accept', value: ex1.blocked.map((b: any) => ({ feature: b.feature, action: b.action, reason: OPERATOR_ACCEPT[b.feature] })) }] }, '操作者逐项写理由确认降级（不是工具自动确认）');
+  cli('patch_json', { project: 'sb', file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/targets/vanillaFx/accept', value: ex1.blocked.map((b: any) => ({ feature: b.feature, action: b.action, reason: OPERATOR_ACCEPT[b.feature] })) }] }, '操作者逐项写理由确认降级（不是工具自动确认）');
   const ex2 = cli('export', { project: 'sb', version: 'selected' }).json;
   const vp = cli('verify_package', { project: 'sb', package: ex2.package }).json;
   const rep = cli('report', { project: 'sb', version: 'selected' }).json;
@@ -180,7 +180,7 @@ await client.close();
 {
   const S = 'C';
   cli('create_project', { dir: 'lo', example: 'lantern-orbit' });
-  const files = ['scene/base.json', 'scene/embers.json', 'scene/pulse.json', 'studio.project.json'];
+  const files = ['scene/base.json', 'scene/embers.json', 'scene/pulse.json', 'tickstage.project.json'];
   const h0 = srcHashes('lo', files);
   const goal = {
     description: '要求一个做不到的覆盖率：检验无改善时停下并保持源文件',

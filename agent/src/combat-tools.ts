@@ -23,7 +23,7 @@ import { resolveIdPointer } from './project.ts';
 import type { ToolDef, ToolEnv, ToolOutput } from './tools.ts';
 import { EXIT, ToolError, ensureDir, isDir, isFile, isInside, keyOf, readJson, realish, rel, sha256, stableStringify, writeAtomic, writeJson } from './util.ts';
 
-export const COMBAT_EXAMPLES_DIR = path.join(STUDIO_ROOT, 'examples/agent-combat');
+export const COMBAT_EXAMPLES_DIR = path.join(STUDIO_ROOT, 'examples/projects');
 
 export const COMBAT_LIMITS = {
   coreSweepMaxSeeds: 1000,
@@ -178,7 +178,7 @@ function checkPolicy(p: CombatProject, name: string, pol: Policy, mat: Materiali
   for (const [actor, f] of Object.entries(pol.profiles)) {
     if (!actors.includes(actor)) {
       const near = actors.map((a) => ({ a, d: lev(a, actor) })).sort((x, y) => x.d - y.d)[0];
-      ds.push({ code: 'unknown_actor', severity: 'error', stage: 'policy', message: `档案挂在角色 "${actor}" 上，但遭遇里没有这个初始角色（BridgeMain 只能挂载开场就存在的角色，召唤物不行）`, hint: near && near.d <= 3 ? `是不是 "${near.a}"？` : `可选：${actors.join(', ')}`, actor, source: at(joinPointer(['policies', name, 'profiles', actor])) });
+      ds.push({ code: 'unknown_actor', severity: 'error', stage: 'policy', message: `档案挂在角色 "${actor}" 上，但遭遇里没有这个初始角色（BridgeMain 只能挂载开场就存在的角色，召唤物不行）`, hint: near && near.d <= 3 ? `是不是 "${near.a}"？` : `可选：${actors.join(', ')}`, actor, source: at(joinPointer(['preview', 'policies', name, 'profiles', actor])) });
     }
     try {
       p.loadJson(f);
@@ -428,7 +428,7 @@ function capabilities(_args: unknown, env: ToolEnv): ToolOutput {
         { feature: 'utility 策略的原生批测', reason: 'BridgeMain 只有 run；本工具逐局串行调用（上限见 limits）' },
         { feature: 'combat-ai CLI 的 whatif / counterfactual / experiment', reason: 'combat-ai 的这些命令跑参考模拟器 ArenaSim，不是真实 core 规则；BridgeMain 也不记录观察。studio-ai 的 whatif（core 逐 tick 结算）经 encounter_diff 接入' },
         { feature: 'director fixture', reason: '只生成导演夹具（手写轨迹，非战斗），不作为能力接入；encounter_direct 只接真实模拟回放' },
-        { feature: '特效项目 shots 的 {"director": …} 形态', reason: '战斗回放只经 encounter_direct 交给 director；特效项目（studio.project.json）的场景合成里没有导演轨道' },
+        { feature: '特效项目 shots 的 {"director": …} 形态', reason: '战斗回放只经 encounter_direct 交给 director；特效项目（tickstage.project.json）的场景合成里没有导演轨道' },
         { feature: '有声作品的便携包 / 声音重放', reason: '配音作品是 studio-combat-sound 的离线混音，不生成 studio-scene-audio 配置与便携包；report.audio.format=studio.combat.sound 如实区分' },
         { feature: '导出安装包 / 游戏内实机验证', reason: 'render 产物是离线预览；作品目录如实标注未导出、未实机' },
         { feature: '部署 / 启动游戏或服务器', reason: '本工具不做' },
@@ -454,19 +454,19 @@ function capabilities(_args: unknown, env: ToolEnv): ToolOutput {
 }
 
 const TOPIC_DOCS: Record<string, () => unknown> = {
-  project: () => ({ schema: COMBAT_PROJECT_SCHEMA, file: COMBAT_MANIFEST, layout: { 'encounter.project.json': '清单', 'encounter.json': 'studio.encounter v1', 'inputs/*.json': '外挂输入（Input 数组）', 'profiles/*.json': 'studio.combat.ai.profile', 'director/*.json': '导演 visuals/stage 与 shots', 'out/encounter/': '产物（工具写）', '.studio-agent/encounter/': '物化文件、校验缓存、修订记录（工具写）' } }),
+  project: () => ({ schema: COMBAT_PROJECT_SCHEMA, file: COMBAT_MANIFEST, layout: { 'tickstage.project.json': '清单', 'encounter.json': 'studio.encounter v1', 'inputs/*.json': '外挂输入（Input 数组）', 'profiles/*.json': 'studio.combat.ai.profile', 'director/*.json': '导演 visuals/stage 与 shots', 'out/encounter/': '产物（工具写）', '.studio-agent/encounter/': '物化文件、校验缓存、修订记录（工具写）' } }),
   encounter: () => backendSchema('encounter'),
   replay: () => backendSchema('replay'),
   profile: () => backendSchema('profile'),
   decisions: () => backendSchema('decisions'),
   overrides: () => ({
-    where: '清单 variants.<名>.set：{ "<路径>": <JSON 值> }',
+    where: '清单 preview.encounterVariants.<名>.set：{ "<路径>": <JSON 值> }',
     syntax: '与 combat/core 的 --set 完全相同：key.key[n].key 或 [id=x]（第一个 id 为 x 的数组元素）；可以以 $. 开头；路径必须已存在（只改值）',
     examples: { 'abilities[id=facet_cleave].effects[0].warnTicks': 18, 'actors[id=colossus].hp': 7500, 'actors[id=mender].brain.reactionTicks': 10 },
     applied: '在 TS 里物化成一份文件后交给后端（core 与 BridgeMain 吃同一份）；错误报 bad_override 并定位到清单里那一条',
   }),
   inputs: () => ({
-    where: '清单 inputs（全变体共用）与 variants.<名>.inputs；每个文件是 Input 数组，按顺序追加到遭遇自带 inputs 之后（与 core --inputs 同语义）',
+    where: '清单 preview.inputs（全变体共用）与 preview.encounterVariants.<名>.inputs；每个文件是 Input 数组，按顺序追加到遭遇自带 inputs 之后（与 core --inputs 同语义）',
     shape: '{tick, kind: cast|move|hold|release|stop|director, actor?, ability?, target?, point?, op?: phase|spawn|cue|control, phase?, template?, pos?, team?, control?, fx?, note?}',
     note: '输入相关诊断带 tick 与 actor，并映射回输入文件的行列；字段权威定义见 encounter_schema {"topic":"encounter"}',
   }),
@@ -488,7 +488,7 @@ const TOPIC_DOCS: Record<string, () => unknown> = {
     work: 'render 的每个 take 生成 work/：report.json（web 约定 version 1、status preview；durationTicks 与 stats.filmstrip.ticks 按视频秒×20；render.appearance / render.actors 按本片实际载入的模型演员生成）、preview.mp4（无声）、cover.png、filmstrip.png（单行等分，可点击跳转）、replay.json（回放来源）、director.report.json（去掉本机路径，其余原样；其中 notConnected 的旧固定文案与本片不符时在 render.directorNotesSuperseded 说明）',
     reportVersions: '新版 director 报告带 video.sha256：提交前必须与文件一致（不一致 video_mismatch），结果 video.sha256Recorded 记录它；旧版报告没有该字段，只核对帧数，结果里如实标注为 null（配音结果 video.binding.strength=weak）',
     shotFormat: 'studio.director.shot v1（来源：combat/director/src/shot.rs；CLI 没有 schema 命令）',
-    shotExample: readJsonSafe(path.join(COMBAT_EXAMPLES_DIR, 'prism-trial/director/shots/auto.json')),
+    shotExample: readJsonSafe(path.join(COMBAT_EXAMPLES_DIR, 'prism-choir/director/shots/auto.json')),
   }),
   errors: () => ({
     core: 'json_syntax bad_format unsupported_version bad_type bad_value bad_enum bad_id out_of_range too_few missing_field unknown_field bad_override duplicate_id unknown_ref missing_resource outside_arena one_team spawn_cycle too_deep；警告 default_range input_after_end not_controllable（见 docs/combat.md §4.10）',
@@ -521,7 +521,7 @@ function schemaTool(args: { topic?: string }): ToolOutput {
 
 function exampleNames(): string[] {
   if (!isDir(COMBAT_EXAMPLES_DIR)) return [];
-  return readdirSync(COMBAT_EXAMPLES_DIR).filter((n) => isFile(path.join(COMBAT_EXAMPLES_DIR, n, COMBAT_MANIFEST))).sort();
+  return readdirSync(COMBAT_EXAMPLES_DIR).filter((n) => readJsonSafe(path.join(COMBAT_EXAMPLES_DIR, n, COMBAT_MANIFEST))?.preview?.encounter).sort();
 }
 
 function walk(dir: string): string[] {
@@ -547,7 +547,7 @@ function examplesTool(args: { name?: string; files?: boolean }): ToolOutput {
         ok: true,
         examples: names.map((n) => {
           const m = readJsonSafe(path.join(COMBAT_EXAMPLES_DIR, n, COMBAT_MANIFEST));
-          return { name: n, title: m?.title, note: m?.note, policies: Object.fromEntries(Object.entries<any>(m?.policies ?? {}).map(([k, v]) => [k, v.kind])), variants: Object.keys(m?.variants ?? {}), director: !!m?.director };
+          return { name: n, title: m?.title, note: m?.description, policies: Object.fromEntries(Object.entries<any>(m?.preview?.policies ?? {}).map(([k, v]) => [k, v.kind])), variants: Object.keys(m?.preview?.encounterVariants ?? {}), director: !!m?.preview?.director };
         }),
         next: ['encounter_examples {"name":"<名字>"}', 'encounter_create {"dir":"<空目录>","example":"<名字>"}'],
       },
@@ -572,7 +572,7 @@ function createTool(args: { dir: string; example?: string; id?: string; title?: 
     throw new ToolError('dir_not_empty', `${args.dir} 已存在且非空；encounter_create 只在空目录或新目录中创建，不覆盖任何文件`, EXIT.USAGE);
   }
   const names = exampleNames();
-  const ex = args.example ?? (names.includes('prism-trial') ? 'prism-trial' : names[0]);
+  const ex = args.example ?? (names.includes('prism-choir') ? 'prism-choir' : names[0]);
   if (!ex || !names.includes(ex)) throw new ToolError('usage', `没有范例 "${ex}"，可选：${names.join(', ')}`);
   cpSync(path.join(COMBAT_EXAMPLES_DIR, ex), target, { recursive: true, filter: (src) => !path.basename(src).startsWith('.') && path.basename(src) !== 'out' });
   const mf = path.join(target, COMBAT_MANIFEST);
@@ -581,11 +581,11 @@ function createTool(args: { dir: string; example?: string; id?: string; title?: 
   if (args.title) m.title = args.title;
   writeAtomic(mf, JSON.stringify(m, null, 2) + '\n');
   const p = CombatProject.open(target, env.ws);
-  const rev = p.recordRevision({ op: 'create', from: `examples/agent-combat/${ex}`, sources: p.sourcesSha().sha256 });
-  const deps = m.director ? depsView(directorDeps(p)) : undefined;
+  const rev = p.recordRevision({ op: 'create', from: `examples/projects/${ex}`, sources: p.sourcesSha().sha256 });
+  const deps = p.manifest.director ? depsView(directorDeps(p)) : undefined;
   return {
     exitCode: EXIT.OK,
-    data: { ok: true, status: 'created', project: rel(env.cwd, target) || '.', example: ex, files: walk(target), revision: rev, policies: Object.keys(m.policies), variants: ['base', ...Object.keys(m.variants ?? {}).filter((v) => v !== 'base')], director: deps ? { deps } : undefined, next: [`encounter_validate {"project":"${rel(env.cwd, target)}"}`] },
+    data: { ok: true, status: 'created', project: rel(env.cwd, target) || '.', example: ex, files: walk(target), revision: rev, policies: Object.keys(p.manifest.policies), variants: ['base', ...Object.keys(p.manifest.variants ?? {}).filter((v) => v !== 'base')], director: deps ? { deps } : undefined, next: [`encounter_validate {"project":"${rel(env.cwd, target)}"}`] },
   };
 }
 
@@ -1188,7 +1188,7 @@ function directTool(args: DirectArgs, env: ToolEnv): ToolOutput {
   const probe = cb.probeDirector();
   if (!probe.available) return { exitCode: EXIT.RUNTIME, data: { ok: false, status: 'unavailable', errors: [{ code: 'unavailable', backend: 'director', message: String(probe.reason ?? 'director 不可用'), hint: probe.hint }] } };
   const d = p.manifest.director;
-  if (!d) throw new Unsupported('项目清单没有 director 配置（visuals/stage/shots）', { hint: '在 encounter.project.json 加 director 段；范例见 encounter_examples {"name":"prism-trial"}' });
+  if (!d) throw new Unsupported('项目清单没有 director 配置（visuals/stage/shots）', { hint: '在 tickstage.project.json 加 preview.director 段；范例见 encounter_examples {"name":"prism-choir"}' });
   const { rec, dir } = loadRun(p, args.run);
   let idx = readJsonSafe(path.join(dir, 'index.json')) as ReplayIndex | undefined;
   if (!idx || idx.version !== 2) idx = buildIndex(dir, path.join(dir, 'replay.json'), rec.artifacts.decisions ? path.join(dir, 'decisions.json') : undefined);
@@ -1262,7 +1262,7 @@ function directTool(args: DirectArgs, env: ToolEnv): ToolOutput {
 
 // ---------------- 注册 ----------------
 
-const PROJECT = { type: 'string', description: '战斗项目目录（含 encounter.project.json，必须在工作区内）' };
+const PROJECT = { type: 'string', description: '战斗项目目录（含 tickstage.project.json，必须在工作区内）' };
 const CAMERA_ARG = { type: 'object', additionalProperties: false, required: ['mode'], properties: { label: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,24}$' }, mode: { enum: [...CAMERA_MODES] }, actor: { type: 'string' }, distance: { type: 'number' }, height: { type: 'number' }, side: { type: 'number' }, fov: { type: 'number' }, orbitSpeed: { type: 'number' }, yaw: { type: 'number' }, eye: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 }, target: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 }, stiffness: { type: 'number' }, fpIntrusion: { enum: ['push', 'third_person', 'off'] }, keyMoments: { type: 'boolean' } } };
 const RUN_SEL = {
   type: 'object', additionalProperties: false,
@@ -1280,13 +1280,13 @@ export const COMBAT_TOOLS: ToolDef[] = [
   },
   {
     name: 'encounter_schema', title: '战斗：格式自描述', writes: 'none',
-    description: '无参数列出 topic。project（encounter.project.json 的 JSON Schema）、encounter / replay（core 生成的 JSON Schema）、profile / decisions（combat-ai 的 schema）、overrides（变体 set 语法）、inputs、query（查询过滤与分页）、director（导演探测与镜头格式）、runtime（studio-ai 配置、set 语法、账本字段与错误码）、errors、statuses、versions。只读。',
+    description: '无参数列出 topic。project（tickstage.project.json 的 JSON Schema）、encounter / replay（core 生成的 JSON Schema）、profile / decisions（combat-ai 的 schema）、overrides（变体 set 语法）、inputs、query（查询过滤与分页）、director（导演探测与镜头格式）、runtime（studio-ai 配置、set 语法、账本字段与错误码）、errors、statuses、versions。只读。',
     inputSchema: { type: 'object', additionalProperties: false, properties: { topic: { type: 'string' } } },
     handler: guard(schemaTool),
   },
   {
     name: 'encounter_examples', title: '战斗：范例项目', writes: 'none',
-    description: '列出 examples/agent-combat 下的战斗范例；给 name 返回清单、遭遇与输入文件内容（files:true 返回全部文件）。只读。',
+    description: '列出 examples/projects 下的战斗范例；给 name 返回清单、遭遇与输入文件内容（files:true 返回全部文件）。只读。',
     inputSchema: { type: 'object', additionalProperties: false, properties: { name: { type: 'string' }, files: { type: 'boolean' } } },
     handler: guard(examplesTool),
   },

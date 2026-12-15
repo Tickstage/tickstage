@@ -94,8 +94,9 @@ if (DO_FX) {
   const exName = ex.data?.examples?.[0]?.name ?? ex.data?.examples?.[0]?.id ?? 'lantern-orbit';
   const created = call('create_project', { dir: 'fx', example: exName, id: 'frost-halo', title: '霜环' }, '空目录建项目');
   check('create_project', created.exit === 0, created.data?.status);
-  const man = JSON.parse(call('read_file', { project: 'fx', path: 'studio.project.json' }, '读清单').data?.content ?? '{}');
-  const includePtr = Array.isArray(man.source?.include) ? '/source/include' : undefined;
+  const man = JSON.parse(call('read_file', { project: 'fx', path: 'tickstage.project.json' }, '读清单').data?.content ?? '{}');
+  const fxId = Object.keys(man.fx ?? {})[0];
+  const includePtr = Array.isArray(man.fx?.[fxId]?.include) ? `/fx/${fxId}/include` : undefined;
   // 原创片段：贴地一圈冷色螺旋 + 两道交错上升的光迹
   const frag = {
     note: '霜环：贴地冷色双臂螺旋，两道交错上升的光迹在顶端汇合',
@@ -106,7 +107,7 @@ if (DO_FX) {
     ],
   };
   call('write_file', { project: 'fx', path: 'scene/frost-halo.json', content: JSON.stringify(frag, null, 2) + '\n' }, '写原创片段');
-  if (includePtr) call('patch_json', { project: 'fx', file: 'studio.project.json', ops: [{ op: 'append', pointer: includePtr, value: 'scene/frost-halo.json' }] }, '接入清单');
+  if (includePtr) call('patch_json', { project: 'fx', file: 'tickstage.project.json', ops: [{ op: 'append', pointer: includePtr, value: 'scene/frost-halo.json' }] }, '接入清单');
   let v = call('validate', { project: 'fx', variants: '*' }, '校验');
   for (let i = 0; i < 3 && v.data?.status === 'invalid'; i++) {
     const fixes = (v.data?.diagnostics ?? []).filter((d) => d.fix?.tool);

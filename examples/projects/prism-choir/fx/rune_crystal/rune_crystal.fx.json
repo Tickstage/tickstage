@@ -1,0 +1,1032 @@
+{
+  "format": "studio-fx-source",
+  "formatVersion": 1,
+  "id": "rune_crystal",
+  "version": "1.0.0",
+  "namespace": "studiofx",
+  "title": "符文水晶（示例）",
+  "durationTicks": 100,
+  "timeoutTicks": 160,
+  "anchor": {
+    "mode": "caster",
+    "followYaw": true
+  },
+  "models": [
+    {
+      "id": "disc_dormant",
+      "model": "models/rune_disc.json"
+    },
+    {
+      "id": "disc_awakened",
+      "model": "models/rune_disc.json",
+      "textures": {
+        "rune": "textures/disc_awakened.png"
+      }
+    },
+    {
+      "id": "crystal_dormant",
+      "model": "models/crystal.json"
+    },
+    {
+      "id": "crystal_awakened",
+      "model": "models/crystal.json",
+      "textures": {
+        "body": "textures/crystal_awakened.png"
+      }
+    },
+    {
+      "id": "crystal_fractured",
+      "model": "models/crystal.json",
+      "textures": {
+        "body": "textures/crystal_fractured.png"
+      }
+    },
+    {
+      "id": "shard",
+      "model": "models/shard.json"
+    }
+  ],
+  "entities": [
+    {
+      "id": "disc",
+      "model": "disc_dormant",
+      "spawnTick": 0,
+      "despawnTick": 100,
+      "brightness": 15,
+      "viewRange": 1.5,
+      "keyframes": [
+        {
+          "tick": 0,
+          "translation": [
+            0,
+            0.03,
+            0
+          ],
+          "scale": [
+            0.2,
+            1,
+            0.2
+          ],
+          "ease": "smooth"
+        },
+        {
+          "tick": 12,
+          "translation": [
+            0,
+            0.03,
+            0
+          ],
+          "scale": [
+            4,
+            1,
+            4
+          ]
+        },
+        {
+          "tick": 88,
+          "translation": [
+            0,
+            0.03,
+            0
+          ],
+          "rotation": [
+            0,
+            240,
+            0
+          ],
+          "scale": [
+            4,
+            1,
+            4
+          ],
+          "ease": "smooth"
+        },
+        {
+          "tick": 100,
+          "translation": [
+            0,
+            0.03,
+            0
+          ],
+          "rotation": [
+            0,
+            270,
+            0
+          ],
+          "scale": [
+            0.1,
+            1,
+            0.1
+          ]
+        }
+      ],
+      "modelSwaps": [
+        {
+          "tick": 40,
+          "model": "disc_awakened"
+        }
+      ]
+    },
+    {
+      "id": "crystal",
+      "model": "crystal_dormant",
+      "spawnTick": 4,
+      "despawnTick": 96,
+      "brightness": 15,
+      "keyframes": [
+        {
+          "tick": 4,
+          "translation": [
+            0,
+            0.3,
+            0
+          ],
+          "scale": [
+            0.2,
+            0.2,
+            0.2
+          ],
+          "ease": "smooth"
+        },
+        {
+          "tick": 28,
+          "translation": [
+            0,
+            1.6,
+            0
+          ],
+          "scale": [
+            1,
+            1.4,
+            1
+          ]
+        },
+        {
+          "tick": 40,
+          "translation": [
+            0,
+            1.8,
+            0
+          ],
+          "rotation": [
+            0,
+            90,
+            0
+          ],
+          "scale": [
+            1.1,
+            1.5,
+            1.1
+          ]
+        },
+        {
+          "tick": 76,
+          "translation": [
+            0,
+            1.8,
+            0
+          ],
+          "rotation": [
+            0,
+            630,
+            0
+          ],
+          "scale": [
+            1.1,
+            1.5,
+            1.1
+          ],
+          "ease": "step"
+        },
+        {
+          "tick": 78,
+          "translation": [
+            0,
+            1.7,
+            0
+          ],
+          "rotation": [
+            0,
+            630,
+            10
+          ],
+          "scale": [
+            1.3,
+            1.3,
+            1.3
+          ]
+        },
+        {
+          "tick": 96,
+          "translation": [
+            0,
+            0.4,
+            0
+          ],
+          "rotation": [
+            0,
+            720,
+            30
+          ],
+          "scale": [
+            0.05,
+            0.05,
+            0.05
+          ]
+        }
+      ],
+      "modelSwaps": [
+        {
+          "tick": 40,
+          "model": "crystal_awakened"
+        },
+        {
+          "tick": 78,
+          "model": "crystal_fractured"
+        }
+      ]
+    },
+    {
+      "id": "shard_a",
+      "model": "shard",
+      "spawnTick": 40,
+      "despawnTick": 90,
+      "brightness": 15,
+      "keyframes": [
+        {
+          "tick": 40,
+          "translation": [
+            1.4,
+            1.8,
+            -0.0
+          ],
+          "rotation": [
+            0,
+            0,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 45,
+          "translation": [
+            0.9899,
+            2.05,
+            -0.9899
+          ],
+          "rotation": [
+            0,
+            45,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 50,
+          "translation": [
+            0.0,
+            1.8,
+            -1.4
+          ],
+          "rotation": [
+            0,
+            90,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 55,
+          "translation": [
+            -0.9899,
+            1.55,
+            -0.9899
+          ],
+          "rotation": [
+            0,
+            135,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 60,
+          "translation": [
+            -1.4,
+            1.8,
+            -0.0
+          ],
+          "rotation": [
+            0,
+            180,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 65,
+          "translation": [
+            -0.9899,
+            2.05,
+            0.9899
+          ],
+          "rotation": [
+            0,
+            225,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 70,
+          "translation": [
+            -0.0,
+            1.8,
+            1.4
+          ],
+          "rotation": [
+            0,
+            270,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 75,
+          "translation": [
+            0.9899,
+            1.55,
+            0.9899
+          ],
+          "rotation": [
+            0,
+            315,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 80,
+          "translation": [
+            1.64,
+            1.8,
+            0.0
+          ],
+          "rotation": [
+            0,
+            360,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 85,
+          "translation": [
+            1.5839,
+            2.05,
+            -1.5839
+          ],
+          "rotation": [
+            0,
+            405,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 90,
+          "translation": [
+            0.0,
+            1.8,
+            -2.84
+          ],
+          "rotation": [
+            0,
+            450,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shard_b",
+      "model": "shard",
+      "spawnTick": 40,
+      "despawnTick": 90,
+      "brightness": 15,
+      "keyframes": [
+        {
+          "tick": 40,
+          "translation": [
+            -0.7,
+            1.5835,
+            -1.2124
+          ],
+          "rotation": [
+            0,
+            120,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 45,
+          "translation": [
+            -1.3523,
+            1.675,
+            -0.3623
+          ],
+          "rotation": [
+            0,
+            165,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 50,
+          "translation": [
+            -1.2124,
+            2.0165,
+            0.7
+          ],
+          "rotation": [
+            0,
+            210,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 55,
+          "translation": [
+            -0.3623,
+            1.925,
+            1.3523
+          ],
+          "rotation": [
+            0,
+            255,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 60,
+          "translation": [
+            0.7,
+            1.5835,
+            1.2124
+          ],
+          "rotation": [
+            0,
+            300,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 65,
+          "translation": [
+            1.3523,
+            1.675,
+            0.3623
+          ],
+          "rotation": [
+            0,
+            345,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 70,
+          "translation": [
+            1.2124,
+            2.0165,
+            -0.7
+          ],
+          "rotation": [
+            0,
+            390,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 75,
+          "translation": [
+            0.3623,
+            1.925,
+            -1.3523
+          ],
+          "rotation": [
+            0,
+            435,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 80,
+          "translation": [
+            -0.82,
+            1.5835,
+            -1.4203
+          ],
+          "rotation": [
+            0,
+            480,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 85,
+          "translation": [
+            -2.1637,
+            1.675,
+            -0.5798
+          ],
+          "rotation": [
+            0,
+            525,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 90,
+          "translation": [
+            -2.4595,
+            2.0165,
+            1.42
+          ],
+          "rotation": [
+            0,
+            570,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shard_c",
+      "model": "shard",
+      "spawnTick": 40,
+      "despawnTick": 90,
+      "brightness": 15,
+      "keyframes": [
+        {
+          "tick": 40,
+          "translation": [
+            -0.7,
+            2.0165,
+            1.2124
+          ],
+          "rotation": [
+            0,
+            240,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 45,
+          "translation": [
+            0.3623,
+            1.675,
+            1.3523
+          ],
+          "rotation": [
+            0,
+            285,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 50,
+          "translation": [
+            1.2124,
+            1.5835,
+            0.7
+          ],
+          "rotation": [
+            0,
+            330,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 55,
+          "translation": [
+            1.3523,
+            1.925,
+            -0.3623
+          ],
+          "rotation": [
+            0,
+            375,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 60,
+          "translation": [
+            0.7,
+            2.0165,
+            -1.2124
+          ],
+          "rotation": [
+            0,
+            420,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 65,
+          "translation": [
+            -0.3623,
+            1.675,
+            -1.3523
+          ],
+          "rotation": [
+            0,
+            465,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 70,
+          "translation": [
+            -1.2124,
+            1.5835,
+            -0.7
+          ],
+          "rotation": [
+            0,
+            510,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 75,
+          "translation": [
+            -1.3523,
+            1.925,
+            0.3623
+          ],
+          "rotation": [
+            0,
+            555,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 80,
+          "translation": [
+            -0.82,
+            2.0165,
+            1.4203
+          ],
+          "rotation": [
+            0,
+            600,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 85,
+          "translation": [
+            0.5798,
+            1.675,
+            2.1637
+          ],
+          "rotation": [
+            0,
+            645,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        {
+          "tick": 90,
+          "translation": [
+            2.4595,
+            1.5835,
+            1.42
+          ],
+          "rotation": [
+            0,
+            690,
+            25
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        }
+      ]
+    }
+  ],
+  "particles": [
+    {
+      "pattern": "ring",
+      "start": 2,
+      "end": 40,
+      "every": 3,
+      "offset": [
+        0,
+        0.1,
+        0
+      ],
+      "radius": 1.8,
+      "points": 18,
+      "spin": 0.3,
+      "particle": "minecraft:dust",
+      "color": [
+        0.45,
+        0.3,
+        0.9
+      ],
+      "size": 0.8
+    },
+    {
+      "pattern": "point",
+      "start": 6,
+      "end": 38,
+      "every": 2,
+      "entity": "crystal",
+      "particle": "minecraft:enchant",
+      "count": 4,
+      "spread": [
+        0.6,
+        0.4,
+        0.6
+      ],
+      "speed": 0.4
+    },
+    {
+      "pattern": "burst",
+      "start": 40,
+      "end": 41,
+      "entity": "crystal",
+      "particle": "minecraft:end_rod",
+      "points": 30,
+      "radius": 0.2,
+      "speed": 0.18
+    },
+    {
+      "pattern": "point",
+      "start": 40,
+      "end": 41,
+      "entity": "crystal",
+      "particle": "minecraft:flash",
+      "color": [
+        0.6,
+        0.95,
+        1.0
+      ]
+    },
+    {
+      "pattern": "ring",
+      "start": 41,
+      "end": 90,
+      "every": 3,
+      "offset": [
+        0,
+        0.08,
+        0
+      ],
+      "radius": 2.7,
+      "points": 28,
+      "spin": -0.4,
+      "particle": "minecraft:dust_color_transition",
+      "color": [
+        0.4,
+        0.85,
+        1.0
+      ],
+      "toColor": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "size": 1.1
+    },
+    {
+      "pattern": "point",
+      "start": 44,
+      "end": 76,
+      "every": 2,
+      "entity": "crystal",
+      "particle": "minecraft:electric_spark",
+      "count": 3,
+      "spread": [
+        0.35,
+        0.6,
+        0.35
+      ],
+      "speed": 0.05
+    },
+    {
+      "pattern": "burst",
+      "start": 78,
+      "end": 79,
+      "entity": "crystal",
+      "particle": "minecraft:dust",
+      "points": 40,
+      "radius": 0.6,
+      "color": [
+        0.75,
+        0.95,
+        1.0
+      ],
+      "size": 1.4
+    },
+    {
+      "pattern": "burst",
+      "start": 78,
+      "end": 80,
+      "entity": "crystal",
+      "particle": "minecraft:glow",
+      "points": 12,
+      "radius": 0.5,
+      "speed": 0.1
+    }
+  ],
+  "sounds": [
+    {
+      "tick": 0,
+      "sound": "minecraft:block.amethyst_block.resonate",
+      "volume": 1.0,
+      "pitch": 0.8
+    },
+    {
+      "tick": 20,
+      "sound": "minecraft:block.amethyst_block.chime",
+      "entity": "crystal",
+      "pitch": 1.2
+    },
+    {
+      "tick": 40,
+      "sound": "minecraft:block.beacon.activate",
+      "pitch": 1.5
+    },
+    {
+      "tick": 78,
+      "sound": "minecraft:block.amethyst_cluster.break",
+      "entity": "crystal",
+      "volume": 1.2
+    },
+    {
+      "tick": 92,
+      "sound": "minecraft:block.beacon.deactivate",
+      "pitch": 1.8,
+      "volume": 0.7
+    }
+  ],
+  "meta": {
+    "author": "studio delivery example",
+    "license": "CC0-1.0（本示例贴图/模型为程序生成的原创内容）"
+  }
+}

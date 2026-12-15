@@ -59,7 +59,7 @@ export const SCENE_PARTS = {
 };
 
 export const BASE_FRAGMENT = {
-  description: 'source.base 指向的文件：场景主体（相机放在 shots）',
+  description: 'fx.<id>.base 指向的场景主体，相机放在 preview.shots',
   type: 'object',
   required: ['seed', 'durationTicks', 'environment'],
   properties: {
@@ -77,7 +77,7 @@ export const BASE_FRAGMENT = {
 };
 
 export const INCLUDE_FRAGMENT = {
-  description: 'source.include / variants.<v>.include 指向的片段：只能含这些数组，合成时按顺序追加',
+  description: 'fx.<id>.include / preview.fxVariants.<v>.include 指向的片段：只能含这些数组，合成时按顺序追加',
   type: 'object', additionalProperties: false,
   properties: { blocks: BASE_FRAGMENT.properties.blocks, emitters: BASE_FRAGMENT.properties.emitters, displays: BASE_FRAGMENT.properties.displays, 'x-layers': BASE_FRAGMENT.properties['x-layers'], note: { type: 'string' } },
 };
@@ -109,14 +109,14 @@ export const POINTER_SPEC = {
 
 export function topics(exportCapabilities?: unknown): Record<string, unknown> {
   return {
-    project: { file: 'studio.project.json', schema: PROJECT_SCHEMA },
+    project: { file: 'tickstage.project.json', schema: PROJECT_SCHEMA },
     base: BASE_FRAGMENT,
     include: INCLUDE_FRAGMENT,
     scene: { note: '合成后交给 studio-core 的 v1 场景字段与范围（以 validate 为准）', parts: SCENE_PARTS },
-    variant: PROJECT_SCHEMA.properties.variants,
-    shot: { ...PROJECT_SCHEMA.properties.shots, camera: SCENE_PARTS.camera, note: '换机位只重渲，不重跑内容合成、仿真统计与导出' },
-    output: { ...PROJECT_SCHEMA.properties.outputs, defaults: { size: '1280x720', fps: 30, msaa: 4, codec: 'libx264（逐字节可重现）', particles: true, particleBlend: 'alpha' }, note: '换输出格式只重渲' },
-    export: { config: PROJECT_SCHEMA.properties.export, target: EXPORT_TARGET, capabilities: exportCapabilities ?? '调用 capabilities 获取（来自 studio-fx capabilities）', requirement: '场景至少要有一个 displays 元素（打包器至少需要一个模型）' },
+    variant: PROJECT_SCHEMA.properties.preview.properties.fxVariants,
+    shot: { ...PROJECT_SCHEMA.properties.preview.properties.shots, camera: SCENE_PARTS.camera, note: '换机位只重渲，不重跑内容合成、仿真统计与导出' },
+    output: { ...PROJECT_SCHEMA.properties.preview.properties.outputs, defaults: { size: '1280x720', fps: 30, msaa: 4, codec: 'libx264（逐字节可重现）', particles: true, particleBlend: 'alpha' }, note: '换输出格式只重渲' },
+    export: { config: PROJECT_SCHEMA.properties.targets.properties.vanillaFx, target: EXPORT_TARGET, capabilities: exportCapabilities ?? '调用 capabilities 获取（来自 studio-fx capabilities）', requirement: '场景至少要有一个 displays 元素（打包器至少需要一个模型）' },
     time: TIME_SPEC,
     pointer: POINTER_SPEC,
     errors: ERROR_CATALOG,

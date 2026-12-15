@@ -283,17 +283,17 @@ func detectDoc(path string) (*Doc, error) {
 		return nil, err
 	}
 	if st.IsDir() {
-		if fileExists(filepath.Join(abs, "studio.project.json")) {
+		if fileExists(filepath.Join(abs, "tickstage.project.json")) {
 			return &Doc{Kind: SrcProject, Path: abs, Title: filepath.Base(abs)}, nil
 		}
 		if fileExists(filepath.Join(abs, "scene.json")) {
 			return &Doc{Kind: SrcScene, Path: filepath.Join(abs, "scene.json"), Title: filepath.Base(abs)}, nil
 		}
-		return nil, fmt.Errorf("%s 里没有 studio.project.json 或 scene.json", abs)
+		return nil, fmt.Errorf("%s 里没有 tickstage.project.json 或 scene.json", abs)
 	}
 	switch strings.ToLower(filepath.Ext(abs)) {
 	case ".json":
-		if filepath.Base(abs) == "studio.project.json" {
+		if filepath.Base(abs) == "tickstage.project.json" {
 			return &Doc{Kind: SrcProject, Path: filepath.Dir(abs), Title: filepath.Base(filepath.Dir(abs))}, nil
 		}
 		return &Doc{Kind: SrcScene, Path: abs, Title: strings.TrimSuffix(filepath.Base(abs), ".json")}, nil

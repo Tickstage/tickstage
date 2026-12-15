@@ -16,7 +16,7 @@ import { COMBAT_TOOLS } from './combat-tools.ts';
 import { ITERATE_TOOLS } from './iterate-tools.ts';
 import { PENDING, probeLayerKinds } from './modules.ts';
 import { diffImages, readPng, writePng } from './png.ts';
-import { EXPORT_TARGET, MANIFEST, Project, isProjectDir, resolveIdPointer } from './project.ts';
+import { EXPORT_TARGET, MANIFEST, Project, effectManifest, resolveIdPointer } from './project.ts';
 import type { Workspace } from './project.ts';
 import { STATUS_VOCABULARY, topics } from './schema.ts';
 import { AGENT_VERSION, EXIT, ToolError, ensureDir, isDir, isFile, isInside, realish, rel, stableStringify, tryReadJson, writeAtomic, writeJson } from './util.ts';
@@ -43,7 +43,7 @@ export interface ToolDef {
   handler: (args: any, env: ToolEnv) => ToolOutput;
 }
 
-export const EXAMPLES_DIR = path.join(be.STUDIO_ROOT, 'examples/agent');
+export const EXAMPLES_DIR = path.join(be.STUDIO_ROOT, 'examples/projects');
 
 const projectArg = { type: 'string', description: '项目目录（相对当前工作目录或绝对路径，必须在工作区内）' };
 const nameList = (what: string) => ({ oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }], description: `${what}名，或数组；"*" 表示全部；省略用 defaults` });
@@ -169,7 +169,7 @@ function capabilities(args: { probeGpu?: boolean }, env: ToolEnv): ToolOutput {
       },
       targets: {
         preview: { status: tc.studio.available ? 'available' : 'unavailable', level: 'preview', note: '离线 GPU 预览，只近似 Minecraft 观感（report.render.verified=false）', budget: previewBudget() },
-        [EXPORT_TARGET]: { status: tc.studioFx.available ? 'available' : 'unavailable', level: 'exported', requires: ['至少一个模型：displays 元素，或被导出的分层（纯分层零 displays 也可）', '对 approximate/requires_mod/unsupported 能力在 export.accept 中显式确认'], capabilities: exportCaps?.features?.map((f: any) => ({ feature: f.feature, level: f.level })), layers: layerExportGuide(exportCaps, be.STUDIO_ROOT), budget: deliveryBudget(EXPORT_TARGET, exportCaps) },
+        [EXPORT_TARGET]: { status: tc.studioFx.available ? 'available' : 'unavailable', level: 'exported', requires: ['至少一个模型：displays 元素，或被导出的分层（纯分层零 displays 也可）', '对 approximate/requires_mod/unsupported 能力在 targets.vanillaFx.accept 中显式确认'], capabilities: exportCaps?.features?.map((f: any) => ({ feature: f.feature, level: f.level })), layers: layerExportGuide(exportCaps, be.STUDIO_ROOT), budget: deliveryBudget(EXPORT_TARGET, exportCaps) },
         inGame: { status: 'unavailable', note: '本工具不启动游戏/服务器，也不部署；实机验证需由外部流程提供证据' },
       },
       statuses: STATUS_VOCABULARY,
@@ -201,7 +201,7 @@ function schema(args: { topic?: string }): ToolOutput {
 
 function listExampleDirs(): string[] {
   if (!isDir(EXAMPLES_DIR)) return [];
-  return readdirSync(EXAMPLES_DIR).filter((n) => isProjectDir(path.join(EXAMPLES_DIR, n))).sort();
+  return readdirSync(EXAMPLES_DIR).filter((n) => effectManifest(tryReadJson(path.join(EXAMPLES_DIR, n, MANIFEST)))).sort();
 }
 
 function walkFiles(dir: string): string[] {
@@ -226,7 +226,7 @@ function examples(args: { name?: string }): ToolOutput {
       data: {
         ok: true,
         examples: names.map((n) => {
-          const m = tryReadJson<any>(path.join(EXAMPLES_DIR, n, MANIFEST));
+          const m = effectManifest(tryReadJson(path.join(EXAMPLES_DIR, n, MANIFEST)));
           return { name: n, title: m?.title, kind: m?.source?.kind, note: m?.note, variants: Object.keys(m?.variants ?? {}), shots: Object.keys(m?.shots ?? {}), outputs: Object.keys(m?.outputs ?? {}), exportable: !!m?.export };
         }),
         next: ['examples {"name":"<名字>"} 看全部文件', 'create_project {"dir":"<空目录>","example":"<名字>"}'],
@@ -252,7 +252,7 @@ function createProject(args: { dir: string; example?: string; id?: string; title
   const example = args.example ?? names[0];
   if (!example || !names.includes(example)) throw new ToolError('usage', `没有范例 "${example}"，可选：${names.join(', ')}`);
   const src = path.join(EXAMPLES_DIR, example);
-  const m = tryReadJson<any>(path.join(src, MANIFEST));
+  const m = effectManifest(tryReadJson(path.join(src, MANIFEST)));
   if (m?.source?.kind === 'ts' && !env.ws.trustedScriptRoots.some((r) => isInside(target, r))) {
     throw new ToolError('script_untrusted', `范例 ${example} 是 ts 项目，但 ${args.dir} 不在宿主授信目录内；脚本将无法运行。请选 data 范例`, EXIT.USAGE);
   }
@@ -267,7 +267,10 @@ function createProject(args: { dir: string; example?: string; id?: string; title
     const man = JSON.parse(readFileSync(mf, 'utf8'));
     if (args.id) {
       man.id = args.id;
-      if (man.export) man.export.namespace = args.id.replace(/-/g, '_').slice(0, 32);
+      if (man.targets?.vanillaFx) {
+        const namespace = args.id.replace(/-/g, '_').slice(0, 32);
+        man.namespace = namespace === 'minecraft' ? 'minecraft_' : namespace.padEnd(2, '_');
+      }
     }
     if (args.title) man.title = args.title;
     writeAtomic(mf, JSON.stringify(man, null, 2) + '\n');
@@ -718,7 +721,7 @@ function exportTool(args: { project: string; variant?: string; version?: string 
       acceptTemplate: r.status === 'blocked' ? {
         note: '工具不会替你确认降级。把每条 reason 换成真实理由（不能以 < 开头）后，再用 patch_json 调用',
         tool: 'patch_json',
-        args: { project: args.project, file: MANIFEST, ops: [{ op: 'set', pointer: '/export/accept', value: [...(p.manifest.export?.accept ?? []), ...(r.blocked ?? [])] }] },
+        args: { project: args.project, file: MANIFEST, ops: [{ op: 'set', pointer: '/targets/vanillaFx/accept', value: [...(p.manifest.export?.accept ?? []), ...(r.blocked ?? [])] }] },
       } : undefined,
       counts: summarize(all), diagnostics: all, stages: stagesSummary(run),
       next: r.ok ? [`verify_package {"project":"${args.project}","package":"${r.packageDir}"}`] : r.status === 'blocked' ? ['对 blocked 的能力二选一：填好 acceptTemplate 里的 reason 后调用 patch_json 显式确认；或修改内容去掉相关字段（diagnostics[].likelySceneFields）。然后再 export'] : ['先修 diagnostics'],
@@ -745,7 +748,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'schema', title: '格式自描述', writes: 'none',
-    description: '查询文件格式与约定。无参数时列出 topic；topic 可为 project（studio.project.json 的 JSON Schema）、base、include、scene（字段范围）、variant、shot、output、export（含目标平台能力表）、time、pointer、errors（错误码与含义）、statuses、version、delivery。只读。',
+    description: '查询文件格式与约定。无参数时列出 topic；topic 可为 project（tickstage.project.json 的 JSON Schema）、base、include、scene（字段范围）、variant、shot、output、export（含目标平台能力表）、time、pointer、errors（错误码与含义）、statuses、version、delivery。只读。',
     inputSchema: { type: 'object', additionalProperties: false, properties: { topic: { type: 'string' } } },
     handler: schema,
   },

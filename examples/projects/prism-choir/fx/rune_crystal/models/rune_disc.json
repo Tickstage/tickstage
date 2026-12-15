@@ -1,0 +1,40 @@
+{
+  "textures": {
+    "rune": "textures/disc_dormant.png",
+    "particle": "#rune"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        7.9,
+        0
+      ],
+      "to": [
+        16,
+        8.1,
+        16
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#rune"
+        },
+        "down": {
+          "uv": [
+            0,
+            16,
+            16,
+            0
+          ],
+          "texture": "#rune"
+        }
+      }
+    }
+  ]
+}

@@ -137,10 +137,9 @@ fn committed_samples_are_reproducible_and_director_loadable() {
 
 #[test]
 fn manifest_builds_bundle_with_merge_and_hashes() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = tmp("bundle");
     let o = bundle::BuildOptions {
-        manifest: root.join("examples/actor-pack/actor-pack.json"),
+        manifest: support::prism_spec(),
         out: out.clone(),
         merge: Some(support::fx("resourcepack.zip")),
         preview: false,

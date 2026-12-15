@@ -19,7 +19,7 @@ import { keyOf } from '../src/util.ts';
 import { AGENT, STUDIO, openMcp, tmpWorkspace, tool } from './helpers.ts';
 
 const ACCEPT = { seed: 11, durationTicks: 1714, digest: '741a7ee1b897edf8', winner: 'party', fingerprint: 'b95770bfb93e599d' };
-const EXAMPLE = path.join(STUDIO, 'examples/agent-combat/paper-party-ai');
+const EXAMPLE = path.join(STUDIO, 'examples/projects/paper-party-ai');
 const PAPER_EXAMPLE = path.join(STUDIO, 'examples/combat-paper-ai/party-warden-first');
 const CONFIG = 'ai/party-warden-first/party-warden-first.runtime.json';
 
@@ -133,7 +133,7 @@ describe('范例自包含（创建即得可运行档案，不依赖父目录）'
     for (const f of rt) assert.equal(sha(path.join(EXAMPLE, 'ai/party-warden-first', f)), sha(path.join(PAPER_EXAMPLE, f)), f);
     const ev = process.env.STUDIO_PAPER_AI_EVIDENCE;
     if (ev) for (const f of rt) assert.equal(sha(path.join(EXAMPLE, 'ai/party-warden-first', f)), sha(path.join(ev, f)), `与 Paper 导出 ${f} 相同`);
-    const m = JSON.parse(readFileSync(path.join(EXAMPLE, 'encounter.project.json'), 'utf8'));
+    const m = JSON.parse(readFileSync(path.join(EXAMPLE, 'tickstage.project.json'), 'utf8')).preview;
     assert.equal(m.policies['party-ai'].config, CONFIG);
     const refs = runtimeRefs(JSON.parse(readFileSync(path.join(EXAMPLE, CONFIG), 'utf8')), CONFIG);
     assert.ok(refs.length >= 7);
@@ -143,9 +143,9 @@ describe('范例自包含（创建即得可运行档案，不依赖父目录）'
       assert.ok(existsSync(path.join(EXAMPLE, r.rel!)), r.rel);
     }
     assert.equal(refs.find((r) => r.role === 'encounter')!.rel, m.encounter);
-    // 导演配置与资产逐字节来自 prism-trial
+    // 导演配置与资产逐字节来自 prism-choir
     for (const f of ['director/visuals.json', 'director/stage.json', 'director/shots/auto.json', 'models/prism_ward.bbmodel', 'choreography/star_rite.json']) {
-      assert.equal(sha(path.join(EXAMPLE, f)), sha(path.join(STUDIO, 'examples/agent-combat/prism-trial', f)), f);
+      assert.equal(sha(path.join(EXAMPLE, f)), sha(path.join(STUDIO, 'examples/projects/prism-choir', f)), f);
     }
   });
 });
@@ -158,14 +158,14 @@ describe('静态检查（调后端之前拒绝，定位到 配置文件:行:列�
       const c = structuredClone(cfg);
       mut(c);
       assert.equal(P('encounter_write', { path: `ai/party-warden-first/${name}.runtime.json`, content: JSON.stringify(c, null, 2) }).exitCode, 0);
-      assert.equal(P('encounter_write', { path: 'encounter.project.json', ops: [{ op: 'set', pointer: `/policies/${name}`, value: { kind: 'studio-ai', config: `ai/party-warden-first/${name}.runtime.json` } }] }).exitCode, 0);
+      assert.equal(P('encounter_write', { path: 'tickstage.project.json', ops: [{ op: 'set', pointer: `/preview/policies/${name}`, value: { kind: 'studio-ai', config: `ai/party-warden-first/${name}.runtime.json` } }] }).exitCode, 0);
     };
     write('abs', (c) => (c.actors.warden.profile = '/etc/passwd'));
     write('escape', (c) => (c.actors.mender.profile = '../../../outside.json'));
     write('missing', (c) => (c.templates.lumen_sprite.profile = 'profiles/nope.json'));
     P('encounter_write', { path: 'other.encounter.json', content: '{"format":"studio.encounter","version":1,"id":"prism-choir"}\n' });
     write('otherenc', (c) => (c.encounter.path = '../../other.encounter.json'));
-    P('encounter_write', { path: 'encounter.project.json', ops: [{ op: 'set', pointer: '/policies/legacy', value: { kind: 'studio-ai' } }] });
+    P('encounter_write', { path: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/policies/legacy', value: { kind: 'studio-ai' } }] });
     const v = P('encounter_validate', { policies: ['abs', 'escape', 'missing', 'otherenc', 'legacy'] });
     evidence('static-diagnostics', v.data);
     assert.equal(v.data.status, 'invalid');
@@ -373,7 +373,7 @@ describe('验收：与 Paper 同一份配置，core 结算', () => {
     const doc = JSON.parse(readFileSync(path.join(proj, take.shotRequest), 'utf8'));
     delete doc.id;
     const textSha = (rel: string) => createHash('sha256').update(readFileSync(path.join(proj, rel), 'utf8')).digest('hex');
-    const manifest = JSON.parse(readFileSync(path.join(proj, 'encounter.project.json'), 'utf8'));
+    const manifest = JSON.parse(readFileSync(path.join(proj, 'tickstage.project.json'), 'utf8')).preview;
     const parts = {
       stage: 'encounter-direct', direct: DIRECT_VERSION, mode: 'render', replay: sha(path.join(runDir, 'replay.json')),
       visuals: textSha(manifest.director.visuals), stage: textSha(manifest.director.stage),

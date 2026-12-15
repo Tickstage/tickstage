@@ -1,0 +1,956 @@
+{
+  "format": "tickstage.project",
+  "version": 1,
+  "id": "paper-party-ai",
+  "packageVersion": "1.0.0",
+  "namespace": "studioactor",
+  "title": "棱镜合唱：Paper 同款 AI 小队",
+  "description": "policy party-ai 用 studio-ai 运行时，配置 ai/party-warden-first/ 与 Paper 插件 ai:party-warden-first 逐字节相同（指纹 b95770bfb93e599d）：小队四人与小队召唤物 lumen_sprite 由档案决策，Boss colossus 与召唤物 shard_wisp 交给 core，core 唯一结算。builtin 是同遭遇全 core 对照。变体 short-warn 只改一处预警时长（暂存时替换 encounter，指纹随之变化）。",
+  "minecraft": "1.21.11",
+  "models": {
+    "prism_colossus": {
+      "bbmodel": "assets/models/prism_colossus.bbmodel",
+      "legacyKey": "studio:prism_colossus",
+      "forward": "+z",
+      "scale": 1.0,
+      "actions": {
+        "move": "walk",
+        "cast": {
+          "anim": "cast",
+          "mode": "progress"
+        },
+        "dead": "death"
+      },
+      "director": {
+        "tagColor": [
+          0.98,
+          0.44,
+          0.52
+        ]
+      }
+    },
+    "hero_guardian": {
+      "bbmodel": "assets/models/hero_guardian.bbmodel",
+      "legacyKey": "studio:block_hero_guardian",
+      "director": {
+        "tagColor": [
+          0.45,
+          0.62,
+          1.0
+        ]
+      }
+    },
+    "hero_healer": {
+      "bbmodel": "assets/models/hero_healer.bbmodel",
+      "legacyKey": "studio:block_hero_healer",
+      "director": {
+        "tagColor": [
+          1.0,
+          0.86,
+          0.42
+        ]
+      }
+    },
+    "hero_starcaller": {
+      "bbmodel": "assets/models/hero_starcaller.bbmodel",
+      "legacyKey": "studio:block_hero_starcaller",
+      "director": {
+        "tagColor": [
+          0.72,
+          0.52,
+          1.0
+        ]
+      }
+    },
+    "hero_binder": {
+      "bbmodel": "assets/models/hero_binder.bbmodel",
+      "legacyKey": "studio:block_hero_binder",
+      "director": {
+        "tagColor": [
+          0.4,
+          0.95,
+          0.75
+        ]
+      }
+    },
+    "lumen_sprite": {
+      "bbmodel": "assets/models/lumen_sprite.bbmodel",
+      "legacyKey": "studio:lumen_sprite",
+      "actions": {
+        "move": "walk",
+        "dead": "death"
+      },
+      "director": {
+        "tagColor": [
+          1.0,
+          0.9,
+          0.5
+        ],
+        "events": {
+          "spawn": "spawn"
+        }
+      }
+    },
+    "shard_wisp": {
+      "bbmodel": "assets/models/shard_wisp.bbmodel",
+      "legacyKey": "studio:shard_wisp",
+      "actions": {
+        "move": "walk",
+        "dead": "death"
+      },
+      "director": {
+        "tagColor": [
+          0.95,
+          0.5,
+          0.85
+        ],
+        "events": {
+          "spawn": "spawn"
+        }
+      }
+    }
+  },
+  "fx": {
+    "fx.aegis_banner": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.aegis_cry": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.aegis_mark": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.beam_charge": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.beam_fizzle": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.bulwark": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.choir_hum": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.cleave_glow": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:crit",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.crystal_impact": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.crystal_requiem": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.dazzled": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.facet_cleave": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:crit",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.glint_mote": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.guarded": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.interrupt_shards": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.kick_spark": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.lance_charge": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.lattice_gather": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.lumen_circle": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.mend_beam": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.mend_bloom": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.mend_gather": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.mending_glow": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.meteor_lattice": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.nova_core": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.nova_lance": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.prism_drop": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.prism_gather": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.prism_lock": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.prism_shatter": {
+      "kind": "model",
+      "bbmodel": "models/prism_ward.bbmodel",
+      "materialTracks": "models/prism_ward.fx.json",
+      "play": [
+        {
+          "animation": "deploy",
+          "startTick": 0,
+          "mode": "once"
+        },
+        {
+          "animation": "idle",
+          "startTick": 0,
+          "mode": "loop"
+        }
+      ],
+      "durationTicks": 80,
+      "scale": 1.0,
+      "anchor": {
+        "at": "actor",
+        "followYaw": true
+      },
+      "cooldownTicks": 40,
+      "timeoutTicks": 160,
+      "channel": "boss_phase"
+    },
+    "fx.pulse_gather": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.radiant_ring": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.refraction_beam": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.requiem_gather": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.shard_frenzy": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.shatter_nova": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:crit",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.shatter_shockwave": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:crit",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.slam_arc": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:crit",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.slam_hit": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:crit",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.sprite_zap": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.star_bolt": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.star_gather": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.star_hit": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.starburn": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.tether_chain": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.thornlight": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.ward_bubble": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.ward_seal": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.wisp_lash": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:crit",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.wisp_shot": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    }
+  },
+  "combat": {
+    "statuses": [
+      "combat/statuses/core.json"
+    ],
+    "skills": [
+      "combat/skills/core.json"
+    ],
+    "mobs": [
+      "combat/mobs/core.json"
+    ],
+    "drops": [
+      "combat/drops/colossus.json"
+    ],
+    "encounters": [
+      "combat/encounters/prism-choir.json"
+    ]
+  },
+  "targets": {
+    "studioCombat": {
+      "enabled": true,
+      "limits": {
+        "maxPartsPerActor": 24,
+        "maxEntitiesPerSession": 240,
+        "updateEveryTicks": 2
+      }
+    },
+    "vanillaFx": {
+      "enabled": true
+    },
+    "mythicMobs": {
+      "enabled": true,
+      "exportMobs": [
+        "prism_colossus",
+        "shard_wisp"
+      ],
+      "prefix": "ts_"
+    },
+    "modelEngine": {
+      "enabled": true
+    },
+    "ember": {
+      "enabled": false
+    }
+  },
+  "preview": {
+    "encounter": "ai/party-warden-first/prism-choir.encounter.json",
+    "policies": {
+      "party-ai": {
+        "kind": "studio-ai",
+        "config": "ai/party-warden-first/party-warden-first.runtime.json",
+        "note": "与 Paper 插件同一份 studio.combat.ai.runtime v1 配置；ai/party-warden-first/ 整个目录可原样放进 plugins/StudioCombat/ai/"
+      },
+      "builtin": {
+        "kind": "builtin",
+        "note": "同遭遇、全部 core 内置策略的对照"
+      }
+    },
+    "director": {
+      "visuals": "director/visuals.json",
+      "stage": "director/stage.json",
+      "shots": {
+        "auto": "director/shots/auto.json"
+      }
+    },
+    "defaults": {
+      "variant": "base",
+      "policy": "party-ai",
+      "seed": 11,
+      "shot": "auto"
+    },
+    "encounterVariants": {
+      "base": {},
+      "short-warn": {
+        "set": {
+          "abilities[id=facet_cleave].effects[0].warnTicks": 18
+        },
+        "note": "正面劈砍的预警从 26 tick 缩到 18 tick"
+      }
+    }
+  }
+}

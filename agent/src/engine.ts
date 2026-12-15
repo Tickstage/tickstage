@@ -118,7 +118,7 @@ function contentTs(run: Run, variant: string, t0: number, cacheOnly = false): Co
       code: 'script_untrusted', severity: 'error',
       message: `项目 ${p.root === run.projectArg ? '' : run.projectArg} 是 ts 项目，但所在目录没有被宿主授信，脚本不会运行`,
       hint: '可信 TS 只能在宿主启动参数 --trust-scripts <dir> 指定的目录内运行（工具调用无法自行授信）；或改用 data 项目',
-      file: MANIFEST, pointer: '/source',
+      file: MANIFEST, pointer: `/fx/${p.manifest.fxId}`,
     }, run.diag('compose'));
     run.record({ stage: 'content', target: variant, key: '', cache: 'miss', ok: false, ms: Date.now() - t0, detail: 'untrusted' });
     return { ok: false, variant, key: '', diagnostics: [d] };
@@ -590,9 +590,10 @@ export function exportPackage(run: Run, c: ContentResult): ExportResult {
   const t0 = Date.now();
   const ex = p.manifest.export;
   if (!ex) {
+    const targets = (p.load(MANIFEST).value as any).targets ?? {};
     return {
       ok: false, status: 'unavailable', key: '', cache: 'miss',
-      diagnostics: [{ code: 'export_not_configured', severity: 'error', stage: 'export', message: 'studio.project.json 没有 export 配置', suggestion: '加上 {"target":"minecraft-java-1.21.11+paper","namespace":"<小写命名空间>"}', fix: { tool: 'patch_json', args: { project: run.projectArg, file: MANIFEST, ops: [{ op: 'set', pointer: '/export', value: { target: 'minecraft-java-1.21.11+paper', namespace: p.manifest.id.replace(/-/g, '_') } }] }, effect: '添加导出配置' } }],
+      diagnostics: [{ code: 'export_not_configured', severity: 'error', stage: 'export', message: 'tickstage.project.json 未启用 targets.vanillaFx', suggestion: '启用 targets.vanillaFx', fix: { tool: 'patch_json', args: { project: run.projectArg, file: MANIFEST, ops: [{ op: 'set', pointer: '/targets', value: { ...targets, vanillaFx: { ...targets.vanillaFx, enabled: true } } }] }, effect: '添加导出配置' } }],
     };
   }
   const fx = be.requireBackend('studioFx');
@@ -698,7 +699,7 @@ export function exportPackage(run: Run, c: ContentResult): ExportResult {
   const files = listFiles(pkgRoot).filter((f) => f !== 'delivery.json').map((f) => ({ path: f, sha256: fileSha256(path.join(pkgRoot, f)) }));
   const layerIds = new Set(rec.records.flatMap((r) => r.entities));
   const layerNote = (r: LayerRecord) => r.decision === 'omitted'
-    ? `已按 export.accept 的 ${r.feature}:omit 省略（后端 decision=omitted${r.reason ? `，原因：${r.reason}` : ''}）：交付包里没有该层的实体、模型与资源`
+    ? `已按 targets.vanillaFx.accept 的 ${r.feature}:omit 省略（后端 decision=omitted${r.reason ? `，原因：${r.reason}` : ''}）：交付包里没有该层的实体、模型与资源`
     : `后端判定为空层（decision=empty${r.reason ? `：${r.reason}` : ''}），不进包`;
   const delivery = {
     format: 'studio-agent-delivery', formatVersion: 2,
@@ -731,7 +732,7 @@ export function exportPackage(run: Run, c: ContentResult): ExportResult {
       { what: 'shots（机位与相机动画）', reason: '导出目标没有镜头控制（camera.control 需要客户端 Mod，静态相机属 preview_only）；导出视图使用规范机位，包内 preview 场景的相机不是作品机位' },
       { what: 'environment.sky/ground 颜色', reason: 'preview.environment：只在预览中生效' },
       ...rec.records.filter((r) => r.decision === 'omitted' || r.decision === 'empty').map((r) => ({ what: `x-layers ${r.kind}（${r.id}）`, reason: layerNote(r) })),
-      ...(plan.support.mode === 'legacy' ? plan.items.map((it) => ({ what: `x-layers ${it.kind}（${it.ids.join(', ')}）`, reason: `旧版打包器不读取分层（${plan.support.source}），已按 export.accept 的 ${it.feature}:omit 省略；包内实体已核对只含展示体` })) : []),
+      ...(plan.support.mode === 'legacy' ? plan.items.map((it) => ({ what: `x-layers ${it.kind}（${it.ids.join(', ')}）`, reason: `旧版打包器不读取分层（${plan.support.source}），已按 targets.vanillaFx.accept 的 ${it.feature}:omit 省略；包内实体已核对只含展示体` })) : []),
     ],
     resourcePack: r2.json.resourcePack,
     verify: r3.json.summary,
@@ -1000,8 +1001,8 @@ function bindScene(run: Run, rec: BindingScene, current?: string[]): PackageBind
       else {
         if (d.target !== ex.target || d.namespace !== ex.namespace) add('target_mismatch', `包的 target/namespace（${d.target}/${d.namespace}）≠ 当前 ${ex.target}/${ex.namespace}`);
         const diff = acceptDiff(d.accepted, ex.accept);
-        if (diff.onlyRecorded.length || diff.onlyCurrent.length) add('intent_mismatch', `export.accept 与当前不一致：包多 [${diff.onlyRecorded.join('; ')}]，当前多 [${diff.onlyCurrent.join('; ')}]`);
-        else if (stableStringify(normAccept(d.accepted)) !== stableStringify(normAccept(ex.accept))) add('intent_mismatch', 'export.accept 条目相同但顺序不同：导出键区分顺序，按当前顺序 export 会得到另一个包（尚未导出）');
+        if (diff.onlyRecorded.length || diff.onlyCurrent.length) add('intent_mismatch', `targets.vanillaFx.accept 与当前不一致：包多 [${diff.onlyRecorded.join('; ')}]，当前多 [${diff.onlyCurrent.join('; ')}]`);
+        else if (stableStringify(normAccept(d.accepted)) !== stableStringify(normAccept(ex.accept))) add('intent_mismatch', 'targets.vanillaFx.accept 条目相同但顺序不同：导出键区分顺序，按当前顺序 export 会得到另一个包（尚未导出）');
       }
       // 当前 export 会用的构建与分层模式：不同则现在导出得到的是另一个包
       if (curFx && d.toolchain?.studioFx !== curFx) add('toolchain_mismatch', `包由另一份 studio-fx 构建（${short12(d.toolchain?.studioFx)} ≠ 当前 ${short12(curFx)}）：重新 export 后再核对`);

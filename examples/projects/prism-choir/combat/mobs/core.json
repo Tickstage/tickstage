@@ -1,0 +1,193 @@
+[
+  {
+    "name": "Prism Colossus",
+    "role": "boss",
+    "model": "prism_colossus",
+    "hp": 7000,
+    "moveSpeed": 3.0,
+    "radius": 1.4,
+    "gcdTicks": 16,
+    "abilities": [
+      "colossal_strike",
+      "facet_cleave",
+      "prism_rain",
+      "refraction_beam"
+    ],
+    "phases": [
+      {
+        "id": "facet",
+        "name": "Facet"
+      },
+      {
+        "id": "shatter",
+        "name": "Shatter",
+        "hpBelow": 0.55,
+        "transitionTicks": 50,
+        "anim": "shatter_roar",
+        "fx": {
+          "ref": "fx.prism_shatter",
+          "at": "actor",
+          "on": [
+            "phase"
+          ]
+        },
+        "abilities": [
+          "colossal_strike",
+          "facet_cleave",
+          "prism_storm",
+          "refraction_beam",
+          "shatter_nova",
+          "crystal_requiem"
+        ],
+        "onEnter": [
+          {
+            "type": "area",
+            "shape": "circle",
+            "at": "caster",
+            "radius": 7,
+            "fx": "fx.shatter_shockwave",
+            "effects": [
+              {
+                "type": "damage",
+                "amount": 30
+              },
+              {
+                "type": "move",
+                "who": "target",
+                "mode": "away",
+                "distance": 5,
+                "ticks": 6
+              }
+            ]
+          },
+          {
+            "type": "spawn",
+            "template": "shard_wisp",
+            "count": 2,
+            "spread": 4
+          },
+          {
+            "type": "status",
+            "status": "shard_frenzy",
+            "on": "caster"
+          }
+        ]
+      }
+    ],
+    "brain": {
+      "focus": "threat",
+      "rangeMin": 0,
+      "rangeMax": 1.8,
+      "dodge": false,
+      "rules": [
+        {
+          "ability": "crystal_requiem",
+          "target": "self",
+          "when": {
+            "afterTick": 2200
+          },
+          "note": "enrage: arena-wide requiem"
+        },
+        {
+          "ability": "shatter_nova",
+          "target": "self",
+          "note": "ring nova (safe close in)"
+        },
+        {
+          "ability": "refraction_beam",
+          "target": "farthestEnemy",
+          "when": {
+            "afterTick": 120
+          },
+          "note": "snipe the back line"
+        },
+        {
+          "ability": "prism_rain",
+          "target": "self",
+          "when": {
+            "afterTick": 160
+          },
+          "note": "drops on three"
+        },
+        {
+          "ability": "prism_storm",
+          "target": "self",
+          "note": "drops on four"
+        },
+        {
+          "ability": "facet_cleave",
+          "target": "focus",
+          "note": "frontal cleave"
+        },
+        {
+          "ability": "colossal_strike",
+          "target": "focus"
+        }
+      ]
+    },
+    "id": "prism_colossus",
+    "defaultTeam": "colossus",
+    "vanillaBase": {
+      "entityType": "minecraft:iron_golem",
+      "scale": 1.4,
+      "silent": true,
+      "knockbackResistance": 1
+    },
+    "bossBar": {
+      "enabled": true,
+      "title": "Prism Colossus",
+      "range": 48,
+      "color": "PURPLE",
+      "style": "SEGMENTED_10"
+    },
+    "drops": "prism_colossus_drops"
+  },
+  {
+    "id": "lumen_sprite",
+    "name": "Lumen Sprite",
+    "role": "summon",
+    "model": "lumen_sprite",
+    "hp": 90,
+    "moveSpeed": 5.5,
+    "radius": 0.3,
+    "lifetimeTicks": 600,
+    "gcdTicks": 0,
+    "abilities": [
+      "sprite_spark"
+    ],
+    "brain": {
+      "focus": "nearest",
+      "rangeMax": 1.4,
+      "rules": [
+        {
+          "ability": "sprite_spark",
+          "target": "focus"
+        }
+      ]
+    }
+  },
+  {
+    "id": "shard_wisp",
+    "name": "Shard Wisp",
+    "role": "add",
+    "model": "shard_wisp",
+    "hp": 240,
+    "moveSpeed": 3.4,
+    "radius": 0.45,
+    "abilities": [
+      "wisp_lash"
+    ],
+    "gcdTicks": 10,
+    "brain": {
+      "focus": "lowestHp",
+      "rangeMax": 1.6,
+      "dodge": false,
+      "rules": [
+        {
+          "ability": "wisp_lash",
+          "target": "focus"
+        }
+      ]
+    }
+  }
+]

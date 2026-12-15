@@ -188,7 +188,7 @@ func readSnapshot(d Doc, env *Env) readResult {
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()
-		watch := []string{filepath.Join(d.Path, "studio.project.json")}
+		watch := []string{filepath.Join(d.Path, "tickstage.project.json")}
 		if err != nil {
 			return readResult{problem: &Problem{File: d.Path, Message: "合成失败：" + strings.TrimSpace(stderr.String()+" "+err.Error()), Stage: "compose", Since: now}, doc: d, watch: watch}
 		}

@@ -25,7 +25,7 @@ let ws: string;
 const T = (project: string) => (name: string, args: Record<string, unknown> = {}) => tool(ws, name, { project, ...args });
 const sha = (f: string) => createHash('sha256').update(readFileSync(f)).digest('hex');
 
-function create(dir: string, example = 'prism-trial') {
+function create(dir: string, example = 'prism-choir') {
   const r = tool(ws, 'encounter_create', { dir, example });
   assert.equal(r.exitCode, 0, JSON.stringify(r.data));
   return T(dir);
@@ -55,7 +55,7 @@ before(() => {
 
 describe('导演依赖', () => {
   test('范例的导演依赖闭包都在范例目录内，且与仓库原件逐字节一致', { skip: skipPlan }, () => {
-    for (const ex of ['prism-trial', 'bramble-skirmish']) {
+    for (const ex of ['prism-choir', 'bramble-gate']) {
       const r = tool(ws, 'encounter_create', { dir: `closure-${ex}`, example: ex });
       assert.equal(r.exitCode, 0, JSON.stringify(r.data));
       const deps = r.data.director.deps;
@@ -69,7 +69,7 @@ describe('导演依赖', () => {
         assert.equal(sha(path.join(ws, `closure-${ex}`, f.path)), sha(original!), `encounter_create 应原样复制 ${f.path}`);
       }
     }
-    const pt = tool(ws, 'encounter_create', { dir: 'closure-check', example: 'prism-trial' }).data.director.deps.files.map((f: any) => f.path);
+    const pt = tool(ws, 'encounter_create', { dir: 'closure-check', example: 'prism-choir' }).data.director.deps.files.map((f: any) => f.path);
     assert.deepEqual(pt, ['choreography/star_rite.json', 'models/prism_ward.bbmodel']);
   });
 

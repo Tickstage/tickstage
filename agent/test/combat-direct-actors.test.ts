@@ -64,7 +64,7 @@ describe('纯函数', () => {
   });
 
   test('actor-kit：原创模型可经 encounter_write 写入，绑定片段是 model 绑定；它不是遭遇项目，不在范例列表里', () => {
-    const kit = path.join(STUDIO, 'examples/agent-combat/actor-kit');
+    const kit = path.join(STUDIO, 'examples/actor-kit');
     assert.deepEqual(checkBbmodelText(readFileSync(path.join(kit, 'loom_binder.bbmodel'), 'utf8')).issues, []);
     const b = JSON.parse(readFileSync(path.join(kit, 'binding.byRole.binder.json'), 'utf8')).actors.byRole.binder;
     assert.equal(b.archetype, 'model');
@@ -115,7 +115,7 @@ describe('真实后端（validate，不需要 GPU）', () => {
   const visPath = () => path.join(ws, 'choir/director/visuals.json');
 
   test('老项目（只有事件级资产）：依赖与以前一致，没有演员绑定', { skip: skipPlan }, () => {
-    const r = tool('encounter_create', { dir: 'choir', example: 'prism-trial' });
+    const r = tool('encounter_create', { dir: 'choir', example: 'prism-choir' });
     assert.equal(r.exitCode, 0, JSON.stringify(r.data));
     assert.deepEqual(r.data.director.deps.files.map((f: any) => [f.path, f.kind]), [['choreography/star_rite.json', 'choreography'], ['models/prism_ward.bbmodel', 'model']]);
     assert.equal(r.data.director.deps.actorBindings, undefined);

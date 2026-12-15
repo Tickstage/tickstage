@@ -1,0 +1,23 @@
+[
+  {
+    "id": "scorch",
+    "durationTicks": 100,
+    "maxStacks": 2,
+    "tickEveryTicks": 20,
+    "onTick": [
+      {
+        "type": "damage",
+        "amount": 5
+      }
+    ],
+    "fx": "fx.scorch"
+  },
+  {
+    "id": "snared",
+    "durationTicks": 60,
+    "flags": [
+      "root"
+    ],
+    "fx": "fx.bramble_snare"
+  }
+]

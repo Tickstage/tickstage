@@ -1,0 +1,31 @@
+[
+  {
+    "id": "staggered",
+    "durationTicks": 20,
+    "flags": [
+      "stun"
+    ],
+    "fx": "fx.stagger"
+  },
+  {
+    "id": "braced",
+    "durationTicks": 120,
+    "modifiers": {
+      "damageTaken": 0.6
+    },
+    "fx": "fx.brace"
+  },
+  {
+    "id": "ember",
+    "durationTicks": 100,
+    "maxStacks": 3,
+    "tickEveryTicks": 20,
+    "onTick": [
+      {
+        "type": "damage",
+        "amount": 8
+      }
+    ],
+    "fx": "fx.ember"
+  }
+]

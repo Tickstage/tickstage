@@ -1,0 +1,1296 @@
+{
+  "type": "object",
+  "description": "Actor blueprint for spawns. Spawned ids are <owner>.<template>.<n>.",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "lifetimeTicks": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 72000,
+          "description": "despawn after this many ticks"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+      "description": "free label (guardian, healer, boss, ...); used by role:<role> selectors"
+    },
+    "model": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "hp": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 1000000000,
+      "description": "max and starting hp"
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Resource"
+      },
+      "description": "resource name -> pool"
+    },
+    "moveSpeed": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 64,
+      "description": "blocks per second",
+      "default": 4
+    },
+    "radius": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 16,
+      "description": "body radius for ranges, areas and separation",
+      "default": 0.5
+    },
+    "gcdTicks": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 200,
+      "description": "global cooldown after casts that trigger it",
+      "default": 10
+    },
+    "threatMult": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "threat generated per point of damage",
+      "default": 1
+    },
+    "abilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+      },
+      "description": "known abilities"
+    },
+    "brain": {
+      "$ref": "#/$defs/Brain",
+      "description": "built-in policy parameters"
+    },
+    "defaultTeam": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    "phases": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Phase"
+      }
+    },
+    "drops": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "vanillaBase": {
+      "type": "object",
+      "properties": {
+        "entityType": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.-]+:[a-z0-9_./-]+$"
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "silent": {
+          "type": "boolean"
+        },
+        "knockbackResistance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "equipment": {
+          "type": "object",
+          "properties": {
+            "mainHand": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "offHand": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "helmet": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "chestplate": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "leggings": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "boots": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "patternProperties": {
+            "^x-": {}
+          }
+        }
+      },
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-": {}
+      },
+      "required": [
+        "entityType"
+      ]
+    },
+    "bossBar": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "range": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "color": {
+          "type": "string",
+          "enum": [
+            "PINK",
+            "BLUE",
+            "RED",
+            "GREEN",
+            "YELLOW",
+            "PURPLE",
+            "WHITE"
+          ]
+        },
+        "style": {
+          "type": "string",
+          "enum": [
+            "SOLID",
+            "SEGMENTED_6",
+            "SEGMENTED_10",
+            "SEGMENTED_12",
+            "SEGMENTED_20"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-": {}
+      }
+    },
+    "hooks": {
+      "type": "object",
+      "properties": {
+        "onSpawn": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effect"
+          }
+        },
+        "onDeath": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effect"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-": {}
+      }
+    }
+  },
+  "required": [
+    "id",
+    "role",
+    "hp"
+  ],
+  "patternProperties": {
+    "^x-": {}
+  },
+  "additionalProperties": false,
+  "$id": "tickstage.mob.v1",
+  "$defs": {
+    "Brain": {
+      "type": "object",
+      "description": "Parameters of the built-in policy (ignored by injected external policies).",
+      "properties": {
+        "policy": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "idle"
+          ],
+          "default": "standard"
+        },
+        "focus": {
+          "type": "string",
+          "enum": [
+            "threat",
+            "nearest",
+            "lowestHp",
+            "farthest"
+          ],
+          "description": "how the focus enemy is picked",
+          "default": "nearest"
+        },
+        "rangeMin": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 256,
+          "description": "preferred minimum distance to focus",
+          "default": 0
+        },
+        "rangeMax": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 256,
+          "description": "preferred maximum distance to focus",
+          "default": 2.5
+        },
+        "dodge": {
+          "type": "boolean",
+          "description": "leave hostile telegraphs",
+          "default": true
+        },
+        "reactionTicks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 72000,
+          "description": "a telegraph must be visible this long before the actor reacts",
+          "default": 6
+        },
+        "reactionJitterTicks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 72000,
+          "description": "seeded per-decision extra delay 0..N",
+          "default": 4
+        },
+        "spread": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "keep at least this distance from allies when repositioning",
+          "default": 0
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rule"
+          },
+          "description": "first matching legal rule wins"
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^x-": {}
+      },
+      "additionalProperties": false
+    },
+    "Condition": {
+      "type": "object",
+      "description": "All present clauses must hold.",
+      "properties": {
+        "selfHpBelow": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "selfHpAbove": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "targetHpBelow": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "targetHpAbove": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "targetCasting": {
+          "type": "boolean",
+          "description": "target is in an interruptible windup/charge"
+        },
+        "targetLacksStatus": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        "selfLacksStatus": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        "selfHasStatus": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        "alliesBelow": {
+          "$ref": "#/$defs/CountBelow",
+          "description": "at least count allies (incl. self) under hp"
+        },
+        "enemiesNear": {
+          "$ref": "#/$defs/CountNear",
+          "description": "at least count enemies within radius"
+        },
+        "phase": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+          "description": "self is in this phase"
+        },
+        "summonsBelow": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99,
+          "description": "fewer living own summons than this"
+        },
+        "resourceAbove": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000
+          }
+        },
+        "chance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "seeded roll per evaluation"
+        },
+        "afterTick": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 72000
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^x-": {}
+      },
+      "additionalProperties": false
+    },
+    "CountBelow": {
+      "type": "object",
+      "properties": {
+        "hp": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99
+        }
+      },
+      "required": [
+        "hp",
+        "count"
+      ],
+      "patternProperties": {
+        "^x-": {}
+      },
+      "additionalProperties": false
+    },
+    "CountNear": {
+      "type": "object",
+      "properties": {
+        "radius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 256
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99
+        }
+      },
+      "required": [
+        "radius",
+        "count"
+      ],
+      "patternProperties": {
+        "^x-": {}
+      },
+      "additionalProperties": false
+    },
+    "Effect": {
+      "description": "Composable effect node; `type` selects the variant.",
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "Damage after shields. amount * scale * (1 ± variance) * dealt * taken.",
+          "properties": {
+            "type": {
+              "const": "damage"
+            },
+            "amount": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "variance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0
+            },
+            "on": {
+              "type": "string",
+              "enum": [
+                "target",
+                "caster"
+              ],
+              "default": "target"
+            },
+            "fx": {
+              "$ref": "#/$defs/FxRef"
+            }
+          },
+          "required": [
+            "type",
+            "amount"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Restore hp up to maxHp.",
+          "properties": {
+            "type": {
+              "const": "heal"
+            },
+            "amount": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "variance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0
+            },
+            "on": {
+              "type": "string",
+              "enum": [
+                "target",
+                "caster"
+              ],
+              "default": "target"
+            },
+            "fx": {
+              "$ref": "#/$defs/FxRef"
+            }
+          },
+          "required": [
+            "type",
+            "amount"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Absorb pool consumed before hp, oldest first.",
+          "properties": {
+            "type": {
+              "const": "shield"
+            },
+            "amount": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "durationTicks": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 72000
+            },
+            "on": {
+              "type": "string",
+              "enum": [
+                "target",
+                "caster"
+              ],
+              "default": "target"
+            },
+            "fx": {
+              "$ref": "#/$defs/FxRef"
+            }
+          },
+          "required": [
+            "type",
+            "amount",
+            "durationTicks"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Apply or refresh a status.",
+          "properties": {
+            "type": {
+              "const": "status"
+            },
+            "status": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+            },
+            "stacks": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 99,
+              "default": 1
+            },
+            "durationTicks": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 72000,
+              "description": "override"
+            },
+            "on": {
+              "type": "string",
+              "enum": [
+                "target",
+                "caster"
+              ],
+              "default": "target"
+            },
+            "fx": {
+              "$ref": "#/$defs/FxRef"
+            }
+          },
+          "required": [
+            "type",
+            "status"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Remove a status.",
+          "properties": {
+            "type": {
+              "const": "cleanse"
+            },
+            "status": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+            },
+            "on": {
+              "type": "string",
+              "enum": [
+                "target",
+                "caster"
+              ],
+              "default": "target"
+            }
+          },
+          "required": [
+            "type",
+            "status"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Shape anchored at release. warnTicks > 0 emits a telegraph and resolves later; hits run nested effects with target = each actor inside.",
+          "properties": {
+            "type": {
+              "const": "area"
+            },
+            "shape": {
+              "type": "string",
+              "enum": [
+                "circle",
+                "ring",
+                "sector",
+                "rect"
+              ]
+            },
+            "at": {
+              "type": "string",
+              "enum": [
+                "target",
+                "caster",
+                "point"
+              ],
+              "description": "anchor; orientation is caster -> anchor (or caster yaw)",
+              "default": "target"
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 256,
+              "description": "circle/ring outer/sector"
+            },
+            "innerRadius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 256,
+              "description": "ring hole / sector inner radius",
+              "default": 0
+            },
+            "angleDeg": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 360,
+              "description": "sector opening",
+              "default": 90
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 256,
+              "description": "rect width"
+            },
+            "length": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 256,
+              "description": "rect length from anchor forward"
+            },
+            "warnTicks": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 72000,
+              "default": 0
+            },
+            "affects": {
+              "type": "string",
+              "enum": [
+                "enemies",
+                "allies",
+                "all"
+              ],
+              "description": "relative to the caster's team",
+              "default": "enemies"
+            },
+            "maxTargets": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 999,
+              "description": "nearest first"
+            },
+            "fx": {
+              "$ref": "#/$defs/FxRef"
+            },
+            "effects": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Effect"
+              }
+            },
+            "cover": {
+              "type": "boolean",
+              "description": "true: sight-blocking obstacles between the anchor and an actor shield it; false: crosses obstacles",
+              "default": false
+            }
+          },
+          "required": [
+            "type",
+            "shape",
+            "effects"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Run effects later (cancelled with the caster's phase scope).",
+          "properties": {
+            "type": {
+              "const": "delay"
+            },
+            "ticks": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 72000
+            },
+            "effects": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Effect"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "ticks",
+            "effects"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Run effects count times, first immediately, then every everyTicks.",
+          "properties": {
+            "type": {
+              "const": "repeat"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 999
+            },
+            "everyTicks": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 72000
+            },
+            "effects": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Effect"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "count",
+            "everyTicks",
+            "effects"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Homing projectile; effects run on arrival if target still valid.",
+          "properties": {
+            "type": {
+              "const": "projectile"
+            },
+            "speed": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 500,
+              "description": "blocks per second"
+            },
+            "fx": {
+              "$ref": "#/$defs/FxRef"
+            },
+            "effects": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Effect"
+              }
+            },
+            "cover": {
+              "type": "boolean",
+              "description": "true: absorbed by a sight-blocking obstacle on the straight line launch point -> target at arrival",
+              "default": false
+            }
+          },
+          "required": [
+            "type",
+            "speed",
+            "effects"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Summon template actors owned by the caster (cleaned up when the owner dies).",
+          "properties": {
+            "type": {
+              "const": "spawn"
+            },
+            "template": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32,
+              "default": 1
+            },
+            "spread": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64,
+              "description": "ring radius",
+              "default": 1.5
+            },
+            "at": {
+              "type": "string",
+              "enum": [
+                "caster",
+                "target",
+                "point"
+              ],
+              "default": "caster"
+            },
+            "lifetimeTicks": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 72000,
+              "description": "override"
+            }
+          },
+          "required": [
+            "type",
+            "template"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Forced displacement spread over `ticks`.",
+          "properties": {
+            "type": {
+              "const": "move"
+            },
+            "who": {
+              "type": "string",
+              "enum": [
+                "caster",
+                "target"
+              ],
+              "default": "caster"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "toward",
+                "away"
+              ],
+              "description": "relative to the other party"
+            },
+            "distance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 256
+            },
+            "ticks": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 72000,
+              "default": 4
+            },
+            "fx": {
+              "$ref": "#/$defs/FxRef"
+            }
+          },
+          "required": [
+            "type",
+            "mode",
+            "distance"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Stop the target's interruptible windup/charge.",
+          "properties": {
+            "type": {
+              "const": "interrupt"
+            },
+            "lockoutTicks": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 72000,
+              "description": "interrupted ability also goes on cooldown for this long",
+              "default": 0
+            },
+            "fx": {
+              "$ref": "#/$defs/FxRef"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Add (or remove with negative amount) resource.",
+          "properties": {
+            "type": {
+              "const": "resource"
+            },
+            "resource": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+            },
+            "amount": {
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "on": {
+              "type": "string",
+              "enum": [
+                "target",
+                "caster"
+              ],
+              "default": "target"
+            }
+          },
+          "required": [
+            "type",
+            "resource",
+            "amount"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Target's threat toward the caster += amount.",
+          "properties": {
+            "type": {
+              "const": "threat"
+            },
+            "amount": {
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "on": {
+              "type": "string",
+              "enum": [
+                "target",
+                "caster"
+              ],
+              "default": "target"
+            }
+          },
+          "required": [
+            "type",
+            "amount"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Presentation-only event (no state change).",
+          "properties": {
+            "type": {
+              "const": "cue"
+            },
+            "fx": {
+              "$ref": "#/$defs/FxRef"
+            },
+            "anim": {
+              "type": "string"
+            },
+            "on": {
+              "type": "string",
+              "enum": [
+                "target",
+                "caster"
+              ],
+              "default": "target"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "patternProperties": {
+            "^x-": {}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "FxRef": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string",
+              "pattern": "^(actor|target|point|bone:.+)$"
+            },
+            "followYaw": {
+              "type": "boolean"
+            },
+            "yOffset": {
+              "type": "number"
+            },
+            "cooldownTicks": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "timeoutTicks": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "channel": {
+              "type": "string",
+              "minLength": 1
+            },
+            "ref": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+            },
+            "on": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1
+            }
+          },
+          "additionalProperties": false,
+          "patternProperties": {
+            "^x-": {}
+          },
+          "required": [
+            "ref"
+          ]
+        }
+      ]
+    },
+    "Phase": {
+      "type": "object",
+      "description": "Forward-only phase. Entering cancels the previous phase scope (pending casts, telegraphs, delayed and repeating effects).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "hpBelow": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "enter when hp/maxHp < this"
+        },
+        "transitionTicks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 72000,
+          "description": "busy + invulnerable while transitioning",
+          "default": 0
+        },
+        "abilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+          },
+          "description": "replaces the usable ability set while in this phase"
+        },
+        "onEnter": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effect"
+          },
+          "description": "run at phase entry with caster = target = the actor"
+        },
+        "anim": {
+          "type": "string",
+          "description": "frame anim while transitioning"
+        },
+        "fx": {
+          "$ref": "#/$defs/FxRef"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "patternProperties": {
+        "^x-": {}
+      },
+      "additionalProperties": false
+    },
+    "Resource": {
+      "type": "object",
+      "description": "A spendable pool.",
+      "properties": {
+        "max": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000,
+          "description": "defaults to max"
+        },
+        "regenPerSecond": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000,
+          "default": 0
+        }
+      },
+      "required": [
+        "max"
+      ],
+      "patternProperties": {
+        "^x-": {}
+      },
+      "additionalProperties": false
+    },
+    "Rule": {
+      "type": "object",
+      "description": "Priority rule: cast `ability` at `target` when `when` holds.",
+      "properties": {
+        "ability": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        "target": {
+          "type": "string",
+          "description": "selector: self, focus, lowestAlly, lowestOtherAlly, castingEnemy, nearestEnemy, farthestEnemy, randomEnemy, lowestEnemy, focusPoint, selfPoint, randomEnemyPoint, role:<role>",
+          "default": "focus"
+        },
+        "when": {
+          "$ref": "#/$defs/Condition"
+        },
+        "note": {
+          "type": "string",
+          "description": "copied into decision explanations"
+        }
+      },
+      "required": [
+        "ability"
+      ],
+      "patternProperties": {
+        "^x-": {}
+      },
+      "additionalProperties": false
+    }
+  }
+}

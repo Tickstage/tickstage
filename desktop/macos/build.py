@@ -19,16 +19,16 @@ BINARIES = ["Tickstage", "tickstage-desktop", *BACKENDS]
 SAMPLES = """
 fixtures/core/minimal.json fixtures/core/showcase.json
 examples/effects/astral-lotus.ts examples/effects/frost-bloom.ts examples/effects/copper-bell.ts
-examples/agent/lantern-orbit/studio.project.json
-examples/agent/lantern-orbit/cameras/front.json examples/agent/lantern-orbit/cameras/orbit.json
-examples/agent/lantern-orbit/scene/base.json examples/agent/lantern-orbit/scene/embers.json
-examples/agent/lantern-orbit/scene/pulse.json examples/agent/lantern-orbit/variants/storm-spiral.json
+examples/projects/lantern-orbit/tickstage.project.json
+examples/projects/lantern-orbit/cameras/front.json examples/projects/lantern-orbit/cameras/orbit.json
+examples/projects/lantern-orbit/scene/base.json examples/projects/lantern-orbit/scene/embers.json
+examples/projects/lantern-orbit/scene/pulse.json examples/projects/lantern-orbit/variants/storm-spiral.json
 examples/layers/star-rite.json examples/choreography/star_rite.json
 examples/layers/prism-ward.json examples/models/prism_ward.bbmodel examples/models/prism_ward.events.json
 examples/combat/bramble-gate.replay.json examples/director/visuals.bramble_gate.json
 examples/director/stage.bramble_gate.json examples/director/shots/auto_full.json
 """.split()
-RUNTIME = ["desktop/compose.ts"]
+RUNTIME = ["desktop/compose.ts", "schemas/v1/project.schema.json"]
 RUNTIME += [f"agent/src/{s}.ts" for s in "project jsonpos util".split()]
 RUNTIME += [f"sdk/src/{s}.ts" for s in
             "builder cli delivery display effect index loader math params rig rng source types validate".split()]

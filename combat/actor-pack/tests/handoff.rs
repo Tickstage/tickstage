@@ -24,8 +24,6 @@ fn fresh(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("handoff-tests").join(format!("{name}-{}-{nanos}", std::process::id()))
 }
 
-const MANIFEST: &str = "examples/actor-pack/handoff/actor-pack.json";
-
 fn prism_opts(manifest: PathBuf, out: PathBuf) -> HandoffOptions {
     HandoffOptions {
         manifest,
@@ -94,7 +92,7 @@ fn handoff_samples_are_reproducible_and_old_samples_untouched() {
 #[test]
 fn prism_choir_handoff_is_complete_self_contained_and_hashed() {
     let out = fresh("prism");
-    let r = handoff::handoff(&prism_opts(ex(MANIFEST), out.clone())).unwrap_or_else(|r| panic!("{}", serde_json::to_string_pretty(&r).unwrap()));
+    let r = handoff::handoff(&prism_opts(support::prism_spec(), out.clone())).unwrap_or_else(|r| panic!("{}", serde_json::to_string_pretty(&r).unwrap()));
     assert_eq!(r["ok"], true);
     assert_eq!(r["fidelity"]["claim"], "approximate");
     assert_eq!(r["fidelity"]["verifiedInClient"], false);
@@ -254,7 +252,7 @@ fn prism_choir_handoff_is_complete_self_contained_and_hashed() {
 fn other_scene_is_not_claimed() {
     let out = fresh("bramble");
     let o = HandoffOptions {
-        manifest: ex(MANIFEST),
+        manifest: support::prism_spec(),
         out: out.clone(),
         base_visuals: Some(ex("examples/director/visuals.bramble_gate.json")),
         stage: Some(ex("examples/director/stage.bramble_gate.json")),
@@ -314,7 +312,7 @@ fn aliases_renames_and_counterexamples_are_reported() {
             { "id": "shard_wisp", "bbmodel": hx("shard_wisp"), "match": { "roles": ["add"] } }
         ]
     });
-    std::fs::write(dir.join("actor-pack.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+    std::fs::write(dir.join("test-spec.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
     let mut base: Value = serde_json::from_slice(&std::fs::read(ex("examples/director/visuals.prism_choir.json")).unwrap()).unwrap();
     base["actors"]["byId"] = json!({ "warden": { "archetype": "humanoid" }, "colossus": { "archetype": "colossus" } });
     // 基础 visuals 放在与原文件同级的相对位置，依赖路径才能解析：直接写到临时目录并改成绝对 → 用相对子目录模拟。
@@ -324,7 +322,7 @@ fn aliases_renames_and_counterexamples_are_reported() {
     std::fs::create_dir_all(&bdir).unwrap();
     std::fs::write(bdir.join("visuals.json"), serde_json::to_vec_pretty(&base).unwrap()).unwrap();
 
-    let mut o = prism_opts(dir.join("actor-pack.json"), fresh("counter"));
+    let mut o = prism_opts(dir.join("test-spec.json"), fresh("counter"));
     o.base_visuals = Some(bdir.join("visuals.json"));
     let r = handoff::handoff(&o).unwrap_or_else(|r| panic!("{}", serde_json::to_string_pretty(&r).unwrap()));
 
@@ -370,18 +368,14 @@ fn failures_are_explicit() {
     let mut base: Value = serde_json::from_slice(&std::fs::read(ex("examples/director/visuals.prism_choir.json")).unwrap()).unwrap();
     base["abilities"]["bulwark"]["shield.gain"][1]["path"] = json!("../models/does_not_exist.bbmodel");
     std::fs::write(dir.join("director/visuals.json"), serde_json::to_vec_pretty(&base).unwrap()).unwrap();
-    let mut o = prism_opts(ex(MANIFEST), fresh("fail-dep"));
+    let mut o = prism_opts(support::prism_spec(), fresh("fail-dep"));
     o.base_visuals = Some(dir.join("director/visuals.json"));
     let r = handoff::handoff(&o).expect_err("缺依赖必须失败");
     assert!(has(&r, "missing_dependency", "abilities.bulwark"));
 
     // 超预算：Paper 会静默回退方块，交接必须失败并列出被拒的角色。
-    let mut m: Value = serde_json::from_slice(&std::fs::read(ex(MANIFEST)).unwrap()).unwrap();
+    let mut m: Value = serde_json::from_slice(&std::fs::read(support::prism_spec()).unwrap()).unwrap();
     m["limits"]["maxEntitiesPerSession"] = json!(40);
-    for a in m["actors"].as_array_mut().unwrap() {
-        let p = ex(&format!("examples/actor-pack/handoff/{}", a["bbmodel"].as_str().unwrap()));
-        a["bbmodel"] = json!(p.display().to_string());
-    }
     std::fs::write(dir.join("tight.json"), serde_json::to_vec_pretty(&m).unwrap()).unwrap();
     let r = handoff::handoff(&prism_opts(dir.join("tight.json"), fresh("fail-budget"))).expect_err("超预算必须失败");
     assert!(has(&r, "entity_budget_exceeded", "maxEntitiesPerSession"));
@@ -395,7 +389,7 @@ fn failures_are_explicit() {
     assert!(has(&r, "bad_director_field", "lumen_sprite.director.events"));
 
     // fxp 不配合并包。
-    let mut o = prism_opts(ex(MANIFEST), fresh("fail-fxp"));
+    let mut o = prism_opts(support::prism_spec(), fresh("fail-fxp"));
     o.merge = None;
     let r = handoff::handoff(&o).expect_err("fxp 没有合并包必须失败");
     assert!(has(&r, "fxp_without_merge", "rune_crystal"));
@@ -404,7 +398,7 @@ fn failures_are_explicit() {
     let busy = fresh("busy");
     std::fs::create_dir_all(&busy).unwrap();
     std::fs::write(busy.join("old.txt"), b"x").unwrap();
-    let r = handoff::handoff(&prism_opts(ex(MANIFEST), busy)).expect_err("非空目录必须拒绝");
+    let r = handoff::handoff(&prism_opts(support::prism_spec(), busy)).expect_err("非空目录必须拒绝");
     assert_eq!(r["stage"], "output");
 }
 
@@ -428,7 +422,7 @@ fn paper_snapshot_reentry_once_hidden_and_baked_transforms() {
     b.anim("idle", "loop", 0.2).pos(base, &[(0.0, [0.0; 3]), (0.1, [2.0, 0.0, 0.0]), (0.2, [0.0; 3])]);
     b.anim("pulse", "hold", 0.2).rot(base, &[(0.0, [0.0; 3]), (0.2, [0.0, 90.0, 0.0])]);
     std::fs::write(temp.join("offsets.bbmodel"), samples::to_bytes(&b.finish())).unwrap();
-    let manifest = temp.join("actor-pack.json");
+    let manifest = temp.join("test-spec.json");
     std::fs::write(
         &manifest,
         json!({

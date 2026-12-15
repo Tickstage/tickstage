@@ -1,0 +1,205 @@
+{
+  "format": "tickstage.project",
+  "version": 1,
+  "id": "pillar-gate",
+  "packageVersion": "1.0.0",
+  "namespace": "pillar_gate",
+  "title": "Pillar Gate",
+  "description": "Original terrain showcase: a basalt gate wall with a 4-block opening splits the hall, two pillars stand on the keeper's side. The party has to turn through the gate, hide from the keeper's lantern glare behind stone, lose and regain sight for heals and bolts, and gets shoved into walls.",
+  "minecraft": "1.21.11",
+  "fx": {
+    "fx.bash": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:crit",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.brace": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.crush": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.ember": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.glare": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.mend": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.orb": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.shove": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:crit",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.spark": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:end_rod",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.stagger": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.tremor": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    }
+  },
+  "combat": {
+    "statuses": [
+      "combat/statuses/core.json"
+    ],
+    "skills": [
+      "combat/skills/core.json"
+    ],
+    "mobs": [
+      "combat/mobs/core.json"
+    ],
+    "encounters": [
+      "combat/encounters/pillar-gate.json"
+    ]
+  },
+  "preview": {
+    "director": {
+      "visuals": "director/visuals.pillar_gate.json",
+      "stage": "director/stage.pillar_gate.json",
+      "shots": {
+        "pg_auto": "director/shots/pg_auto.json",
+        "pg_corner_lumen": "director/shots/pg_corner_lumen.json",
+        "pg_fixed_gate": "director/shots/pg_fixed_gate.json",
+        "pg_follow_bulwark": "director/shots/pg_follow_bulwark.json",
+        "pg_orbit_keeper": "director/shots/pg_orbit_keeper.json",
+        "pg_third_quill": "director/shots/pg_third_quill.json"
+      }
+    }
+  }
+}

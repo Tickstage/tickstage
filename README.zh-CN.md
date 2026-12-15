@@ -47,7 +47,7 @@ node sdk/src/cli.ts build astral-lotus --variant jade --out out/lotus-preview.js
 可以直接定位到数据项目的变体、机位和时刻，或打开已有的战斗回放。用 `TICKSTAGE_WINDOW=1000x720` 可指定初始窗口尺寸。
 
 ```bash
-./desktop/run.sh examples/agent/lantern-orbit --variant storm --shot orbit --tick 60
+./desktop/run.sh examples/projects/lantern-orbit --variant storm --shot orbit --tick 60
 ./desktop/run.sh examples/combat/prism-choir.replay.json
 ```
 
@@ -100,6 +100,22 @@ node sdk/src/cli.ts build astral-lotus --out out/astral-lotus.json
 ```
 
 从 [最小模板](examples/effects/_template.ts) 开始写自己的特效。脚本拥有完整的 Node.js 权限，请只运行可信代码。运行 `./tickstage help` 查看命令和选项。
+
+## 统一工程
+
+[示例工程](examples/projects)各有一份 [`tickstage.project.json`](examples/projects/prism-choir/tickstage.project.json)。`models` 和 `fx` 按 ID 注册资产，`combat` 按声明顺序列出状态、技能、怪物、掉落与遭遇文件，`targets` 配置导出目标，`preview` 保存变体、机位和策略。清单路径相对工程根目录，不能越界。可用 [JSON Schema](schemas/v1) 检查字段，或用下面的 CPU 工具一起检查跨文件引用。模拟需要先完成 Maven 依赖准备。
+
+```bash
+cargo build --offline -p tickstage-project
+target/debug/tickstage-project validate examples/projects/prism-choir
+target/debug/tickstage-project describe examples/projects/prism-choir
+target/debug/tickstage-project materialize examples/projects/prism-choir --encounter prism-choir --out out/prism.json
+combat/core/combat simulate out/prism.json --seed 7 --summary-only
+```
+
+`validate <dir> --strict` 将警告视为失败，诊断含源文件和 JSON Pointer。`materialize` 可加 `--variant short-warn`。标准遭遇写入 `--out`，元数据和特效绑定写到标准输出。工程工具只读取脚本，不运行脚本。
+
+**过渡字段** `preview.encounter` 指向战斗 agent 读写的完整 `studio.encounter` v1 文件。U7 移除，届时 agent 改为直接编辑 combat.* 拆分文件。现阶段编译和工程物化使用拆分文件，agent 的编辑不会自动同步。修改示例时运行 `cargo test --offline -p tickstage-project`，逐字段核对两边的结果。
 
 ## 战斗回放
 
@@ -173,7 +189,7 @@ local/agent.sh out/local cli create_project --root out/ws --dir glow --example l
 <details>
 <summary>可选实验 · 在限定范围内自动调参</summary>
 
-在上面的工作区使用一个新项目名。[孢子绽放示例](examples/agent/spore-bloom) 为粒子覆盖率、触边和主体遮挡设置了数值目标。本地优化器逐版渲染，只调整[目标文件](examples/agent/spore-bloom/goals/readable.json)允许的参数，无需连接在线模型。
+在上面的工作区使用一个新项目名。[孢子绽放示例](examples/projects/spore-bloom) 为粒子覆盖率、触边和主体遮挡设置了数值目标。本地优化器逐版渲染，只调整[目标文件](examples/projects/spore-bloom/goals/readable.json)允许的参数，无需连接在线模型。
 
 ```bash
 local/agent.sh out/local cli create_project --root out/ws --dir spores --example spore-bloom

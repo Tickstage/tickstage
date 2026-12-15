@@ -120,7 +120,7 @@ const dp = await call('encounter_direct', { project: P, run: u1.runId });
 const dv = await call('encounter_direct', { project: P, run: u1.runId, mode: 'validate' });
 check('同一回放交给 director（plan / validate），战斗未重算', dp.status === 'directed' && dp.simulation.recomputed === false && dv.status === 'directed', { plan: dp.summary && { frames: dp.summary.frames, shots: dp.summary.shots, kinds: dp.summary.shotKinds }, validate: dv.summary && { instances: dv.summary.instances, diagnostics: dv.summary.diagnosticsTotal } });
 await call('encounter_write', { project: P, path: 'director/shots/overview.json', content: JSON.stringify({ format: 'studio.director.shot', version: 1, id: 'overview', output: { width: 640, height: 360, fps: 24 }, camera: { mode: 'overview' }, particles: false, hud: false }, null, 2) });
-await call('encounter_write', { project: P, path: 'encounter.project.json', ops: [{ op: 'set', pointer: '/director/shots/overview', value: 'director/shots/overview.json' }] });
+await call('encounter_write', { project: P, path: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/director/shots/overview', value: 'director/shots/overview.json' }] });
 const uAgain = await call('encounter_simulate', { project: P, policy: ext, seed: 11 });
 const dp2 = await call('encounter_direct', { project: P, run: uAgain.runId, shot: 'overview' });
 check('只改镜头：战斗命中缓存，导演按新镜头重算', uAgain.cache === 'hit' && uAgain.runId === u1.runId && dp2.cache === 'miss' && dp2.simulation.replaySha256 === dp.simulation.replaySha256, { run: uAgain.runId, revision: [uAgain.versions.revision, uAgain.versions.revisionNow], overview: dp2.summary && { frames: dp2.summary.frames, shots: dp2.summary.shots, kinds: dp2.summary.shotKinds } });
@@ -132,7 +132,7 @@ const dProf = await call('encounter_diff', { project: P, a: { run: u1.runId }, b
 check('档案改动的首次分歧', !dProf.identical, { tick: dProf.firstDivergence?.tick, subjects: dProf.firstDivergence?.subjects, explanation: dProf.firstDivergence?.explanation });
 
 const rr = await call('encounter_direct', { project: P, run: b1.runId, mode: 'render', dryRun: true }, 'render 已接线：这里只计划（不调 GPU），真出片见 combat-director-qa.ts');
-await call('encounter_write', { project: P, path: 'encounter.project.json', ops: [{ op: 'set', pointer: '/policies/next-ai', value: { kind: 'studio-ai' } }] });
+await call('encounter_write', { project: P, path: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/policies/next-ai', value: { kind: 'studio-ai' } }] });
 const sai = await call('encounter_simulate', { project: P, policy: 'next-ai' });
 const big16 = await call('encounter_sweep', { project: P, policy: ext, seeds: '1..40' });
 const ck = await call('encounter_simulate', { project: P, policy: ext, checkpointEvery: 50 });

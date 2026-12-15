@@ -27,6 +27,7 @@ studio-delivery = { path = "../../delivery/packer" }
 studio-item-fx = { path = "../../crates/item-fx" }
 
 [dev-dependencies]
+tickstage-project = { path = "../../crates/project" }
 # 只用于交接对照（tests/handoff.rs、examples/handoff_parity.rs）：用真实导演层解析同一份绑定，
 # 与 Paper 语义逐帧比较。库与命令行本身不依赖导演层。
 studio-director = { path = "../director" }

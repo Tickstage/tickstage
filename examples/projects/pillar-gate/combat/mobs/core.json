@@ -1,0 +1,96 @@
+[
+  {
+    "name": "Basalt Gatekeeper",
+    "role": "boss",
+    "hp": 7000,
+    "radius": 1.3,
+    "moveSpeed": 3,
+    "gcdTicks": 14,
+    "abilities": [
+      "crush",
+      "shove",
+      "lantern_glare",
+      "tremor",
+      "seeker_orb",
+      "call_wisps"
+    ],
+    "brain": {
+      "focus": "threat",
+      "rangeMin": 0,
+      "rangeMax": 1.8,
+      "dodge": false,
+      "rules": [
+        {
+          "ability": "lantern_glare",
+          "target": "self",
+          "when": {
+            "afterTick": 160
+          },
+          "note": "glare: only stone saves you"
+        },
+        {
+          "ability": "call_wisps",
+          "target": "self",
+          "when": {
+            "afterTick": 300,
+            "summonsBelow": 1
+          },
+          "note": "call wisps"
+        },
+        {
+          "ability": "tremor",
+          "target": "self",
+          "when": {
+            "enemiesNear": {
+              "radius": 9,
+              "count": 2
+            }
+          },
+          "note": "tremor crosses walls"
+        },
+        {
+          "ability": "shove",
+          "target": "focus",
+          "when": {
+            "chance": 0.35
+          },
+          "note": "shove into the stone"
+        },
+        {
+          "ability": "seeker_orb",
+          "target": "farthestEnemy",
+          "note": "orb at the back line"
+        },
+        {
+          "ability": "crush",
+          "target": "focus",
+          "note": "crush"
+        }
+      ]
+    },
+    "id": "keeper",
+    "defaultTeam": "keeper"
+  },
+  {
+    "id": "gate_wisp",
+    "name": "Gate Wisp",
+    "role": "wisp",
+    "hp": 110,
+    "radius": 0.4,
+    "moveSpeed": 4.5,
+    "lifetimeTicks": 500,
+    "abilities": [
+      "wisp_zap"
+    ],
+    "brain": {
+      "focus": "nearest",
+      "rangeMin": 3,
+      "rangeMax": 7,
+      "rules": [
+        {
+          "ability": "wisp_zap"
+        }
+      ]
+    }
+  }
+]

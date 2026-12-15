@@ -11,7 +11,7 @@ import (
 func TestCompareWorkspace(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
-	src := filepath.Join(h.root, "examples/agent/lantern-orbit")
+	src := filepath.Join(h.root, "examples/projects/lantern-orbit")
 	dst := filepath.Join(t.TempDir(), "lantern-orbit")
 	if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
 		t.Fatal(err)

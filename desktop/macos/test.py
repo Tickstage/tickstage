@@ -107,7 +107,7 @@ def smoke(app, out, env):
         # 首页仅展示前六张卡，另外两个示例用文件打开。
         window.wait(lambda _: window.log.read_bytes().count(b" ok=true ") >= 6)
         window.capture("01-home")
-        for i, name in enumerate(("examples/effects/astral-lotus.ts", "examples/agent/lantern-orbit",
+        for i, name in enumerate(("examples/effects/astral-lotus.ts", "examples/projects/lantern-orbit",
                                   "examples/layers/star-rite.json", "examples/layers/prism-ward.json",
                                   "examples/effects/frost-bloom.ts", "examples/effects/copper-bell.ts",
                                   "fixtures/core/showcase.json", "fixtures/core/minimal.json"), 2):

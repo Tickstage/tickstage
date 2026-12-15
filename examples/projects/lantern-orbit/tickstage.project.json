@@ -1,0 +1,77 @@
+{
+  "format": "tickstage.project",
+  "version": 1,
+  "id": "lantern-orbit",
+  "packageVersion": "1.0.0",
+  "namespace": "lantern_orbit",
+  "title": "灯笼轨道",
+  "description": "原创范例：石台上的灯芯缓缓升起并自转，余烬上浮，中段一次环形脉冲。演示 base + include 片段、@id 字段覆盖、双机位、双输出与导出配置。",
+  "minecraft": "1.21.11",
+  "fx": {
+    "lantern-orbit": {
+      "kind": "scene",
+      "base": "scene/base.json",
+      "include": [
+        "scene/embers.json",
+        "scene/pulse.json"
+      ]
+    }
+  },
+  "targets": {
+    "vanillaFx": {
+      "enabled": true,
+      "accept": []
+    }
+  },
+  "preview": {
+    "fxVariants": {
+      "default": {},
+      "dusk": {
+        "note": "暮色：天空更暗，余烬偏橙",
+        "set": {
+          "/environment/sky": [
+            0.16,
+            0.12,
+            0.22
+          ],
+          "/emitters/@embers/color": [
+            1.0,
+            0.55,
+            0.2
+          ]
+        }
+      },
+      "storm": {
+        "note": "风暴：换种子，余烬加密，并多一条螺旋",
+        "seed": 9,
+        "include": [
+          "variants/storm-spiral.json"
+        ],
+        "set": {
+          "/emitters/@embers/count": 6
+        }
+      }
+    },
+    "shots": {
+      "front": "cameras/front.json",
+      "orbit": "cameras/orbit.json"
+    },
+    "outputs": {
+      "draft": {
+        "size": "640x360",
+        "fps": 20,
+        "msaa": 1
+      },
+      "preview": {
+        "size": "1280x720",
+        "fps": 30,
+        "msaa": 4
+      }
+    },
+    "defaults": {
+      "variant": "default",
+      "shot": "front",
+      "output": "draft"
+    }
+  }
+}

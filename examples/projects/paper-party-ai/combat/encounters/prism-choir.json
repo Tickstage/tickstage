@@ -1,0 +1,319 @@
+{
+  "id": "prism-choir",
+  "name": "Prism Choir",
+  "description": "Four blocky adventurers (guardian, healer, starcaller, binder) against the Prism Colossus, an original two-phase crystal giant. Phase 2 (below 55% hp) cancels everything pending from phase 1, knocks the party back, calls two shard wisps and adds a ring nova whose safe spot is close to the boss.",
+  "seed": 7,
+  "maxTicks": 3000,
+  "tickRate": 20,
+  "decisionIntervalTicks": 4,
+  "arena": {
+    "shape": "circle",
+    "center": [
+      0,
+      64,
+      0
+    ],
+    "radius": 16
+  },
+  "templates": [
+    "lumen_sprite",
+    "shard_wisp"
+  ],
+  "actors": [
+    {
+      "id": "warden",
+      "name": "Brann the Warden",
+      "team": "party",
+      "role": "guardian",
+      "model": "hero_guardian",
+      "pos": [
+        0,
+        64,
+        -4
+      ],
+      "yaw": 0,
+      "hp": 900,
+      "moveSpeed": 4.2,
+      "radius": 0.5,
+      "threatMult": 3,
+      "abilities": [
+        "aegis_slam",
+        "aegis_cry",
+        "bulwark",
+        "shatter_kick"
+      ],
+      "brain": {
+        "focus": "nearest",
+        "rangeMin": 0,
+        "rangeMax": 1.6,
+        "reactionTicks": 5,
+        "reactionJitterTicks": 6,
+        "rules": [
+          {
+            "ability": "shatter_kick",
+            "target": "castingEnemy",
+            "when": {
+              "targetCasting": true
+            },
+            "note": "kick interruptible casts"
+          },
+          {
+            "ability": "bulwark",
+            "target": "self",
+            "when": {
+              "selfHpBelow": 0.6
+            },
+            "note": "brace when low"
+          },
+          {
+            "ability": "aegis_cry",
+            "target": "focus",
+            "when": {
+              "targetLacksStatus": "aegis_taunt"
+            },
+            "note": "hold the colossus"
+          },
+          {
+            "ability": "aegis_slam",
+            "target": "focus"
+          }
+        ]
+      },
+      "kind": "player_slot",
+      "primaryAbility": "aegis_slam"
+    },
+    {
+      "id": "mender",
+      "name": "Ilsa the Mender",
+      "team": "party",
+      "role": "healer",
+      "model": "hero_healer",
+      "pos": [
+        -4,
+        64,
+        -11
+      ],
+      "yaw": 0,
+      "hp": 520,
+      "moveSpeed": 4.3,
+      "radius": 0.5,
+      "resources": {
+        "mana": {
+          "max": 320,
+          "regenPerSecond": 7
+        }
+      },
+      "abilities": [
+        "mend_light",
+        "radiant_pulse",
+        "ward_seal",
+        "glint"
+      ],
+      "brain": {
+        "focus": "nearest",
+        "rangeMin": 7,
+        "rangeMax": 11,
+        "spread": 3,
+        "reactionTicks": 6,
+        "reactionJitterTicks": 8,
+        "rules": [
+          {
+            "ability": "radiant_pulse",
+            "target": "self",
+            "when": {
+              "alliesBelow": {
+                "hp": 0.65,
+                "count": 2
+              }
+            },
+            "note": "group heal"
+          },
+          {
+            "ability": "ward_seal",
+            "target": "lowestAlly",
+            "when": {
+              "targetHpBelow": 0.45
+            },
+            "note": "emergency shield"
+          },
+          {
+            "ability": "mend_light",
+            "target": "lowestAlly",
+            "when": {
+              "targetHpBelow": 0.8
+            },
+            "note": "top up"
+          },
+          {
+            "ability": "glint",
+            "target": "focus",
+            "when": {
+              "resourceAbove": {
+                "mana": 120
+              }
+            },
+            "note": "chip damage when mana allows"
+          }
+        ]
+      },
+      "kind": "player_slot",
+      "primaryAbility": "mend_light"
+    },
+    {
+      "id": "starcaller",
+      "name": "Vey the Starcaller",
+      "team": "party",
+      "role": "starcaller",
+      "model": "hero_starcaller",
+      "pos": [
+        3,
+        64,
+        -12
+      ],
+      "yaw": 0,
+      "hp": 480,
+      "moveSpeed": 4.3,
+      "radius": 0.5,
+      "resources": {
+        "mana": {
+          "max": 260,
+          "regenPerSecond": 8
+        }
+      },
+      "abilities": [
+        "star_bolt",
+        "meteor_lattice",
+        "nova_lance"
+      ],
+      "brain": {
+        "focus": "nearest",
+        "rangeMin": 8,
+        "rangeMax": 12,
+        "spread": 3,
+        "reactionTicks": 6,
+        "reactionJitterTicks": 8,
+        "rules": [
+          {
+            "ability": "nova_lance",
+            "target": "focus",
+            "when": {
+              "resourceAbove": {
+                "mana": 60
+              }
+            },
+            "note": "charged lance"
+          },
+          {
+            "ability": "meteor_lattice",
+            "target": "focusPoint",
+            "when": {
+              "resourceAbove": {
+                "mana": 80
+              }
+            },
+            "note": "lattice under the boss"
+          },
+          {
+            "ability": "star_bolt",
+            "target": "focus",
+            "note": "filler"
+          }
+        ]
+      },
+      "kind": "player_slot",
+      "primaryAbility": "star_bolt"
+    },
+    {
+      "id": "binder",
+      "name": "Oru the Binder",
+      "team": "party",
+      "role": "binder",
+      "model": "hero_binder",
+      "pos": [
+        -6,
+        64,
+        -8
+      ],
+      "yaw": 0,
+      "hp": 500,
+      "moveSpeed": 4.3,
+      "radius": 0.5,
+      "resources": {
+        "mana": {
+          "max": 280,
+          "regenPerSecond": 7
+        }
+      },
+      "abilities": [
+        "call_lumen",
+        "tether_bind",
+        "wisp_shot"
+      ],
+      "brain": {
+        "focus": "nearest",
+        "rangeMin": 6,
+        "rangeMax": 9,
+        "spread": 3,
+        "reactionTicks": 6,
+        "reactionJitterTicks": 8,
+        "rules": [
+          {
+            "ability": "call_lumen",
+            "target": "self",
+            "when": {
+              "summonsBelow": 2
+            },
+            "note": "keep sprites up"
+          },
+          {
+            "ability": "tether_bind",
+            "target": "focus",
+            "when": {
+              "targetLacksStatus": "thornlight"
+            },
+            "note": "keep thornlight ticking"
+          },
+          {
+            "ability": "wisp_shot",
+            "target": "focus",
+            "note": "filler"
+          }
+        ]
+      },
+      "kind": "player_slot",
+      "primaryAbility": "call_lumen"
+    },
+    {
+      "id": "colossus",
+      "kind": "mob",
+      "mobRef": "prism_colossus",
+      "pos": [
+        0,
+        64,
+        5
+      ],
+      "yaw": 180
+    }
+  ],
+  "inputs": [
+    {
+      "tick": 0,
+      "kind": "director",
+      "op": "cue",
+      "fx": "fx.choir_hum",
+      "pos": [
+        0,
+        64,
+        5
+      ],
+      "note": "arena intro"
+    }
+  ],
+  "live": {
+    "damageMode": "core",
+    "allowVanillaWeaponDamage": true,
+    "vanillaDamageScale": 1.0,
+    "maxVanillaHitDamage": 80,
+    "hpSyncMode": "scaled"
+  }
+}

@@ -1,0 +1,78 @@
+{
+ "x-note": "合并到 prism-choir 的 director/visuals.json：actors.byRole.binder 换成下面这个对象；模型路径相对 visuals 文件",
+ "actors": {
+  "byRole": {
+   "binder": {
+    "archetype": "model",
+    "model": "actors/loom_binder.bbmodel",
+    "scale": 1,
+    "tagColor": [
+     0.4,
+     0.95,
+     0.75
+    ],
+    "fallback": {
+     "archetype": "humanoid",
+     "palette": {
+      "primary": [
+       0.22,
+       0.46,
+       0.4
+      ],
+      "secondary": [
+       0.36,
+       0.28,
+       0.18
+      ],
+      "accent": [
+       0.4,
+       1,
+       0.8
+      ],
+      "glow": [
+       0.45,
+       1,
+       0.85
+      ],
+      "skin": [
+       0.8,
+       0.6,
+       0.46
+      ],
+      "dark": [
+       0.16,
+       0.2,
+       0.16
+      ]
+     },
+     "gear": [
+      "hood",
+      "scarf",
+      "book",
+      "lantern"
+     ],
+     "build": {
+      "shoulders": 0.48,
+      "limb": 0.24
+     },
+     "tagColor": [
+      0.4,
+      0.95,
+      0.75
+     ]
+    },
+    "rig": {
+     "actions": {
+      "cast_*": "cast_up"
+     },
+     "events": {
+      "death": "dead",
+      "hit": "flinch",
+      "target:hit": "flinch"
+     },
+     "fallback": "idle"
+    }
+   }
+  }
+ }
+}

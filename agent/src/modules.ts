@@ -32,7 +32,7 @@ function safeProbe(f: () => { available: boolean; reason?: string; detail?: unkn
 export const PENDING: ModuleAdapter[] = [
   {
     name: 'combat',
-    adapterPoint: 'studio.encounter 已经由 encounter_* 工具（agent/src/combat-tools.ts、combat-runtime.ts）接到 combat/core、bridge-core 的 BridgeMain（utility）与 StudioAi 运行时（studio-ai，后端由 STUDIO_COMBAT_AI_RUNTIME 指定）；特效项目（studio.project.json）的场景合成里仍没有战斗轨道，接入时在合成阶段把回放编成 x-layers 轨道',
+    adapterPoint: 'studio.encounter 已经由 encounter_* 工具（agent/src/combat-tools.ts、combat-runtime.ts）接到 combat/core、bridge-core 的 BridgeMain（utility）与 StudioAi 运行时（studio-ai，后端由 STUDIO_COMBAT_AI_RUNTIME 指定）；特效项目（tickstage.project.json）的场景合成里仍没有战斗轨道，接入时在合成阶段把回放编成 x-layers 轨道',
     probe: () => safeProbe(() => {
       const tc = combatToolchain();
       const available = tc.java.available && tc.core.available;

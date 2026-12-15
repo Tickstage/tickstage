@@ -74,7 +74,7 @@ const caps = await call('encounter_capabilities', {});
 const dirProbe = caps.backends.director;
 check('director 二进制接线：validate/plan/render/still；fixture 不接', ['validate', 'plan', 'render', 'still'].every((c) => dirProbe.wired?.includes(c)) && !caps.unsupported.some((u: any) => /director render/.test(u.feature)), { binary: dirProbe.binary, sha256: dirProbe.sha256, stale: dirProbe.stale, wired: dirProbe.wired, notWired: dirProbe.notWired });
 
-const created = await call('encounter_create', { dir: P, example: 'prism-trial' });
+const created = await call('encounter_create', { dir: P, example: 'prism-choir' });
 const deps = created.director?.deps;
 const originals: Record<string, string> = { 'models/prism_ward.bbmodel': 'examples/models/prism_ward.bbmodel', 'choreography/star_rite.json': 'examples/choreography/star_rite.json' };
 const sameBytes = (deps?.files ?? []).every((f: any) => originals[f.path] && sha(path.join(QA, P, f.path)) === sha(path.join(STUDIO, originals[f.path])));

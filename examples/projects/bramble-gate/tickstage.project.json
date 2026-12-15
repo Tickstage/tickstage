@@ -1,0 +1,188 @@
+{
+  "format": "tickstage.project",
+  "version": 1,
+  "id": "bramble-gate",
+  "packageVersion": "1.0.0",
+  "namespace": "bramble_gate",
+  "title": "荆棘门混战：脚本与混合控制范例",
+  "description": "矩形场地三方混战，没有阶段。守灯人是脚本角色、荆棘守卫是混合控制，导演中途生成援军。只用 core 内置策略。",
+  "minecraft": "1.21.11",
+  "fx": {
+    "fx.bramble_snare": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.briar_shell": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.gate_bell": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.lamp_trail": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.lantern_glow": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.lantern_orb": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.lantern_splash": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:crit",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.moth_dust": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    },
+    "fx.scorch": {
+      "kind": "vanilla",
+      "particles": [
+        {
+          "particle": "minecraft:enchant",
+          "count": 8,
+          "spread": [
+            0.3,
+            0.4,
+            0.3
+          ],
+          "speed": 0.1
+        }
+      ]
+    }
+  },
+  "combat": {
+    "statuses": [
+      "combat/statuses/core.json"
+    ],
+    "skills": [
+      "combat/skills/core.json"
+    ],
+    "encounters": [
+      "combat/encounters/bramble-gate.json"
+    ]
+  },
+  "preview": {
+    "encounter": "encounter.json",
+    "policies": {
+      "builtin": {
+        "kind": "builtin"
+      }
+    },
+    "director": {
+      "visuals": "director/visuals.json",
+      "stage": "director/stage.json",
+      "shots": {
+        "auto": "director/shots/auto.json"
+      }
+    },
+    "defaults": {
+      "variant": "base",
+      "policy": "builtin",
+      "seed": 1,
+      "shot": "auto"
+    },
+    "encounterVariants": {
+      "base": {},
+      "slow-dust": {
+        "set": {
+          "abilities[id=moth_dust].cooldownTicks": 200
+        },
+        "note": "灰蛾粉尘冷却拉长"
+      }
+    }
+  }
+}

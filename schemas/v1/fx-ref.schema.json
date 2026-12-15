@@ -1,0 +1,55 @@
+{
+  "oneOf": [
+    {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "pattern": "^(actor|target|point|bone:.+)$"
+        },
+        "followYaw": {
+          "type": "boolean"
+        },
+        "yOffset": {
+          "type": "number"
+        },
+        "cooldownTicks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeoutTicks": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        "on": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-": {}
+      },
+      "required": [
+        "ref"
+      ]
+    }
+  ],
+  "$id": "tickstage.fxref.v1"
+}

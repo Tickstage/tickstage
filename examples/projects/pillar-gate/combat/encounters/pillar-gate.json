@@ -1,0 +1,277 @@
+{
+  "id": "pillar-gate",
+  "name": "Pillar Gate",
+  "description": "Original terrain showcase: a basalt gate wall with a 4-block opening splits the hall, two pillars stand on the keeper's side. The party has to turn through the gate, hide from the keeper's lantern glare behind stone, lose and regain sight for heals and bolts, and gets shoved into walls.",
+  "seed": 7,
+  "maxTicks": 3600,
+  "decisionIntervalTicks": 4,
+  "arena": {
+    "shape": "rect",
+    "center": [
+      0,
+      64,
+      0
+    ],
+    "width": 32,
+    "depth": 26
+  },
+  "terrain": {
+    "pathBudget": 2048,
+    "obstacles": [
+      {
+        "id": "gate_wall_w",
+        "name": "Gate wall (west)",
+        "min": [
+          -16,
+          64,
+          -0.5
+        ],
+        "max": [
+          -2,
+          68,
+          0.5
+        ],
+        "material": "minecraft:polished_basalt"
+      },
+      {
+        "id": "gate_wall_e",
+        "name": "Gate wall (east)",
+        "min": [
+          2,
+          64,
+          -0.5
+        ],
+        "max": [
+          16,
+          68,
+          0.5
+        ],
+        "material": "minecraft:polished_basalt"
+      },
+      {
+        "id": "pillar_w",
+        "name": "West pillar",
+        "min": [
+          -7,
+          64,
+          5
+        ],
+        "max": [
+          -5,
+          69,
+          7
+        ],
+        "material": "minecraft:chiseled_stone_bricks"
+      },
+      {
+        "id": "pillar_e",
+        "name": "East pillar",
+        "min": [
+          5,
+          64,
+          5
+        ],
+        "max": [
+          7,
+          69,
+          7
+        ],
+        "material": "minecraft:chiseled_stone_bricks"
+      },
+      {
+        "id": "gate_lintel",
+        "name": "Lintel over the opening",
+        "min": [
+          -2,
+          67,
+          -0.5
+        ],
+        "max": [
+          2,
+          68,
+          0.5
+        ],
+        "material": "minecraft:polished_basalt",
+        "x-note": "starts 3 blocks above the floor: off the walkable layer, kept for renderers, ignored by the simulation"
+      }
+    ]
+  },
+  "templates": [
+    "gate_wisp"
+  ],
+  "actors": [
+    {
+      "id": "bulwark",
+      "name": "Tor the Bulwark",
+      "team": "party",
+      "role": "guardian",
+      "pos": [
+        -1,
+        64,
+        -9
+      ],
+      "yaw": 180,
+      "hp": 1250,
+      "moveSpeed": 4.2,
+      "radius": 0.5,
+      "threatMult": 3,
+      "gcdTicks": 10,
+      "abilities": [
+        "bash",
+        "brace"
+      ],
+      "brain": {
+        "focus": "nearest",
+        "rangeMin": 0,
+        "rangeMax": 1.4,
+        "reactionTicks": 8,
+        "rules": [
+          {
+            "ability": "brace",
+            "target": "self",
+            "when": {
+              "selfHpBelow": 0.6
+            },
+            "note": "brace when hurt"
+          },
+          {
+            "ability": "bash",
+            "target": "focus",
+            "note": "hold the keeper"
+          }
+        ]
+      },
+      "kind": "sim_actor"
+    },
+    {
+      "id": "lumen",
+      "name": "Sela of the Lamp",
+      "team": "party",
+      "role": "healer",
+      "pos": [
+        2,
+        64,
+        -10
+      ],
+      "yaw": 180,
+      "hp": 760,
+      "radius": 0.45,
+      "moveSpeed": 4,
+      "resources": {
+        "mana": {
+          "max": 220,
+          "regenPerSecond": 5
+        }
+      },
+      "abilities": [
+        "mend",
+        "glint"
+      ],
+      "brain": {
+        "focus": "nearest",
+        "rangeMin": 7,
+        "rangeMax": 11,
+        "spread": 2.5,
+        "reactionTicks": 6,
+        "rules": [
+          {
+            "ability": "mend",
+            "target": "lowestAlly",
+            "when": {
+              "targetHpBelow": 0.8
+            },
+            "note": "keep them standing"
+          },
+          {
+            "ability": "glint",
+            "target": "focus",
+            "when": {
+              "resourceAbove": {
+                "mana": 120
+              }
+            },
+            "note": "spare mana"
+          }
+        ]
+      },
+      "kind": "sim_actor"
+    },
+    {
+      "id": "quill",
+      "name": "Quill the Sparkwright",
+      "team": "party",
+      "role": "caster",
+      "pos": [
+        -3,
+        64,
+        -11
+      ],
+      "yaw": 180,
+      "hp": 700,
+      "radius": 0.45,
+      "moveSpeed": 4,
+      "abilities": [
+        "spark_bolt"
+      ],
+      "brain": {
+        "focus": "nearest",
+        "rangeMin": 7,
+        "rangeMax": 12,
+        "spread": 2.5,
+        "reactionTicks": 5,
+        "rules": [
+          {
+            "ability": "spark_bolt",
+            "target": "focus",
+            "note": "bolt"
+          }
+        ]
+      },
+      "kind": "sim_actor"
+    },
+    {
+      "id": "pip",
+      "name": "Pip",
+      "team": "party",
+      "role": "scout",
+      "pos": [
+        3,
+        64,
+        -8
+      ],
+      "yaw": 180,
+      "hp": 520,
+      "radius": 0.3,
+      "moveSpeed": 5.5,
+      "gcdTicks": 8,
+      "abilities": [
+        "needle"
+      ],
+      "brain": {
+        "focus": "lowestHp",
+        "rangeMin": 0,
+        "rangeMax": 1.6,
+        "reactionTicks": 4,
+        "rules": [
+          {
+            "ability": "needle",
+            "target": "focus",
+            "note": "pester"
+          }
+        ]
+      },
+      "kind": "sim_actor"
+    },
+    {
+      "id": "keeper",
+      "kind": "mob",
+      "mobRef": "keeper",
+      "pos": [
+        0,
+        64,
+        10
+      ],
+      "yaw": 0
+    }
+  ]
+}

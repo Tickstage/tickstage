@@ -1,9 +1,11 @@
 [workspace]
 resolver = "2"
+exclude = ["delivery/packer", "combat/actor-pack"]
 # 全部 crate 都是根成员：core（仿真）、render（wgpu 离屏渲染）、cli（`./studio` 出片入口与统一 scene→frame 适配层），
 # 以及经 cli 的场景分层（`x-layers`，见 docs/scene-layers.md）接入的 model、item-fx、spatial-fx、choreography。
 members = [
     "crates/core",
+    "crates/project",
     "crates/render",
     "crates/cli",
     "crates/model",

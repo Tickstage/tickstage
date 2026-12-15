@@ -32,7 +32,7 @@ func bundleDir(path string) string {
 		abs = filepath.Dir(abs)
 	}
 	if fileExists(filepath.Join(abs, "manifest.json")) && (fileExists(filepath.Join(abs, "resourcepack.zip")) ||
-		!fileExists(filepath.Join(abs, "scene.json")) && !fileExists(filepath.Join(abs, "studio.project.json"))) {
+		!fileExists(filepath.Join(abs, "scene.json")) && !fileExists(filepath.Join(abs, "tickstage.project.json"))) {
 		return abs
 	}
 	return ""

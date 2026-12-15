@@ -132,7 +132,7 @@ test('主机在别处启动服务器（cwd 不在工作区）：相对路径按 
   const { client } = await openMcp(t, { root: ws, cwd: path.dirname(AGENT), name: 'cwd-test' });
   const c: any = await client.callTool({ name: 'create_project', arguments: { dir: 'p' } });
   assert.equal(c.isError, false, JSON.stringify(c.structuredContent));
-  assert.ok(existsSync(path.join(ws, 'p/studio.project.json')));
+  assert.ok(existsSync(path.join(ws, 'p/tickstage.project.json')));
   const v: any = await client.callTool({ name: 'validate', arguments: { project: 'p' } });
   assert.equal(v.structuredContent.status, 'valid', JSON.stringify(v.structuredContent));
   const out: any = await client.callTool({ name: 'create_project', arguments: { dir: '../escape' } });

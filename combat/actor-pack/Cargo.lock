@@ -864,6 +864,7 @@ dependencies = [
  "studio-director",
  "studio-item-fx",
  "studio-model",
+ "tickstage-project",
 ]
 
 [[package]]
@@ -1012,6 +1013,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "tickstage-project"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "studio-core",
+ "studio-delivery",
+ "studio-model",
 ]
 
 [[package]]

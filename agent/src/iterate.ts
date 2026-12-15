@@ -459,7 +459,7 @@ export function writeControl(dir: string, c: { request?: 'pause' | 'cancel'; by?
 
 /**
  * 影响本次评估画面的源：参与合成的文件、机位文件，以及清单里与画面有关的部分（id、source、所用变体/机位/输出）。
- * 清单的 export、title、note 等改动不算冲突（例如人补写 export.accept）。
+ * 清单的 targets、title、description 等改动不算冲突（例如人补写 targets.vanillaFx.accept）。
  */
 export function sourceShas(p: Project, variants: string | string[], shot: string, output: string): Record<string, string> {
   const m = p.manifest;

@@ -37,10 +37,10 @@ describe('能力发现', () => {
   });
   test('schema 与 examples 自描述', () => {
     assert.ok(tool(ws, 'schema').data.topics.includes('project'));
-    assert.equal(tool(ws, 'schema', { topic: 'project' }).data.content.schema.properties.format.const, 'studio-agent-project');
+    assert.equal(tool(ws, 'schema', { topic: 'project' }).data.content.schema.properties.format.const, 'tickstage.project');
     const ex = tool(ws, 'examples').data.examples;
     assert.ok(ex.length >= 1);
-    assert.ok(tool(ws, 'examples', { name: ex[0].name }).data.files['studio.project.json']);
+    assert.ok(tool(ws, 'examples', { name: ex[0].name }).data.files['tickstage.project.json']);
   });
   test('参数校验：未知参数与缺参在 handler 之前被拒', () => {
     const r = tool(ws, 'render', { project: P, bogus: 1 });
@@ -89,7 +89,7 @@ describe('错误定位与修复', () => {
   test('片段里的越界、拼写、缺字段 → 文件:行 + 字段 + tick + 可调用 fix；应用后通过', () => {
     const f = path.join(ws, P, 'scene/bad.json');
     writeFileSync(f, JSON.stringify({ emitters: [{ id: 'oops', kind: 'ring', start: 30, end: 150, position: [0, 2, 0], color: [1, 1, 1], count: 2, radius: 1, speed: 0.1, lifetme: 20, size: 0.1, gravity: 0 }] }, null, 2));
-    T('patch_json', { file: 'studio.project.json', ops: [{ op: 'append', pointer: '/source/include', value: 'scene/bad.json' }] });
+    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'append', pointer: '/fx/lantern-orbit/include', value: 'scene/bad.json' }] });
     const v = T('validate');
     assert.equal(v.exitCode, 1);
     const byCode = Object.fromEntries(v.data.diagnostics.map((d: any) => [d.code, d]));
@@ -102,7 +102,7 @@ describe('错误定位与修复', () => {
     for (const d of v.data.diagnostics) if (d.fix) assert.equal(tool(ws, d.fix.tool, d.fix.args).exitCode, 0);
     const v2 = T('validate');
     assert.equal(v2.exitCode, 0, JSON.stringify(v2.data.diagnostics));
-    T('patch_json', { file: 'studio.project.json', ops: [{ op: 'remove', pointer: '/source/include/2' }] });
+    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'remove', pointer: '/fx/lantern-orbit/include/2' }] });
   });
 
   test('JSON 语法错误给出行列；变体 set 的错误定位到清单里的那条覆盖', () => {
@@ -114,28 +114,28 @@ describe('错误定位与修复', () => {
     assert.equal(d.source.file, 'cameras/front.json');
     assert.equal(d.source.line, 3);
     writeFileSync(f, good);
-    T('patch_json', { file: 'studio.project.json', ops: [{ op: 'set', pointer: '/variants/dusk/set/~1emitters~1@embers~1count', value: 5000 }] });
+    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/fxVariants/dusk/set/~1emitters~1@embers~1count', value: 5000 }] });
     const v2 = T('validate', { variants: 'dusk' });
     const e = v2.data.diagnostics.find((x: any) => x.code === 'out_of_range');
-    assert.equal(e.source.file, 'studio.project.json');
-    assert.equal(e.source.pointer, '/variants/dusk/set/~1emitters~1@embers~1count');
+    assert.equal(e.source.file, 'tickstage.project.json');
+    assert.equal(e.source.pointer, '/preview/fxVariants/dusk/set/~1emitters~1@embers~1count');
     assert.equal(e.fix.args.ops[0].value, 1000);
     assert.equal(tool(ws, e.fix.tool, e.fix.args).exitCode, 0);
-    T('patch_json', { file: 'studio.project.json', ops: [{ op: 'remove', pointer: '/variants/dusk/set/~1emitters~1@embers~1count' }] });
+    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'remove', pointer: '/preview/fxVariants/dusk/set/~1emitters~1@embers~1count' }] });
     assert.equal(T('validate', { variants: '*' }).exitCode, 0);
   });
 
   test('清单 schema 错误定位到字段', () => {
-    const f = path.join(ws, P, 'studio.project.json');
+    const f = path.join(ws, P, 'tickstage.project.json');
     const good = readFileSync(f, 'utf8');
     const m = JSON.parse(good);
-    m.outputs.draft.fsp = 20;
+    m.preview.outputs.draft.fsp = 20;
     writeFileSync(f, JSON.stringify(m, null, 2));
     const v = T('validate');
     assert.equal(v.exitCode, 1);
     const e = v.data.errors[0].errors[0];
     assert.equal(e.code, 'unknown_field');
-    assert.equal(e.pointer, '/outputs/draft/fsp');
+    assert.equal(e.pointer, '/preview/outputs/draft/fsp');
     assert.ok(e.line > 1);
     writeFileSync(f, good);
   });
@@ -177,12 +177,12 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
   });
 
   test('只换输出格式：只重渲，不重跑内容与校验', () => {
-    T('patch_json', { file: 'studio.project.json', ops: [{ op: 'set', pointer: '/outputs/draft/size', value: '480x270' }] });
+    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/outputs/draft/size', value: '480x270' }] });
     const r = T('render', { variants: '*', shots: 'front' });
     assert.ok(r.data.items.every((x: any) => x.cache === 'miss'));
     assert.equal(r.data.stages.byStage.content.miss, 0);
     assert.equal(r.data.stages.byStage.validate.miss, 0);
-    T('patch_json', { file: 'studio.project.json', ops: [{ op: 'set', pointer: '/outputs/draft/size', value: '640x360' }] });
+    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/outputs/draft/size', value: '640x360' }] });
     const back = T('render', { variants: '*', shots: 'front' });
     assert.ok(back.data.items.every((x: any) => x.cache === 'hit'), '改回原设置后命中原来的版本');
   });
@@ -304,7 +304,7 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
   });
 
   test('纯粒子场景导出：明确报 export_no_model', { skip: !canExport && '缺 studio-fx' }, () => {
-    T('patch_json', { file: 'studio.project.json', ops: [{ op: 'set', pointer: '/variants/bare', value: { remove: ['/displays/@lantern', '/emitters/@halo'] } }] });
+    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/fxVariants/bare', value: { remove: ['/displays/@lantern', '/emitters/@halo'] } }] });
     const e = T('export', { variant: 'bare' });
     assert.equal(e.data.status, 'invalid', JSON.stringify(e.data));
     assert.ok(e.data.diagnostics.some((d: any) => d.code === 'export_no_model'), JSON.stringify(e.data.diagnostics));
@@ -386,9 +386,10 @@ export default defineEffect({
 });
 `);
     writeFileSync(path.join(d, 'cam2.json'), JSON.stringify({ eye: [4, 3, 6], target: [0, 1, 0], fov: 50 }));
-    writeFileSync(path.join(d, 'studio.project.json'), JSON.stringify({
-      format: 'studio-agent-project', formatVersion: 1, id: 'tsp', title: 'ts', source: { kind: 'ts', script: 'effect.ts' },
-      variants: { default: {}, many: { params: { n: 12 } } }, shots: { script: 'source', side: 'cam2.json' }, outputs: { draft: { size: '320x180', fps: 10, msaa: 1 } },
+    writeFileSync(path.join(d, 'tickstage.project.json'), JSON.stringify({
+      format: 'tickstage.project', version: 1, id: 'tsp', title: 'ts', namespace: 'tsp', packageVersion: '1.0.0', minecraft: '1.21.11',
+      fx: { tsp: { kind: 'script', script: 'effect.ts' } },
+      preview: { fxVariants: { default: {}, many: { params: { n: 12 } } }, shots: { script: 'source', side: 'cam2.json' }, outputs: { draft: { size: '320x180', fps: 10, msaa: 1 } } },
     }, null, 2));
   }
 

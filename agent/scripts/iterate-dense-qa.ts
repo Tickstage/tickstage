@@ -65,7 +65,7 @@ function check(scenario: string, name: string, pass: boolean, evidence: unknown)
   process.stderr.write(`${pass ? '✔' : '✖'} [${scenario}] ${name}\n`);
 }
 const sha = (f: string) => createHash('sha256').update(readFileSync(f)).digest('hex');
-const SRC = ['scene/bloom.json', 'scene/spores.json', 'scene/base.json', 'cameras/front.json', 'studio.project.json', 'goals/readable.json'];
+const SRC = ['scene/bloom.json', 'scene/spores.json', 'scene/base.json', 'cameras/front.json', 'tickstage.project.json', 'goals/readable.json'];
 const srcHashes = (proj: string) => Object.fromEntries(SRC.map((f) => [f, sha(path.join(WS, proj, f))]));
 const evs = (proj: string, runId: string) => readFileSync(path.join(WS, proj, 'out/iterations', runId, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 function streamOk(proj: string, runId: string) {

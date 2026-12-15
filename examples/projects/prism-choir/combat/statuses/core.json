@@ -1,0 +1,88 @@
+[
+  {
+    "id": "aegis_taunt",
+    "name": "Aegis Taunt",
+    "durationTicks": 120,
+    "flags": [
+      "taunt"
+    ],
+    "fx": "fx.aegis_mark"
+  },
+  {
+    "id": "guarded",
+    "name": "Guarded",
+    "durationTicks": 100,
+    "modifiers": {
+      "damageTaken": 0.7
+    },
+    "fx": "fx.guarded"
+  },
+  {
+    "id": "starburn",
+    "name": "Starburn",
+    "durationTicks": 120,
+    "maxStacks": 3,
+    "tickEveryTicks": 20,
+    "onTick": [
+      {
+        "type": "damage",
+        "amount": 6
+      }
+    ],
+    "fx": "fx.starburn"
+  },
+  {
+    "id": "thornlight",
+    "name": "Thornlight",
+    "durationTicks": 160,
+    "tickEveryTicks": 20,
+    "onTick": [
+      {
+        "type": "damage",
+        "amount": 11
+      }
+    ],
+    "fx": "fx.thornlight"
+  },
+  {
+    "id": "mending_glow",
+    "name": "Mending Glow",
+    "durationTicks": 100,
+    "tickEveryTicks": 20,
+    "onTick": [
+      {
+        "type": "heal",
+        "amount": 12
+      }
+    ],
+    "fx": "fx.mending_glow"
+  },
+  {
+    "id": "dazzled",
+    "name": "Dazzled",
+    "durationTicks": 100,
+    "modifiers": {
+      "damageDealt": 0.75
+    },
+    "fx": "fx.dazzled"
+  },
+  {
+    "id": "prism_stun",
+    "name": "Prism Lock",
+    "durationTicks": 30,
+    "flags": [
+      "stun"
+    ],
+    "fx": "fx.prism_lock"
+  },
+  {
+    "id": "shard_frenzy",
+    "name": "Shard Frenzy",
+    "durationTicks": 72000,
+    "modifiers": {
+      "damageDealt": 1.5,
+      "moveSpeed": 1.15
+    },
+    "fx": "fx.shard_frenzy"
+  }
+]

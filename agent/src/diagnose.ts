@@ -192,7 +192,7 @@ function suggest(d: Diagnostic, raw: Record<string, any>, ctx: DiagContext): voi
     case 'missing_field': {
       const fm = /field `([^`]+)`/.exec(msg);
       const field = fm?.[1] ?? leaf;
-      if (field === 'camera') d.suggestion = '相机来自机位：在 studio.project.json 的 shots 里给一个相机文件或内联 {"camera":{…}}';
+      if (field === 'camera') d.suggestion = '相机来自机位：在 tickstage.project.json 的 preview.shots 里给一个相机文件或内联 {"camera":{…}}';
       else if (field in DEFAULTS) {
         d.suggestion = `补上必填字段 ${field}（常用值 ${JSON.stringify(DEFAULTS[field])}）`;
         const parent = src?.nearestPointer ?? src?.pointer?.slice(0, src.pointer.lastIndexOf('/'));
@@ -277,7 +277,7 @@ function suggest(d: Diagnostic, raw: Record<string, any>, ctx: DiagContext): voi
         d.feature = feature;
         const am = /"action":"(\w+)"/.exec(msg);
         const action = am?.[1] ?? 'omit';
-        d.suggestion = `导出目标不支持 ${feature}：要么在 studio.project.json 的 export.accept 中显式确认 {"feature":"${feature}","action":"${action}","reason":"<为什么可以接受>"}，要么去掉场景里用到它的字段（可能是 ${(FEATURE_FIELDS[feature] ?? ['?']).join('/')}）`;
+        d.suggestion = `导出目标不支持 ${feature}：要么在 tickstage.project.json 的 targets.vanillaFx.accept 中显式确认 {"feature":"${feature}","action":"${action}","reason":"<为什么可以接受>"}，要么去掉场景里用到它的字段（可能是 ${(FEATURE_FIELDS[feature] ?? ['?']).join('/')}）`;
         d.acceptEntry = { feature, action, reason: '<填写为什么可以接受>' };
         d.likelySceneFields = FEATURE_FIELDS[feature] ?? [];
       }
@@ -585,7 +585,7 @@ export function summarize(ds: Diagnostic[]): { errors: number; warnings: number;
 /** 错误码 → 含义/建议，供 schema 工具 topic=errors 自描述。 */
 export const ERROR_CATALOG: Record<string, string> = {
   json_syntax: '项目内 JSON 文件语法错误：source 给出行列',
-  manifest_invalid: 'studio.project.json 不符合 schema：errors[] 逐条给出 pointer 与行列',
+  manifest_invalid: 'tickstage.project.json 不符合 schema：errors[] 逐条给出 pointer 与行列',
   file_missing: '清单引用的文件不存在',
   fragment_unknown_key: '片段文件出现了 blocks/emitters/displays/x-layers 以外的键',
   patch_failed: '变体 set/remove 的 pointer 无法解析',
@@ -608,28 +608,28 @@ export const ERROR_CATALOG: Record<string, string> = {
   blank_frames: '渲染警告：整帧单色',
   silent_window: '仿真洞察：一段时间内没有可见粒子（ticks 给出区间）',
   tail_silence: '仿真洞察：结尾长时间空白，可缩短 durationTicks',
-  capability_blocked: '导出：目标平台不支持该能力，需在 export.accept 显式确认或去掉相关字段',
+  capability_blocked: '导出：目标平台不支持该能力，需在 targets.vanillaFx.accept 显式确认或去掉相关字段',
   export_no_model: '导出：没有任何模型（无 displays，也没有导出的 item-fx 分层），打包器至少需要一个',
   portable_hidden_path: '渲染（便携包）：x-layers 引用经过隐藏目录（含项目本身位于隐藏目录下）；把项目放到不经过 . 开头目录的位置',
   portable_outside_root: '渲染（便携包）：x-layers 引用解析到受控目录外；引用放在项目内',
   cache_damaged: '缓存命中前核对失败：产物被改动或缺失，旧目录已改名为 .damaged-<时间戳> 保留，并重新生成',
   stale_dependencies: '旧版本渲染后其 x-layers 引用的文件已修改：不能再按该版本补帧/比较帧，只能读已有产物',
-  layer_not_exportable: '导出：studio-fx 报告该种类分层不能导出（capabilities.layers.kinds[].exported=false 或旧版打包器）；需在 export.accept 用 layer.<kind>:omit 显式确认交付里没有它',
+  layer_not_exportable: '导出：studio-fx 报告该种类分层不能导出（capabilities.layers.kinds[].exported=false 或旧版打包器）；需在 targets.vanillaFx.accept 用 layer.<kind>:omit 显式确认交付里没有它',
   layer_capability_unknown: '导出：studio-fx 没有报告（或无法读取）该分层种类能否导出；默认阻断，不按猜测导出',
-  layer_accept_invalid: '导出：export.accept 对 layer.* 用了 omit 以外的动作；分层只能整类省略',
-  layer_accept_unused: '导出警告：export.accept 确认省略的分层种类在场景里不存在',
-  layer_omit_ignored: '导出：export.accept 要求省略分层，但后端仍把它导出进包；拒绝交付（删掉该 omit 让它进包，或更新后端）',
+  layer_accept_invalid: '导出：targets.vanillaFx.accept 对 layer.* 用了 omit 以外的动作；分层只能整类省略',
+  layer_accept_unused: '导出警告：targets.vanillaFx.accept 确认省略的分层种类在场景里不存在',
+  layer_omit_ignored: '导出：targets.vanillaFx.accept 要求省略分层，但后端仍把它导出进包；拒绝交付（删掉该 omit 让它进包，或更新后端）',
   layer_report_mismatch: '导出：from-scene 的分层报告与场景或能力报告对不上（缺条目、未知 decision、未确认却被省略等）；拒绝交付',
   layer_export_mismatch: '导出/复核：包内实际实体或模型与「展示体 + 已导出分层实例」对不上；拒绝交付',
   export_contents: '导出成功时的 info：包内实体（展示体/各分层）、模型与各层结论，与 delivery.json 同源',
-  accept_unknown_to_backend: '导出警告：旧版打包器不认识这条 export.accept 能力名，不转交给它',
-  accept_unused: '导出警告：export.accept 里的确认在这次交付里没有用上（后端 degrade_unused）；交付说明的 degrade.unused 单独列出，不记为已降级',
+  accept_unknown_to_backend: '导出警告：旧版打包器不认识这条 targets.vanillaFx.accept 能力名，不转交给它',
+  accept_unused: '导出警告：targets.vanillaFx.accept 里的确认在这次交付里没有用上（后端 degrade_unused）；交付说明的 degrade.unused 单独列出，不记为已降级',
   delivery_claim_mismatch: 'verify_package：delivery.json 的说明（如「已省略」）与包内实际内容不一致',
   delivery_format_legacy: 'report 绑定：包的 delivery.json 为 formatVersion 1（旧版 studio-agent），没有逐层记录与导出视图，无法确认它对应哪个版本',
   delivery_key_mismatch: 'report 绑定：包目录名与用它自己的 delivery.json 复算的导出键不符（被复制/改名、delivery.json 被改或来自其他版本的工具）',
   content_mismatch: 'report 绑定：包的导出视图与该版本不同（别的内容版本；只改机位的版本共用同一视图）',
   target_mismatch: 'report 绑定：包的 target/namespace 与当前 export 配置不同',
-  intent_mismatch: 'report 绑定：包的 export.accept（含 layer.*:omit、原因与顺序）或逐层请求与当前意图不同',
+  intent_mismatch: 'report 绑定：包的 targets.vanillaFx.accept（含 layer.*:omit、原因与顺序）或逐层请求与当前意图不同',
   toolchain_mismatch: 'report 绑定：包由另一份 studio-fx 构建或分层能力模式不同，现在 export 会得到另一个包',
   layer_record_mismatch: 'report 绑定：包的逐层记录与该版本场景的 x-layers 对不上，或与按当前意图重新计算的结论不同',
   dependency_mismatch: 'report 绑定：包里分层的资源/输入哈希与该版本渲染时（或依赖未变时重新计算）的不同',

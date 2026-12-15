@@ -26,7 +26,7 @@ const skipDirector = canDirector ? false : 'studio-director 或 bridge 缺失';
 
 let ws: string;
 const T = (project: string) => (name: string, args: Record<string, unknown> = {}) => tool(ws, name, { project, ...args });
-function create(dir: string, example = 'prism-trial') {
+function create(dir: string, example = 'prism-choir') {
   const r = tool(ws, 'encounter_create', { dir, example });
   assert.equal(r.exitCode, 0, JSON.stringify(r.data));
   return T(dir);
@@ -85,12 +85,12 @@ describe('自描述', () => {
     assert.ok(c.data.workflow.some((w: string) => /render/.test(w)));
     const topics = tool(ws, 'encounter_schema').data.topics;
     for (const t of ['project', 'encounter', 'replay', 'profile', 'overrides', 'inputs', 'query', 'director', 'errors', 'versions']) assert.ok(topics.includes(t), t);
-    assert.equal(tool(ws, 'encounter_schema', { topic: 'project' }).data.content.schema.properties.format.const, 'studio-agent-encounter-project');
+    assert.equal(tool(ws, 'encounter_schema', { topic: 'project' }).data.content.schema.properties.format.const, 'tickstage.project');
     const enc = tool(ws, 'encounter_schema', { topic: 'encounter' }).data.content;
     assert.ok(JSON.stringify(enc).includes('warnTicks'), 'encounter schema 来自 core');
     const ex = tool(ws, 'encounter_examples').data.examples.map((e: any) => e.name);
-    assert.ok(ex.includes('prism-trial') && ex.includes('bramble-skirmish'));
-    assert.ok(tool(ws, 'encounter_examples', { name: 'prism-trial' }).data.files['encounter.json']);
+    assert.ok(ex.includes('prism-choir') && ex.includes('bramble-gate'));
+    assert.ok(tool(ws, 'encounter_examples', { name: 'prism-choir' }).data.files['encounter.json']);
   });
 });
 
@@ -219,17 +219,17 @@ describe('校验与坏输入', () => {
     assert.equal(P('encounter_validate', { variants: 'mixed' }).data.diagnostics[0].code, 'bad_inputs_file');
     P('encounter_write', { path: 'inputs/mixed.json', content: good });
     // 覆盖路径、档案挂错角色、studio-ai
-    P('encounter_write', { path: 'encounter.project.json', ops: [
-      { op: 'set', pointer: '/variants/oops', value: { set: { 'abilities[id=nope].cooldownTicks': 3 } } },
-      { op: 'set', pointer: '/policies/typo', value: { kind: 'utility', profiles: { wardn: 'profiles/warden.json' } } },
+    P('encounter_write', { path: 'tickstage.project.json', ops: [
+      { op: 'set', pointer: '/preview/encounterVariants/oops', value: { set: { 'abilities[id=nope].cooldownTicks': 3 } } },
+      { op: 'set', pointer: '/preview/policies/typo', value: { kind: 'utility', profiles: { wardn: 'profiles/warden.json' } } },
     ] });
     v = P('encounter_validate', { variants: 'oops', policies: ['typo'] });
     const bo = v.data.diagnostics.find((d: any) => d.code === 'bad_override');
-    assert.equal(bo.source.file, 'encounter.project.json');
-    assert.equal(bo.source.pointer, '/variants/oops/set/abilities[id=nope].cooldownTicks');
+    assert.equal(bo.source.file, 'tickstage.project.json');
+    assert.equal(bo.source.pointer, '/preview/encounterVariants/oops/set/abilities[id=nope].cooldownTicks');
     const ua = v.data.diagnostics.find((d: any) => d.code === 'unknown_actor');
     assert.match(ua.hint, /warden/);
-    assert.equal(ua.source.pointer, '/policies/typo/profiles/wardn');
+    assert.equal(ua.source.pointer, '/preview/policies/typo/profiles/wardn');
     const sim = P('encounter_simulate', { policy: 'typo' });
     assert.equal(sim.data.status, 'invalid');
     assert.equal(sim.data.diagnostics[0].code, 'unknown_actor');
@@ -248,7 +248,7 @@ describe('校验与坏输入', () => {
       const w = P('encounter_write', { path: 'encounter.json', ops: [{ op: 'set', pointer, value: 1 }] });
       assert.notEqual(w.exitCode, 0, pointer);
     }
-    P('encounter_write', { path: 'encounter.project.json', ops: [{ op: 'set', pointer: '/variants/proto', value: { set: { '__proto__.polluted': 1, 'constructor.prototype.polluted': 1 } } }] });
+    P('encounter_write', { path: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/encounterVariants/proto', value: { set: { '__proto__.polluted': 1, 'constructor.prototype.polluted': 1 } } }] });
     const pv = P('encounter_validate', { variants: 'proto' });
     assert.ok(pv.data.diagnostics.filter((d: any) => d.code === 'bad_override').length >= 1, JSON.stringify(pv.data.diagnostics).slice(0, 400));
     assert.equal(({} as any).polluted, undefined);
@@ -409,7 +409,7 @@ describe('模拟、批测、查询、diff、导演（真实后端）', () => {
     // 新增一个镜头文件：只动导演配置
     const overview = { format: 'studio.director.shot', version: 1, id: 'overview', output: { width: 640, height: 360, fps: 24 }, camera: { mode: 'overview' }, particles: false, hud: false };
     assert.equal(P('encounter_write', { path: 'director/shots/overview.json', content: JSON.stringify(overview, null, 2) }).data.status, 'written');
-    P('encounter_write', { path: 'encounter.project.json', ops: [{ op: 'set', pointer: '/director/shots/overview', value: 'director/shots/overview.json' }] });
+    P('encounter_write', { path: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/director/shots/overview', value: 'director/shots/overview.json' }] });
     const again = P('encounter_simulate', { policy: 'utility', seed: 11 });
     assert.equal(again.data.cache, 'hit', '改镜头不影响战斗缓存');
     assert.equal(again.data.runId, utilityRun);
@@ -434,7 +434,7 @@ describe('模拟、批测、查询、diff、导演（真实后端）', () => {
   // studio-ai 已接入；这里只验省略 config 的旧占位写法，它不论后端是否可用都报 policy_unavailable
   test('未支持能力：studio-ai 旧占位写法（无 config）、外部策略的检查点参数、超量外部批测；导演出片已接线（只计划不调 GPU）', { skip: skipBridge }, () => {
     const Q = create('unsup');
-    Q('encounter_write', { path: 'encounter.project.json', ops: [{ op: 'set', pointer: '/policies/sai', value: { kind: 'studio-ai' } }] });
+    Q('encounter_write', { path: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/policies/sai', value: { kind: 'studio-ai' } }] });
     const s = Q('encounter_simulate', { policy: 'sai' });
     assert.equal(s.exitCode, 3);
     assert.equal(s.data.status, 'unavailable');
@@ -482,7 +482,7 @@ describe('stdio MCP', () => {
     assert.equal(listed.tools.length, 28 + ITERATE_TOOLS.length);
     assert.deepEqual(listed.tools.slice(0, 15).map((t) => t.name), OLD_15);
     const call = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })) as any;
-    assert.equal((await call('encounter_create', { dir: 'p', example: 'bramble-skirmish' })).isError, false);
+    assert.equal((await call('encounter_create', { dir: 'p', example: 'bramble-gate' })).isError, false);
     const v = await call('encounter_validate', { project: 'p', variants: '*' });
     assert.equal(v.structuredContent.status, 'valid', JSON.stringify(v.structuredContent));
     const s = await call('encounter_simulate', { project: 'p' });

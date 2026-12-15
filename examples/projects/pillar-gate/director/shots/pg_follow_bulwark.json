@@ -1,0 +1,5 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pg_follow_bulwark",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 700, "toTick": 860 },
+  "camera": { "mode": "follow", "actor": "bulwark" },
+  "keyframes": [ 760, 776, 800, 840 ] }
