@@ -8,14 +8,13 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { before, describe, test } from 'node:test';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { aiRuntime, combatPaths, combatToolchain, probeDirector } from '../src/combat-backend.ts';
 import { applyOverride, corePathToPointer } from '../src/combat-project.ts';
 import { buildIndex, scan } from '../src/combat-replay.ts';
 import { COMBAT_TOOLS } from '../src/combat-tools.ts';
+import { ITERATE_TOOLS } from '../src/iterate-tools.ts';
 import { TOOLS } from '../src/tools.ts';
-import { AGENT, tmpWorkspace, tool } from './helpers.ts';
+import { AGENT, openMcp, tmpWorkspace, tool } from './helpers.ts';
 
 const ctc = combatToolchain();
 const canCore = ctc.java.available && ctc.core.available;
@@ -42,9 +41,10 @@ const OLD_15 = ['capabilities', 'schema', 'examples', 'create_project', 'read_fi
 describe('工具表', () => {
   test('原有 15 个工具的名称与顺序不变，战斗工具追加在后，总数精确', () => {
     assert.deepEqual(TOOLS.slice(0, 15).map((t) => t.name), OLD_15);
-    assert.equal(TOOLS.length, 15 + COMBAT_TOOLS.length);
+    assert.equal(TOOLS.length, 15 + COMBAT_TOOLS.length + ITERATE_TOOLS.length);
     assert.equal(COMBAT_TOOLS.length, 13);
-    assert.deepEqual(TOOLS.slice(15).map((t) => t.name), COMBAT_TOOLS.map((t) => t.name));
+    assert.deepEqual(TOOLS.slice(15, 15 + COMBAT_TOOLS.length).map((t) => t.name), COMBAT_TOOLS.map((t) => t.name));
+    assert.deepEqual(TOOLS.slice(15 + COMBAT_TOOLS.length).map((t) => t.name), ITERATE_TOOLS.map((t) => t.name));
     assert.ok(COMBAT_TOOLS.every((t) => t.name.startsWith('encounter_') && t.description.length > 30));
     assert.ok(!TOOLS.some((t) => /shell|exec|deploy|upload/.test(t.name)));
   });
@@ -475,12 +475,11 @@ describe('模拟、批测、查询、diff、导演（真实后端）', () => {
 });
 
 describe('stdio MCP', () => {
-  test('官方 SDK 客户端：工具表 28 项，建项目 → 校验 → 单局 → 查询', { skip: skipCore }, async () => {
+  test('官方 SDK 客户端：工具表 28 项 + iterate_*，建项目 → 校验 → 单局 → 查询', { skip: skipCore }, async (t) => {
     const dir = tmpWorkspace('enc-mcp-');
-    const client = new Client({ name: 'combat-test', version: '0' });
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(AGENT, 'src/mcp.ts'), '--root', dir], cwd: path.dirname(AGENT), stderr: 'pipe' }));
+    const { client } = await openMcp(t, { root: dir, cwd: path.dirname(AGENT), name: 'combat-test' });
     const listed = await client.listTools();
-    assert.equal(listed.tools.length, 28);
+    assert.equal(listed.tools.length, 28 + ITERATE_TOOLS.length);
     assert.deepEqual(listed.tools.slice(0, 15).map((t) => t.name), OLD_15);
     const call = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })) as any;
     assert.equal((await call('encounter_create', { dir: 'p', example: 'bramble-skirmish' })).isError, false);
@@ -492,6 +491,5 @@ describe('stdio MCP', () => {
     assert.ok(q.structuredContent.returned >= 1);
     const bad = await call('encounter_simulate', { project: '../x' });
     assert.equal(bad.isError, true);
-    await client.close();
   });
 });

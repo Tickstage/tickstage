@@ -11,13 +11,12 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { before, describe, test } from 'node:test';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { STUDIO_AI_ENTRY, aiRuntime, combatPaths, combatToolchain, probeDirector, zipHasEntry } from '../src/combat-backend.ts';
 import { DIRECT_VERSION, DIRECT_WORK_VERSION } from '../src/combat-direct.ts';
 import { runtimeRefs } from '../src/combat-runtime-config.ts';
+import { ITERATE_TOOLS } from '../src/iterate-tools.ts';
 import { keyOf } from '../src/util.ts';
-import { AGENT, STUDIO, tmpWorkspace, tool } from './helpers.ts';
+import { AGENT, STUDIO, openMcp, tmpWorkspace, tool } from './helpers.ts';
 
 const ACCEPT = { seed: 11, durationTicks: 1714, digest: '741a7ee1b897edf8', winner: 'party', fingerprint: 'b95770bfb93e599d' };
 const EXAMPLE = path.join(STUDIO, 'examples/agent-combat/paper-party-ai');
@@ -464,11 +463,10 @@ describe('CLI 与 stdio MCP', () => {
     assert.equal(j.runtime.fingerprint, ACCEPT.fingerprint);
   });
 
-  test('MCP：工具数不变；建范例 → 模拟 → 查账本 → whatif', { skip: skipRuntime }, async () => {
-    const client = new Client({ name: 'runtime-test', version: '0' });
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(AGENT, 'src/mcp.ts'), '--root', ws], cwd: path.dirname(AGENT), env: { ...process.env } as Record<string, string>, stderr: 'pipe' }));
+  test('MCP：工具数不变；建范例 → 模拟 → 查账本 → whatif', { skip: skipRuntime }, async (t) => {
+    const { client } = await openMcp(t, { root: ws, cwd: path.dirname(AGENT), name: 'runtime-test' });
     const listed = await client.listTools();
-    assert.equal(listed.tools.length, 28);
+    assert.equal(listed.tools.length, 28 + ITERATE_TOOLS.length);
     const sim = listed.tools.find((t) => t.name === 'encounter_simulate')!;
     assert.ok((sim.inputSchema as any).properties.set, 'simulate 有可选 set');
     const call = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })) as any;

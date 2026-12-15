@@ -12,18 +12,20 @@ import { fileURLToPath } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { TOOLS, callTool, toolEnv } from './tools.ts';
+import { registry, toolEnv } from './tools.ts';
 import { AGENT_VERSION } from './util.ts';
 
 const INSTRUCTIONS = [
   '面向 AI 的方块风特效创作工具。先调用 capabilities 了解可用后端、模块与目标限制，再按其 workflow 走：',
   'schema/examples → create_project → validate（诊断带文件:行、字段、tick、fix）→ patch_json 修正 → render（变体×机位×输出，按哈希只重跑变化部分）',
   '→ report/compare → select → export（能力检查 + 交付包）→ verify_package。',
+  '迭代：iterate_start（目标与可改参数表，返回真实帧度量与联系表）→ iterate_step（带理由修改）/ iterate_auto（有界自动）→ iterate_apply 写回最佳或回退；iterate_status 增量读事件，iterate_control 暂停/恢复/取消。',
   '状态区分：invalid（校验失败）、unavailable（未接入/缺后端）、preview（离线预览）、blocked（导出能力被拦）、exported（包已复核，未实机验证）。',
   '本服务器不执行任意命令、不部署、不联网外发。',
 ].join('\n');
 
-export function createServer(argv: string[] = process.argv.slice(2)): Server {
+export function createServer(argv: string[] = process.argv.slice(2), table = registry, name = 'studio-agent', instructions = INSTRUCTIONS): Server {
+  const { tools: TOOLS, call: callTool } = table;
   const roots: string[] = [];
   const trusted: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -32,7 +34,7 @@ export function createServer(argv: string[] = process.argv.slice(2)): Server {
   }
   const env = toolEnv(process.cwd(), roots, trusted);
   const cwd = env.cwd;
-  const server = new Server({ name: 'studio-agent', version: AGENT_VERSION }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+  const server = new Server({ name, version: AGENT_VERSION }, { capabilities: { tools: {} }, instructions });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: TOOLS.map((t) => ({
@@ -40,7 +42,7 @@ export function createServer(argv: string[] = process.argv.slice(2)): Server {
       title: t.title,
       description: t.description,
       inputSchema: t.inputSchema as any,
-      annotations: { title: t.title, readOnlyHint: t.writes === 'none', destructiveHint: false, idempotentHint: t.writes !== 'project', openWorldHint: false },
+      annotations: { title: t.title, readOnlyHint: t.writes === 'none', destructiveHint: false, idempotentHint: t.idempotent ?? (t.writes !== 'project'), openWorldHint: false },
     })),
   }));
 
@@ -57,6 +59,9 @@ export function createServer(argv: string[] = process.argv.slice(2)): Server {
       } catch {
         /* 图片缺失时只返回文本 */
       }
+    }
+    for (const bytes of r.imageBytes ?? []) {
+      if (bytes.length <= 4 * 1024 * 1024) content.push({ type: 'image', data: bytes.toString('base64'), mimeType: 'image/png' });
     }
     return { content, structuredContent: r.data, isError: r.exitCode !== 0 };
   });

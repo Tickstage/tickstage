@@ -12,21 +12,24 @@
  * stdout 只有一个 JSON；退出码 0 成功 / 1 校验失败或被拦截 / 2 用法错误 / 3 后端不可用或运行错误。
  */
 import { readFileSync } from 'node:fs';
-import { TOOLS, callTool, toolEnv } from './tools.ts';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { registry, toolEnv } from './tools.ts';
 import { EXIT } from './util.ts';
 
-function usage(): string {
+function usage({ tools: TOOLS }: typeof registry, hint: string): string {
+  const entry = TOOLS === registry.tools ? 'agent/src/cli.ts' : 'agent/src/' + path.basename(process.argv[1]);
   const lines = TOOLS.map((t) => `  ${t.name.padEnd(15)} ${t.title}`);
   return [
     'studio-agent — AI 创作工具层（CLI 与 stdio MCP 共用同一工具表）',
     '',
-    '用法: node agent/src/cli.ts <tool> [--json JSON | --input FILE | --key value …] [--root DIR] [--trust-scripts DIR]',
-    '      node agent/src/cli.ts tools | help <tool>',
+    `用法: node ${entry} <tool> [--json JSON | --input FILE | --key value …] [--root DIR] [--trust-scripts DIR]`,
+    `      node ${entry} tools | help <tool>`,
     '',
     '工具:',
     ...lines,
     '',
-    '先运行 capabilities，再按其 workflow 走。',
+    hint,
   ].join('\n');
 }
 
@@ -68,7 +71,8 @@ function coerceScalar(schema: any, raw: string): unknown {
   return raw;
 }
 
-function main(argv: string[]): number {
+export function main(argv: string[], table = registry, hint = '先运行 capabilities，再按其 workflow 走。'): number {
+  const { tools: TOOLS, call: callTool } = table;
   const roots: string[] = [];
   const trusted: string[] = [];
   const rest: string[] = [];
@@ -80,7 +84,7 @@ function main(argv: string[]): number {
   const [cmd, ...args] = rest;
   const out = (v: unknown) => process.stdout.write(JSON.stringify(v, null, 2) + '\n');
   if (!cmd || cmd === '--help' || cmd === '-h') {
-    process.stdout.write(usage() + '\n');
+    process.stdout.write(usage(table, hint) + '\n');
     return cmd ? EXIT.OK : EXIT.USAGE;
   }
   if (cmd === 'tools') {
@@ -90,7 +94,7 @@ function main(argv: string[]): number {
   if (cmd === 'help') {
     const t = TOOLS.find((x) => x.name === args[0]);
     if (!t) {
-      process.stdout.write(usage() + '\n');
+      process.stdout.write(usage(table, hint) + '\n');
       return EXIT.USAGE;
     }
     out({ ok: true, name: t.name, title: t.title, description: t.description, writes: t.writes, inputSchema: t.inputSchema });
@@ -122,4 +126,4 @@ function main(argv: string[]): number {
   return r.exitCode;
 }
 
-process.exitCode = main(process.argv.slice(2));
+if (import.meta.main ?? (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))) process.exitCode = main(process.argv.slice(2));

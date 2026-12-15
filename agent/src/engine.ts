@@ -96,13 +96,24 @@ export function content(run: Run, variant: string): ContentResult {
   return contentTs(run, variant, t0);
 }
 
-function contentTs(run: Run, variant: string, t0: number): ContentResult {
+/** 只读重建导出视图。缺少对应的 TS 缓存时不运行脚本，也不重导出。 */
+export function currentExportView(run: Run, variant: string) {
+  const p = run.project;
+  const c = p.manifest.source.kind === 'data' ? compileData(p, variant) : contentTs(run, variant, Date.now(), true);
+  if (!c.scene || ('issues' in c ? c.issues.some(d => !d.severity || d.severity === 'error') : !c.ok)) {
+    throw new ToolError('invalid_content', '当前内容无法合成，请先 validate 和 export', EXIT.INVALID);
+  }
+  return { view: sha256(serializeScene(c.scene, CANONICAL_CAMERA)), scene: c.scene };
+}
+
+function contentTs(run: Run, variant: string, t0: number, cacheOnly = false): ContentResult {
   const p = run.project;
   const m = p.manifest;
   if (m.source.kind !== 'ts') throw new Error('unreachable');
   const vdef = m.variants[variant];
   const scriptRel = m.source.script;
   if (!p.trusted) {
+    if (cacheOnly) throw new ToolError('script_untrusted', 'TS 项目未授信，无法复核导出视图');
     const d = enrich({
       code: 'script_untrusted', severity: 'error',
       message: `项目 ${p.root === run.projectArg ? '' : run.projectArg} 是 ts 项目，但所在目录没有被宿主授信，脚本不会运行`,
@@ -116,15 +127,17 @@ function contentTs(run: Run, variant: string, t0: number): ContentResult {
   const deps: { file: string; sha256: string }[] = [{ file: scriptRel, sha256: fileSha256(script) }];
   for (const d of m.source.deps ?? []) {
     const abs = p.resolve(d);
-    deps.push({ file: d, sha256: isDir(abs) ? `dir:${dirHash(abs)}` : isFile(abs) ? fileSha256(abs) : 'missing' });
+    deps.push({ file: d, sha256: isDir(abs) ? `dir:${dirHash(abs, cacheOnly)}` : isFile(abs) ? fileSha256(abs) : 'missing' });
   }
   const tc = be.toolchain();
   const key = keyOf({ stage: 'content', kind: 'ts', id: m.id, name: variant, variant: { seed: vdef.seed, params: vdef.params, sdkVariant: vdef.sdkVariant, durationTicks: vdef.durationTicks }, deps, sdk: tc.sdk.sha256, node: tc.node.sha256 });
   const stored = p.stateDir('content', `${key}.json`);
+  if (cacheOnly) p.resolve(run.rel(stored));
   let built = tryReadJson<{ scene: Record<string, any>; sdkWarnings: any[] }>(stored);
   const hit = !!built;
   const diags: Diagnostic[] = [];
   if (!built) {
+    if (cacheOnly) throw new ToolError('stale_export', '当前 TS 输入没有对应缓存，请重新 export', EXIT.INVALID);
     const tmp = p.stateDir('tmp', `ts-${process.pid}-${Date.now()}.json`);
     ensureDir(path.dirname(tmp));
     const args = ['build', script, '--id', `${m.id}.${variant}`, '--out', tmp];
@@ -170,16 +183,17 @@ function contentTs(run: Run, variant: string, t0: number): ContentResult {
   for (const w of built.sdkWarnings) diags.push(enrich({ ...w, severity: 'warning' }, run.diag('sdk', { variant })));
   diags.push(...fromIssues(issues, run.diag('compose', { map, scene, variant })));
   const ok = !diags.some((d) => d.severity === 'error');
-  run.record({ stage: 'content', target: variant, key, cache: hit ? 'hit' : 'miss', ok, ms: Date.now() - t0, detail: 'ts' });
+  if (!cacheOnly) run.record({ stage: 'content', target: variant, key, cache: hit ? 'hit' : 'miss', ok, ms: Date.now() - t0, detail: 'ts' });
   return { ok, variant, key, contentSha: sha256(serializeScene(scene, undefined)), scene, camera, map, diagnostics: diags };
 }
 
-function dirHash(d: string): string {
+function dirHash(d: string, rejectLinks = false): string {
   const parts: string[] = [];
   const walk = (x: string) => {
     for (const e of readdirSync(x, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       if (e.name.startsWith('.')) continue;
       const q = path.join(x, e.name);
+      if (rejectLinks && !e.isDirectory() && !e.isFile()) throw new ToolError('unsafe_path', 'TS 依赖中含有链接或特殊文件', EXIT.INVALID);
       if (e.isDirectory()) walk(q);
       else parts.push(`${path.relative(d, q)}\0${fileSha256(q)}`);
     }
@@ -885,7 +899,7 @@ const EXPORTED_DECISIONS = new Set(['exported', 'approximated']);
 const BUILD_HINT_FX = be.BUILD_HINTS.studioFx;
 
 /** 版本渲染时的分层依赖：便携包清单（哈希须与版本记录一致）里的 references。 */
-function versionDependencies(p: Project, rec: VersionRecord): Dep[] | undefined {
+function versionDependencies(p: Project, rec: Pick<VersionRecord, 'portable' | 'artifactSha256'>): Dep[] | undefined {
   const m = rec.portable?.manifest;
   if (!m) return undefined;
   const abs = path.join(p.root, m);
@@ -904,18 +918,29 @@ function versionDependencies(p: Project, rec: VersionRecord): Dep[] | undefined 
  * 不按目录顺序、时间或单个 contentSha 选择；多个都通过时报 ambiguous。只读：不导出、不建包，临时草稿用完即删。
  */
 export function bindPackage(run: Run, rec: VersionRecord): PackageBinding {
+  return bindScene(run, rec);
+}
+
+/** 未出片也可独立复核当前导出。只取调用方检查过的包目录，不借用历史版本依赖。 */
+export function bindCurrentExport(run: Run, variant: string, view: string, candidates: string[]): PackageBinding {
+  return bindScene(run, { variant, versionId: 'current', keys: { scene: view, inputs: '' } }, candidates);
+}
+
+type BindingScene = Pick<VersionRecord, 'versionId' | 'variant' | 'portable' | 'artifactSha256'> & { keys: Pick<VersionRecord['keys'], 'scene' | 'inputs'> };
+
+function bindScene(run: Run, rec: BindingScene, current?: string[]): PackageBinding {
   const p = run.project;
   const ex = p.manifest.export;
   const binding = (status: BindingStatus, reason: string, basis: Record<string, unknown>, candidates: PackageBinding['candidates'] = [], extra: Partial<PackageBinding> = {}): PackageBinding => ({ status, reason, basis, candidates, inGameVerified: false, ...extra });
   const dir = p.outDir('packages');
-  const names = isDir(dir) ? readdirSync(dir).filter((n) => !n.includes('.damaged-') && isDir(path.join(dir, n))).sort() : [];
+  const names = current ?? (isDir(dir) ? readdirSync(dir).filter((n) => !n.includes('.damaged-') && isDir(path.join(dir, n))).sort() : []);
   const cands = names
     .map((n) => ({ n, rel: `out/packages/${n}`, root: path.join(dir, n), d: tryReadJson<any>(path.join(dir, n, 'delivery.json')) }))
     .filter((c) => c.n.startsWith(`${rec.variant}@`) || c.d?.variant === rec.variant);
   const basis: Record<string, unknown> = { version: rec.versionId, variant: rec.variant };
   if (!cands.length) return binding('not_exported', `没有变体 ${rec.variant} 的交付包`, basis);
 
-  const sceneFile = p.stateDir('scenes', `${rec.keys.scene.slice(0, 16)}.json`);
+  const sceneFile = p.stateDir(current ? 'export-views' : 'scenes', `${rec.keys.scene.slice(0, 16)}.json`);
   if (!isFile(sceneFile) || fileSha256(sceneFile) !== rec.keys.scene) {
     return binding('unverifiable', `版本 ${rec.versionId} 的合成场景缺失或被改动（.studio-agent/scenes）：无法确定它的导出视图，不能把任何包绑定到它`, basis, cands.map((c) => ({ package: c.rel, ok: false, problems: [{ code: 'missing_scene', message: '版本场景不可用，未核对' }] })));
   }
@@ -942,7 +967,10 @@ export function bindPackage(run: Run, rec: VersionRecord): PackageBinding {
         curInputs = r.json.inputsSha256;
       }
     }
-    if (!vDeps && cur && curInputs === rec.keys.inputs) vDeps = cur;
+    if (current && cur) {
+      vDeps = cur;
+      basis.inputsSha256 = curInputs;
+    } else if (!vDeps && cur && curInputs === rec.keys.inputs) vDeps = cur;
     depSource = vDeps ? (rec.portable ? '版本便携包清单 references（渲染时）' : '版本 inputsSha256 与当前依赖一致') : '版本没有可信的渲染时依赖记录（无便携包清单或清单哈希不符），当前依赖也与版本记录不一致或不可读';
     depState = vDeps && cur ? (sameDeps(vDeps, cur) ? 'same' : 'changed') : 'unknown';
   }

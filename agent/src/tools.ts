@@ -13,6 +13,7 @@ import type { Diagnostic } from './diagnose.ts';
 import * as eng from './engine.ts';
 import { splitPointer, joinPointer, parseWithPositions, JsonSyntaxError } from './jsonpos.ts';
 import { COMBAT_TOOLS } from './combat-tools.ts';
+import { ITERATE_TOOLS } from './iterate-tools.ts';
 import { PENDING, probeLayerKinds } from './modules.ts';
 import { diffImages, readPng, writePng } from './png.ts';
 import { EXPORT_TARGET, MANIFEST, Project, isProjectDir, resolveIdPointer } from './project.ts';
@@ -27,6 +28,8 @@ export interface ToolOutput {
   exitCode: number;
   /** MCP 可附带的图片（项目内路径）。 */
   images?: string[];
+  /** 已复核的图片，防止验收与 MCP 附图之间再次按路径取到别的内容。 */
+  imageBytes?: Buffer[];
 }
 
 export interface ToolDef {
@@ -36,6 +39,7 @@ export interface ToolDef {
   inputSchema: Record<string, any>;
   /** none：只读；project：写项目源文件；outputs：只写 out/ 与 .studio-agent/。 */
   writes: 'none' | 'project' | 'outputs';
+  idempotent?: boolean;
   handler: (args: any, env: ToolEnv) => ToolOutput;
 }
 
@@ -138,6 +142,7 @@ function capabilities(args: { probeGpu?: boolean }, env: ToolEnv): ToolOutput {
         'compare：两个版本的参数、统计与逐像素差异',
         'select：选定交付版本',
         'export：检查导出目标并产出交付包；verify_package：独立复核',
+        'iterate_*：目标 + 受约束参数表 → 真实出帧并量化（出框/覆盖/遮挡/过曝/对比/时间覆盖）→ 外部模型带理由修改（iterate_step）或内置有界搜索（iterate_auto）→ 保留最佳、可回退 → iterate_apply 写回并出版本，再 export / verify_package；事件流 out/iterations/<runId>/events.jsonl',
       ],
       backends: {
         studio: { available: tc.studio.available, sha256: tc.studio.sha256?.slice(0, 16), hint: tc.studio.available ? undefined : tc.studio.hint, role: 'core 校验 / 仿真统计 / GPU 离线渲染（PNG、MP4、作品目录）' },
@@ -830,15 +835,23 @@ export const TOOLS: ToolDef[] = [
   },
   // 战斗（studio.encounter）工具追加在原有 15 个之后，原工具的名称、顺序、schema 与行为不变
   ...COMBAT_TOOLS,
+  // 迭代（iterate_*）追加在战斗工具之后，前面工具的名称、顺序与行为不变
+  ...ITERATE_TOOLS,
 ];
 
 const ajv = new Ajv({ allErrors: true, strict: false });
-const validators = new Map(TOOLS.map((t) => [t.name, ajv.compile(t.inputSchema)]));
+export function toolRegistry(tools: ToolDef[]) {
+  const validators = new Map(tools.map((t) => [t.name, ajv.compile(t.inputSchema)]));
+  return { tools, call: (name: string, args: unknown, env: ToolEnv) => invoke(tools, validators, name, args, env) };
+}
+
+export const registry = toolRegistry(TOOLS);
+export const callTool = registry.call;
 
 /** 统一调用入口：参数校验 → handler → 错误归一。CLI 与 MCP 都走这里。 */
-export function callTool(name: string, args: unknown, env: ToolEnv): ToolOutput {
-  const tool = TOOLS.find((t) => t.name === name);
-  if (!tool) return { exitCode: EXIT.USAGE, data: { ok: false, status: 'usage', errors: [{ code: 'unknown_tool', message: `没有工具 "${name}"，可用：${TOOLS.map((t) => t.name).join(', ')}` }] } };
+function invoke(tools: ToolDef[], validators: Map<string, import('ajv').ValidateFunction>, name: string, args: unknown, env: ToolEnv): ToolOutput {
+  const tool = tools.find((t) => t.name === name);
+  if (!tool) return { exitCode: EXIT.USAGE, data: { ok: false, status: 'usage', errors: [{ code: 'unknown_tool', message: `没有工具 "${name}"，可用：${tools.map((t) => t.name).join(', ')}` }] } };
   const a = args ?? {};
   const v = validators.get(name)!;
   if (!v(a)) {

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { before, describe, test } from 'node:test';
 import { AGENT, STUDIO, cacheOf, canExport, canRender, dirHash, sourceHashes, tmpWorkspace, tool } from './helpers.ts';
 import { combatToolchain, probeDirector } from '../src/combat-backend.ts';
+import { paths as backendPaths } from '../src/backend.ts';
 
 let ws: string;
 const P = 'proj';
@@ -280,8 +281,11 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
   });
 
   test('后端工具版本进入缓存键：换一个（行为相同、哈希不同的）studio 可执行文件 → 校验与渲染键全部变化', () => {
+    // 包装真实配置的 studio（STUDIO_BIN / CARGO_TARGET_DIR / STUDIO_ROOT 解析结果），不假定 target/ 在仓库里
+    const real = path.resolve(backendPaths.studio);
+    assert.ok(existsSync(real), `配置的 studio 不存在：${real}`);
     const wrapper = path.join(ws, 'studio-wrapper.sh');
-    writeFileSync(wrapper, `#!/bin/sh\n# wrapper\nexec ${JSON.stringify(path.join(STUDIO, 'target/release/studio'))} "$@"\n`);
+    writeFileSync(wrapper, `#!/bin/sh\n# wrapper\nexec ${JSON.stringify(real)} "$@"\n`);
     chmodSync(wrapper, 0o755);
     const cli = (env: Record<string, string>, args: string[]) => {
       const r = spawnSync(process.execPath, [path.join(AGENT, 'src/cli.ts'), ...args], { cwd: ws, encoding: 'utf8', env: { ...process.env, ...env } });
@@ -291,6 +295,7 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
     const args = ['render', '--project', P, '--variants', 'default', '--shots', 'front', '--dryRun', 'true'];
     const a = cli({}, args);
     const b = cli({ STUDIO_BIN: wrapper }, args);
+    assert.ok(a.items?.[0] && b.items?.[0], JSON.stringify({ a, b }).slice(0, 1500));
     assert.equal(a.items[0].wouldRender, false, JSON.stringify(a.items[0]));
     assert.equal(b.stages.byStage.validate.miss, 1, JSON.stringify(b.stages));
     assert.equal(b.stages.byStage.content.hit, 1, '内容组装不依赖 studio 二进制');

@@ -1,0 +1,21 @@
+{
+  "seed": 17,
+  "durationTicks": 100,
+  "environment": { "sky": [0.4, 0.52, 0.58], "ground": [0.2, 0.27, 0.18], "groundY": 0 },
+  "blocks": [
+    { "id": "moss-rock", "position": [0, 0.4, 0], "size": [2.4, 0.8, 2.0], "color": [0.3, 0.38, 0.26] },
+    { "id": "stem", "position": [0, 1.4, 0], "size": [0.5, 1.2, 0.5], "color": [0.86, 0.82, 0.7] }
+  ],
+  "displays": [
+    {
+      "id": "cap",
+      "color": [0.72, 0.28, 0.42],
+      "size": [1.6, 0.5, 1.6],
+      "keyframes": [
+        { "tick": 0, "translation": [0, 2.1, 0], "rotation": [0, 0, 0], "scale": [0.4, 0.6, 0.4], "ease": "smooth" },
+        { "tick": 50, "translation": [0, 2.25, 0], "rotation": [0, 30, 0], "scale": [1.1, 1.0, 1.1], "ease": "smooth" },
+        { "tick": 100, "translation": [0, 2.2, 0], "rotation": [0, 45, 0], "scale": [1.0, 0.9, 1.0] }
+      ]
+    }
+  ]
+}
