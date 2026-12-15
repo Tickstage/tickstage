@@ -1,0 +1,14 @@
+[package]
+name = "studio-render"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+description = "无窗口 GPU 离屏渲染 Minecraft 风格 3D 特效预览（wgpu），输出 RGBA/PNG/MP4"
+publish = false
+
+[dependencies]
+# Metal（macOS）与 DX12（Windows）显式开启；Linux/Windows 上 wgpu 会自动带 Vulkan/GL。
+wgpu = { version = "24.0", default-features = false, features = ["wgsl", "metal", "dx12"] }
+pollster = "0.4"
+bytemuck = { version = "1.16", features = ["derive"] }
+png = "0.17"

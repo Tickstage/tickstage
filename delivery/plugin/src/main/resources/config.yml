@@ -1,0 +1,27 @@
+# StudioFxPlayer 配置。修改后执行 /studiofx reload。
+
+# 播放文件目标版本与服务器版本不一致时是否仍然加载（不建议开启）
+allow-version-mismatch: false
+
+resource-pack:
+  # 服务器下发给客户端的资源包 SHA-1（manifest.json 的 resourcePack.sha1）。
+  # 设置后，播放文件里记录的资源包哈希必须与它一致，防止“新播放文件 + 旧资源包”。
+  sha1: ""
+  # true：哈希不一致的播放文件拒绝加载；false：只警告
+  enforce-match: true
+  # 由本插件在玩家进服时推送资源包（也可以改用 server.properties 的 resource-pack 设置）
+  send-on-join: false
+  url: ""
+  required: false
+  prompt: ""
+
+limits:
+  max-instances: 128
+  max-per-caster: 8
+
+# 施法者死亡时默认结束其特效（API 可通过 PlayOptions 单独设置）
+stop-on-caster-death: true
+
+follow:
+  # 跟随施法者时展示实体的传送平滑（tick，0..59）
+  teleport-duration: 2

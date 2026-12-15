@@ -1,0 +1,136 @@
+{
+  "format": "studio-model/material-tracks",
+  "version": 1,
+  "animations": {
+    "aura_calm": {
+      "eyes": [
+        {"channel":"color","data_points":[{"x":0.6,"y":1.0,"z":0.95}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":0.6,"y":1.0,"z":0.95}],"interpolation":"linear","time":3.0}
+      ],
+      "hand_l_rune": [
+        {"channel":"color","data_points":[{"x":0.35,"y":0.85,"z":0.95}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":0.35,"y":0.85,"z":0.95}],"interpolation":"linear","time":3.0}
+      ],
+      "hand_r_rune": [
+        {"channel":"color","data_points":[{"x":0.35,"y":0.85,"z":0.95}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":0.35,"y":0.85,"z":0.95}],"interpolation":"linear","time":3.0}
+      ],
+      "heart": [
+        {"channel":"color","data_points":[{"x":0.55,"y":1.0,"z":0.95}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":0.7,"y":1.0,"z":1.0}],"interpolation":"linear","time":1.5},
+        {"channel":"color","data_points":[{"x":0.55,"y":1.0,"z":0.95}],"interpolation":"linear","time":3.0}
+      ],
+      "maw": [
+        {"channel":"color","data_points":[{"x":0.55,"y":1.0,"z":0.95}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":0.55,"y":1.0,"z":0.95}],"interpolation":"linear","time":3.0}
+      ],
+      "runes": [
+        {"channel":"color","data_points":[{"x":0.35,"y":0.85,"z":0.95}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":0.35,"y":0.85,"z":0.95}],"interpolation":"linear","time":3.0},
+        {"channel":"opacity","data_points":[{"x":"0.55+math.sin(q.anim_time*120)*0.3"}],"interpolation":"linear","time":0.0}
+      ]
+    },
+    "aura_wrath": {
+      "cracks": [
+        {"channel":"opacity","data_points":[{"x":"0.75+math.sin(q.anim_time*540)*0.25"}],"interpolation":"linear","time":0.0}
+      ],
+      "eyes": [
+        {"channel":"color","data_points":[{"x":1.0,"y":0.55,"z":0.35}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":1.0,"y":0.55,"z":0.35}],"interpolation":"linear","time":2.0}
+      ],
+      "hand_l_rune": [
+        {"channel":"color","data_points":[{"x":1.0,"y":0.42,"z":0.78}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":1.0,"y":0.42,"z":0.78}],"interpolation":"linear","time":2.0}
+      ],
+      "hand_r_rune": [
+        {"channel":"color","data_points":[{"x":1.0,"y":0.42,"z":0.78}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":1.0,"y":0.42,"z":0.78}],"interpolation":"linear","time":2.0}
+      ],
+      "heart": [
+        {"channel":"color","data_points":[{"x":1.0,"y":0.42,"z":0.78}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":1.0,"y":0.72,"z":0.36}],"interpolation":"linear","time":1.0},
+        {"channel":"color","data_points":[{"x":1.0,"y":0.42,"z":0.78}],"interpolation":"linear","time":2.0}
+      ],
+      "maw": [
+        {"channel":"color","data_points":[{"x":1.0,"y":0.42,"z":0.78}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":1.0,"y":0.72,"z":0.36}],"interpolation":"linear","time":1.0},
+        {"channel":"color","data_points":[{"x":1.0,"y":0.42,"z":0.78}],"interpolation":"linear","time":2.0}
+      ],
+      "nimbus": [
+        {"channel":"color","data_points":[{"x":1.0,"y":0.9,"z":0.7}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":1.0,"y":0.7,"z":0.85}],"interpolation":"linear","time":1.0},
+        {"channel":"color","data_points":[{"x":1.0,"y":0.9,"z":0.7}],"interpolation":"linear","time":2.0}
+      ],
+      "runes": [
+        {"channel":"color","data_points":[{"x":1.0,"y":0.42,"z":0.78}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":1.0,"y":0.6,"z":0.5}],"interpolation":"linear","time":1.0},
+        {"channel":"color","data_points":[{"x":1.0,"y":0.42,"z":0.78}],"interpolation":"linear","time":2.0},
+        {"channel":"opacity","data_points":[{"x":"0.8+math.sin(q.anim_time*360)*0.2"}],"interpolation":"linear","time":0.0}
+      ]
+    },
+    "channel": {
+      "heart": [
+        {"channel":"color","data_points":[{"x":1.0,"y":1.0,"z":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":1.35,"y":1.35,"z":1.35}],"interpolation":"linear","time":0.8},
+        {"channel":"color","data_points":[{"x":1.0,"y":1.0,"z":1.0}],"interpolation":"linear","time":1.6}
+      ]
+    },
+    "dead": {
+      "cracks": [
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"opacity","data_points":[{"x":0.0}],"interpolation":"linear","time":1.6}
+      ],
+      "crown_flame": [
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"opacity","data_points":[{"x":0.0}],"interpolation":"linear","time":0.8}
+      ],
+      "eyes": [
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.3},
+        {"channel":"opacity","data_points":[{"x":0.08}],"interpolation":"linear","time":1.6}
+      ],
+      "hand_l_rune": [
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"opacity","data_points":[{"x":0.0}],"interpolation":"linear","time":1.1}
+      ],
+      "hand_r_rune": [
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"opacity","data_points":[{"x":0.0}],"interpolation":"linear","time":1.0}
+      ],
+      "heart": [
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.3},
+        {"channel":"opacity","data_points":[{"x":0.18}],"interpolation":"linear","time":1.4},
+        {"channel":"opacity","data_points":[{"x":0.12}],"interpolation":"linear","time":2.2}
+      ],
+      "maw": [
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"opacity","data_points":[{"x":0.1}],"interpolation":"linear","time":1.4}
+      ],
+      "nimbus": [
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"opacity","data_points":[{"x":0.0}],"interpolation":"linear","time":0.9}
+      ],
+      "runes": [
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"opacity","data_points":[{"x":0.0}],"interpolation":"linear","time":1.2}
+      ]
+    },
+    "stagger": {
+      "heart": [
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"opacity","data_points":[{"x":0.35}],"interpolation":"linear","time":0.1},
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.2},
+        {"channel":"opacity","data_points":[{"x":0.5}],"interpolation":"linear","time":0.3},
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.5}
+      ]
+    },
+    "transform": {
+      "heart": [
+        {"channel":"color","data_points":[{"x":1.0,"y":1.0,"z":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":1.8,"y":1.8,"z":1.8}],"interpolation":"linear","time":0.5},
+        {"channel":"color","data_points":[{"x":1.0,"y":1.0,"z":1.0}],"interpolation":"linear","time":2.5}
+      ]
+    }
+  }
+}

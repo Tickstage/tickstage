@@ -1,0 +1,16 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "neg-abs",
+  "description": "使用绝对路径，不可移交。",
+  "encounter": {
+    "path": "../../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "defaultPolicy": "core",
+  "actors": {
+    "warden": {
+      "profile": "/tmp/warden.json"
+    }
+  }
+}

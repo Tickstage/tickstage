@@ -1,0 +1,129 @@
+package studio.combat.paper.engine;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Consumer;
+
+/**
+ * 每局一个：把事件上的 fx id 按 {@link FxMap} 转给 {@link FxSink}，并负责限流、句柄登记与清理。
+ * 任何失败（插件缺失、特效不存在、限流、异常）都只计数并按 key 告警一次；内置粒子表现始终由 Presenter 负责，因此这里失败就是降级。
+ */
+public final class FxRouter {
+    private final FxSink sink;
+    private final FxMap map;
+    private final int maxActive, maxPerTick;
+    private final String tag;
+    private final Consumer<String> warn;
+    private final List<FxSink.Handle> handles = new ArrayList<>();
+    private final Map<String, Integer> lastPlay = new HashMap<>();
+    private final TreeMap<String, Integer> counters = new TreeMap<>();
+    private final TreeSet<String> warned = new TreeSet<>();
+    private final TreeSet<String> unmapped = new TreeSet<>();
+    private int playsThisTick;
+    private boolean closed;
+
+    public FxRouter(FxSink sink, FxMap map, int maxActive, int maxPerTick, String tag, Consumer<String> warn) {
+        this.sink = sink;
+        this.map = map;
+        this.maxActive = maxActive;
+        this.maxPerTick = maxPerTick;
+        this.tag = tag;
+        this.warn = warn;
+    }
+
+    public void beginTick() {
+        playsThisTick = 0;
+        for (Iterator<FxSink.Handle> it = handles.iterator(); it.hasNext(); ) {
+            FxSink.Handle h = it.next();
+            boolean running;
+            try { running = h.running(); } catch (RuntimeException e) { running = false; }
+            if (!running) it.remove();
+        }
+    }
+
+    /** @return true 表示已交给交付特效播放 */
+    public boolean route(String fx, String eventType, int tick, String world, double[] actorPos, double[] targetPos, double[] eventPos, float yaw) {
+        if (closed || fx == null) return false;
+        FxMap.Entry e = map.get(fx);
+        if (e == null) {
+            if (unmapped.size() < 256) unmapped.add(fx);
+            return false;
+        }
+        if (!e.triggersOn(eventType)) return false;
+        if (!sink.available()) { count("plugin_missing", "plugin:" + sink.status(), "StudioFxPlayer 不可用，" + fx + " 降级为内置粒子：" + sink.status()); return false; }
+        if (!sink.effectIds().contains(e.effect())) {
+            count("unknown_effect", "effect:" + e.effect(), "交付特效 \"" + e.effect() + "\" 未在 StudioFxPlayer 中加载（映射自 " + fx + "），降级为内置粒子");
+            return false;
+        }
+        Integer last = lastPlay.get(fx);
+        if (last != null && tick - last < e.cooldownTicks()) { count("cooldown", null, null); return false; }
+        if (handles.size() >= maxActive || playsThisTick >= maxPerTick) {
+            count("limited", "limit", "本局特效并发/每 tick 上限已到（maxActive=" + maxActive + ", maxPerTick=" + maxPerTick + "），超出部分降级");
+            return false;
+        }
+        double[] at = switch (e.at()) {
+            case "actor" -> actorPos;
+            case "target" -> targetPos != null ? targetPos : actorPos;
+            default -> eventPos != null ? eventPos : actorPos;
+        };
+        if (at == null) { count("no_anchor", null, null); return false; }
+        try {
+            FxSink.Handle h = sink.playAt(e.effect(), world, at[0], at[1] + e.yOffset(), at[2], yaw, e.timeoutTicks(), tag);
+            handles.add(h);
+            playsThisTick++;
+            lastPlay.put(fx, tick);
+            count("played", null, null);
+            return true;
+        } catch (FxSink.PlayException ex) {
+            count(ex.code.toLowerCase(), "err:" + ex.code + ":" + e.effect(), "播放 " + e.effect() + " 失败（" + ex.code + "）：" + ex.getMessage() + "，降级为内置粒子");
+            return false;
+        } catch (RuntimeException ex) {
+            count("error", "exc:" + e.effect(), "播放 " + e.effect() + " 异常：" + ex + "，降级为内置粒子");
+            return false;
+        }
+    }
+
+    private void count(String key, String warnKey, String message) {
+        counters.merge(key, 1, Integer::sum);
+        if (warnKey != null && warned.add(warnKey) && message != null) warn.accept(message);
+    }
+
+    public int active() { return handles.size(); }
+
+    /** 停止本局登记的全部句柄。幂等；关闭后不再接受新的播放。 */
+    public int stopAll() {
+        closed = true;
+        int n = 0;
+        for (FxSink.Handle h : handles) {
+            try {
+                if (h.running()) { h.stop(); n++; }
+            } catch (RuntimeException ignored) {
+                // 句柄所属插件可能已卸载；它卸载时会自行清理实体
+            }
+        }
+        handles.clear();
+        return n;
+    }
+
+    public Map<String, Object> stats() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("sink", sink.available() ? "available" : "absent");
+        m.put("sinkStatus", sink.status());
+        m.put("mapSource", map.source());
+        m.put("mapEntries", map.entries().size());
+        m.put("mapProblems", map.problems());
+        m.put("active", handles.size());
+        m.put("counters", new TreeMap<>(counters));
+        m.put("warnings", new ArrayList<>(warned));
+        m.put("unmappedFx", new ArrayList<>(unmapped));
+        return m;
+    }
+
+    public int counter(String key) { return counters.getOrDefault(key, 0); }
+}

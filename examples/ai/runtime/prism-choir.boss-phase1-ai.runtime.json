@@ -1,0 +1,19 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "prism-choir-boss-p1-ai",
+  "description": "Boss 一阶段用自定义档案、二阶段明确回落到 core 内置策略；其余角色用 defaultPolicy=core。",
+  "encounter": {
+    "path": "../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "defaultPolicy": "core",
+  "actors": {
+    "colossus": {
+      "phases": {
+        "facet": "profiles/colossus-facet.json",
+        "shatter": "core"
+      }
+    }
+  }
+}

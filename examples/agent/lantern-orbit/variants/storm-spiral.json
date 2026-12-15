@@ -1,0 +1,9 @@
+{
+  "emitters": [
+    {
+      "id": "storm-spiral", "kind": "spiral", "start": 20, "end": 100,
+      "position": [0, 1.6, 0], "color": [0.55, 0.75, 1.0], "alphaEnd": 0,
+      "count": 4, "radius": 2.2, "speed": 0.02, "rise": 0.05, "lifetime": 30, "size": 0.1, "gravity": 0, "spin": 1.2, "arms": 3
+    }
+  ]
+}

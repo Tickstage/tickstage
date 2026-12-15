@@ -1,0 +1,19 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "neg-unbound",
+  "description": "没有 defaultPolicy，又漏绑角色与模板；顶层键拼错。",
+  "encounter": {
+    "path": "../../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "seeed": 3,
+  "actors": {
+    "warden": {
+      "profile": "../profiles/warden.json"
+    },
+    "wardne": {
+      "policy": "core"
+    }
+  }
+}

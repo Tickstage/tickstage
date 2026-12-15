@@ -1,0 +1,31 @@
+[package]
+name = "studio-cli"
+description = "Tickstage 出片入口（`tickstage`，兼容旧名 `studio`）：scene/TS 脚本/SDK 作品 → studio-core 仿真 + 场景分层（模型/物品特效/空间特效/编舞）→ studio-render GPU 预览（PNG/MP4/条带/作品目录/批量）。"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "studio_cli"
+
+[[bin]]
+name = "studio"
+path = "src/main.rs"
+
+# 主命令；与 `studio` 同一份入口，后者保留向后兼容。
+[[bin]]
+name = "tickstage"
+path = "src/bin/tickstage.rs"
+
+[dependencies]
+studio-core = { workspace = true }
+studio-render = { workspace = true }
+studio-model = { workspace = true }
+studio-item-fx = { workspace = true }
+studio-spatial-fx = { workspace = true }
+studio-choreography = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"

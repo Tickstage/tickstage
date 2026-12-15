@@ -1,0 +1,31 @@
+{
+  "format": "studio-agent-encounter-project",
+  "formatVersion": 1,
+  "id": "prism-trial",
+  "title": "棱镜试炼：战斗工作台范例",
+  "note": "4 名方块冒险者对阵两阶段 Boss。builtin 用 core 内置策略；utility 用 combat-ai 档案经 bridge-core 的 BridgeMain 驱动真实 core 规则。变体 short-warn 只改一处预警时长，mixed 挂上外部输入（玩家接管星术师、导演强制转阶段、一条非法输入）。",
+  "encounter": "encounter.json",
+  "policies": {
+    "builtin": { "kind": "builtin" },
+    "utility": {
+      "kind": "utility",
+      "profiles": {
+        "warden": "profiles/warden.json",
+        "mender": "profiles/mender.json",
+        "starcaller": "profiles/starcaller.json",
+        "binder": "profiles/binder.json"
+      }
+    }
+  },
+  "variants": {
+    "base": {},
+    "short-warn": { "set": { "abilities[id=facet_cleave].effects[0].warnTicks": 18 }, "note": "正面劈砍的预警从 26 tick 缩到 18 tick" },
+    "mixed": { "inputs": ["inputs/mixed.json"], "note": "混合控制：外部输入与策略共存" }
+  },
+  "director": {
+    "visuals": "director/visuals.json",
+    "stage": "director/stage.json",
+    "shots": { "auto": "director/shots/auto.json" }
+  },
+  "defaults": { "variant": "base", "policy": "builtin", "seed": 7, "shot": "auto" }
+}

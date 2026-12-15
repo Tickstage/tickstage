@@ -1,0 +1,139 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "star-familiar",
+  "role": "summon",
+  "skillLevel": "veteran",
+  "proficiency": 0.7,
+  "targetPreferences": {
+    "add": 2.0
+  },
+  "perception": {
+    "viewRange": 20,
+    "fovDeg": 360,
+    "hearingRange": 4,
+    "memoryTicks": 80
+  },
+  "options": [
+    {
+      "id": "claw",
+      "weight": 1.2,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "familiar_claw"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        }
+      ]
+    },
+    {
+      "id": "hunt_add",
+      "weight": 1.6,
+      "targets": "adds",
+      "action": {
+        "type": "move",
+        "mode": "approach",
+        "range": "skill:familiar_claw"
+      },
+      "conditions": [
+        {
+          "duty": "peel"
+        }
+      ],
+      "considerations": [
+        {
+          "name": "小怪在追队友",
+          "input": "target.targetingAlly",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "step",
+            "threshold": 0.5,
+            "below": 0.5,
+            "above": 1.0
+          }
+        },
+        {
+          "name": "距离",
+          "input": "target.distance",
+          "range": [
+            0,
+            25
+          ],
+          "curve": {
+            "type": "inverse"
+          }
+        }
+      ]
+    },
+    {
+      "id": "engage_boss",
+      "weight": 0.8,
+      "targets": "boss",
+      "action": {
+        "type": "move",
+        "mode": "approach",
+        "range": "skill:familiar_claw"
+      }
+    },
+    {
+      "id": "evade_hazard",
+      "weight": 1.5,
+      "targets": "none",
+      "action": {
+        "type": "move",
+        "mode": "escape"
+      },
+      "conditions": [
+        {
+          "fact": "self.inDanger",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "危险紧迫度",
+          "input": "self.dangerUrgency",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.6
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.03,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "model": "prism_ward.bbmodel",
+  "duration_ticks": 230,
+  "note": "持有者从原点向 +X 走 4 格再停下；护盾展开、漂浮跟随、三次受击（两次碎裂、一次熄灭）、取消后消散并清场。",
+  "owner_path": [
+    { "tick": 0, "position": [0, 0, 0] },
+    { "tick": 40, "position": [0, 0, 0] },
+    { "tick": 120, "position": [4, 0, 0] },
+    { "tick": 230, "position": [4, 0, 0] }
+  ],
+  "events": [
+    { "tick": 0, "type": "deploy" },
+    { "tick": 70, "type": "hit", "style": "shatter" },
+    { "tick": 100, "type": "hit", "shard": 3, "style": "dim" },
+    { "tick": 130, "type": "hit", "style": "shatter" },
+    { "tick": 190, "type": "cancel" }
+  ]
+}

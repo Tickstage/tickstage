@@ -1,0 +1,552 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "studio.combat.ai/profile.schema.json",
+  "title": "studio.combat.ai.profile v1 —— 智能体档案",
+  "type": "object",
+  "required": [
+    "format",
+    "id",
+    "options"
+  ],
+  "properties": {
+    "format": {
+      "const": "studio.combat.ai.profile"
+    },
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "skillLevel": {
+      "enum": [
+        "novice",
+        "veteran",
+        "master"
+      ]
+    },
+    "proficiency": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "noiseScale": {
+      "type": "number",
+      "minimum": 0
+    },
+    "blunderRate": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "inertia": {
+      "type": "number",
+      "minimum": 0
+    },
+    "thinkIntervalTicks": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
+    },
+    "perception": {
+      "$ref": "#/$defs/perception"
+    },
+    "navigation": {
+      "type": "object",
+      "properties": {
+        "hazardPenalty": {
+          "type": "number"
+        },
+        "hazardLookaheadTicks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dangerMargin": {
+          "type": "number"
+        },
+        "urgencyWindowTicks": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "castPreferences": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "targetPreferences": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "focusBonus": {
+      "type": "number"
+    },
+    "castSafetyCheck": {
+      "type": "boolean"
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/option"
+      },
+      "minItems": 1
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "curve": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "linear",
+            "power",
+            "logistic",
+            "inverse",
+            "step",
+            "bell",
+            "points"
+          ]
+        },
+        "slope": {
+          "type": "number"
+        },
+        "intercept": {
+          "type": "number"
+        },
+        "exponent": {
+          "type": "number"
+        },
+        "steepness": {
+          "type": "number"
+        },
+        "midpoint": {
+          "type": "number"
+        },
+        "threshold": {
+          "type": "number"
+        },
+        "below": {
+          "type": "number"
+        },
+        "above": {
+          "type": "number"
+        },
+        "mean": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "condition": {
+      "type": "object",
+      "description": "可组合条件；每个对象恰好使用一种形式",
+      "anyOf": [
+        {
+          "required": [
+            "all"
+          ],
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "any"
+          ],
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "not"
+          ],
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/condition"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "fact",
+            "value"
+          ],
+          "properties": {
+            "fact": {
+              "type": "string"
+            },
+            "op": {
+              "enum": [
+                "<",
+                "<=",
+                ">",
+                ">=",
+                "==",
+                "!="
+              ]
+            },
+            "value": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "skillReady"
+          ],
+          "properties": {
+            "skillReady": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "inRange"
+          ],
+          "properties": {
+            "inRange": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "lineOfSight"
+          ],
+          "properties": {
+            "lineOfSight": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "targetVisible"
+          ],
+          "properties": {
+            "targetVisible": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "reachable"
+          ],
+          "properties": {
+            "reachable": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "notClaimed"
+          ],
+          "properties": {
+            "notClaimed": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "duty"
+          ],
+          "properties": {
+            "duty": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "notDuty"
+          ],
+          "properties": {
+            "notDuty": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "knownSkill"
+          ],
+          "properties": {
+            "knownSkill": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": [
+            "afterTick"
+          ],
+          "properties": {
+            "afterTick": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "description": "真实战斗 tick ≥ afterTick（决策当 tick，与 core brain 的 afterTick 同义）"
+        },
+        {
+          "required": [
+            "beforeTick"
+          ],
+          "properties": {
+            "beforeTick": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "description": "真实战斗 tick < beforeTick"
+        },
+        {
+          "required": [
+            "custom"
+          ],
+          "properties": {
+            "custom": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "consideration": {
+      "type": "object",
+      "required": [
+        "input"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "input": {
+          "type": "string",
+          "description": "事实名，见 docs/agent-ai.md"
+        },
+        "range": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "curve": {
+          "$ref": "#/$defs/curve"
+        },
+        "missing": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "action": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "description": "cast / move / idle 或注册的自定义行为名",
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "skill": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "approach",
+            "keepRange",
+            "escape",
+            "away",
+            "follow"
+          ]
+        },
+        "range": {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "rangeFactor": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "distance": {
+          "type": "number"
+        },
+        "lineOfSight": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "option": {
+      "type": "object",
+      "required": [
+        "id",
+        "action"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0
+        },
+        "targets": {
+          "enum": [
+            "none",
+            "self",
+            "enemies",
+            "visibleEnemies",
+            "allies",
+            "alliesAndSelf",
+            "boss",
+            "adds"
+          ]
+        },
+        "action": {
+          "$ref": "#/$defs/action"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          }
+        },
+        "considerations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/consideration"
+          }
+        },
+        "claim": {
+          "type": "string"
+        },
+        "claimTtlTicks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "perception": {
+      "type": "object",
+      "properties": {
+        "viewRange": {
+          "type": "number",
+          "minimum": 0
+        },
+        "fovDeg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360
+        },
+        "hearingRange": {
+          "type": "number",
+          "minimum": 0
+        },
+        "requireLineOfSight": {
+          "type": "boolean"
+        },
+        "reactionDelayTicks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "memoryTicks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hazardRange": {
+          "type": "number",
+          "minimum": 0
+        },
+        "shareSightings": {
+          "type": "boolean"
+        },
+        "alliesAlwaysKnown": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

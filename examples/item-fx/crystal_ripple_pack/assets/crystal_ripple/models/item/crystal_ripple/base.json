@@ -1,0 +1,86 @@
+{
+  "display": {
+    "fixed": {
+      "rotation": [
+        -90,
+        0,
+        0
+      ],
+      "scale": [
+        0.6,
+        0.6,
+        0.6
+      ],
+      "translation": [
+        0,
+        0,
+        -2
+      ]
+    },
+    "ground": {
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ]
+    },
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "scale": [
+        0.45,
+        0.45,
+        0.45
+      ]
+    },
+    "head": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1.6,
+        1.6,
+        1.6
+      ],
+      "translation": [
+        0,
+        -2,
+        0
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        -20,
+        45,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ],
+      "translation": [
+        0,
+        3,
+        1.5
+      ]
+    }
+  },
+  "textures": {
+    "core": "crystal_ripple:item/crystal_ripple/core",
+    "particle": "#shard",
+    "ripple": "crystal_ripple:item/crystal_ripple/ripple",
+    "shard": "crystal_ripple:item/crystal_ripple/shard",
+    "spark": "crystal_ripple:item/crystal_ripple/spark"
+  }
+}

@@ -1,0 +1,5 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pc_slice_slowmo",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 520, "toTick": 640 },
+  "speed": [ { "fromTick": 530, "toTick": 560, "rate": 0.25 } ],
+  "camera": { "mode": "auto" }, "autoSlowmo": false }

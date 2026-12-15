@@ -1,0 +1,45 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "prism-choir-pressure-full-ai",
+  "description": "【高压变体，不可用于人机水平对比】原全 AI 样例：Boss 在血量 <30% 时即可放 crystal_requiem（全场 2000 伤害），而遭遇的 core 规则要求 tick≥2200；beam/rain 也没有 core 的开场门槛。绑定与 out/acceptance/ripple-01 的 full-warden-first 完全相同（legacy 投影）。",
+  "encounter": {
+    "path": "../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "seed": 11,
+  "teams": {
+    "party": {
+      "coordinator": "teams/party.team.json"
+    }
+  },
+  "actors": {
+    "warden": {
+      "profile": "../party-profiles/warden-first/warden.json"
+    },
+    "mender": {
+      "profile": "../party-profiles/warden-first/mender.json"
+    },
+    "starcaller": {
+      "profile": "../party-profiles/warden-first/starcaller.json"
+    },
+    "binder": {
+      "profile": "../party-profiles/warden-first/binder.json"
+    },
+    "colossus": {
+      "phases": {
+        "facet": "profiles/colossus-facet.json",
+        "shatter": "profiles/colossus-shatter.json"
+      },
+      "forcedTarget": "obey"
+    }
+  },
+  "templates": {
+    "lumen_sprite": {
+      "profile": "profiles/lumen-sprite.json"
+    },
+    "shard_wisp": {
+      "profile": "profiles/shard-wisp.json"
+    }
+  }
+}

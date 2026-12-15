@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>studio.combat</groupId>
+  <artifactId>studio-combat-paper</artifactId>
+  <version>0.1.0</version>
+  <packaging>jar</packaging>
+  <name>StudioCombat</name>
+  <description>Paper 1.21.11 adapter for studio-combat-core: one server tick drives one Simulation.step().</description>
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+    <paper.api.version>1.21.11-R0.1-SNAPSHOT</paper.api.version>
+    <junit.version>5.11.4</junit.version>
+    <!-- 只读引用：核心 jar 打进插件；StudioFxPlayer jar 只用于编译和测试，不打包 -->
+    <combat.core.jar>${project.basedir}/../core/target/studio-combat-core-1.0.0.jar</combat.core.jar>
+    <studiofx.jar>${project.basedir}/../../delivery/dist/plugin/studio-fx-player-0.1.0.jar</studiofx.jar>
+    <combat.examples>${project.basedir}/../../examples/combat</combat.examples>
+    <!-- AI 运行时：从 combat/ai 与 bridge-core 的源码编译进本插件（只读引用，不写它们的 target；core 只来自上面那一个 jar） -->
+    <combat.ai.dir>${project.basedir}/../ai</combat.ai.dir>
+    <paper.ai.examples>${project.basedir}/../../examples/combat-paper-ai</paper.ai.examples>
+    <!-- 构建目录可改到别处（-Dpaper.build.dir=...），避免与同目录的其他构建互相覆盖 -->
+    <paper.build.dir>${project.basedir}/target</paper.build.dir>
+  </properties>
+
+  <repositories>
+    <repository>
+      <id>papermc</id>
+      <url>https://repo.papermc.io/repository/maven-public/</url>
+    </repository>
+  </repositories>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.papermc.paper</groupId>
+      <artifactId>paper-api</artifactId>
+      <version>${paper.api.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>studio.combat</groupId>
+      <artifactId>studio-combat-core</artifactId>
+      <version>1.0.0</version>
+      <scope>system</scope>
+      <systemPath>${combat.core.jar}</systemPath>
+    </dependency>
+    <dependency>
+      <groupId>studio.fx</groupId>
+      <artifactId>studio-fx-player</artifactId>
+      <version>0.1.0</version>
+      <scope>system</scope>
+      <systemPath>${studiofx.jar}</systemPath>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <directory>${paper.build.dir}</directory>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+        <filtering>true</filtering>
+        <includes>
+          <include>plugin.yml</include>
+        </includes>
+      </resource>
+      <resource>
+        <directory>src/main/resources</directory>
+        <filtering>false</filtering>
+        <excludes>
+          <exclude>plugin.yml</exclude>
+        </excludes>
+      </resource>
+      <!-- 内置场景直接取自 examples/combat，与 CLI 读的是同一份文件 -->
+      <resource>
+        <directory>${combat.examples}</directory>
+        <targetPath>scenarios</targetPath>
+        <filtering>false</filtering>
+        <includes>
+          <include>prism-choir.encounter.json</include>
+          <include>bramble-gate.encounter.json</include>
+        </includes>
+      </resource>
+      <!-- combat-ai 的 JSON schema（SchemaValidator 从类路径读取） -->
+      <resource>
+        <directory>${combat.ai.dir}/src/main/resources</directory>
+        <filtering>false</filtering>
+      </resource>
+      <!-- 可独立交付的 AI 配置示例：首次启用时释放到数据目录 ai/ -->
+      <resource>
+        <directory>${paper.ai.examples}</directory>
+        <targetPath>ai-examples</targetPath>
+        <filtering>false</filtering>
+        <includes>
+          <include>*/**</include>
+        </includes>
+      </resource>
+    </resources>
+    <plugins>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <version>3.6.1</version>
+        <executions>
+          <execution>
+            <id>add-ai-sources</id>
+            <phase>generate-sources</phase>
+            <goals><goal>add-source</goal></goals>
+            <configuration>
+              <sources>
+                <source>${combat.ai.dir}/src/main/java</source>
+                <source>${combat.ai.dir}/bridge-core/src/main/java</source>
+              </sources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <version>3.3.1</version>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+        <configuration>
+          <!-- 插件只需要 AI 运行时；combat-ai 自带的玩具模拟器、命令行与旧桥接不进插件 -->
+          <excludes>
+            <exclude>studio/combat/ai/sim/**</exclude>
+            <exclude>studio/combat/ai/cli/**</exclude>
+            <exclude>studio/combat/ai/bridge/BridgeMain.java</exclude>
+            <exclude>studio/combat/ai/bridge/CoreBridge.java</exclude>
+          </excludes>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.5.3</version>
+        <configuration>
+          <systemPropertyVariables>
+            <combat.examples>${combat.examples}</combat.examples>
+            <combat.core.jar>${combat.core.jar}</combat.core.jar>
+            <combat.ai.dir>${combat.ai.dir}</combat.ai.dir>
+            <paper.ai.examples>${paper.ai.examples}</paper.ai.examples>
+            <java.io.tmpdir>${project.build.directory}/test-tmp</java.io.tmpdir>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+      <plugin>
+        <!-- 把核心 jar 解包进 classes，使插件为单个自包含 jar（同一 JVM 内的核心） -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.2.0</version>
+        <executions>
+          <execution>
+            <id>embed-core</id>
+            <!-- process-classes：测试与打包用的是同一份刚解包的核心 -->
+            <phase>process-classes</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <target>
+                <unzip src="${combat.core.jar}" dest="${project.build.outputDirectory}">
+                  <patternset>
+                    <include name="studio/combat/**"/>
+                    <exclude name="studio/combat/paper/**"/>
+                  </patternset>
+                </unzip>
+                <copy file="${combat.core.jar}" tofile="${project.build.directory}/core-embedded.jar" overwrite="true"/>
+              </target>
+            </configuration>
+          </execution>
+          <execution>
+            <id>test-tmp</id>
+            <phase>process-test-resources</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <target>
+                <mkdir dir="${project.build.directory}/test-tmp"/>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.1</version>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-install-plugin</artifactId>
+        <version>3.1.2</version>
+        <configuration><skip>true</skip></configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

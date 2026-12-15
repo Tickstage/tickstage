@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "id": "layers-stair-sigils",
+  "seed": 1,
+  "durationTicks": 90,
+  "meta": {
+    "title": "阶梯法印 · 地表投影贴花",
+    "note": "spatial-fx 轨道：贴花沿 core 场景的三级台阶与侧台投影（台阶墙保持轮廓连续），配合暗角、FOV 冲击、震动与闪白。无粒子。"
+  },
+  "camera": { "eye": [0, 9, 14], "target": [0, 1, -3], "fov": 55 },
+  "environment": { "sky": [0.08, 0.09, 0.16], "ground": [0.26, 0.27, 0.3], "groundY": 0 },
+  "blocks": [
+    { "id": "step-1", "position": [0, 0.5, -2.5], "size": [16, 1, 3], "color": [0.36, 0.37, 0.42] },
+    { "id": "step-2", "position": [0, 1, -5.5], "size": [16, 2, 3], "color": [0.4, 0.41, 0.47] },
+    { "id": "step-3", "position": [0, 1.5, -8.5], "size": [16, 3, 3], "color": [0.44, 0.45, 0.52] },
+    { "id": "plinth", "position": [5.5, 0.25, 1.5], "size": [3, 0.5, 3], "color": [0.38, 0.34, 0.44] }
+  ],
+  "emitters": [],
+  "x-layers": [
+    { "kind": "spatial-fx", "id": "sigils", "scene": "stair-sigils.fx.json", "observer": "viewer" }
+  ]
+}

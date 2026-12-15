@@ -1,0 +1,7 @@
+{ "format": "studio.director.shot", "version": 1, "id": "act_finale",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 1500, "toTick": 1660 },
+  "tailTicks": 60,
+  "speed": [ { "fromTick": 1590, "toTick": 1630, "rate": 0.5 } ],
+  "camera": { "mode": "orbit", "actor": "colossus", "distance": 11, "height": 9, "orbitSpeed": 6 },
+  "keyframes": [ 1540, 1596, 1605, 1620, 1650 ] }

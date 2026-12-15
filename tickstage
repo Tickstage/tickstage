@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Tickstage 本地入口：按需增量构建 release 版 tickstage 命令，然后执行。旧入口 ./studio 仍可用，行为相同。
+# 不改变当前目录，相对路径（输入、--out）都相对调用者的工作目录。
+# 构建输出写到 stderr，stdout 只有 JSON 结果。
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export STUDIO_ROOT="$ROOT"
+BIN="${CARGO_TARGET_DIR:-$ROOT/target}/release/tickstage"
+if [[ "${STUDIO_SKIP_BUILD:-0}" != "1" ]]; then
+  cargo build --quiet --release -p studio-cli --bin tickstage --bin studio --manifest-path "$ROOT/Cargo.toml" 1>&2
+fi
+exec "$BIN" "$@"

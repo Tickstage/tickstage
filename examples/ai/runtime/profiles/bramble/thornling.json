@@ -1,0 +1,75 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "bramble-thornling",
+  "role": "sprout",
+  "skillLevel": "novice",
+  "perception": {
+    "viewRange": 20,
+    "fovDeg": 360,
+    "hearingRange": 4
+  },
+  "options": [
+    {
+      "id": "nip",
+      "weight": 1.0,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "thorn_nip"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        }
+      ]
+    },
+    {
+      "id": "approach",
+      "weight": 0.9,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "move",
+        "mode": "approach",
+        "range": "skill:thorn_nip"
+      },
+      "conditions": [
+        {
+          "fact": "self.extra.flag.root",
+          "op": "<",
+          "value": 0.5
+        },
+        {
+          "fact": "target.distanceOverRange",
+          "op": ">",
+          "value": 1
+        }
+      ],
+      "considerations": [
+        {
+          "name": "近",
+          "input": "target.distance",
+          "range": [
+            2,
+            24
+          ],
+          "curve": {
+            "type": "inverse"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.02,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

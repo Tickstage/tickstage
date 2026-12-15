@@ -1,0 +1,4 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pc_noparticles",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 380, "toTick": 760 },
+  "camera": { "mode": "auto" }, "autoSlowmo": true, "particles": false }

@@ -1,0 +1,233 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "healer-standard",
+  "role": "healer",
+  "skillLevel": "veteran",
+  "proficiency": 0.8,
+  "targetPreferences": {
+    "guardian": 1.2
+  },
+  "perception": {
+    "viewRange": 26,
+    "fovDeg": 200,
+    "hearingRange": 4,
+    "memoryTicks": 120
+  },
+  "options": [
+    {
+      "id": "heal_ally",
+      "weight": 2.2,
+      "targets": "alliesAndSelf",
+      "action": {
+        "type": "cast",
+        "skill": "mend"
+      },
+      "claim": "heal:{target}",
+      "claimTtlTicks": 30,
+      "conditions": [
+        {
+          "fact": "target.hpRatio",
+          "op": "<",
+          "value": 0.88
+        },
+        {
+          "skillReady": true
+        },
+        {
+          "notClaimed": "heal:{target}"
+        },
+        {
+          "inRange": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "缺血",
+          "input": "target.missingHpRatio",
+          "range": [
+            0.05,
+            0.7
+          ],
+          "curve": {
+            "type": "power",
+            "exponent": 0.7
+          }
+        }
+      ]
+    },
+    {
+      "id": "group_heal",
+      "weight": 2.4,
+      "targets": "self",
+      "action": {
+        "type": "cast",
+        "skill": "renewal_bloom"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "allies.nearbyLowHp",
+          "op": ">=",
+          "value": 2
+        }
+      ],
+      "considerations": [
+        {
+          "name": "身边伤员数",
+          "input": "allies.nearbyLowHp",
+          "range": [
+            1,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approach_wounded",
+      "weight": 1.4,
+      "targets": "allies",
+      "action": {
+        "type": "move",
+        "mode": "approach",
+        "range": "skill:mend"
+      },
+      "conditions": [
+        {
+          "fact": "target.hpRatio",
+          "op": "<",
+          "value": 0.8
+        },
+        {
+          "fact": "target.distanceOverRange",
+          "op": ">",
+          "value": 1
+        }
+      ],
+      "considerations": [
+        {
+          "name": "缺血",
+          "input": "target.missingHpRatio",
+          "range": [
+            0,
+            0.8
+          ]
+        }
+      ]
+    },
+    {
+      "id": "keep_distance",
+      "weight": 1.2,
+      "targets": "boss",
+      "action": {
+        "type": "move",
+        "mode": "keepRange",
+        "min": 9,
+        "max": 12
+      },
+      "conditions": [
+        {
+          "fact": "target.distance",
+          "op": "<",
+          "value": 8.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "Boss 太近",
+          "input": "target.distance",
+          "range": [
+            3,
+            9
+          ],
+          "curve": {
+            "type": "inverse"
+          }
+        }
+      ]
+    },
+    {
+      "id": "poke",
+      "weight": 0.5,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "radiant_mote"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        },
+        {
+          "lineOfSight": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "全队健康",
+          "input": "allies.minHpRatio",
+          "range": [
+            0.6,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evade_hazard",
+      "weight": 3.0,
+      "targets": "none",
+      "action": {
+        "type": "move",
+        "mode": "escape"
+      },
+      "conditions": [
+        {
+          "fact": "self.inDanger",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "危险紧迫度",
+          "input": "self.dangerUrgency",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.6
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.03,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

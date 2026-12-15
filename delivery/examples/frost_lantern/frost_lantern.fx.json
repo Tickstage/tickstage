@@ -1,0 +1,819 @@
+{
+  "format": "studio-fx-source",
+  "formatVersion": 1,
+  "id": "frost_lantern",
+  "version": "0.1.0",
+  "namespace": "glacierfx",
+  "title": "霜灯（第二示例）",
+  "durationTicks": 80,
+  "anchor": {
+    "mode": "fixed"
+  },
+  "models": [
+    {
+      "id": "lantern_dim",
+      "model": "models/lantern.json"
+    },
+    {
+      "id": "lantern_lit",
+      "model": "models/lantern.json",
+      "textures": {
+        "core": "textures/core_lit.png"
+      }
+    },
+    {
+      "id": "glyph",
+      "model": "models/glyph.json"
+    },
+    {
+      "id": "icicle",
+      "model": "models/icicle.json"
+    }
+  ],
+  "entities": [
+    {
+      "id": "lantern",
+      "model": "lantern_dim",
+      "spawnTick": 0,
+      "despawnTick": 80,
+      "brightness": 12,
+      "viewRange": 1.0,
+      "keyframes": [
+        {
+          "tick": 0,
+          "translation": [
+            0,
+            0.2,
+            0
+          ],
+          "scale": [
+            0.3,
+            0.3,
+            0.3
+          ],
+          "ease": "smooth"
+        },
+        {
+          "tick": 14,
+          "translation": [
+            0,
+            1.0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.6,
+            1.6,
+            1.6
+          ]
+        },
+        {
+          "tick": 44,
+          "translation": [
+            0,
+            1.2,
+            0
+          ],
+          "rotation": [
+            0,
+            180,
+            0
+          ],
+          "scale": [
+            1.6,
+            1.6,
+            1.6
+          ]
+        },
+        {
+          "tick": 66,
+          "translation": [
+            0,
+            1.1,
+            0
+          ],
+          "rotation": [
+            0,
+            300,
+            10
+          ],
+          "scale": [
+            1.9,
+            1.9,
+            1.9
+          ],
+          "ease": "smooth"
+        },
+        {
+          "tick": 80,
+          "translation": [
+            0,
+            0.4,
+            0
+          ],
+          "rotation": [
+            0,
+            360,
+            0
+          ],
+          "scale": [
+            0.1,
+            0.1,
+            0.1
+          ]
+        }
+      ],
+      "modelSwaps": [
+        {
+          "tick": 30,
+          "model": "lantern_lit"
+        }
+      ]
+    },
+    {
+      "id": "glyph_a",
+      "model": "glyph",
+      "spawnTick": 10,
+      "despawnTick": 66,
+      "keyframes": [
+        {
+          "tick": 10,
+          "translation": [
+            1.6,
+            1.3,
+            0.0
+          ],
+          "rotation": [
+            0,
+            90.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 17,
+          "translation": [
+            1.1314,
+            1.5,
+            1.1314
+          ],
+          "rotation": [
+            0,
+            45.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 24,
+          "translation": [
+            0.0,
+            1.3,
+            1.6
+          ],
+          "rotation": [
+            0,
+            0.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 31,
+          "translation": [
+            -1.1314,
+            1.1,
+            1.1314
+          ],
+          "rotation": [
+            0,
+            -45.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 38,
+          "translation": [
+            -1.6,
+            1.3,
+            0.0
+          ],
+          "rotation": [
+            0,
+            -90.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 45,
+          "translation": [
+            -1.1314,
+            1.5,
+            -1.1314
+          ],
+          "rotation": [
+            0,
+            -135.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 52,
+          "translation": [
+            -0.0,
+            1.3,
+            -1.6
+          ],
+          "rotation": [
+            0,
+            -180.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 59,
+          "translation": [
+            1.1314,
+            1.1,
+            -1.1314
+          ],
+          "rotation": [
+            0,
+            -225.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 66,
+          "translation": [
+            1.6,
+            1.3,
+            -0.0
+          ],
+          "rotation": [
+            0,
+            -270.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        }
+      ]
+    },
+    {
+      "id": "glyph_b",
+      "model": "glyph",
+      "spawnTick": 10,
+      "despawnTick": 66,
+      "keyframes": [
+        {
+          "tick": 10,
+          "translation": [
+            -1.6,
+            1.3,
+            0.0
+          ],
+          "rotation": [
+            0,
+            -90.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 17,
+          "translation": [
+            -1.1314,
+            1.5,
+            -1.1314
+          ],
+          "rotation": [
+            0,
+            -135.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 24,
+          "translation": [
+            -0.0,
+            1.3,
+            -1.6
+          ],
+          "rotation": [
+            0,
+            -180.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 31,
+          "translation": [
+            1.1314,
+            1.1,
+            -1.1314
+          ],
+          "rotation": [
+            0,
+            -225.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 38,
+          "translation": [
+            1.6,
+            1.3,
+            -0.0
+          ],
+          "rotation": [
+            0,
+            -270.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 45,
+          "translation": [
+            1.1314,
+            1.5,
+            1.1314
+          ],
+          "rotation": [
+            0,
+            -315.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 52,
+          "translation": [
+            0.0,
+            1.3,
+            1.6
+          ],
+          "rotation": [
+            0,
+            -360.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 59,
+          "translation": [
+            -1.1314,
+            1.1,
+            1.1314
+          ],
+          "rotation": [
+            0,
+            -405.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        {
+          "tick": 66,
+          "translation": [
+            -1.6,
+            1.3,
+            0.0
+          ],
+          "rotation": [
+            0,
+            -450.0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        }
+      ]
+    },
+    {
+      "id": "icicle_0",
+      "model": "icicle",
+      "spawnTick": 50,
+      "despawnTick": 78,
+      "brightness": 13,
+      "keyframes": [
+        {
+          "tick": 50,
+          "translation": [
+            0.2121,
+            1.0,
+            0.2121
+          ],
+          "rotation": [
+            0,
+            -45.0,
+            0
+          ],
+          "scale": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        {
+          "tick": 62,
+          "translation": [
+            1.5556,
+            1.9,
+            1.5556
+          ],
+          "rotation": [
+            0,
+            -45.0,
+            -60
+          ],
+          "scale": [
+            0.9,
+            0.9,
+            0.9
+          ],
+          "ease": "smooth"
+        },
+        {
+          "tick": 78,
+          "translation": [
+            1.9799,
+            0.2,
+            1.9799
+          ],
+          "rotation": [
+            0,
+            -45.0,
+            -120
+          ],
+          "scale": [
+            0.2,
+            0.2,
+            0.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "icicle_1",
+      "model": "icicle",
+      "spawnTick": 50,
+      "despawnTick": 78,
+      "brightness": 13,
+      "keyframes": [
+        {
+          "tick": 50,
+          "translation": [
+            -0.2121,
+            1.0,
+            0.2121
+          ],
+          "rotation": [
+            0,
+            -135.0,
+            0
+          ],
+          "scale": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        {
+          "tick": 62,
+          "translation": [
+            -1.5556,
+            1.9,
+            1.5556
+          ],
+          "rotation": [
+            0,
+            -135.0,
+            -60
+          ],
+          "scale": [
+            0.9,
+            0.9,
+            0.9
+          ],
+          "ease": "smooth"
+        },
+        {
+          "tick": 78,
+          "translation": [
+            -1.9799,
+            0.2,
+            1.9799
+          ],
+          "rotation": [
+            0,
+            -135.0,
+            -120
+          ],
+          "scale": [
+            0.2,
+            0.2,
+            0.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "icicle_2",
+      "model": "icicle",
+      "spawnTick": 50,
+      "despawnTick": 78,
+      "brightness": 13,
+      "keyframes": [
+        {
+          "tick": 50,
+          "translation": [
+            -0.2121,
+            1.0,
+            -0.2121
+          ],
+          "rotation": [
+            0,
+            -225.0,
+            0
+          ],
+          "scale": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        {
+          "tick": 62,
+          "translation": [
+            -1.5556,
+            1.9,
+            -1.5556
+          ],
+          "rotation": [
+            0,
+            -225.0,
+            -60
+          ],
+          "scale": [
+            0.9,
+            0.9,
+            0.9
+          ],
+          "ease": "smooth"
+        },
+        {
+          "tick": 78,
+          "translation": [
+            -1.9799,
+            0.2,
+            -1.9799
+          ],
+          "rotation": [
+            0,
+            -225.0,
+            -120
+          ],
+          "scale": [
+            0.2,
+            0.2,
+            0.2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "icicle_3",
+      "model": "icicle",
+      "spawnTick": 50,
+      "despawnTick": 78,
+      "brightness": 13,
+      "keyframes": [
+        {
+          "tick": 50,
+          "translation": [
+            0.2121,
+            1.0,
+            -0.2121
+          ],
+          "rotation": [
+            0,
+            -315.0,
+            0
+          ],
+          "scale": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        {
+          "tick": 62,
+          "translation": [
+            1.5556,
+            1.9,
+            -1.5556
+          ],
+          "rotation": [
+            0,
+            -315.0,
+            -60
+          ],
+          "scale": [
+            0.9,
+            0.9,
+            0.9
+          ],
+          "ease": "smooth"
+        },
+        {
+          "tick": 78,
+          "translation": [
+            1.9799,
+            0.2,
+            -1.9799
+          ],
+          "rotation": [
+            0,
+            -315.0,
+            -120
+          ],
+          "scale": [
+            0.2,
+            0.2,
+            0.2
+          ]
+        }
+      ]
+    }
+  ],
+  "particles": [
+    {
+      "pattern": "point",
+      "start": 30,
+      "end": 66,
+      "every": 3,
+      "entity": "lantern",
+      "offset": [
+        0,
+        0.4,
+        0
+      ],
+      "particle": "minecraft:soul_fire_flame",
+      "count": 2,
+      "spread": [
+        0.15,
+        0.2,
+        0.15
+      ],
+      "speed": 0.01
+    },
+    {
+      "pattern": "burst",
+      "start": 50,
+      "end": 51,
+      "offset": [
+        0,
+        1.2,
+        0
+      ],
+      "particle": "minecraft:snowflake",
+      "points": 40,
+      "radius": 0.3,
+      "speed": 0.2
+    },
+    {
+      "pattern": "ring",
+      "start": 14,
+      "end": 66,
+      "every": 4,
+      "offset": [
+        0,
+        0.05,
+        0
+      ],
+      "radius": 2.0,
+      "points": 16,
+      "spin": 0.25,
+      "particle": "minecraft:dust",
+      "color": [
+        0.6,
+        0.85,
+        1.0
+      ],
+      "size": 1.0
+    },
+    {
+      "pattern": "burst",
+      "start": 30,
+      "end": 31,
+      "entity": "lantern",
+      "particle": "minecraft:end_rod",
+      "points": 16,
+      "radius": 0.2,
+      "speed": 0.12
+    }
+  ],
+  "sounds": [
+    {
+      "tick": 30,
+      "sound": "minecraft:block.amethyst_block.chime",
+      "volume": 1.0,
+      "pitch": 1.4
+    },
+    {
+      "tick": 50,
+      "sound": "minecraft:block.glass.break",
+      "volume": 0.8,
+      "pitch": 1.2
+    }
+  ],
+  "meta": {
+    "author": "studio delivery example",
+    "license": "CC0-1.0（程序生成的原创内容）"
+  }
+}

@@ -1,0 +1,32 @@
+[package]
+name = "studio-actor-pack"
+description = "把带骨骼的 .bbmodel 角色离线编译为 Minecraft Java 1.21.11 原版物品模型资源包 + 中立骨骼/动作数据（Paper ItemDisplay 回放）。"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.80"
+publish = false
+
+# 独立 workspace：不修改 studio/Cargo.toml。
+[workspace]
+
+[lib]
+name = "studio_actor_pack"
+
+[[bin]]
+name = "studio-actor-pack"
+path = "src/bin/studio-actor-pack.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+# 读 bbmodel、按 tick 采样骨骼姿态（与导演/渲染同一实现）。
+studio-model = { path = "../../crates/model" }
+# 复用确定性 zip、sha1/sha256、PNG 编码与 pack.mcmeta。
+studio-delivery = { path = "../../delivery/packer" }
+# 离线解析原版物品模型：回环对照与预览图。
+studio-item-fx = { path = "../../crates/item-fx" }
+
+[dev-dependencies]
+# 只用于交接对照（tests/handoff.rs、examples/handoff_parity.rs）：用真实导演层解析同一份绑定，
+# 与 Paper 语义逐帧比较。库与命令行本身不依赖导演层。
+studio-director = { path = "../director" }

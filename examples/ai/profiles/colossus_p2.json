@@ -1,0 +1,271 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "colossus-p2",
+  "role": "boss",
+  "skillLevel": "veteran",
+  "proficiency": 0.9,
+  "perception": {
+    "viewRange": 30,
+    "fovDeg": 260,
+    "hearingRange": 6,
+    "reactionDelayTicks": 3,
+    "memoryTicks": 200
+  },
+  "targetPreferences": {
+    "healer": 1.2
+  },
+  "options": [
+    {
+      "id": "crush",
+      "weight": 1.5,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "prism_crush"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "仇恨",
+          "input": "target.threat",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.3
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "name": "被嘲讽",
+          "input": "target.selfExtra.tauntedBy.",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "step",
+            "threshold": 0.5,
+            "below": 0.15,
+            "above": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "chase",
+      "weight": 1.0,
+      "targets": "enemies",
+      "action": {
+        "type": "move",
+        "mode": "approach",
+        "range": "skill:prism_crush"
+      },
+      "considerations": [
+        {
+          "name": "仇恨",
+          "input": "target.threat",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.2
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "name": "被嘲讽",
+          "input": "target.selfExtra.tauntedBy.",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "step",
+            "threshold": 0.5,
+            "below": 0.2,
+            "above": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "spikes",
+      "weight": 1.4,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "spike_eruption"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        },
+        {
+          "lineOfSight": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "远处的人",
+          "input": "target.distance",
+          "range": [
+            3,
+            16
+          ]
+        },
+        {
+          "name": "聚团",
+          "input": "target.clusterSize",
+          "range": [
+            0,
+            3
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.5
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "evade_hazard",
+      "weight": 1.2,
+      "targets": "none",
+      "action": {
+        "type": "move",
+        "mode": "escape"
+      },
+      "conditions": [
+        {
+          "fact": "self.inDanger",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "危险紧迫度",
+          "input": "self.dangerUrgency",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.6
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.03,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    },
+    {
+      "id": "nova",
+      "weight": 1.6,
+      "targets": "self",
+      "action": {
+        "type": "cast",
+        "skill": "shatter_nova"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "enemies.visibleCount",
+          "op": ">=",
+          "value": 2
+        }
+      ],
+      "considerations": [
+        {
+          "name": "可见敌人数",
+          "input": "enemies.visibleCount",
+          "range": [
+            1,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shard_call",
+      "weight": 1.3,
+      "targets": "self",
+      "action": {
+        "type": "cast",
+        "skill": "shard_call"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "self.ownSummons",
+          "op": "<",
+          "value": 2
+        }
+      ]
+    }
+  ]
+}

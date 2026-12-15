@@ -1,0 +1,36 @@
+[package]
+name = "studio-delivery"
+description = "Compile studio effects into a Minecraft Java 1.21.11 resource pack + Paper playback bundle, with capability checks."
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.80"
+
+# 独立 workspace：不修改 studio/Cargo.toml；二批整合时移入根 workspace members 并删除此表。
+[workspace]
+
+[lib]
+name = "studio_delivery"
+
+[[bin]]
+name = "studio-fx"
+path = "src/bin/studio-fx.rs"
+
+# 目标预览：以最终交付目录为准，经 studio-item-fx 解析真实物品模型、studio-render（wgpu）离屏出图。
+# 默认构建不带 GPU 依赖：`cargo build --release --features preview --bin studio-fx-preview`。
+[[bin]]
+name = "studio-fx-preview"
+path = "src/bin/studio-fx-preview.rs"
+required-features = ["preview"]
+
+[features]
+preview = ["dep:studio-render"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+studio-core = { path = "../../crates/core" }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# 场景分层 item-fx 轨道导出：复用其资源解析与时间线采样（纯 CPU）。
+studio-item-fx = { path = "../../crates/item-fx" }
+studio-render = { path = "../../crates/render", optional = true }

@@ -1,0 +1,212 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "party-vanguard-warden",
+  "role": "guardian",
+  "skillLevel": "veteran",
+  "perception": {
+    "viewRange": 34,
+    "fovDeg": 180,
+    "hearingRange": 4
+  },
+  "options": [
+    {
+      "id": "taunt",
+      "weight": 2.4,
+      "targets": "boss",
+      "action": {
+        "type": "cast",
+        "skill": "aegis_cry"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "duty": "tank"
+        },
+        {
+          "targetVisible": true
+        },
+        {
+          "inRange": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "Boss 没在打我",
+          "input": "target.targetingSelf",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                1
+              ],
+              [
+                1,
+                0.5
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "kick",
+      "weight": 3.0,
+      "targets": "boss",
+      "action": {
+        "type": "cast",
+        "skill": "shatter_kick"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "target.casting",
+          "op": ">",
+          "value": 0.5
+        },
+        {
+          "fact": "target.targetingAlly",
+          "op": ">",
+          "value": 0.5
+        },
+        {
+          "inRange": true
+        }
+      ]
+    },
+    {
+      "id": "bulwark",
+      "weight": 2.6,
+      "targets": "self",
+      "action": {
+        "type": "cast",
+        "skill": "bulwark"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "self.hpRatio",
+          "op": "<",
+          "value": 0.6
+        }
+      ]
+    },
+    {
+      "id": "slam",
+      "weight": 1.0,
+      "targets": "boss",
+      "action": {
+        "type": "cast",
+        "skill": "aegis_slam"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        }
+      ]
+    },
+    {
+      "id": "engage",
+      "weight": 1.3,
+      "targets": "boss",
+      "action": {
+        "type": "move",
+        "mode": "approach",
+        "range": "skill:aegis_slam"
+      },
+      "conditions": [
+        {
+          "duty": "tank"
+        }
+      ],
+      "considerations": [
+        {
+          "name": "离 Boss 远",
+          "input": "target.distanceOverRange",
+          "range": [
+            0.8,
+            4
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.4
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "evade_hazard",
+      "weight": 3.5,
+      "targets": "none",
+      "action": {
+        "type": "move",
+        "mode": "escape"
+      },
+      "conditions": [
+        {
+          "fact": "self.inDanger",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "危险紧迫度",
+          "input": "self.dangerUrgency",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.6
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.03,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+name: StudioCombat
+version: '${project.version}'
+main: studio.combat.paper.bukkit.StudioCombatPlugin
+api-version: '1.21.11'
+description: studio-combat-core 战斗场景的 Paper 适配：每服务器 tick 推进一次模拟，用展示实体与粒子表现，不改地形、不伤害真实实体
+softdepend: [StudioFxPlayer]
+commands:
+  studiocombat:
+    description: 开局、查看、停止、导出战斗场景；玩家加入与接管
+    aliases: [scb]
+    usage: /studiocombat help
+permissions:
+  studiocombat.admin:
+    description: 开局/停止/导出/状态/统计/重载/残留清理（控制台始终拥有）
+    default: op
+  studiocombat.play:
+    description: 自愿加入战斗、接管一名角色、施放/松手/中止/交还
+    default: op

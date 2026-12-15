@@ -1,0 +1,22 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "neg-team-delay",
+  "description": "队伍信息延迟超出可回看的帧数（0..200）：否则职责分配只能拿当前真值，必须在加载时拒绝。",
+  "encounter": {
+    "path": "../../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "defaultPolicy": "core",
+  "teams": {
+    "party": {
+      "coordinator": "../teams/party.team.json",
+      "infoDelayTicks": 500
+    }
+  },
+  "actors": {
+    "warden": {
+      "profile": "../profiles/warden.json"
+    }
+  }
+}

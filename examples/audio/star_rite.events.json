@@ -1,0 +1,973 @@
+[
+  {
+    "seq": 0,
+    "tick": 0,
+    "kind": "spawn",
+    "scope": "",
+    "owner": "hero",
+    "target": "hero",
+    "views": [
+      "first",
+      "third",
+      "spectator"
+    ],
+    "position": null,
+    "data": {
+      "rig": "builtin:blockman"
+    }
+  },
+  {
+    "seq": 1,
+    "tick": 0,
+    "kind": "run",
+    "scope": "idle",
+    "owner": "hero",
+    "target": "idle",
+    "views": null,
+    "position": null,
+    "data": {
+      "script": "idle"
+    }
+  },
+  {
+    "seq": 2,
+    "tick": 0,
+    "kind": "run",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite",
+    "views": null,
+    "position": null,
+    "data": {
+      "script": "star_rite"
+    }
+  },
+  {
+    "seq": 3,
+    "tick": 0,
+    "kind": "animate",
+    "scope": "idle",
+    "owner": "hero",
+    "target": "hero",
+    "views": null,
+    "position": null,
+    "data": {
+      "action": "idle_breath",
+      "layer": 2,
+      "play": "idle/breath"
+    }
+  },
+  {
+    "seq": 4,
+    "tick": 0,
+    "kind": "animate",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "hero",
+    "views": null,
+    "position": null,
+    "data": {
+      "action": "raise_arms",
+      "layer": 1,
+      "play": "rite/arms"
+    }
+  },
+  {
+    "seq": 6,
+    "tick": 0,
+    "kind": "sound",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "hero#chest",
+    "views": null,
+    "position": [
+      0.0,
+      1.2500000000002611,
+      0.18750000000004896
+    ],
+    "data": {
+      "pitch": 1.0,
+      "sound": "rite.charge",
+      "volume": 0.8
+    }
+  },
+  {
+    "seq": 8,
+    "tick": 0,
+    "kind": "phase",
+    "scope": "idle",
+    "owner": "hero",
+    "target": "idle/breath",
+    "views": null,
+    "position": null,
+    "data": {
+      "phase": "sustain"
+    }
+  },
+  {
+    "seq": 9,
+    "tick": 0,
+    "kind": "signal",
+    "scope": "idle",
+    "owner": "hero",
+    "target": null,
+    "views": null,
+    "position": null,
+    "data": {
+      "external": false,
+      "signal": "breath.sustain",
+      "value": null
+    }
+  },
+  {
+    "seq": 10,
+    "tick": 0,
+    "kind": "phase",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/arms",
+    "views": null,
+    "position": null,
+    "data": {
+      "phase": "windup"
+    }
+  },
+  {
+    "seq": 11,
+    "tick": 0,
+    "kind": "signal",
+    "scope": "rite",
+    "owner": "hero",
+    "target": null,
+    "views": null,
+    "position": null,
+    "data": {
+      "external": false,
+      "signal": "arms.windup",
+      "value": null
+    }
+  },
+  {
+    "seq": 12,
+    "tick": 10,
+    "kind": "phase",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/arms",
+    "views": null,
+    "position": null,
+    "data": {
+      "phase": "sustain"
+    }
+  },
+  {
+    "seq": 13,
+    "tick": 10,
+    "kind": "signal",
+    "scope": "rite",
+    "owner": "hero",
+    "target": null,
+    "views": null,
+    "position": null,
+    "data": {
+      "external": false,
+      "signal": "arms.sustain",
+      "value": null
+    }
+  },
+  {
+    "seq": 14,
+    "tick": 10,
+    "kind": "spawn",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": [
+      "first",
+      "third",
+      "spectator"
+    ],
+    "position": null,
+    "data": {
+      "rig": "astrolabe_rig"
+    }
+  },
+  {
+    "seq": 15,
+    "tick": 10,
+    "kind": "animate",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "action": "astro_turn",
+      "layer": 0,
+      "play": "rite/turn"
+    }
+  },
+  {
+    "seq": 16,
+    "tick": 10,
+    "kind": "phase",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/turn",
+    "views": null,
+    "position": null,
+    "data": {
+      "phase": "sustain"
+    }
+  },
+  {
+    "seq": 17,
+    "tick": 10,
+    "kind": "signal",
+    "scope": "rite",
+    "owner": "hero",
+    "target": null,
+    "views": null,
+    "position": null,
+    "data": {
+      "external": false,
+      "signal": "turn.sustain",
+      "value": null
+    }
+  },
+  {
+    "seq": 18,
+    "tick": 12,
+    "kind": "cue",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": [
+      0.0,
+      1.3,
+      0.0
+    ],
+    "data": {
+      "data": {
+        "count": 24,
+        "preset": "ring_sparks"
+      },
+      "name": "astro.sparkle"
+    }
+  },
+  {
+    "seq": 19,
+    "tick": 14,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 0,
+      "model": "astro_glyph_1",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 20,
+    "tick": 17,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 1,
+      "model": "astro_glyph_2",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 21,
+    "tick": 20,
+    "kind": "branch",
+    "scope": "rite",
+    "owner": "hero",
+    "target": null,
+    "views": null,
+    "position": null,
+    "data": {
+      "taken": "else"
+    }
+  },
+  {
+    "seq": 22,
+    "tick": 20,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 2,
+      "model": "astro_glyph_3",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 23,
+    "tick": 20,
+    "kind": "run",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/sprite",
+    "views": null,
+    "position": null,
+    "data": {
+      "detached": true,
+      "script": "crystal_sprite"
+    }
+  },
+  {
+    "seq": 24,
+    "tick": 20,
+    "kind": "spawn",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": "rite/sprite/body",
+    "views": [
+      "first",
+      "third",
+      "spectator"
+    ],
+    "position": null,
+    "data": {
+      "rig": "sprite_rig"
+    }
+  },
+  {
+    "seq": 25,
+    "tick": 20,
+    "kind": "animate",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": "rite/sprite/body",
+    "views": null,
+    "position": null,
+    "data": {
+      "action": "flutter",
+      "layer": 0,
+      "play": "rite/sprite/wings"
+    }
+  },
+  {
+    "seq": 26,
+    "tick": 20,
+    "kind": "sound",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": "rite/sprite/body",
+    "views": null,
+    "position": [
+      1.6,
+      1.5,
+      0.0
+    ],
+    "data": {
+      "pitch": 1.0,
+      "sound": "sprite.chime",
+      "volume": 1.0
+    }
+  },
+  {
+    "seq": 27,
+    "tick": 20,
+    "kind": "phase",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": "rite/sprite/wings",
+    "views": null,
+    "position": null,
+    "data": {
+      "phase": "sustain"
+    }
+  },
+  {
+    "seq": 28,
+    "tick": 20,
+    "kind": "signal",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": null,
+    "views": null,
+    "position": null,
+    "data": {
+      "external": false,
+      "signal": "wings.sustain",
+      "value": null
+    }
+  },
+  {
+    "seq": 29,
+    "tick": 23,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 3,
+      "model": "astro_glyph_4",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 30,
+    "tick": 26,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 4,
+      "model": "astro_glyph_1",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 31,
+    "tick": 29,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 5,
+      "model": "astro_glyph_2",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 32,
+    "tick": 32,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 6,
+      "model": "astro_glyph_3",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 33,
+    "tick": 35,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 7,
+      "model": "astro_glyph_4",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 34,
+    "tick": 38,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 8,
+      "model": "astro_glyph_1",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 35,
+    "tick": 41,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 9,
+      "model": "astro_glyph_2",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 36,
+    "tick": 44,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 10,
+      "model": "astro_glyph_3",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 37,
+    "tick": 47,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 11,
+      "model": "astro_glyph_4",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 38,
+    "tick": 50,
+    "kind": "release",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/arms",
+    "views": null,
+    "position": null,
+    "data": null
+  },
+  {
+    "seq": 39,
+    "tick": 50,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 12,
+      "model": "astro_glyph_1",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 40,
+    "tick": 50,
+    "kind": "phase",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/arms",
+    "views": null,
+    "position": null,
+    "data": {
+      "phase": "release"
+    }
+  },
+  {
+    "seq": 41,
+    "tick": 50,
+    "kind": "signal",
+    "scope": "rite",
+    "owner": "hero",
+    "target": null,
+    "views": null,
+    "position": null,
+    "data": {
+      "external": false,
+      "signal": "arms.release",
+      "value": null
+    }
+  },
+  {
+    "seq": 42,
+    "tick": 50,
+    "kind": "sound",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": [
+      0.0,
+      1.3,
+      0.0
+    ],
+    "data": {
+      "pitch": 1.2,
+      "sound": "rite.release",
+      "volume": 1.0
+    }
+  },
+  {
+    "seq": 44,
+    "tick": 50,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "core",
+      "model": "astro_core_bright",
+      "parts": null
+    }
+  },
+  {
+    "seq": 45,
+    "tick": 53,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 13,
+      "model": "astro_glyph_2",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 46,
+    "tick": 54,
+    "kind": "remap_model",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "model": null,
+      "skin": {
+        "ring_mid": "astro_mid_spent",
+        "ring_outer": "astro_outer_spent"
+      }
+    }
+  },
+  {
+    "seq": 47,
+    "tick": 56,
+    "kind": "phase",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/arms",
+    "views": null,
+    "position": null,
+    "data": {
+      "phase": "recover"
+    }
+  },
+  {
+    "seq": 48,
+    "tick": 56,
+    "kind": "signal",
+    "scope": "rite",
+    "owner": "hero",
+    "target": null,
+    "views": null,
+    "position": null,
+    "data": {
+      "external": false,
+      "signal": "arms.recover",
+      "value": null
+    }
+  },
+  {
+    "seq": 49,
+    "tick": 56,
+    "kind": "swap_part",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "bone": "ring_inner",
+      "frame": 14,
+      "model": "astro_glyph_3",
+      "parts": [
+        "glyph"
+      ]
+    }
+  },
+  {
+    "seq": 50,
+    "tick": 56,
+    "kind": "remove",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/astrolabe",
+    "views": null,
+    "position": null,
+    "data": {
+      "fadeTicks": 12,
+      "reason": "remove"
+    }
+  },
+  {
+    "seq": 51,
+    "tick": 56,
+    "kind": "remove",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/hand_glow",
+    "views": null,
+    "position": null,
+    "data": {
+      "fadeTicks": 4,
+      "reason": "remove"
+    }
+  },
+  {
+    "seq": 52,
+    "tick": 68,
+    "kind": "phase",
+    "scope": "rite",
+    "owner": "hero",
+    "target": "rite/arms",
+    "views": null,
+    "position": null,
+    "data": {
+      "phase": "end"
+    }
+  },
+  {
+    "seq": 53,
+    "tick": 68,
+    "kind": "signal",
+    "scope": "rite",
+    "owner": "hero",
+    "target": null,
+    "views": null,
+    "position": null,
+    "data": {
+      "external": false,
+      "signal": "arms.end",
+      "value": null
+    }
+  },
+  {
+    "seq": 54,
+    "tick": 68,
+    "kind": "signal",
+    "scope": "rite",
+    "owner": "hero",
+    "target": null,
+    "views": null,
+    "position": null,
+    "data": {
+      "external": false,
+      "signal": "rite.done",
+      "value": null
+    }
+  },
+  {
+    "seq": 55,
+    "tick": 90,
+    "kind": "move",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": "rite/sprite/body",
+    "views": null,
+    "position": null,
+    "data": {
+      "arc": 1.2,
+      "bob": null,
+      "ease": "smooth",
+      "face": "velocity",
+      "from": null,
+      "spin": 0.0,
+      "ticks": 16,
+      "to": {
+        "anchor": "caster",
+        "ground": true,
+        "offset": [
+          2.5,
+          0.4,
+          2.0
+        ],
+        "position": null
+      },
+      "type": "travel"
+    }
+  },
+  {
+    "seq": 57,
+    "tick": 106,
+    "kind": "cue",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": "rite/sprite/body",
+    "views": null,
+    "position": [
+      2.5,
+      0.3999999999999999,
+      2.0
+    ],
+    "data": {
+      "data": {
+        "preset": "crystal_dust"
+      },
+      "name": "sprite.land"
+    }
+  },
+  {
+    "seq": 58,
+    "tick": 106,
+    "kind": "animate",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": "rite/sprite/body",
+    "views": null,
+    "position": null,
+    "data": {
+      "action": "flutter",
+      "layer": 0,
+      "play": "rite/sprite/wings_slow"
+    }
+  },
+  {
+    "seq": 59,
+    "tick": 106,
+    "kind": "phase",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": "rite/sprite/wings",
+    "views": null,
+    "position": null,
+    "data": {
+      "phase": "end"
+    }
+  },
+  {
+    "seq": 60,
+    "tick": 106,
+    "kind": "signal",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": null,
+    "views": null,
+    "position": null,
+    "data": {
+      "external": false,
+      "signal": "wings.end",
+      "value": null
+    }
+  },
+  {
+    "seq": 61,
+    "tick": 106,
+    "kind": "phase",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": "rite/sprite/wings_slow",
+    "views": null,
+    "position": null,
+    "data": {
+      "phase": "sustain"
+    }
+  },
+  {
+    "seq": 62,
+    "tick": 106,
+    "kind": "signal",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": null,
+    "views": null,
+    "position": null,
+    "data": {
+      "external": false,
+      "signal": "wings_slow.sustain",
+      "value": null
+    }
+  },
+  {
+    "seq": 63,
+    "tick": 110,
+    "kind": "remove",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": "rite/sprite/marker",
+    "views": null,
+    "position": null,
+    "data": {
+      "fadeTicks": 4,
+      "reason": "lifetime"
+    }
+  },
+  {
+    "seq": 64,
+    "tick": 116,
+    "kind": "remove",
+    "scope": "rite/sprite",
+    "owner": "hero",
+    "target": "rite/sprite/body",
+    "views": null,
+    "position": null,
+    "data": {
+      "fadeTicks": 12,
+      "reason": "remove"
+    }
+  }
+]

@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "id": "keyframes-unordered",
+  "seed": 42,
+  "durationTicks": 60,
+  "camera": {
+    "eye": [
+      0,
+      5,
+      10
+    ],
+    "target": [
+      0,
+      1,
+      0
+    ],
+    "fov": 60
+  },
+  "environment": {
+    "sky": [
+      0.55,
+      0.7,
+      0.95
+    ],
+    "ground": [
+      0.3,
+      0.45,
+      0.25
+    ]
+  },
+  "blocks": [
+    {
+      "position": [
+        0,
+        0.5,
+        0
+      ],
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "color": [
+        0.6,
+        0.6,
+        0.62
+      ]
+    }
+  ],
+  "emitters": [
+    {
+      "kind": "ring",
+      "start": 0,
+      "end": 40,
+      "position": [
+        0,
+        1.5,
+        0
+      ],
+      "color": [
+        1,
+        0.8,
+        0.2
+      ],
+      "count": 12,
+      "radius": 1.0,
+      "speed": 0.05,
+      "lifetime": 30,
+      "size": 0.15,
+      "gravity": 0.0,
+      "motion": [
+        {
+          "tick": 10,
+          "offset": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "tick": 5,
+          "offset": [
+            1,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

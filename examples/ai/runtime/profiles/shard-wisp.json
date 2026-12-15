@@ -1,0 +1,79 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "shard-wisp",
+  "role": "add",
+  "skillLevel": "novice",
+  "perception": {
+    "viewRange": 30,
+    "fovDeg": 360,
+    "hearingRange": 4,
+    "reactionDelayTicks": 8
+  },
+  "castSafetyCheck": false,
+  "options": [
+    {
+      "id": "lash",
+      "weight": 1.0,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "wisp_lash"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "残血",
+          "input": "target.missingHpRatio",
+          "range": [
+            0,
+            0.8
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approach",
+      "weight": 0.8,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "move",
+        "mode": "approach",
+        "range": "skill:wisp_lash"
+      },
+      "conditions": [
+        {
+          "fact": "target.distanceOverRange",
+          "op": ">",
+          "value": 1
+        }
+      ],
+      "considerations": [
+        {
+          "name": "残血",
+          "input": "target.missingHpRatio",
+          "range": [
+            0,
+            0.8
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.02,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

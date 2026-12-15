@@ -1,0 +1,49 @@
+# Compilers, dependencies and tool caches
+target/
+target-ai/
+node_modules/
+__pycache__/
+*.py[cod]
+*.rs.bk
+*.tsbuildinfo
+.cache/
+.venv/
+.pytest_cache/
+
+# Renders, local deliveries and acceptance workspaces
+out/
+dist/
+test-work/
+web/test/evidence/
+.*-qa/
+.*-qa.*/
+.*-test/
+.*-review.*/
+.test-root*
+.qa-tests.*
+.budget-repro/
+.studio-agent/
+*.log
+*.svg.tmp
+
+# Per-machine settings and third-party game files
+.env
+.env.*
+!.env.example
+.mct/
+.minecraft/
+*.jar
+*.zip
+*.mp4
+*.mov
+*.wav
+.DS_Store
+.idea/
+.vscode/
+
+# Keep research notes, supplementary guides and generated previews local.
+/docs/
+*.md
+!/README.md
+!/README.zh-CN.md
+/fixtures/core/preview/

@@ -1,0 +1,311 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "guardian-standard",
+  "role": "guardian",
+  "skillLevel": "veteran",
+  "proficiency": 0.8,
+  "targetPreferences": {
+    "add": 1.25
+  },
+  "focusBonus": 1.15,
+  "perception": {
+    "viewRange": 22,
+    "fovDeg": 150,
+    "hearingRange": 4,
+    "memoryTicks": 120
+  },
+  "options": [
+    {
+      "id": "taunt_boss",
+      "weight": 2.4,
+      "targets": "boss",
+      "action": {
+        "type": "cast",
+        "skill": "provoke"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "duty": "tank"
+        },
+        {
+          "targetVisible": true
+        },
+        {
+          "inRange": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "Boss 正在打别人",
+          "input": "target.targetingAlly",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "step",
+            "threshold": 0.5,
+            "below": 0.25,
+            "above": 1.0
+          }
+        },
+        {
+          "name": "我在仇恨表上",
+          "input": "target.targetingSelf",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "inverse"
+          }
+        }
+      ]
+    },
+    {
+      "id": "taunt_add",
+      "weight": 2.0,
+      "targets": "adds",
+      "action": {
+        "type": "cast",
+        "skill": "provoke"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "targetVisible": true
+        },
+        {
+          "inRange": true
+        },
+        {
+          "fact": "target.targetingAlly",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "小怪离我",
+          "input": "target.distance",
+          "range": [
+            0,
+            8
+          ],
+          "curve": {
+            "type": "inverse"
+          }
+        }
+      ]
+    },
+    {
+      "id": "strike",
+      "weight": 1.0,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "bulwark_strike"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "集火目标",
+          "input": "target.isFocus",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.7
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "shield_ally",
+      "weight": 1.6,
+      "targets": "alliesAndSelf",
+      "action": {
+        "type": "cast",
+        "skill": "aegis"
+      },
+      "claim": "shield:{target}",
+      "claimTtlTicks": 40,
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "target.hpRatio",
+          "op": "<",
+          "value": 0.65
+        },
+        {
+          "notClaimed": "shield:{target}"
+        },
+        {
+          "inRange": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "缺血",
+          "input": "target.missingHpRatio",
+          "range": [
+            0.3,
+            0.9
+          ]
+        }
+      ]
+    },
+    {
+      "id": "engage_boss",
+      "weight": 1.3,
+      "targets": "boss",
+      "action": {
+        "type": "move",
+        "mode": "approach",
+        "range": "skill:bulwark_strike"
+      },
+      "conditions": [
+        {
+          "duty": "tank"
+        }
+      ],
+      "considerations": [
+        {
+          "name": "离 Boss 远",
+          "input": "target.distanceOverRange",
+          "range": [
+            0.8,
+            4
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.4
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "intercept_add",
+      "weight": 1.5,
+      "targets": "adds",
+      "action": {
+        "type": "move",
+        "mode": "approach",
+        "range": "skill:bulwark_strike"
+      },
+      "considerations": [
+        {
+          "name": "小怪在追队友",
+          "input": "target.targetingAlly",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "step",
+            "threshold": 0.5,
+            "below": 0.3,
+            "above": 1.0
+          }
+        },
+        {
+          "name": "距离",
+          "input": "target.distance",
+          "range": [
+            0,
+            20
+          ],
+          "curve": {
+            "type": "inverse"
+          }
+        }
+      ]
+    },
+    {
+      "id": "evade_hazard",
+      "weight": 2.0,
+      "targets": "none",
+      "action": {
+        "type": "move",
+        "mode": "escape"
+      },
+      "conditions": [
+        {
+          "fact": "self.inDanger",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "危险紧迫度",
+          "input": "self.dangerUrgency",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.6
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.03,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

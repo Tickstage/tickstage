@@ -1,0 +1,6 @@
+{ "format": "studio.director.shot", "version": 1, "id": "act_phase",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 500, "toTick": 700 },
+  "speed": [ { "fromTick": 536, "toTick": 572, "rate": 0.3 } ],
+  "camera": { "mode": "orbit", "actor": "colossus", "distance": 11, "height": 12, "orbitSpeed": 10 },
+  "keyframes": [ 530, 545, 560, 600, 670 ] }

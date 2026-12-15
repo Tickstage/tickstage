@@ -1,0 +1,45 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "prism-choir-full-ai",
+  "description": "四人小队、两阶段 Boss、双方召唤物全部由 combat-ai 档案驱动；core 结算。",
+  "encounter": {
+    "path": "../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "seed": 11,
+  "teams": {
+    "party": {
+      "coordinator": "teams/party.team.json"
+    }
+  },
+  "actors": {
+    "warden": {
+      "profile": "profiles/warden.json"
+    },
+    "mender": {
+      "profile": "profiles/mender.json"
+    },
+    "starcaller": {
+      "profile": "profiles/starcaller.json"
+    },
+    "binder": {
+      "profile": "profiles/binder.json"
+    },
+    "colossus": {
+      "phases": {
+        "facet": "profiles/colossus-facet.json",
+        "shatter": "profiles/colossus-shatter.json"
+      },
+      "forcedTarget": "obey"
+    }
+  },
+  "templates": {
+    "lumen_sprite": {
+      "profile": "profiles/lumen-sprite.json"
+    },
+    "shard_wisp": {
+      "profile": "profiles/shard-wisp.json"
+    }
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "format": "studio-spatial-fx",
+  "version": 1,
+  "id": "astrolabe",
+  "durationTicks": 80,
+  "meta": { "note": "星象仪：阶梯地形上的环形、扇形、长条预警，蓄力结束时镜头冲击" },
+  "ground": {
+    "kind": "blocks",
+    "base": 0,
+    "regions": [
+      { "min": [2, -9], "max": [9, 9], "top": 1 },
+      { "min": [5, -9], "max": [9, 9], "top": 2 },
+      { "min": [-4, 2], "max": [-2, 5], "top": null },
+      { "min": [-7, -7], "max": [-5, -4], "top": 0.5 }
+    ]
+  },
+  "observers": [
+    { "id": "seer", "eye": [-9, 9, 11], "target": [0, 0.5, 0], "fovDeg": 60 }
+  ],
+  "decals": [
+    {
+      "id": "orbit-ring",
+      "spawnTick": 0,
+      "position": [0, 0, 0],
+      "shape": { "kind": "ring", "innerRadius": 4.2, "outerRadius": 5.6 },
+      "style": {
+        "fillColor": [0.35, 0.55, 1.0, 0.16],
+        "progressColor": [0.45, 0.7, 1.0, 0.5],
+        "outlineColor": [0.75, 0.9, 1.0, 0.95],
+        "outlineWidth": 0.14,
+        "progressMode": "sweep"
+      },
+      "timing": { "fadeInTicks": 4, "chargeTicks": 40, "holdTicks": 16, "pulsePeriodTicks": 8, "fadeOutTicks": 8 }
+    },
+    {
+      "id": "zenith-sector",
+      "spawnTick": 6,
+      "position": [0, 0, 0],
+      "yawDeg": 70,
+      "shape": { "kind": "sector", "radius": 4.0, "innerRadius": 0.6, "angleDeg": 80 },
+      "style": {
+        "fillColor": [1.0, 0.55, 0.2, 0.16],
+        "progressColor": [1.0, 0.6, 0.25, 0.5],
+        "outlineColor": [1.0, 0.8, 0.45, 0.95],
+        "progressMode": "radial"
+      },
+      "timing": { "chargeTicks": 30, "holdTicks": 10, "fadeOutTicks": 6 }
+    },
+    {
+      "id": "meridian-strip",
+      "spawnTick": 12,
+      "position": [-1, 0, -1],
+      "yawDeg": 90,
+      "shape": { "kind": "rect", "width": 1.4, "length": 9.5, "anchor": "start" },
+      "style": {
+        "fillColor": [0.9, 0.3, 0.9, 0.14],
+        "progressColor": [0.95, 0.4, 0.95, 0.45],
+        "outlineColor": [1.0, 0.7, 1.0, 0.95],
+        "progressMode": "length"
+      },
+      "timing": { "chargeTicks": 24, "holdTicks": 8, "fadeOutTicks": 6 }
+    },
+    {
+      "id": "pole-star",
+      "spawnTick": 20,
+      "cancelTick": 34,
+      "position": [-3, 0, 3.5],
+      "shape": { "kind": "circle", "radius": 1.6 },
+      "style": { "cancelColor": [0.5, 0.5, 0.55] },
+      "timing": { "chargeTicks": 30, "cancelFadeTicks": 5 }
+    }
+  ],
+  "cameraEffects": [
+    {
+      "id": "gather-vignette",
+      "observer": "seer",
+      "startTick": 0,
+      "effect": { "kind": "vignette", "color": [0.05, 0.08, 0.2], "intensity": 0.55, "attackTicks": 20, "holdTicks": 20, "releaseTicks": 6 }
+    },
+    {
+      "id": "release-punch",
+      "observer": "seer",
+      "startTick": 40,
+      "effect": { "kind": "fovPunch", "deltaDeg": 9, "attackTicks": 2, "holdTicks": 2, "releaseTicks": 10 }
+    },
+    {
+      "id": "release-shake",
+      "observer": "seer",
+      "startTick": 40,
+      "seed": 7,
+      "source": [0, 0, 0],
+      "falloffRadius": 40,
+      "effect": { "kind": "shake", "durationTicks": 14, "amplitude": 0.25, "rotationDeg": 1.5, "frequencyHz": 14, "decay": "quadratic" }
+    },
+    {
+      "id": "release-flash",
+      "observer": "seer",
+      "startTick": 40,
+      "effect": { "kind": "flash", "color": [0.85, 0.92, 1.0], "alpha": 0.6, "attackTicks": 1, "holdTicks": 1, "releaseTicks": 6 }
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "qa-hologram",
+  "seed": 1,
+  "durationTicks": 40,
+  "camera": {
+    "eye": [
+      3,
+      4,
+      8
+    ],
+    "target": [
+      0,
+      1,
+      0
+    ],
+    "fov": 60
+  },
+  "environment": {
+    "sky": [
+      0.07,
+      0.08,
+      0.15
+    ],
+    "ground": [
+      0.24,
+      0.25,
+      0.3
+    ],
+    "groundY": 0
+  },
+  "blocks": [],
+  "displays": [],
+  "emitters": [],
+  "x-layers": [
+    {
+      "id": "holo",
+      "kind": "hologram",
+      "source": "nowhere.bin",
+      "startTick": 0
+    }
+  ]
+}

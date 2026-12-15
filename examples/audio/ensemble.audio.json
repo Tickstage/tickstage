@@ -1,0 +1,20 @@
+{
+  "format": "studio-scene-audio",
+  "formatVersion": 1,
+  "note": "examples/layers/ensemble.json（编舞 + 模型导演 + 物品特效 + 空间特效 四类分层同台）的原创音效：编舞 sound 事件原样使用；编舞 cue 与模型 effects 关键帧映射到 demo_pack 里的合成音效（复用同一批真实声音事件，只改音高/音量）。粒子通道的模型关键帧不是声音，台账里记为 unmapped。",
+  "sceneId": "layers-ensemble",
+  "packs": ["demo_pack"],
+  "defaultNamespace": "studiodemo",
+  "seed": 1,
+  "category": "player",
+  "layers": {
+    "ward": { "category": "neutral", "volume": 0.9 }
+  },
+  "map": {
+    "cue:astro.sparkle": { "sound": "rite.echo", "volume": 0.45, "pitch": 1.5 },
+    "cue:sprite.land": { "sound": "sprite.chime", "volume": 0.8, "pitch": 0.75 },
+    "model:prism_chime": { "sound": "sprite.chime", "pitch": 1.25 },
+    "model:prism_crack": { "sound": "rite.release", "volume": 0.75, "pitch": 1.8 },
+    "model:prism_release": { "sound": "rite.echo", "volume": 0.6, "pitch": 0.8 }
+  }
+}

@@ -1,0 +1,7 @@
+# 全部分层样例：./studio batch examples/layers/all.list --strict --out out/cli-layers
+crystal-ripple.json
+prism-ward.json
+star-rite.json
+stair-sigils.json
+light-bands.json
+ensemble.json

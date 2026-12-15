@@ -1,0 +1,38 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "bramble-gate-ai",
+  "description": "另一个结构完全不同的遭遇：三方混战、矩形场地、脚本角色、混合控制角色（外挂输入抢占）与导演生成；不含任何 party/角色名假设。",
+  "encounter": {
+    "path": "../../combat/bramble-gate.encounter.json",
+    "id": "bramble-gate"
+  },
+  "teams": {
+    "keepers": {
+      "coordinator": "teams/keepers.team.json"
+    }
+  },
+  "actors": {
+    "lamplighter": {
+      "policy": "core",
+      "note": "control=scripted：只执行外挂输入，不调用任何策略"
+    },
+    "thornwarden": {
+      "profile": "profiles/bramble/thornwarden.json"
+    },
+    "bramble_heart": {
+      "profile": "profiles/bramble/bramble-heart.json"
+    },
+    "ash_moth_a": {
+      "profile": "profiles/bramble/ash-moth.json"
+    },
+    "ash_moth_b": {
+      "profile": "profiles/bramble/ash-moth.json"
+    }
+  },
+  "templates": {
+    "thornling": {
+      "profile": "profiles/bramble/thornling.json"
+    }
+  }
+}

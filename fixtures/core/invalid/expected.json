@@ -1,0 +1,144 @@
+{
+  "bad_version.json": {
+    "valid": false,
+    "errors": [
+      {
+        "code": "unsupported_version",
+        "path": "version"
+      }
+    ],
+    "warnings": []
+  },
+  "missing_fields.json": {
+    "valid": false,
+    "errors": [
+      {
+        "code": "missing_field",
+        "path": "camera"
+      },
+      {
+        "code": "missing_field",
+        "path": "emitters[0].lifetime"
+      }
+    ],
+    "warnings": []
+  },
+  "wrong_types.json": {
+    "valid": false,
+    "errors": [
+      {
+        "code": "wrong_type",
+        "path": "emitters[0].count"
+      },
+      {
+        "code": "wrong_type",
+        "path": "blocks[0].position"
+      }
+    ],
+    "warnings": []
+  },
+  "out_of_range.json": {
+    "valid": false,
+    "errors": [
+      {
+        "code": "out_of_range",
+        "path": "camera.fov"
+      },
+      {
+        "code": "out_of_range",
+        "path": "environment.sky[0]"
+      }
+    ],
+    "warnings": []
+  },
+  "end_not_after_start.json": {
+    "valid": false,
+    "errors": [
+      {
+        "code": "invalid_order",
+        "path": "emitters[0].end"
+      }
+    ],
+    "warnings": []
+  },
+  "seed_fraction.json": {
+    "valid": false,
+    "errors": [
+      {
+        "code": "not_integer",
+        "path": "seed"
+      }
+    ],
+    "warnings": []
+  },
+  "bad_kind.json": {
+    "valid": false,
+    "errors": [
+      {
+        "code": "invalid_value",
+        "path": "emitters[0].kind"
+      }
+    ],
+    "warnings": []
+  },
+  "degenerate_camera.json": {
+    "valid": false,
+    "errors": [
+      {
+        "code": "degenerate",
+        "path": "camera.target"
+      }
+    ],
+    "warnings": []
+  },
+  "unknown_attach.json": {
+    "valid": false,
+    "errors": [
+      {
+        "code": "unknown_reference",
+        "path": "emitters[0].attach"
+      }
+    ],
+    "warnings": []
+  },
+  "duplicate_emitter_id.json": {
+    "valid": false,
+    "errors": [
+      {
+        "code": "duplicate_id",
+        "path": "emitters[1].id"
+      }
+    ],
+    "warnings": []
+  },
+  "too_many_particles.json": {
+    "valid": false,
+    "errors": [
+      {
+        "code": "limit_exceeded",
+        "path": "emitters"
+      }
+    ],
+    "warnings": []
+  },
+  "keyframes_unordered.json": {
+    "valid": false,
+    "errors": [
+      {
+        "code": "invalid_order",
+        "path": "emitters[0].motion[1].tick"
+      }
+    ],
+    "warnings": []
+  },
+  "warn_unknown_field.json": {
+    "valid": true,
+    "errors": [],
+    "warnings": [
+      {
+        "code": "unknown_field",
+        "path": "emitters[0].gravty"
+      }
+    ]
+  }
+}

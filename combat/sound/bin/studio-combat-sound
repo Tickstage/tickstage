@@ -1,0 +1,6 @@
+#!/bin/sh
+# studio-combat-sound 入口：只依赖 python3（标准库）与 ffmpeg/ffprobe，混音复用 audio/bin/studio-audio。
+# 不切换目录：包路径直接由脚本自身位置推出（相对路径相对当前目录，对 PYTHONPATH 同样成立）。
+here="$(dirname -- "$0")/.."
+[ -d "$here/combat_sound" ] || { echo '{"ok":false,"errors":[{"code":"install","message":"combat_sound 包不在脚本上一级目录"}]}'; exit 2; }
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m combat_sound "$@"

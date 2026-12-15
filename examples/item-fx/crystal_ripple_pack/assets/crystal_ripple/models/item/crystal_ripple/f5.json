@@ -1,0 +1,546 @@
+{
+  "elements": [
+    {
+      "faces": {
+        "north": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "from": [
+        21.822,
+        11.1,
+        16.5
+      ],
+      "light_emission": 15,
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          22.722,
+          12.0,
+          16.5
+        ]
+      },
+      "to": [
+        23.622,
+        12.9,
+        16.5
+      ]
+    },
+    {
+      "faces": {
+        "east": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "from": [
+        22.722,
+        11.1,
+        15.6
+      ],
+      "light_emission": 15,
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          22.722,
+          12.0,
+          16.5
+        ]
+      },
+      "to": [
+        22.722,
+        12.9,
+        17.4
+      ]
+    },
+    {
+      "faces": {
+        "north": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "from": [
+        7.1,
+        13.1,
+        25.0
+      ],
+      "light_emission": 15,
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          8.0,
+          14.0,
+          25.0
+        ]
+      },
+      "to": [
+        8.9,
+        14.9,
+        25.0
+      ]
+    },
+    {
+      "faces": {
+        "east": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "from": [
+        8.0,
+        13.1,
+        24.1
+      ],
+      "light_emission": 15,
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          8.0,
+          14.0,
+          25.0
+        ]
+      },
+      "to": [
+        8.0,
+        14.9,
+        25.9
+      ]
+    },
+    {
+      "faces": {
+        "north": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "from": [
+        -7.622,
+        11.1,
+        16.5
+      ],
+      "light_emission": 15,
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          -6.722,
+          12.0,
+          16.5
+        ]
+      },
+      "to": [
+        -5.822,
+        12.9,
+        16.5
+      ]
+    },
+    {
+      "faces": {
+        "east": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "from": [
+        -6.722,
+        11.1,
+        15.6
+      ],
+      "light_emission": 15,
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          -6.722,
+          12.0,
+          16.5
+        ]
+      },
+      "to": [
+        -6.722,
+        12.9,
+        17.4
+      ]
+    },
+    {
+      "faces": {
+        "north": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "from": [
+        -7.622,
+        13.1,
+        -0.5
+      ],
+      "light_emission": 15,
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          -6.722,
+          14.0,
+          -0.5
+        ]
+      },
+      "to": [
+        -5.822,
+        14.9,
+        -0.5
+      ]
+    },
+    {
+      "faces": {
+        "east": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "from": [
+        -6.722,
+        13.1,
+        -1.4
+      ],
+      "light_emission": 15,
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          -6.722,
+          14.0,
+          -0.5
+        ]
+      },
+      "to": [
+        -6.722,
+        14.9,
+        0.4
+      ]
+    },
+    {
+      "faces": {
+        "north": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "from": [
+        7.1,
+        11.1,
+        -9.0
+      ],
+      "light_emission": 15,
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          8.0,
+          12.0,
+          -9.0
+        ]
+      },
+      "to": [
+        8.9,
+        12.9,
+        -9.0
+      ]
+    },
+    {
+      "faces": {
+        "east": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "from": [
+        8.0,
+        11.1,
+        -9.9
+      ],
+      "light_emission": 15,
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          8.0,
+          12.0,
+          -9.0
+        ]
+      },
+      "to": [
+        8.0,
+        12.9,
+        -8.1
+      ]
+    },
+    {
+      "faces": {
+        "north": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "from": [
+        21.822,
+        13.1,
+        -0.5
+      ],
+      "light_emission": 15,
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          22.722,
+          14.0,
+          -0.5
+        ]
+      },
+      "to": [
+        23.622,
+        14.9,
+        -0.5
+      ]
+    },
+    {
+      "faces": {
+        "east": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#spark",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "from": [
+        22.722,
+        13.1,
+        -1.4
+      ],
+      "light_emission": 15,
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          22.722,
+          14.0,
+          -0.5
+        ]
+      },
+      "to": [
+        22.722,
+        14.9,
+        0.4
+      ]
+    },
+    {
+      "faces": {
+        "down": {
+          "rotation": 180,
+          "texture": "#ripple",
+          "tintindex": 0,
+          "uv": [
+            8.0,
+            8.0,
+            16.0,
+            16.0
+          ]
+        },
+        "up": {
+          "rotation": 180,
+          "texture": "#ripple",
+          "tintindex": 0,
+          "uv": [
+            8.0,
+            8.0,
+            16.0,
+            16.0
+          ]
+        }
+      },
+      "from": [
+        -12.0,
+        0.5,
+        -12.0
+      ],
+      "light_emission": 10,
+      "to": [
+        28.0,
+        0.5,
+        28.0
+      ]
+    }
+  ],
+  "parent": "crystal_ripple:item/crystal_ripple/base"
+}

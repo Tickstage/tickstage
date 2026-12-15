@@ -1,0 +1,41 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "prism-choir-parity-boss-ai",
+  "description": "公平对照·Boss AI：小队与小队召唤物交给 core 内置策略；Boss 用公平档案、Boss 召唤物用 AI。用来单独衡量 Boss 档案相对 core Boss 的强弱。",
+  "encounter": {
+    "path": "../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "seed": 11,
+  "projection": "core-v2",
+  "actors": {
+    "warden": {
+      "policy": "core"
+    },
+    "mender": {
+      "policy": "core"
+    },
+    "starcaller": {
+      "policy": "core"
+    },
+    "binder": {
+      "policy": "core"
+    },
+    "colossus": {
+      "phases": {
+        "facet": "profiles/parity/colossus-facet.json",
+        "shatter": "profiles/parity/colossus-shatter.json"
+      },
+      "forcedTarget": "obey"
+    }
+  },
+  "templates": {
+    "lumen_sprite": {
+      "policy": "core"
+    },
+    "shard_wisp": {
+      "profile": "profiles/shard-wisp.json"
+    }
+  }
+}

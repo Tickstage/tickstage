@@ -1,0 +1,389 @@
+{
+  "format": "studio.combat.ai.scenario",
+  "version": 1,
+  "id": "crystal-colossus-trial",
+  "title": "水晶巨灵试炼（原创两阶段示例）",
+  "seed": 7,
+  "maxTicks": 3600,
+  "playerTeam": "party",
+  "limits": {
+    "maxTraceCandidates": 8,
+    "maxCandidates": 256,
+    "maxPathExpansions": 6000
+  },
+  "map": {
+    "groundY": 64,
+    "rows": [
+      "################################",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#............,,,,,,............#",
+      "#..............................#",
+      "#..............................#",
+      "#.......oo............oo.......#",
+      "#.......oo............oo.......#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#.....oo................oo.....#",
+      "#.....oo................oo.....#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "#..............................#",
+      "################################"
+    ]
+  },
+  "skills": {
+    "bulwark_strike": {
+      "name": "壁垒重击",
+      "kind": "damage",
+      "range": 2.6,
+      "castTicks": 0,
+      "cooldownTicks": 20,
+      "power": 20
+    },
+    "provoke": {
+      "name": "挑衅",
+      "kind": "taunt",
+      "range": 10,
+      "castTicks": 0,
+      "cooldownTicks": 160,
+      "power": 300,
+      "durationTicks": 100
+    },
+    "aegis": {
+      "name": "圣盾",
+      "kind": "shield",
+      "range": 8,
+      "castTicks": 4,
+      "cooldownTicks": 180,
+      "power": 140,
+      "durationTicks": 120
+    },
+    "mend": {
+      "name": "愈合",
+      "kind": "heal",
+      "range": 13,
+      "castTicks": 20,
+      "cooldownTicks": 6,
+      "power": 75
+    },
+    "renewal_bloom": {
+      "name": "复苏之花",
+      "kind": "aoe_heal",
+      "radius": 7,
+      "castTicks": 30,
+      "cooldownTicks": 260,
+      "power": 90
+    },
+    "radiant_mote": {
+      "name": "辉光点",
+      "kind": "damage",
+      "range": 13,
+      "castTicks": 12,
+      "cooldownTicks": 30,
+      "power": 12,
+      "requiresLos": true
+    },
+    "starbolt": {
+      "name": "星矢",
+      "kind": "damage",
+      "range": 17,
+      "castTicks": 16,
+      "cooldownTicks": 8,
+      "power": 34,
+      "requiresLos": true
+    },
+    "starfall": {
+      "name": "星落",
+      "kind": "ground_hazard",
+      "range": 17,
+      "castTicks": 24,
+      "cooldownTicks": 220,
+      "power": 260,
+      "radius": 3.2,
+      "hazardDelayTicks": 12,
+      "requiresLos": true
+    },
+    "call_familiar": {
+      "name": "唤星灵",
+      "kind": "summon",
+      "castTicks": 30,
+      "cooldownTicks": 200,
+      "summon": {
+        "template": "star_familiar",
+        "count": 1,
+        "maxAlive": 1
+      }
+    },
+    "spirit_lash": {
+      "name": "灵鞭",
+      "kind": "damage",
+      "range": 11,
+      "castTicks": 10,
+      "cooldownTicks": 14,
+      "power": 22,
+      "requiresLos": true
+    },
+    "ward_bond": {
+      "name": "护灵契",
+      "kind": "shield",
+      "range": 11,
+      "castTicks": 6,
+      "cooldownTicks": 200,
+      "power": 110,
+      "durationTicks": 120
+    },
+    "familiar_claw": {
+      "name": "星爪",
+      "kind": "damage",
+      "range": 2.2,
+      "castTicks": 0,
+      "cooldownTicks": 16,
+      "power": 16
+    },
+    "prism_crush": {
+      "name": "棱晶重击",
+      "kind": "damage",
+      "range": 3.4,
+      "castTicks": 18,
+      "cooldownTicks": 36,
+      "power": 95,
+      "radius": 2.0
+    },
+    "spike_eruption": {
+      "name": "晶刺地裂",
+      "kind": "ground_hazard",
+      "range": 20,
+      "castTicks": 10,
+      "cooldownTicks": 80,
+      "power": 130,
+      "radius": 2.6,
+      "hazardDelayTicks": 30,
+      "requiresLos": true
+    },
+    "shatter_nova": {
+      "name": "碎晶新星",
+      "kind": "self_hazard",
+      "shape": "ring",
+      "radius": 12,
+      "innerRadius": 4.5,
+      "castTicks": 20,
+      "cooldownTicks": 220,
+      "power": 160,
+      "hazardDelayTicks": 26
+    },
+    "shard_call": {
+      "name": "唤晶屑",
+      "kind": "summon",
+      "castTicks": 20,
+      "cooldownTicks": 420,
+      "summon": {
+        "template": "crystal_shard",
+        "count": 2,
+        "maxAlive": 4
+      }
+    },
+    "shard_bite": {
+      "name": "晶屑啃咬",
+      "kind": "damage",
+      "range": 1.8,
+      "castTicks": 0,
+      "cooldownTicks": 20,
+      "power": 24
+    }
+  },
+  "teams": {
+    "party": {
+      "duties": [
+        {
+          "duty": "tank",
+          "prefer": [
+            "guardian"
+          ],
+          "fallback": "highestMaxHp"
+        },
+        {
+          "duty": "healer",
+          "prefer": [
+            "healer"
+          ]
+        },
+        {
+          "duty": "peel",
+          "prefer": [
+            "summon",
+            "guardian"
+          ],
+          "fallback": "anyAlive"
+        }
+      ],
+      "focus": "lowestHpAdd"
+    },
+    "colossus": {
+      "duties": [],
+      "focus": "none"
+    }
+  },
+  "templates": {
+    "star_familiar": {
+      "role": "summon",
+      "name": "星灵",
+      "maxHp": 220,
+      "speed": 0.28,
+      "lifetimeTicks": 700,
+      "skills": [
+        "familiar_claw"
+      ],
+      "profile": "profiles/star_familiar.json"
+    },
+    "crystal_shard": {
+      "role": "add",
+      "name": "晶屑",
+      "maxHp": 200,
+      "speed": 0.17,
+      "skills": [
+        "shard_bite"
+      ],
+      "profile": "profiles/crystal_shard.json"
+    }
+  },
+  "actors": [
+    {
+      "id": "guardian",
+      "team": "party",
+      "role": "guardian",
+      "name": "守护·岩盾",
+      "pos": [
+        16.5,
+        64,
+        5.5
+      ],
+      "yaw": 0,
+      "maxHp": 950,
+      "speed": 0.2,
+      "skills": [
+        "bulwark_strike",
+        "provoke",
+        "aegis"
+      ],
+      "profile": "profiles/guardian.json"
+    },
+    {
+      "id": "healer",
+      "team": "party",
+      "role": "healer",
+      "name": "治疗·晨露",
+      "pos": [
+        14.5,
+        64,
+        3.5
+      ],
+      "yaw": 0,
+      "maxHp": 540,
+      "speed": 0.21,
+      "skills": [
+        "mend",
+        "renewal_bloom",
+        "radiant_mote"
+      ],
+      "profile": "profiles/healer.json"
+    },
+    {
+      "id": "astromancer",
+      "team": "party",
+      "role": "astromancer",
+      "name": "星术·曜",
+      "pos": [
+        18.5,
+        64,
+        3.5
+      ],
+      "yaw": 0,
+      "maxHp": 480,
+      "speed": 0.22,
+      "skills": [
+        "starbolt",
+        "starfall"
+      ],
+      "profile": "profiles/astromancer.json"
+    },
+    {
+      "id": "summoner",
+      "team": "party",
+      "role": "summoner",
+      "name": "召唤·铃",
+      "pos": [
+        12.5,
+        64,
+        4.5
+      ],
+      "yaw": 0,
+      "maxHp": 520,
+      "speed": 0.21,
+      "skills": [
+        "call_familiar",
+        "spirit_lash",
+        "ward_bond"
+      ],
+      "profile": "profiles/summoner.json"
+    },
+    {
+      "id": "colossus",
+      "team": "colossus",
+      "role": "boss",
+      "name": "水晶巨灵",
+      "pos": [
+        16.5,
+        64,
+        24.5
+      ],
+      "yaw": 180,
+      "maxHp": 5200,
+      "speed": 0.12,
+      "phases": [
+        {
+          "id": "p1-棱晶",
+          "skills": [
+            "prism_crush",
+            "spike_eruption"
+          ],
+          "profile": "profiles/colossus_p1.json"
+        },
+        {
+          "id": "p2-碎晶",
+          "enterBelowHpRatio": 0.5,
+          "skills": [
+            "prism_crush",
+            "spike_eruption",
+            "shatter_nova",
+            "shard_call"
+          ],
+          "profile": "profiles/colossus_p2.json",
+          "onEnter": {
+            "stunTicks": 40,
+            "summon": {
+              "template": "crystal_shard",
+              "count": 2
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

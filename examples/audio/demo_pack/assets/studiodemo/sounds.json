@@ -1,0 +1,45 @@
+{
+  "rite.charge": {
+    "sounds": [
+      {
+        "name": "studiodemo:rite/charge",
+        "attenuation_distance": 24
+      }
+    ],
+    "subtitle": "subtitles.studiodemo.rite.charge"
+  },
+  "sprite.chime": {
+    "sounds": [
+      {
+        "name": "studiodemo:sprite/chime1"
+      },
+      {
+        "name": "studiodemo:sprite/chime2",
+        "weight": 2,
+        "volume": 0.8
+      }
+    ],
+    "subtitle": "subtitles.studiodemo.sprite.chime"
+  },
+  "rite.release": {
+    "sounds": [
+      {
+        "name": "studiodemo:rite/release",
+        "volume": 0.9
+      }
+    ],
+    "subtitle": "subtitles.studiodemo.rite.release"
+  },
+  "rite.echo": {
+    "sounds": [
+      {
+        "name": "studiodemo:rite.release",
+        "type": "event"
+      },
+      {
+        "name": "studiodemo:sprite.chime",
+        "type": "event"
+      }
+    ]
+  }
+}

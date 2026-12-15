@@ -1,0 +1,50 @@
+{
+  "note": "State hashes (FNV-1a over particle bit patterns) per studio-core version; regenerate with studio-sim hash only on intentional model changes.",
+  "studioCore": "0.1.0",
+  "scenes": {
+    "minimal.json": {
+      "0": {
+        "particles": 12,
+        "hash": "85163e6e2140f174"
+      },
+      "20": {
+        "particles": 252,
+        "hash": "5df4d982dee5a9eb"
+      },
+      "39": {
+        "particles": 372,
+        "hash": "48bf07f94aea05e5"
+      },
+      "40": {
+        "particles": 360,
+        "hash": "2d2a2a811acf5c9f"
+      },
+      "60": {
+        "particles": 120,
+        "hash": "3c18feea11b18657"
+      }
+    },
+    "showcase.json": {
+      "0": {
+        "particles": 14,
+        "hash": "aaf621127523b811"
+      },
+      "41": {
+        "particles": 1558,
+        "hash": "dce66eac1cb963b0"
+      },
+      "80": {
+        "particles": 1616,
+        "hash": "c7897f697ca8b6cc"
+      },
+      "120": {
+        "particles": 1621,
+        "hash": "60867c5d586343b0"
+      },
+      "160": {
+        "particles": 972,
+        "hash": "6262123c88358e6b"
+      }
+    }
+  }
+}

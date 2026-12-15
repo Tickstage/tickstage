@@ -1,0 +1,160 @@
+{
+  "format": "studio-fx-source",
+  "formatVersion": 1,
+  "id": "advanced_ack",
+  "version": "0.1.0",
+  "namespace": "testfx",
+  "durationTicks": 40,
+  "anchor": {
+    "mode": "caster",
+    "followYaw": false
+  },
+  "models": [
+    {
+      "id": "red",
+      "model": "models/cube.json"
+    },
+    {
+      "id": "blue",
+      "model": "models/cube.json",
+      "textures": {
+        "all": "textures/blue.png"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "id": "box",
+      "model": "red",
+      "spawnTick": 0,
+      "despawnTick": 40,
+      "keyframes": [
+        {
+          "tick": 0,
+          "translation": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "tick": 20,
+          "translation": [
+            0,
+            2,
+            0
+          ],
+          "rotation": [
+            0,
+            180,
+            0
+          ]
+        }
+      ],
+      "modelSwaps": [
+        {
+          "tick": 20,
+          "model": "blue"
+        }
+      ],
+      "skeleton": {
+        "bones": [
+          {
+            "name": "root"
+          }
+        ]
+      },
+      "blend": "additive"
+    }
+  ],
+  "particles": [
+    {
+      "pattern": "ring",
+      "start": 0,
+      "end": 10,
+      "every": 5,
+      "radius": 1,
+      "points": 4,
+      "particle": "minecraft:dust",
+      "color": [
+        1,
+        0,
+        0
+      ],
+      "size": 1,
+      "alphaEnd": 0,
+      "lifetime": 30
+    },
+    {
+      "start": 5,
+      "end": 6,
+      "entity": "box",
+      "particle": "minecraft:end_rod"
+    }
+  ],
+  "sounds": [
+    {
+      "tick": 0,
+      "sound": "minecraft:block.amethyst_block.chime"
+    }
+  ],
+  "camera": {
+    "keyframes": [
+      {
+        "tick": 0,
+        "eye": [
+          0,
+          2,
+          5
+        ],
+        "target": [
+          0,
+          1,
+          0
+        ]
+      }
+    ]
+  },
+  "lights": [
+    {
+      "position": [
+        0,
+        1,
+        0
+      ],
+      "level": 15
+    }
+  ],
+  "degrade": [
+    {
+      "feature": "camera.control",
+      "action": "omit",
+      "reason": "服务器端不控制玩家镜头"
+    },
+    {
+      "feature": "entity.skeleton",
+      "action": "omit",
+      "reason": "第一阶段不支持骨骼"
+    },
+    {
+      "feature": "entity.blend",
+      "action": "omit",
+      "reason": "原版无加色混合"
+    },
+    {
+      "feature": "particle.alpha_fade",
+      "action": "omit",
+      "reason": "原版粒子无透明渐变"
+    },
+    {
+      "feature": "particle.lifetime",
+      "action": "approximate",
+      "reason": "接受原版 dust 寿命"
+    },
+    {
+      "feature": "world.lights",
+      "action": "omit",
+      "reason": "不放置光源方块"
+    }
+  ]
+}

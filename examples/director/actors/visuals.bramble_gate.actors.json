@@ -1,0 +1,878 @@
+{
+  "format": "studio.director.visuals",
+  "version": 1,
+  "note": "bramble-gate 的模型演员绑定：Boss/守卫/飞蛾换成 examples/director/actors/ 下生成的 bbmodel；其余字段与 visuals.bramble_gate.json 相同。",
+  "actors": {
+    "byModel": {
+      "studio:block_lamplighter": {
+        "archetype": "humanoid",
+        "palette": {
+          "primary": [
+            0.62,
+            0.32,
+            0.2
+          ],
+          "secondary": [
+            0.28,
+            0.22,
+            0.18
+          ],
+          "accent": [
+            1.0,
+            0.8,
+            0.36
+          ],
+          "glow": [
+            1.0,
+            0.82,
+            0.45
+          ],
+          "skin": [
+            0.88,
+            0.68,
+            0.54
+          ],
+          "dark": [
+            0.2,
+            0.16,
+            0.14
+          ]
+        },
+        "gear": [
+          "hat",
+          "scarf",
+          "lantern",
+          "cape"
+        ],
+        "build": {
+          "shoulders": 0.46
+        },
+        "tagColor": [
+          1.0,
+          0.72,
+          0.35
+        ]
+      },
+      "studio:block_thornwarden": {
+        "archetype": "model",
+        "model": "kiln_tender.bbmodel",
+        "sidecar": "kiln_tender.fx.json",
+        "scale": 1.0,
+        "tagColor": [
+          0.55,
+          0.92,
+          0.4
+        ],
+        "rig": {
+          "abilities": {
+            "thorn_lash": "slam"
+          },
+          "events": {
+            "target:hit": "flinch",
+            "interrupt": "stagger",
+            "death": "dead"
+          },
+          "stride": 1.6,
+          "fpHide": [
+            "head"
+          ]
+        },
+        "fallback": {
+          "archetype": "humanoid",
+          "palette": {
+            "primary": [
+              0.26,
+              0.42,
+              0.22
+            ],
+            "secondary": [
+              0.36,
+              0.26,
+              0.16
+            ],
+            "accent": [
+              0.72,
+              0.92,
+              0.4
+            ],
+            "metal": [
+              0.55,
+              0.5,
+              0.4
+            ],
+            "skin": [
+              0.74,
+              0.56,
+              0.42
+            ],
+            "dark": [
+              0.16,
+              0.14,
+              0.1
+            ]
+          },
+          "gear": [
+            "helmet",
+            "pauldrons",
+            "buckler",
+            "greatsword"
+          ],
+          "build": {
+            "shoulders": 0.56,
+            "limb": 0.27
+          },
+          "scale": 1.06,
+          "tagColor": [
+            0.55,
+            0.92,
+            0.4
+          ]
+        }
+      },
+      "studio:bramble_heart": {
+        "archetype": "model",
+        "model": "knell_reliquary.bbmodel",
+        "sidecar": "knell_reliquary.fx.json",
+        "scale": 0.62,
+        "tagColor": [
+          0.95,
+          0.42,
+          0.35
+        ],
+        "rig": {
+          "events": {
+            "target:hit": "flinch",
+            "death": "dead"
+          },
+          "phases": {
+            "0": {
+              "layers": [
+                "aura_calm"
+              ]
+            }
+          },
+          "blendTicks": 5,
+          "stride": 3.2,
+          "eventWeight": 0.6,
+          "fpHide": [
+            "mask",
+            "crown"
+          ]
+        },
+        "fallback": {
+          "archetype": "totem",
+          "palette": {
+            "primary": [
+              0.34,
+              0.24,
+              0.16
+            ],
+            "secondary": [
+              0.3,
+              0.5,
+              0.22
+            ],
+            "accent": [
+              0.8,
+              0.7,
+              0.46
+            ],
+            "glow": [
+              1.0,
+              0.42,
+              0.3
+            ]
+          },
+          "scale": 1.15,
+          "tagColor": [
+            0.95,
+            0.42,
+            0.35
+          ]
+        }
+      },
+      "studio:ash_moth": {
+        "archetype": "model",
+        "model": "lumen_moth.bbmodel",
+        "sidecar": "lumen_moth.fx.json",
+        "scale": 1.5,
+        "hover": 0.9,
+        "tagColor": [
+          0.85,
+          0.78,
+          0.7
+        ],
+        "rig": {
+          "events": {
+            "target:hit": "flinch",
+            "death": "dead",
+            "spawn": "spawn"
+          },
+          "stride": 1.2
+        },
+        "fallback": {
+          "archetype": "wisp",
+          "gear": [
+            "wings"
+          ],
+          "palette": {
+            "primary": [
+              0.8,
+              0.74,
+              0.66
+            ],
+            "secondary": [
+              0.56,
+              0.5,
+              0.46
+            ],
+            "glow": [
+              1.0,
+              0.62,
+              0.3
+            ]
+          },
+          "scale": 1.2,
+          "hover": 1.2,
+          "tagColor": [
+            0.85,
+            0.78,
+            0.7
+          ]
+        }
+      },
+      "studio:thornling": {
+        "archetype": "sentinel",
+        "palette": {
+          "primary": [
+            0.42,
+            0.62,
+            0.28
+          ],
+          "glow": [
+            0.95,
+            0.55,
+            0.3
+          ],
+          "dark": [
+            0.18,
+            0.2,
+            0.1
+          ]
+        },
+        "scale": 0.65,
+        "hover": 0.15,
+        "tagColor": [
+          0.55,
+          0.85,
+          0.35
+        ]
+      }
+    },
+    "default": {
+      "archetype": "humanoid"
+    }
+  },
+  "actions": {
+    "idle": "idle",
+    "move": "walk",
+    "cast": "cast_forward",
+    "charge": "channel",
+    "release": "cast_forward",
+    "recover": "idle",
+    "stunned": "stagger",
+    "transition": "transform",
+    "dead": "dead"
+  },
+  "anims": {
+    "lantern_raise": "cast_up",
+    "lantern_swing": "channel",
+    "lantern_hurl": "cast_forward",
+    "lash": "swing",
+    "heart_pulse": "channel"
+  },
+  "director": {
+    "weights": {
+      "telegraph": 0.9,
+      "cast": 0.3,
+      "charge": 0.7,
+      "release": 0.45,
+      "area": 0.7,
+      "projectile": 0.5,
+      "hit": 0.3,
+      "heal": 0.4,
+      "interrupt": 0.1,
+      "interrupt.interrupted": 1.0,
+      "spawn": 0.8,
+      "despawn": 0.2,
+      "death": 1.2,
+      "displace": 0.8,
+      "status": 0.05,
+      "cue": 0.7,
+      "control": 0.4,
+      "reject": 0,
+      "decision": 0,
+      "recover": 0,
+      "cancel": 0.3
+    },
+    "slowmo": {
+      "death": [
+        0.45,
+        4,
+        12
+      ],
+      "displace": [
+        0.5,
+        4,
+        8
+      ]
+    }
+  },
+  "defaults": {
+    "telegraph": [
+      {
+        "kind": "decal",
+        "fill": [
+          0.8,
+          0.7,
+          0.6,
+          0.18
+        ],
+        "progress": [
+          0.85,
+          0.75,
+          0.65,
+          0.4
+        ],
+        "outline": [
+          1.0,
+          0.9,
+          0.8,
+          0.95
+        ]
+      },
+      {
+        "kind": "caption",
+        "duration": 36
+      }
+    ],
+    "area": [
+      {
+        "kind": "burst",
+        "duration": 18,
+        "color": [
+          1.0,
+          0.62,
+          0.25,
+          1.0
+        ],
+        "color2": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    ],
+    "projectile": [
+      {
+        "kind": "projectile",
+        "style": "orb",
+        "size": 0.3,
+        "arc": 0.5,
+        "color": [
+          1.0,
+          0.85,
+          0.45,
+          1.0
+        ],
+        "color2": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    ],
+    "hit": [
+      {
+        "kind": "flash",
+        "who": "target"
+      },
+      {
+        "kind": "burst",
+        "anchor": "targetChest",
+        "radius": 0.6,
+        "shards": 5,
+        "shardSize": 0.14,
+        "duration": 10,
+        "color": [
+          1.0,
+          0.85,
+          0.6,
+          1.0
+        ],
+        "color2": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "kind": "sparks",
+        "count": 8,
+        "color": [
+          1.0,
+          0.62,
+          0.25,
+          1.0
+        ],
+        "color2": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    ],
+    "heal": [
+      {
+        "kind": "pillar",
+        "radius": 0.5,
+        "height": 2.2,
+        "color": [
+          0.5,
+          1.0,
+          0.5,
+          1.0
+        ],
+        "color2": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    ],
+    "interrupt.interrupted": [
+      {
+        "kind": "shatter",
+        "anchor": "actorChest",
+        "radius": 2.0,
+        "color": [
+          1.0,
+          0.5,
+          0.3,
+          1.0
+        ],
+        "color2": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "shardSize": 0.3
+      },
+      {
+        "kind": "caption",
+        "text": "Interrupted",
+        "duration": 30
+      }
+    ],
+    "interrupt": [],
+    "spawn": [
+      {
+        "kind": "summon",
+        "radius": 0.9,
+        "color": [
+          0.55,
+          0.9,
+          0.35,
+          1.0
+        ],
+        "color2": [
+          0.9,
+          1.0,
+          0.7,
+          1.0
+        ]
+      }
+    ],
+    "despawn": [
+      {
+        "kind": "burst",
+        "anchor": "pos",
+        "radius": 0.8,
+        "shards": 6,
+        "duration": 14,
+        "color": [
+          0.55,
+          0.9,
+          0.35,
+          1.0
+        ],
+        "color2": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    ],
+    "death": [
+      {
+        "kind": "burst",
+        "anchor": "actorChest",
+        "radius": 1.4,
+        "duration": 20,
+        "color": [
+          0.9,
+          0.8,
+          0.7,
+          1.0
+        ],
+        "color2": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "kind": "shake",
+        "amplitude": 0.1,
+        "duration": 8
+      }
+    ],
+    "cue": [
+      {
+        "kind": "ring",
+        "anchor": "pos",
+        "radius": 10.0,
+        "duration": 30,
+        "color": [
+          1.0,
+          0.85,
+          0.5,
+          1.0
+        ]
+      },
+      {
+        "kind": "caption",
+        "duration": 40
+      }
+    ],
+    "control": [
+      {
+        "kind": "caption",
+        "text": "Control: auto",
+        "duration": 36
+      }
+    ],
+    "displace": [],
+    "cast": [],
+    "charge": [],
+    "release": [],
+    "recover": [],
+    "cancel": [],
+    "status": [],
+    "decision": [],
+    "reject": [],
+    "*": []
+  },
+  "abilities": {
+    "moth_dust": {
+      "label": "Moth Dust",
+      "telegraph": [
+        {
+          "kind": "decal",
+          "fill": [
+            0.75,
+            0.7,
+            0.65,
+            0.2
+          ],
+          "progress": [
+            0.8,
+            0.72,
+            0.66,
+            0.42
+          ],
+          "outline": [
+            1.0,
+            0.92,
+            0.82,
+            0.95
+          ]
+        },
+        {
+          "kind": "caption"
+        }
+      ],
+      "area": [
+        {
+          "kind": "burst",
+          "duration": 20,
+          "shards": 14,
+          "shardSize": 0.18,
+          "color": [
+            0.75,
+            0.68,
+            0.62,
+            1.0
+          ],
+          "color2": [
+            1.0,
+            0.9,
+            0.7,
+            1.0
+          ]
+        }
+      ]
+    },
+    "ember_flutter": {
+      "label": "Ember Flutter",
+      "release": [
+        {
+          "kind": "beam",
+          "from": "actorCenter",
+          "to": "targetChest",
+          "width": 0.14,
+          "duration": 7,
+          "color": [
+            1.0,
+            0.62,
+            0.25,
+            1.0
+          ],
+          "color2": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ]
+    },
+    "lantern_volley": {
+      "label": "Lantern Volley",
+      "weight": 1.2,
+      "charge": [
+        {
+          "kind": "pillar",
+          "anchor": "actorFeet",
+          "radius": 0.5,
+          "height": 1.8,
+          "color": [
+            1.0,
+            0.85,
+            0.45,
+            1.0
+          ],
+          "color2": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "kind": "caption",
+          "duration": 36
+        }
+      ],
+      "projectile": [
+        {
+          "kind": "projectile",
+          "style": "orb",
+          "size": 0.36,
+          "arc": 0.9,
+          "trail": 0.5,
+          "color": [
+            1.0,
+            0.85,
+            0.45,
+            1.0
+          ],
+          "color2": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "area": [
+        {
+          "kind": "burst",
+          "radius": 2.0,
+          "shards": 12,
+          "shardSize": 0.3,
+          "duration": 20,
+          "color": [
+            1.0,
+            0.62,
+            0.25,
+            1.0
+          ],
+          "color2": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "kind": "shake",
+          "amplitude": 0.15,
+          "duration": 8
+        }
+      ]
+    },
+    "lamp_flick": {
+      "label": "Lamp Flick",
+      "release": [
+        {
+          "kind": "beam",
+          "from": "actorHand",
+          "to": "targetChest",
+          "width": 0.12,
+          "duration": 6,
+          "color": [
+            1.0,
+            0.85,
+            0.45,
+            1.0
+          ],
+          "color2": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ]
+    },
+    "lamp_dash": {
+      "label": "Lamp Dash",
+      "weight": 1.0,
+      "displace": [
+        {
+          "kind": "slash",
+          "anchor": "actorChest",
+          "radius": 1.2,
+          "arc": 200,
+          "color": [
+            1.0,
+            0.85,
+            0.45,
+            1.0
+          ],
+          "color2": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "kind": "caption",
+          "duration": 30
+        }
+      ]
+    },
+    "thorn_lash": {
+      "label": "Thorn Lash",
+      "release": [
+        {
+          "kind": "slash",
+          "radius": 1.8,
+          "arc": 170,
+          "color": [
+            0.55,
+            0.9,
+            0.35,
+            1.0
+          ],
+          "color2": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "delay": -1
+        }
+      ]
+    },
+    "thorn_nip": {
+      "label": "Thorn Nip",
+      "release": [
+        {
+          "kind": "slash",
+          "radius": 0.9,
+          "arc": 120,
+          "color": [
+            0.55,
+            0.9,
+            0.35,
+            1.0
+          ],
+          "color2": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ]
+    },
+    "root_snare": {
+      "label": "Root Snare",
+      "weight": 0.9,
+      "release": [
+        {
+          "kind": "beam",
+          "from": "actorHand",
+          "to": "targetFeet",
+          "width": 0.3,
+          "duration": 14,
+          "color": [
+            0.5,
+            0.75,
+            0.3,
+            1.0
+          ],
+          "color2": [
+            0.9,
+            1.0,
+            0.7,
+            1.0
+          ]
+        },
+        {
+          "kind": "ring",
+          "anchor": "targetFeet",
+          "radius": 1.4,
+          "duration": 18,
+          "color": [
+            0.55,
+            0.9,
+            0.35,
+            1.0
+          ]
+        }
+      ]
+    },
+    "sprout": {
+      "label": "Sprout",
+      "weight": 0.9,
+      "release": [
+        {
+          "kind": "caption",
+          "duration": 30
+        }
+      ]
+    }
+  }
+}

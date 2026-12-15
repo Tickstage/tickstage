@@ -1,0 +1,34 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "prism-choir-legacy-profiles",
+  "description": "只读引用旧 examples/ai/core-bridge 档案（与 BridgeMain 旧用法同一批档案），其余角色明确交给 core；用于新旧桥接逐项对照。",
+  "encounter": {
+    "path": "../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "seed": 11,
+  "teams": {
+    "party": {
+      "coordinator": "teams/party.team.json"
+    }
+  },
+  "actors": {
+    "warden": {
+      "profile": "../core-bridge/warden.json"
+    },
+    "mender": {
+      "profile": "../core-bridge/mender.json"
+    },
+    "starcaller": {
+      "profile": "../core-bridge/starcaller.json"
+    },
+    "binder": {
+      "profile": "../core-bridge/binder.json"
+    },
+    "colossus": {
+      "policy": "core"
+    }
+  },
+  "defaultPolicy": "core"
+}

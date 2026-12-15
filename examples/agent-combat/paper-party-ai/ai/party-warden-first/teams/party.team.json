@@ -1,0 +1,18 @@
+{
+  "duties": [
+    {
+      "duty": "tank",
+      "prefer": [
+        "guardian"
+      ],
+      "fallback": "highestMaxHp"
+    },
+    {
+      "duty": "healer",
+      "prefer": [
+        "healer"
+      ]
+    }
+  ],
+  "focus": "boss"
+}

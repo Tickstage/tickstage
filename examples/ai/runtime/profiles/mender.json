@@ -1,0 +1,234 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "runtime-mender",
+  "role": "healer",
+  "skillLevel": "veteran",
+  "perception": {
+    "viewRange": 34,
+    "fovDeg": 220,
+    "hearingRange": 4
+  },
+  "options": [
+    {
+      "id": "mend",
+      "weight": 2.2,
+      "targets": "alliesAndSelf",
+      "action": {
+        "type": "cast",
+        "skill": "mend_light"
+      },
+      "claim": "heal:{target}",
+      "claimTtlTicks": 40,
+      "conditions": [
+        {
+          "fact": "target.hpRatio",
+          "op": "<",
+          "value": 0.92
+        },
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "self.extra.resource.mana",
+          "op": ">=",
+          "value": 26
+        },
+        {
+          "notClaimed": "heal:{target}"
+        },
+        {
+          "inRange": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "缺血",
+          "input": "target.missingHpRatio",
+          "range": [
+            0.05,
+            0.6
+          ],
+          "curve": {
+            "type": "power",
+            "exponent": 0.6
+          }
+        }
+      ]
+    },
+    {
+      "id": "pulse",
+      "weight": 2.6,
+      "targets": "self",
+      "action": {
+        "type": "cast",
+        "skill": "radiant_pulse"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "self.extra.resource.mana",
+          "op": ">=",
+          "value": 55
+        },
+        {
+          "fact": "allies.nearbyLowHp",
+          "op": ">=",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "id": "ward",
+      "weight": 1.7,
+      "targets": "alliesAndSelf",
+      "action": {
+        "type": "cast",
+        "skill": "ward_seal"
+      },
+      "claim": "shield:{target}",
+      "claimTtlTicks": 40,
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "self.extra.resource.mana",
+          "op": ">=",
+          "value": 35
+        },
+        {
+          "fact": "target.hpRatio",
+          "op": "<",
+          "value": 0.55
+        },
+        {
+          "notClaimed": "shield:{target}"
+        },
+        {
+          "inRange": true
+        }
+      ]
+    },
+    {
+      "id": "glint",
+      "weight": 0.5,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "glint"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "全队健康",
+          "input": "allies.minHpRatio",
+          "range": [
+            0.6,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spacing",
+      "weight": 1.2,
+      "targets": "boss",
+      "action": {
+        "type": "move",
+        "mode": "keepRange",
+        "min": 8,
+        "max": 12
+      },
+      "conditions": [
+        {
+          "fact": "target.distance",
+          "op": "<",
+          "value": 7.5
+        }
+      ]
+    },
+    {
+      "id": "reach_wounded",
+      "weight": 1.3,
+      "targets": "allies",
+      "action": {
+        "type": "move",
+        "mode": "approach",
+        "range": "skill:mend_light"
+      },
+      "conditions": [
+        {
+          "fact": "target.hpRatio",
+          "op": "<",
+          "value": 0.7
+        },
+        {
+          "fact": "target.distanceOverRange",
+          "op": ">",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": "evade_hazard",
+      "weight": 3.0,
+      "targets": "none",
+      "action": {
+        "type": "move",
+        "mode": "escape"
+      },
+      "conditions": [
+        {
+          "fact": "self.inDanger",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "危险紧迫度",
+          "input": "self.dangerUrgency",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.6
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.03,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

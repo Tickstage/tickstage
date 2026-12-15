@@ -1,0 +1,12 @@
+{
+  "duties": [
+    {
+      "duty": "tank",
+      "prefer": [
+        "guardian"
+      ],
+      "fallback": "highestMaxHp"
+    }
+  ],
+  "focus": "none"
+}

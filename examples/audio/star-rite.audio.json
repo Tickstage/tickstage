@@ -1,0 +1,11 @@
+{
+  "format": "studio-scene-audio",
+  "formatVersion": 1,
+  "note": "examples/layers/star-rite.json 的音效：编舞层 rite 的 3 个 sound 事件（tick 0 / 20 / 50）配原创合成音效包。两个 cue（粒子提示）明确不出声；镜头事件只给第一/第三人称，旁观者视角按 viewer 过滤。",
+  "sceneId": "layers-star-rite",
+  "packs": ["demo_pack"],
+  "defaultNamespace": "studiodemo",
+  "seed": 0,
+  "category": "player",
+  "ignore": ["cue:astro.sparkle", "cue:sprite.land"]
+}

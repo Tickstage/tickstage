@@ -1,0 +1,6 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pg_corner_lumen",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 1220, "toTick": 1337 },
+  "tailTicks": 40,
+  "camera": { "mode": "third_person", "actor": "lumen" },
+  "keyframes": [ 1240, 1300, 1336 ] }

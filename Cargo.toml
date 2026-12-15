@@ -1,0 +1,33 @@
+[workspace]
+resolver = "2"
+# 全部 crate 都是根成员：core（仿真）、render（wgpu 离屏渲染）、cli（`./studio` 出片入口与统一 scene→frame 适配层），
+# 以及经 cli 的场景分层（`x-layers`，见 docs/scene-layers.md）接入的 model、item-fx、spatial-fx、choreography。
+members = [
+    "crates/core",
+    "crates/render",
+    "crates/cli",
+    "crates/model",
+    "crates/item-fx",
+    "crates/spatial-fx",
+    "crates/choreography",
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+# 实际需求：studio-render（wgpu 24、is_multiple_of、Option::is_none_or）要求 1.87。
+rust-version = "1.87"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+studio-core = { path = "crates/core" }
+studio-render = { path = "crates/render" }
+studio-model = { path = "crates/model" }
+studio-item-fx = { path = "crates/item-fx" }
+studio-spatial-fx = { path = "crates/spatial-fx" }
+studio-choreography = { path = "crates/choreography" }
+
+[profile.release]
+debug = 1

@@ -1,0 +1,5 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pc_orbit_phase",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 500, "toTick": 700 },
+  "speed": [ { "fromTick": 536, "toTick": 572, "rate": 0.3 } ],
+  "camera": { "mode": "orbit", "actor": "colossus", "distance": 14, "height": 18, "orbitSpeed": 14 } }

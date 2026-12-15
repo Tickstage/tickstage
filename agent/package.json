@@ -1,0 +1,24 @@
+{
+  "name": "@tickstage/studio-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI Native 工具层：同一套工具注册表同时提供 CLI 与 stdio MCP，驱动已有的 studio / SDK / studio-fx 后端",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "studio-agent": "./src/cli.ts",
+    "studio-agent-mcp": "./src/mcp.ts"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "mcp": "node src/mcp.ts",
+    "demo": "node scripts/demo.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ajv": "8.20.0",
+    "zod": "4.6.7"
+  }
+}

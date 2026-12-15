@@ -1,0 +1,28 @@
+{
+  "format": "studio-scene-audio",
+  "formatVersion": 1,
+  "note": "回归：变速 + 错峰 + 循环回绕切断 + 打断切断 + 提前释放 + 层 endTick + 模型 cue + 中立事件。全部用原创合成音效包 demo_pack。",
+  "sceneId": "audio-cascade",
+  "packs": ["../demo_pack"],
+  "defaultNamespace": "studiodemo",
+  "seed": 7,
+  "category": "player",
+  "volumes": { "master": 1.0, "ui": 0.6 },
+  "layers": {
+    "loop": { "cut": ["loop", "end"] },
+    "cancel": { "cut": ["cancel"], "volume": 0.9 },
+    "ward": { "category": "neutral" }
+  },
+  "map": {
+    "cue:astro.sparkle": { "sound": "rite.echo", "volume": 0.5, "pitch": 1.4 },
+    "cue:sprite.land": { "sound": "sprite.chime", "pitch": 0.7 },
+    "fast/camera:fov_pulse": { "sound": "rite.echo", "volume": 0.4, "pitch": 0.6 },
+    "model:prism_chime": { "sound": "sprite.chime", "pitch": 1.5 },
+    "model:prism_crack": { "sound": "rite.release", "volume": 0.7, "pitch": 1.9 }
+  },
+  "ignore": ["camera:shake"],
+  "events": [
+    { "id": "gong", "tick": 0, "sound": "rite.echo", "category": "ui", "volume": 0.8, "position": null, "seed": 11 },
+    { "id": "pulse", "layer": "loop", "tick": 10, "sound": "sprite.chime", "volume": 0.6, "position": [0, 2, 0] }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@tickstage/studio-release",
+  "version": "0.1.0",
+  "private": true,
+  "description": "作品发布归档：作品报告 + studio-fx 交付包 + 插件 → 可安装、可追溯的版本目录与实机验收记录",
+  "type": "module",
+  "engines": {
+    "node": ">=22.2"
+  },
+  "bin": {
+    "studio-release": "./release.mjs"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "id": "layers-prism-ward",
+  "seed": 1,
+  "durationTicks": 230,
+  "meta": {
+    "title": "棱光守护 · 五片晶体护盾",
+    "note": "model 轨道（prism-ward 导演）：展开、跟随持有者向 +X 走 4 格、两次碎裂与一次熄灭、取消后消散清场。持有者用一根石柱标示起点与终点。"
+  },
+  "camera": {
+    "eye": [-2.5, 3.6, 6.2],
+    "target": [1.2, 1.0, 0],
+    "fov": 50,
+    "keyframes": [
+      { "tick": 0, "eye": [-2.5, 3.6, 6.2], "target": [0.4, 1.0, 0], "fov": 46 },
+      { "tick": 40, "eye": [-1.8, 3.4, 6.0], "target": [0.6, 1.0, 0], "fov": 46, "ease": "smooth" },
+      { "tick": 130, "eye": [2.0, 3.8, 6.8], "target": [3.4, 1.0, 0], "fov": 48, "ease": "smooth" },
+      { "tick": 230, "eye": [5.6, 4.4, 6.4], "target": [4.0, 1.4, 0], "fov": 50, "ease": "smooth" }
+    ]
+  },
+  "environment": { "sky": [0.1, 0.13, 0.24], "ground": [0.2, 0.24, 0.3], "groundY": 0 },
+  "blocks": [
+    { "id": "path", "position": [2, 0.03, 0], "size": [7, 0.06, 1.2], "color": [0.32, 0.36, 0.44] },
+    { "id": "start-mark", "position": [0, 0.08, 0], "size": [0.4, 0.16, 0.4], "color": [0.55, 0.6, 0.72] },
+    { "id": "end-mark", "position": [4, 0.08, 0], "size": [0.4, 0.16, 0.4], "color": [0.55, 0.6, 0.72] }
+  ],
+  "emitters": [],
+  "x-layers": [
+    {
+      "kind": "model",
+      "id": "ward",
+      "model": "../models/prism_ward.bbmodel",
+      "director": { "kind": "prism-ward", "events": "../models/prism_ward.events.json" },
+      "acknowledge": ["cues"]
+    }
+  ]
+}

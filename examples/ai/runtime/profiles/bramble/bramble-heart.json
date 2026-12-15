@@ -1,0 +1,73 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "bramble-heart",
+  "role": "totem",
+  "skillLevel": "veteran",
+  "perception": {
+    "viewRange": 40,
+    "fovDeg": 360,
+    "hearingRange": 6
+  },
+  "options": [
+    {
+      "id": "sprout",
+      "weight": 1.4,
+      "targets": "self",
+      "action": {
+        "type": "cast",
+        "skill": "sprout"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "self.extra.ownSummons",
+          "op": "<",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": "snare",
+      "weight": 1.0,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "root_snare"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "近",
+          "input": "target.distance",
+          "range": [
+            1,
+            10
+          ],
+          "curve": {
+            "type": "inverse"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.02,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ],
+  "castSafetyCheck": false
+}

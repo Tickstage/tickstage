@@ -1,0 +1,196 @@
+{
+  "after_despawn": [
+    {
+      "code": "entity_not_live",
+      "pointer": "/timeline/4/ops/0/entity"
+    },
+    {
+      "code": "entity_not_live",
+      "pointer": "/timeline/4/ops/1/entity"
+    }
+  ],
+  "bad_format": [
+    {
+      "code": "unsupported_format",
+      "pointer": "/format"
+    }
+  ],
+  "bad_model_key": [
+    {
+      "code": "invalid_value",
+      "pointer": "/models/1"
+    },
+    {
+      "code": "unknown_reference",
+      "pointer": "/timeline/2/ops/0/model"
+    }
+  ],
+  "bad_sha1": [
+    {
+      "code": "invalid_value",
+      "pointer": "/resourcePack/sha1"
+    }
+  ],
+  "bad_version": [
+    {
+      "code": "unsupported_version",
+      "pointer": "/formatVersion"
+    }
+  ],
+  "before_spawn": [
+    {
+      "code": "entity_not_live",
+      "pointer": "/timeline/1/ops/0/entity"
+    },
+    {
+      "code": "entity_not_live",
+      "pointer": "/timeline/2/ops/0/entity"
+    },
+    {
+      "code": "entity_not_live",
+      "pointer": "/timeline/2/ops/1/entity"
+    },
+    {
+      "code": "entity_not_live",
+      "pointer": "/timeline/3/ops/0/entity"
+    }
+  ],
+  "duplicate_entity": [
+    {
+      "code": "duplicate_id",
+      "pointer": "/entities/1/id"
+    }
+  ],
+  "duplicate_op": [
+    {
+      "code": "duplicate_op",
+      "pointer": "/timeline/1/ops/1/op"
+    }
+  ],
+  "interp_on_spawn": [
+    {
+      "code": "interpolation_on_spawn_tick",
+      "pointer": "/timeline/0/ops/1/duration"
+    }
+  ],
+  "mc_mismatch": [
+    {
+      "code": "version_mismatch",
+      "pointer": "/target/minecraft"
+    }
+  ],
+  "missing_field": [
+    {
+      "code": "missing_field",
+      "pointer": "/anchor"
+    }
+  ],
+  "not_integer": [
+    {
+      "code": "not_integer",
+      "pointer": "/timeline/1/ops/0/duration"
+    }
+  ],
+  "op_order": [
+    {
+      "code": "op_order",
+      "pointer": "/timeline/2/ops/2/op"
+    }
+  ],
+  "out_of_range": [
+    {
+      "code": "out_of_range",
+      "pointer": "/timeline/2/ops/1/count"
+    }
+  ],
+  "pack_format_mismatch": [
+    {
+      "code": "version_mismatch",
+      "pointer": "/target/resourcePackFormat"
+    }
+  ],
+  "particle_extra_data": [
+    {
+      "code": "invalid_value",
+      "pointer": "/timeline/2/ops/2/particle"
+    }
+  ],
+  "particle_missing_color": [
+    {
+      "code": "missing_field",
+      "pointer": "/timeline/2/ops/1/particle"
+    }
+  ],
+  "particle_unsupported": [
+    {
+      "code": "unsupported_particle",
+      "pointer": "/timeline/2/ops/2/particle"
+    }
+  ],
+  "quat_not_normalized": [
+    {
+      "code": "invalid_value",
+      "pointer": "/timeline/1/ops/0/transform/rotation"
+    }
+  ],
+  "sound_bad_category": [
+    {
+      "code": "invalid_value",
+      "pointer": "/timeline/0/ops/1/category"
+    }
+  ],
+  "spawn_twice": [
+    {
+      "code": "entity_already_spawned",
+      "pointer": "/timeline/1/ops/0/entity"
+    }
+  ],
+  "tick_beyond_duration": [
+    {
+      "code": "out_of_range",
+      "pointer": "/timeline/3/tick"
+    }
+  ],
+  "tick_order": [
+    {
+      "code": "invalid_order",
+      "pointer": "/timeline/2/tick"
+    }
+  ],
+  "timeout_lt_duration": [
+    {
+      "code": "out_of_range",
+      "pointer": "/timeoutTicks"
+    }
+  ],
+  "unknown_entity": [
+    {
+      "code": "unknown_reference",
+      "pointer": "/timeline/2/ops/1/entity"
+    }
+  ],
+  "unknown_field": [
+    {
+      "code": "unknown_field",
+      "pointer": "/entities/0/glow"
+    }
+  ],
+  "unknown_model": [
+    {
+      "code": "unknown_reference",
+      "pointer": "/timeline/2/ops/0/model"
+    }
+  ],
+  "unknown_op": [
+    {
+      "code": "invalid_value",
+      "pointer": "/timeline/2/ops/2/op"
+    }
+  ],
+  "wrong_type": [
+    {
+      "code": "wrong_type",
+      "pointer": "/durationTicks"
+    }
+  ]
+}

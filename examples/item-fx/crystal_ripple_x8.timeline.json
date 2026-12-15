@@ -1,0 +1,657 @@
+{
+  "entities": [
+    {
+      "brightness": {
+        "block": 15,
+        "sky": 15
+      },
+      "id": "ripple",
+      "itemDisplay": "head",
+      "itemModel": "crystal_ripple:ripple/f0",
+      "lifetime": 6,
+      "position": [
+        0,
+        1.1,
+        0
+      ],
+      "spawnTick": 0,
+      "transformation": {
+        "left_rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          0.9,
+          0.9,
+          0.9
+        ],
+        "translation": [
+          0,
+          0,
+          0
+        ]
+      },
+      "updates": [
+        {
+          "interpolationDuration": 5,
+          "startInterpolation": 0,
+          "tick": 1,
+          "transformation": {
+            "left_rotation": {
+              "angle": 1.047,
+              "axis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "right_rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1.25,
+              1.25,
+              1.25
+            ],
+            "translation": [
+              0,
+              0.1,
+              0
+            ]
+          }
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f1",
+          "tick": 1
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f2",
+          "tick": 2
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f3",
+          "tick": 3
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f4",
+          "tick": 4
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f5",
+          "tick": 5
+        },
+        {
+          "brightness": {
+            "block": 6,
+            "sky": 4
+          },
+          "tick": 4
+        }
+      ]
+    },
+    {
+      "brightness": {
+        "block": 12,
+        "sky": 15
+      },
+      "cancelTick": 5,
+      "id": "echo",
+      "itemDisplay": "thirdperson_righthand",
+      "itemModel": "crystal_ripple:ripple/f2",
+      "lifetime": 4,
+      "position": [
+        1.6,
+        0.9,
+        0.4
+      ],
+      "spawnTick": 2,
+      "updates": [
+        {
+          "interpolationDuration": 2,
+          "itemModel": "crystal_ripple:ripple/f3",
+          "position": [
+            1.9,
+            1.3,
+            0.4
+          ],
+          "startInterpolation": 1,
+          "teleportDuration": 2,
+          "tick": 3,
+          "transformation": {
+            "scale": [
+              1.4,
+              1.4,
+              1.4
+            ]
+          }
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f4",
+          "tick": 4
+        }
+      ],
+      "yaw": 30
+    },
+    {
+      "brightness": {
+        "block": 13,
+        "sky": 15
+      },
+      "id": "ring0",
+      "itemModel": "crystal_ripple:ripple/f0",
+      "lifetime": 6,
+      "position": [
+        3.2,
+        0.5,
+        0.0
+      ],
+      "spawnTick": 2,
+      "transformation": {
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "updates": [
+        {
+          "itemModel": "crystal_ripple:ripple/f1",
+          "tick": 3
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f2",
+          "tick": 4
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f3",
+          "tick": 5
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f4",
+          "tick": 6
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f5",
+          "tick": 7
+        },
+        {
+          "interpolationDuration": 5,
+          "tick": 3,
+          "transformation": {
+            "left_rotation": {
+              "angle": 0.0,
+              "axis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "scale": [
+              0.9,
+              0.9,
+              0.9
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "brightness": {
+        "block": 13,
+        "sky": 15
+      },
+      "id": "ring1",
+      "itemModel": "crystal_ripple:ripple/f0",
+      "lifetime": 6,
+      "position": [
+        2.263,
+        0.5,
+        2.263
+      ],
+      "spawnTick": 4,
+      "transformation": {
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "updates": [
+        {
+          "itemModel": "crystal_ripple:ripple/f1",
+          "tick": 5
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f2",
+          "tick": 6
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f3",
+          "tick": 7
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f4",
+          "tick": 8
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f5",
+          "tick": 9
+        },
+        {
+          "interpolationDuration": 5,
+          "tick": 5,
+          "transformation": {
+            "left_rotation": {
+              "angle": 0.785,
+              "axis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "scale": [
+              0.9,
+              0.9,
+              0.9
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "brightness": {
+        "block": 13,
+        "sky": 15
+      },
+      "id": "ring2",
+      "itemModel": "crystal_ripple:ripple/f0",
+      "lifetime": 6,
+      "position": [
+        -0.0,
+        0.5,
+        3.2
+      ],
+      "spawnTick": 6,
+      "transformation": {
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "updates": [
+        {
+          "itemModel": "crystal_ripple:ripple/f1",
+          "tick": 7
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f2",
+          "tick": 8
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f3",
+          "tick": 9
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f4",
+          "tick": 10
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f5",
+          "tick": 11
+        },
+        {
+          "interpolationDuration": 5,
+          "tick": 7,
+          "transformation": {
+            "left_rotation": {
+              "angle": 1.571,
+              "axis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "scale": [
+              0.9,
+              0.9,
+              0.9
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "brightness": {
+        "block": 13,
+        "sky": 15
+      },
+      "id": "ring3",
+      "itemModel": "crystal_ripple:ripple/f0",
+      "lifetime": 6,
+      "position": [
+        -2.263,
+        0.5,
+        2.263
+      ],
+      "spawnTick": 8,
+      "transformation": {
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "updates": [
+        {
+          "itemModel": "crystal_ripple:ripple/f1",
+          "tick": 9
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f2",
+          "tick": 10
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f3",
+          "tick": 11
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f4",
+          "tick": 12
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f5",
+          "tick": 13
+        },
+        {
+          "interpolationDuration": 5,
+          "tick": 9,
+          "transformation": {
+            "left_rotation": {
+              "angle": 2.356,
+              "axis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "scale": [
+              0.9,
+              0.9,
+              0.9
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "brightness": {
+        "block": 13,
+        "sky": 15
+      },
+      "id": "ring4",
+      "itemModel": "crystal_ripple:ripple/f0",
+      "lifetime": 6,
+      "position": [
+        -3.2,
+        0.5,
+        -0.0
+      ],
+      "spawnTick": 10,
+      "transformation": {
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "updates": [
+        {
+          "itemModel": "crystal_ripple:ripple/f1",
+          "tick": 11
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f2",
+          "tick": 12
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f3",
+          "tick": 13
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f4",
+          "tick": 14
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f5",
+          "tick": 15
+        },
+        {
+          "interpolationDuration": 5,
+          "tick": 11,
+          "transformation": {
+            "left_rotation": {
+              "angle": 3.142,
+              "axis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "scale": [
+              0.9,
+              0.9,
+              0.9
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "brightness": {
+        "block": 13,
+        "sky": 15
+      },
+      "id": "ring5",
+      "itemModel": "crystal_ripple:ripple/f0",
+      "lifetime": 6,
+      "position": [
+        -2.263,
+        0.5,
+        -2.263
+      ],
+      "spawnTick": 12,
+      "transformation": {
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "updates": [
+        {
+          "itemModel": "crystal_ripple:ripple/f1",
+          "tick": 13
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f2",
+          "tick": 14
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f3",
+          "tick": 15
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f4",
+          "tick": 16
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f5",
+          "tick": 17
+        },
+        {
+          "interpolationDuration": 5,
+          "tick": 13,
+          "transformation": {
+            "left_rotation": {
+              "angle": 3.927,
+              "axis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "scale": [
+              0.9,
+              0.9,
+              0.9
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "brightness": {
+        "block": 13,
+        "sky": 15
+      },
+      "id": "ring6",
+      "itemModel": "crystal_ripple:ripple/f0",
+      "lifetime": 6,
+      "position": [
+        0.0,
+        0.5,
+        -3.2
+      ],
+      "spawnTick": 14,
+      "transformation": {
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "updates": [
+        {
+          "itemModel": "crystal_ripple:ripple/f1",
+          "tick": 15
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f2",
+          "tick": 16
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f3",
+          "tick": 17
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f4",
+          "tick": 18
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f5",
+          "tick": 19
+        },
+        {
+          "interpolationDuration": 5,
+          "tick": 15,
+          "transformation": {
+            "left_rotation": {
+              "angle": 4.712,
+              "axis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "scale": [
+              0.9,
+              0.9,
+              0.9
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "brightness": {
+        "block": 13,
+        "sky": 15
+      },
+      "id": "ring7",
+      "itemModel": "crystal_ripple:ripple/f0",
+      "lifetime": 6,
+      "position": [
+        2.263,
+        0.5,
+        -2.263
+      ],
+      "spawnTick": 16,
+      "transformation": {
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "updates": [
+        {
+          "itemModel": "crystal_ripple:ripple/f1",
+          "tick": 17
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f2",
+          "tick": 18
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f3",
+          "tick": 19
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f4",
+          "tick": 20
+        },
+        {
+          "itemModel": "crystal_ripple:ripple/f5",
+          "tick": 21
+        },
+        {
+          "interpolationDuration": 5,
+          "tick": 17,
+          "transformation": {
+            "left_rotation": {
+              "angle": 5.498,
+              "axis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "scale": [
+              0.9,
+              0.9,
+              0.9
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "meta": {
+    "note": "6 tick ItemDisplay 逐 tick 切换 item_model；由 studio_item_fx::demo::timeline_json 生成",
+    "title": "水晶涟漪"
+  },
+  "pack": "crystal_ripple_pack",
+  "version": 1
+}

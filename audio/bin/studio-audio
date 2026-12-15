@@ -1,0 +1,4 @@
+#!/bin/sh
+# studio-audio 入口：只依赖 python3（标准库）与 ffmpeg/ffprobe。
+here=$(cd "$(dirname "$0")/.." && pwd)
+PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m studio_audio "$@"

@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "id": "layers-star-rite",
+  "seed": 1,
+  "durationTicks": 140,
+  "meta": {
+    "title": "星盘召晶 · 角色编排",
+    "note": "choreography 轨道：方块人抬臂蓄力、多层星盘绕身旋转与替换部件、召出的晶灵独立环绕、落点标记锁定；旁观者视角。"
+  },
+  "camera": {
+    "eye": [
+      3.4,
+      3.0,
+      5.4
+    ],
+    "target": [
+      0,
+      1.4,
+      0
+    ],
+    "fov": 50,
+    "keyframes": [
+      {
+        "tick": 0,
+        "eye": [
+          3.4,
+          3.0,
+          5.4
+        ],
+        "target": [
+          0,
+          1.4,
+          0
+        ],
+        "fov": 50
+      },
+      {
+        "tick": 140,
+        "eye": [
+          -2.6,
+          3.4,
+          5.6
+        ],
+        "target": [
+          0,
+          1.5,
+          0
+        ],
+        "fov": 52,
+        "ease": "smooth"
+      }
+    ]
+  },
+  "environment": {
+    "sky": [
+      0.09,
+      0.1,
+      0.2
+    ],
+    "ground": [
+      0.22,
+      0.24,
+      0.3
+    ],
+    "groundY": 0
+  },
+  "blocks": [
+    {
+      "id": "dais",
+      "position": [
+        0,
+        0.05,
+        0
+      ],
+      "size": [
+        6,
+        0.1,
+        6
+      ],
+      "color": [
+        0.3,
+        0.3,
+        0.38
+      ]
+    }
+  ],
+  "emitters": [],
+  "x-layers": [
+    {
+      "kind": "choreography",
+      "id": "rite",
+      "timeline": "../choreography/star_rite.json",
+      "viewer": "spectator",
+      "offset": [
+        0,
+        0.1,
+        0
+      ],
+      "acknowledge": [
+        "events"
+      ]
+    }
+  ]
+}

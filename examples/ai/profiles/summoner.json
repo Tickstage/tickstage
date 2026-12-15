@@ -1,0 +1,198 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "summoner-standard",
+  "role": "summoner",
+  "skillLevel": "veteran",
+  "proficiency": 0.75,
+  "targetPreferences": {
+    "add": 1.4
+  },
+  "focusBonus": 1.1,
+  "perception": {
+    "viewRange": 24,
+    "fovDeg": 170,
+    "hearingRange": 4,
+    "memoryTicks": 100
+  },
+  "options": [
+    {
+      "id": "call_familiar",
+      "weight": 2.5,
+      "targets": "self",
+      "action": {
+        "type": "cast",
+        "skill": "call_familiar"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "self.ownSummons",
+          "op": "<",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "id": "spirit_lash",
+      "weight": 1.1,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "spirit_lash"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        },
+        {
+          "lineOfSight": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "集火目标",
+          "input": "target.isFocus",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.7
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "ward_bond",
+      "weight": 1.5,
+      "targets": "allies",
+      "action": {
+        "type": "cast",
+        "skill": "ward_bond"
+      },
+      "claim": "shield:{target}",
+      "claimTtlTicks": 40,
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "target.hpRatio",
+          "op": "<",
+          "value": 0.55
+        },
+        {
+          "notClaimed": "shield:{target}"
+        },
+        {
+          "inRange": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "缺血",
+          "input": "target.missingHpRatio",
+          "range": [
+            0.4,
+            0.9
+          ]
+        }
+      ]
+    },
+    {
+      "id": "position",
+      "weight": 1.0,
+      "targets": "boss",
+      "action": {
+        "type": "move",
+        "mode": "keepRange",
+        "min": 7,
+        "max": 10,
+        "lineOfSight": true
+      },
+      "considerations": [
+        {
+          "name": "没有射界",
+          "input": "target.losFromSelf",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "step",
+            "threshold": 0.5,
+            "below": 1.0,
+            "above": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": "evade_hazard",
+      "weight": 3.0,
+      "targets": "none",
+      "action": {
+        "type": "move",
+        "mode": "escape"
+      },
+      "conditions": [
+        {
+          "fact": "self.inDanger",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "危险紧迫度",
+          "input": "self.dangerUrgency",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.6
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.03,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

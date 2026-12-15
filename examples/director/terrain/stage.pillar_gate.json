@@ -1,0 +1,18 @@
+{ "format": "studio.director.stage", "version": 1, "id": "pillar-gate-yard",
+  "note": "为 examples/combat/terrain/pillar-gate.replay.json（矩形场地 32×26，中心 [0,64,0]）配的平地舞台。墙、柱、门楣不在这里：它们来自回放的 terrain 块，导演按真实盒体绘制。场外一圈 3 格高的矮墙用于检验镜头在角落/贴墙时的避让。",
+  "bounds": [-24, -21, 24, 21], "baseY": 64, "floorDepth": 3, "seed": 7317,
+  "sky": { "zenith": [0.26, 0.32, 0.5], "horizon": [0.86, 0.7, 0.58], "ground": [0.22, 0.2, 0.2], "fog": [0.78, 0.66, 0.6, 36.0, 84.0], "sunDir": [0.45, 0.7, -0.35] },
+  "features": [
+    { "kind": "fill", "min": [-24, -21], "max": [24, 21], "height": 64, "material": "grass" },
+    { "kind": "fill", "min": [-16, -13], "max": [16, 13], "height": 64, "material": "tile" },
+    { "kind": "fill", "min": [-3, -13], "max": [3, 13], "height": 64, "material": "dark_tile" },
+    { "kind": "fill", "min": [-1, -1], "max": [1, 1], "height": 64, "material": "rune" },
+    { "kind": "fill", "min": [-17, -14], "max": [17, -13], "height": 67, "material": "slate" },
+    { "kind": "fill", "min": [-17, 13], "max": [17, 14], "height": 67, "material": "slate" },
+    { "kind": "fill", "min": [-17, -13], "max": [-16, 13], "height": 67, "material": "slate" },
+    { "kind": "fill", "min": [16, -13], "max": [17, 13], "height": 67, "material": "slate" },
+    { "kind": "tree", "at": [-20, -17], "height": 5 },
+    { "kind": "tree", "at": [21, 16], "height": 6 },
+    { "kind": "tree", "at": [-21, 15], "height": 4 },
+    { "kind": "scatter", "min": [-24, -21], "max": [24, 21], "density": 0.05, "material": "grass" }
+  ] }

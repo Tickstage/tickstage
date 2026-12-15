@@ -1,0 +1,4 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pc_third_starcaller",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 740, "toTick": 1060 },
+  "camera": { "mode": "third_person", "actor": "starcaller" }, "autoSlowmo": true }

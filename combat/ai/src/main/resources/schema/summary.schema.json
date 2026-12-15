@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "studio.combat.ai/summary.schema.json",
+  "title": "studio.combat.ai.summary v1 —— 单次运行汇总",
+  "type": "object",
+  "required": [
+    "format",
+    "scenario",
+    "seed",
+    "outcome",
+    "ticks",
+    "roles",
+    "actors"
+  ],
+  "properties": {
+    "format": {
+      "const": "studio.combat.ai.summary"
+    },
+    "version": {
+      "const": 1
+    },
+    "scenario": {
+      "type": "string"
+    },
+    "seed": {
+      "type": "integer"
+    },
+    "outcome": {
+      "enum": [
+        "victory",
+        "defeat",
+        "timeout",
+        "aborted"
+      ]
+    },
+    "ticks": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "seconds": {
+      "type": "number"
+    },
+    "overrides": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "variantFromTick": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "bossHpRatio": {
+      "type": "number"
+    },
+    "bossPhase": {
+      "type": "string"
+    },
+    "partyDeaths": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/role"
+      }
+    },
+    "actors": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "role": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "number"
+        },
+        "damageDealt": {
+          "type": "number"
+        },
+        "healingDone": {
+          "type": "number"
+        },
+        "shieldingDone": {
+          "type": "number"
+        },
+        "damageTaken": {
+          "type": "number"
+        },
+        "hazardHits": {
+          "type": "number"
+        },
+        "hazardDodges": {
+          "type": "number"
+        },
+        "taunts": {
+          "type": "number"
+        },
+        "summons": {
+          "type": "number"
+        },
+        "avgDistToBoss": {
+          "type": "number"
+        },
+        "nearBossShare": {
+          "type": "number"
+        },
+        "movingShare": {
+          "type": "number"
+        }
+      }
+    }
+  }
+}

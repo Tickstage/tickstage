@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# studio-release 本地入口：需要 Node ≥ 22.2（zlib.crc32）。stdout 只有 JSON。
+set -euo pipefail
+exec "${STUDIO_NODE:-node}" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release.mjs" "$@"

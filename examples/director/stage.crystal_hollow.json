@@ -1,0 +1,41 @@
+{
+  "format": "studio.director.stage",
+  "version": 1,
+  "id": "crystal-hollow",
+  "bounds": [-28, -30, 28, 26],
+  "baseY": 0,
+  "floorDepth": 3,
+  "seed": 4127,
+  "sky": {
+    "zenith": [0.20, 0.27, 0.48],
+    "horizon": [0.78, 0.70, 0.78],
+    "ground": [0.22, 0.20, 0.24],
+    "fog": [0.66, 0.62, 0.74, 34.0, 80.0],
+    "sunDir": [-0.45, 0.78, 0.42]
+  },
+  "features": [
+    { "kind": "floor", "center": [0, -1], "radius": 12.5, "height": 0, "material": "tile", "ringMaterial": "dark_tile", "ringEvery": 4 },
+    { "kind": "floor", "center": [0, -7.5], "radius": 3.8, "height": 0, "material": "dark_tile", "ringMaterial": "rune", "ringEvery": 1.6 },
+    { "kind": "fill", "min": [5, 2], "max": [11, 8], "height": 1, "material": "mossy" },
+    { "kind": "fill", "min": [-13, -4], "max": [-9, 1], "height": 1, "material": "mossy" },
+    { "kind": "rim", "center": [0, -1], "radius": 15.5, "height": 8, "material": "stone", "topMaterial": "grass", "openings": [[0, 34], [180, 18]] },
+    { "kind": "pillar", "at": [-9, -7], "height": 7, "material": "slate" },
+    { "kind": "pillar", "at": [-9, -12], "height": 7, "material": "slate" },
+    { "kind": "arch", "from": [-9, -7], "to": [-9, -12], "y": 7, "material": "slate" },
+    { "kind": "pillar", "at": [9, -8], "height": 6, "material": "slate", "broken": true },
+    { "kind": "pillar", "at": [-12, 5], "height": 4, "material": "mossy", "broken": true },
+    { "kind": "pillar", "at": [12, -2], "height": 3, "material": "slate", "broken": true },
+    { "kind": "pillar", "at": [-5, 11], "height": 2, "material": "mossy", "broken": true },
+    { "kind": "pool", "min": [-11, 3], "max": [-6, 9], "level": 0 },
+    { "kind": "crystal", "at": [-12.5, 0, -10.5], "height": 3.4, "color": [0.55, 0.85, 1.0], "count": 6 },
+    { "kind": "crystal", "at": [12.0, 0, -11.0], "height": 2.8, "color": [0.80, 0.55, 1.0], "count": 5 },
+    { "kind": "crystal", "at": [-14.5, 1, 6.5], "height": 2.2, "color": [0.55, 0.85, 1.0], "count": 4 },
+    { "kind": "crystal", "at": [13.5, 1, 9.5], "height": 2.0, "color": [0.95, 0.65, 0.95], "count": 4 },
+    { "kind": "crystal", "at": [0, 0, -17.5], "height": 5.0, "color": [0.70, 0.70, 1.0], "count": 7 },
+    { "kind": "tree", "at": [-18, 10], "height": 4 },
+    { "kind": "tree", "at": [18, 4], "height": 5 },
+    { "kind": "tree", "at": [9, 19], "height": 4 },
+    { "kind": "tree", "at": [-20, -8], "height": 5 },
+    { "kind": "scatter", "min": [-28, -30], "max": [28, 26], "density": 0.08, "material": "grass" }
+  ]
+}

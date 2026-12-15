@@ -1,0 +1,4 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pc_follow_warden",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 0, "toTick": 420 },
+  "camera": { "mode": "follow", "actor": "warden", "distance": 8.5, "height": 3.6 } }

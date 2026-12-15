@@ -1,0 +1,8 @@
+[
+  { "tick": 0, "kind": "director", "op": "control", "actor": "starcaller", "control": "mixed", "note": "a player takes the starcaller; the policy fills in when the player is idle" },
+  { "tick": 200, "kind": "move", "actor": "starcaller", "point": [7, 64, -7], "note": "player strafes right" },
+  { "tick": 250, "kind": "cast", "actor": "starcaller", "ability": "nova_lance", "target": "colossus", "note": "player starts a charged lance" },
+  { "tick": 280, "kind": "release", "actor": "starcaller", "note": "player lets go after 20 ticks of charge" },
+  { "tick": 300, "kind": "director", "op": "phase", "actor": "colossus", "phase": "shatter", "note": "director forces phase 2 early" },
+  { "tick": 301, "kind": "cast", "actor": "colossus", "ability": "shatter_nova", "note": "illegal: the boss is auto-controlled, inputs cannot drive it" }
+]

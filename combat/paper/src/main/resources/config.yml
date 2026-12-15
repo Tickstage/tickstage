@@ -1,0 +1,50 @@
+# StudioCombat 配置。修改后执行 /scb reload（会先强制回收所有进行中的局）。
+
+session:
+  # 自然结束后保留最终帧的 tick 数（20 tick = 1 秒），之后回收全部实体；0 = 立即回收
+  lingerTicks: 200
+  # 管理员正常 stop 后保留最终帧的 tick 数
+  stopLingerTicks: 60
+  # 录制完整 studio.replay（export 需要；关闭可省内存）
+  record: true
+  # 同时存在（含保留最终帧中的）局数上限
+  maxSessions: 4
+  # 已回收的局保留多少个供 export/verify，超出后丢弃最早的
+  keepClosed: 8
+
+takeover:
+  # 玩家接管时角色切换到的控制模式：scripted（只听玩家）或 mixed（AI 继续，玩家输入优先）
+  control: scripted
+  # 接管者离开场地边缘超过该格数时自动交还 AI
+  leaveDistance: 8
+
+visual:
+  # 预警轮廓重绘间隔（tick）与粒子间距（格）
+  drawEveryTicks: 2
+  particleStep: 0.5
+  # 接管者 actionbar 刷新间隔（tick）
+  actionBarEvery: 5
+
+fx:
+  # 是否尝试接入 StudioFxPlayer；缺失时自动降级为内置粒子
+  enabled: true
+  # 映射文件（相对插件数据目录），首次启动时写出默认文件
+  mapFile: fx-map.json
+  maxActivePerSession: 8
+  maxPlaysPerTick: 2
+
+encounters:
+  # 额外的 studio.encounter 文件（绝对路径或相对插件数据目录）。数据目录 encounters/*.json 会自动列出
+  extraFiles: []
+
+ai:
+  # 开局时用 /scb start ... ai:<名> 指定 AI 配置；配置放在数据目录 ai/<名>/<名>.runtime.json，
+  # 它引用的 encounter/档案/队伍文件必须都在 ai/<名>/ 目录内。不写 ai: 的开局与旧版完全相同（全部 core 策略）。
+  # 决策账本：summary 保留每条决策原文（导出 <局>.decisions.json，随对局长度增长）；none 为轻量模式，只累计计数
+  ledger: summary
+  # 启用时把内置示例（party-warden-first）释放到 ai/；已存在的文件不覆盖
+  installExamples: true
+
+jobs:
+  # 后台作业（导出、校验复演、AI 配置读取）同时排队与执行的上限；回执在主线程发出
+  maxPending: 4

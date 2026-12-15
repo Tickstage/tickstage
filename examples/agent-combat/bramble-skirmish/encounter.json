@@ -1,0 +1,81 @@
+{
+  "format": "studio.encounter",
+  "version": 1,
+  "id": "bramble-gate",
+  "name": "Bramble Gate",
+  "description": "Small three-way skirmish on a rectangular floor, no phases. Shows the input side: a scripted lamplighter driven only by timed inputs (including a charged shot released early, an illegal cast that gets rejected, and a too-short release), a mixed-control thornwarden whose inputs pre-empt its policy, director spawn/cue, and a director control switch that hands the lamplighter to its built-in policy.",
+  "seed": 3,
+  "maxTicks": 2400,
+  "arena": { "shape": "rect", "center": [0, 64, 0], "width": 28, "depth": 16 },
+
+  "statuses": [
+    { "id": "scorch", "durationTicks": 100, "maxStacks": 2, "tickEveryTicks": 20, "onTick": [ { "type": "damage", "amount": 5 } ], "fx": "fx.scorch" },
+    { "id": "snared", "durationTicks": 60, "flags": ["root"], "fx": "fx.bramble_snare" }
+  ],
+
+  "abilities": [
+    { "id": "lantern_volley", "target": "enemy", "range": 14, "windupTicks": 6, "cooldownTicks": 80, "cost": { "oil": 20 },
+      "charge": { "minTicks": 8, "maxTicks": 40, "maxScale": 2 },
+      "anim": { "cast": "lantern_raise", "charge": "lantern_swing", "release": "lantern_hurl" }, "fx": { "charge": "fx.lantern_glow" },
+      "effects": [ { "type": "projectile", "speed": 20, "fx": "fx.lantern_orb", "effects": [
+        { "type": "damage", "amount": 26 },
+        { "type": "area", "shape": "circle", "at": "target", "radius": 2, "fx": "fx.lantern_splash", "effects": [ { "type": "status", "status": "scorch" } ] } ] } ] },
+    { "id": "lamp_dash", "target": "point", "range": 7, "cooldownTicks": 120, "triggersGcd": false,
+      "effects": [ { "type": "move", "who": "caster", "mode": "toward", "distance": 6, "ticks": 5, "fx": "fx.lamp_trail" } ] },
+    { "id": "lamp_flick", "target": "enemy", "range": 10, "windupTicks": 14,
+      "effects": [ { "type": "repeat", "count": 3, "everyTicks": 4, "effects": [ { "type": "damage", "amount": 4 } ] } ] },
+    { "id": "thorn_lash", "target": "enemy", "range": 2.2, "cooldownTicks": 20, "recoveryTicks": 6, "anim": { "release": "lash" },
+      "effects": [ { "type": "damage", "amount": 20, "variance": 0.1 } ] },
+    { "id": "briar_guard", "target": "self", "cooldownTicks": 300, "effects": [ { "type": "shield", "amount": 80, "durationTicks": 100, "fx": "fx.briar_shell" } ] },
+    { "id": "sprout", "target": "none", "windupTicks": 30, "cooldownTicks": 200, "anim": { "cast": "heart_pulse" },
+      "effects": [ { "type": "spawn", "template": "thornling", "count": 1, "spread": 2.5 } ] },
+    { "id": "root_snare", "target": "enemy", "range": 10, "windupTicks": 20, "cooldownTicks": 140,
+      "effects": [ { "type": "status", "status": "snared" }, { "type": "delay", "ticks": 10, "effects": [ { "type": "damage", "amount": 10 } ] } ] },
+    { "id": "thorn_nip", "target": "enemy", "range": 1.6, "cooldownTicks": 24, "recoveryTicks": 6, "effects": [ { "type": "damage", "amount": 10 } ] },
+    { "id": "ember_flutter", "target": "enemy", "range": 1.6, "cooldownTicks": 16, "effects": [ { "type": "damage", "amount": 9 } ] },
+    { "id": "moth_dust", "target": "none", "cooldownTicks": 180, "recoveryTicks": 20,
+      "effects": [ { "type": "area", "shape": "circle", "at": "caster", "radius": 3, "warnTicks": 24, "affects": "all", "fx": "fx.moth_dust",
+        "effects": [ { "type": "damage", "amount": 25 }, { "type": "status", "status": "scorch" } ] } ] }
+  ],
+
+  "templates": [
+    { "id": "thornling", "role": "sprout", "model": "studio:thornling", "hp": 70, "moveSpeed": 3, "radius": 0.35, "lifetimeTicks": 900,
+      "abilities": ["thorn_nip"], "brain": { "rangeMax": 1.4, "rules": [ { "ability": "thorn_nip" } ] } }
+  ],
+
+  "actors": [
+    { "id": "lamplighter", "team": "keepers", "role": "lampkeeper", "model": "studio:block_lamplighter", "pos": [-10, 64, -3], "hp": 380,
+      "control": "scripted", "resources": { "oil": { "max": 100, "regenPerSecond": 5 } },
+      "abilities": ["lantern_volley", "lamp_dash", "lamp_flick"],
+      "brain": { "focus": "lowestHp", "rangeMin": 6, "rangeMax": 10,
+        "rules": [ { "ability": "lantern_volley", "when": { "resourceAbove": { "oil": 30 } } }, { "ability": "lamp_flick" } ] } },
+    { "id": "thornwarden", "team": "keepers", "role": "guardian", "model": "studio:block_thornwarden", "pos": [-10, 64, 3], "hp": 520,
+      "control": "mixed", "abilities": ["thorn_lash", "briar_guard"],
+      "brain": { "rangeMax": 1.5, "rules": [ { "ability": "briar_guard", "target": "self", "when": { "selfHpBelow": 0.5 } }, { "ability": "thorn_lash" } ] } },
+    { "id": "bramble_heart", "team": "bramble", "role": "totem", "model": "studio:bramble_heart", "pos": [9, 64, 0], "hp": 700, "moveSpeed": 0, "radius": 1.0,
+      "abilities": ["sprout", "root_snare"],
+      "brain": { "rangeMax": 40, "dodge": false,
+        "rules": [ { "ability": "sprout", "when": { "summonsBelow": 3 } }, { "ability": "root_snare", "target": "nearestEnemy" } ] } },
+    { "id": "ash_moth_a", "team": "moths", "role": "swarm", "model": "studio:ash_moth", "pos": [0, 64, -6], "hp": 160, "moveSpeed": 5, "radius": 0.4,
+      "abilities": ["ember_flutter", "moth_dust"],
+      "brain": { "rangeMax": 1.2, "rules": [ { "ability": "moth_dust", "when": { "enemiesNear": { "radius": 3, "count": 2 } } }, { "ability": "ember_flutter" } ] } },
+    { "id": "ash_moth_b", "team": "moths", "role": "swarm", "model": "studio:ash_moth", "pos": [2, 64, -6], "hp": 160, "moveSpeed": 5, "radius": 0.4,
+      "abilities": ["ember_flutter", "moth_dust"],
+      "brain": { "rangeMax": 1.2, "rules": [ { "ability": "moth_dust", "when": { "enemiesNear": { "radius": 3, "count": 2 } } }, { "ability": "ember_flutter" } ] } }
+  ],
+
+  "inputs": [
+    { "tick": 0, "kind": "move", "actor": "lamplighter", "point": [-5, 64, -1], "note": "step out of the gate" },
+    { "tick": 30, "kind": "cast", "actor": "lamplighter", "ability": "lantern_volley", "target": "bramble_heart", "note": "open on the heart" },
+    { "tick": 56, "kind": "release", "actor": "lamplighter", "note": "release after 20 ticks of charge" },
+    { "tick": 60, "kind": "cast", "actor": "lamplighter", "ability": "lantern_volley", "target": "bramble_heart", "note": "deliberately illegal: still on cooldown" },
+    { "tick": 105, "kind": "move", "actor": "thornwarden", "point": [2, 64, 3], "note": "director flanks the warden; policy resumes once it arrives" },
+    { "tick": 140, "kind": "cast", "actor": "lamplighter", "ability": "lamp_dash", "point": [-1, 64, -2], "note": "dash forward" },
+    { "tick": 150, "kind": "cast", "actor": "lamplighter", "ability": "lantern_volley", "target": "ash_moth_b", "note": "turn on the moths" },
+    { "tick": 160, "kind": "release", "actor": "lamplighter", "note": "too early: charge started at 156, needs 8 ticks" },
+    { "tick": 170, "kind": "release", "actor": "lamplighter", "note": "legal early release" },
+    { "tick": 250, "kind": "director", "op": "spawn", "template": "thornling", "team": "bramble", "pos": [10, 64, 5], "note": "reinforcement" },
+    { "tick": 300, "kind": "director", "op": "cue", "fx": "fx.gate_bell", "pos": [0, 64, 0], "note": "gate bell" },
+    { "tick": 400, "kind": "director", "op": "control", "actor": "lamplighter", "control": "auto", "note": "hand the lamplighter to its policy" }
+  ]
+}

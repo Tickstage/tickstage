@@ -1,0 +1,14 @@
+{
+  "emitters": [
+    {
+      "id": "embers", "kind": "burst", "start": 4, "end": 110,
+      "position": [0, 1.6, 0], "color": [1.0, 0.7, 0.3], "colorEnd": [0.5, 0.2, 0.1], "alphaEnd": 0,
+      "count": 3, "radius": 1.2, "speed": 0.03, "lifetime": 40, "size": 0.12, "gravity": -0.004
+    },
+    {
+      "id": "halo", "kind": "ring", "start": 30, "end": 100, "attach": "lantern",
+      "position": [0, 0, 0], "color": [1.0, 0.9, 0.6], "count": 2, "radius": 0.9, "speed": 0.0,
+      "lifetime": 12, "size": 0.1, "gravity": 0, "spin": 0.5
+    }
+  ]
+}

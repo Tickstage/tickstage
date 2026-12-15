@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "studio.combat.ai/replay.schema.json",
+  "title": "studio.combat.replay v1 —— 通用回放（20 tps，Y 向上）",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "tps",
+    "frames"
+  ],
+  "properties": {
+    "format": {
+      "const": "studio.combat.replay"
+    },
+    "version": {
+      "const": 1
+    },
+    "tps": {
+      "const": 20
+    },
+    "upAxis": {
+      "const": "y"
+    },
+    "yawConvention": {
+      "type": "string"
+    },
+    "scenario": {
+      "type": "string"
+    },
+    "seed": {
+      "type": "integer"
+    },
+    "ticks": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "frameStride": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "outcome": {
+      "type": "string"
+    },
+    "map": {
+      "type": "object"
+    },
+    "frames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "tick",
+          "actors"
+        ],
+        "properties": {
+          "tick": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "actors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/actor"
+            }
+          },
+          "hazards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/hazard"
+            }
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "tick",
+          "type"
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "actor": {
+      "type": "object",
+      "required": [
+        "id",
+        "team",
+        "role",
+        "name",
+        "pos",
+        "yaw",
+        "hp",
+        "maxHp",
+        "action",
+        "alive"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "team": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pos": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "[x,y,z]，Y 向上，单位格"
+        },
+        "yaw": {
+          "type": "number"
+        },
+        "hp": {
+          "type": "number"
+        },
+        "maxHp": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "alive": {
+          "type": "boolean"
+        }
+      }
+    },
+    "hazard": {
+      "type": "object",
+      "required": [
+        "id",
+        "shape",
+        "center",
+        "radius",
+        "publishTick",
+        "detonateTick"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "skill": {
+          "type": "string"
+        },
+        "shape": {
+          "enum": [
+            "circle",
+            "ring",
+            "sector",
+            "rect"
+          ]
+        },
+        "center": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "[x,y,z]，Y 向上，单位格"
+        },
+        "radius": {
+          "type": "number"
+        },
+        "innerRadius": {
+          "type": "number"
+        },
+        "publishTick": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "detonateTick": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

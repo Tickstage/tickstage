@@ -1,0 +1,16 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "neg-encounter",
+  "description": "配置声明 bramble-gate，路径却指向 prism-choir。",
+  "encounter": {
+    "path": "../../../combat/prism-choir.encounter.json",
+    "id": "bramble-gate"
+  },
+  "defaultPolicy": "core",
+  "actors": {
+    "warden": {
+      "profile": "../profiles/warden.json"
+    }
+  }
+}

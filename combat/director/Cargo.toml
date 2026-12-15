@@ -1,0 +1,30 @@
+[package]
+name = "studio-director"
+description = "Neutral combat replay (studio.replay v1) → auto-directed, re-framable multi-camera 3D battle video via studio-render."
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.87"
+publish = false
+
+# 独立工程：不并入 studio 根 workspace，自带锁文件与 target。
+[workspace]
+
+[lib]
+name = "studio_director"
+
+[[bin]]
+name = "studio-director"
+path = "src/bin/studio-director.rs"
+
+[dependencies]
+studio-render = { path = "../../crates/render" }
+studio-model = { path = "../../crates/model" }
+studio-spatial-fx = { path = "../../crates/spatial-fx" }
+studio-choreography = { path = "../../crates/choreography" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+debug = 1

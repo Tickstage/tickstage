@@ -1,0 +1,41 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "prism-choir-party-ai",
+  "description": "只有小队与小队召唤物用 AI；Boss 与其召唤物明确交给 core 内置策略（与 BridgeMain 旧用法同一对照面）。",
+  "encounter": {
+    "path": "../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "seed": 11,
+  "teams": {
+    "party": {
+      "coordinator": "teams/party.team.json"
+    }
+  },
+  "actors": {
+    "warden": {
+      "profile": "profiles/warden.json"
+    },
+    "mender": {
+      "profile": "profiles/mender.json"
+    },
+    "starcaller": {
+      "profile": "profiles/starcaller.json"
+    },
+    "binder": {
+      "profile": "profiles/binder.json"
+    },
+    "colossus": {
+      "policy": "core"
+    }
+  },
+  "templates": {
+    "lumen_sprite": {
+      "profile": "profiles/lumen-sprite.json"
+    },
+    "shard_wisp": {
+      "policy": "core"
+    }
+  }
+}

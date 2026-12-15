@@ -1,0 +1,13 @@
+{
+  "format": "studio.combat.fxmap",
+  "version": 1,
+  "defaults": { "cooldownTicks": 10 },
+  "map": {
+    "fx.prism_shatter": { "effect": "rune_crystal", "at": "actor", "on": ["phase"], "cooldownTicks": 100, "note": "棱镜巨灵进入二阶段" },
+    "fx.shatter_nova": { "effect": "rune_crystal", "at": "pos", "on": ["area"], "cooldownTicks": 60, "note": "环形新星结算" },
+    "fx.crystal_requiem": { "effect": "rune_crystal", "at": "actor", "on": ["release"], "cooldownTicks": 100, "note": "狂暴技" },
+    "fx.meteor_lattice": { "effect": "rune_crystal", "at": "pos", "on": ["area"], "cooldownTicks": 60, "note": "星术陨格落地" },
+    "fx.gate_bell": { "effect": "rune_crystal", "at": "pos", "on": ["cue"], "cooldownTicks": 40, "note": "bramble-gate 导演提示" },
+    "fx.lantern_splash": { "effect": "rune_crystal", "at": "pos", "on": ["area"], "cooldownTicks": 60, "note": "灯笼弹溅射" }
+  }
+}

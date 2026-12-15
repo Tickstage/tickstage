@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "studio.combat.ai/experiment.schema.json",
+  "title": "studio.combat.ai.experiment v1 —— 批量实验结果",
+  "type": "object",
+  "required": [
+    "format",
+    "seeds",
+    "variants",
+    "aggregate",
+    "runs"
+  ],
+  "properties": {
+    "format": {
+      "const": "studio.combat.ai.experiment"
+    },
+    "version": {
+      "const": 1
+    },
+    "scenario": {
+      "type": "string"
+    },
+    "seeds": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "variants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "overrides"
+        ]
+      }
+    },
+    "aggregate": {
+      "type": "object"
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "variant",
+          "seed"
+        ],
+        "properties": {
+          "variant": {
+            "type": "string"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/$defs/summary"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "summary": {
+      "type": "object",
+      "required": [
+        "format",
+        "scenario",
+        "seed",
+        "outcome",
+        "ticks",
+        "roles",
+        "actors"
+      ],
+      "properties": {
+        "format": {
+          "const": "studio.combat.ai.summary"
+        },
+        "version": {
+          "const": 1
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "outcome": {
+          "enum": [
+            "victory",
+            "defeat",
+            "timeout",
+            "aborted"
+          ]
+        },
+        "ticks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "seconds": {
+          "type": "number"
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variantFromTick": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bossHpRatio": {
+          "type": "number"
+        },
+        "bossPhase": {
+          "type": "string"
+        },
+        "partyDeaths": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/role"
+          }
+        },
+        "actors": {
+          "type": "object"
+        }
+      }
+    },
+    "role": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "number"
+        },
+        "damageDealt": {
+          "type": "number"
+        },
+        "healingDone": {
+          "type": "number"
+        },
+        "shieldingDone": {
+          "type": "number"
+        },
+        "damageTaken": {
+          "type": "number"
+        },
+        "hazardHits": {
+          "type": "number"
+        },
+        "hazardDodges": {
+          "type": "number"
+        },
+        "taunts": {
+          "type": "number"
+        },
+        "summons": {
+          "type": "number"
+        },
+        "avgDistToBoss": {
+          "type": "number"
+        },
+        "nearBossShare": {
+          "type": "number"
+        },
+        "movingShare": {
+          "type": "number"
+        }
+      }
+    }
+  }
+}

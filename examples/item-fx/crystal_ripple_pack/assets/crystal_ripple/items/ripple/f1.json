@@ -1,0 +1,16 @@
+{
+  "model": {
+    "model": "crystal_ripple:item/crystal_ripple/f1",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": [
+          0.776,
+          0.936,
+          0.992
+        ]
+      }
+    ],
+    "type": "minecraft:model"
+  }
+}

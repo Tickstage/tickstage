@@ -1,0 +1,92 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "lumen-sprite",
+  "role": "summon",
+  "skillLevel": "veteran",
+  "perception": {
+    "viewRange": 28,
+    "fovDeg": 360,
+    "hearingRange": 4
+  },
+  "targetPreferences": {
+    "add": 1.4
+  },
+  "options": [
+    {
+      "id": "spark",
+      "weight": 1.0,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "sprite_spark"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        }
+      ]
+    },
+    {
+      "id": "approach",
+      "weight": 0.7,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "move",
+        "mode": "approach",
+        "range": "skill:sprite_spark"
+      },
+      "conditions": [
+        {
+          "fact": "target.distanceOverRange",
+          "op": ">",
+          "value": 1
+        }
+      ],
+      "considerations": [
+        {
+          "name": "近",
+          "input": "target.distance",
+          "range": [
+            2,
+            20
+          ],
+          "curve": {
+            "type": "inverse"
+          }
+        }
+      ]
+    },
+    {
+      "id": "evade_hazard",
+      "weight": 2.5,
+      "targets": "none",
+      "action": {
+        "type": "move",
+        "mode": "escape"
+      },
+      "conditions": [
+        {
+          "fact": "self.inDanger",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.02,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

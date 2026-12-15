@@ -1,0 +1,7 @@
+{
+  "eye": [8, 5, 6], "target": [0, 2.4, 0], "fov": 50,
+  "keyframes": [
+    { "tick": 0, "eye": [8, 5, 6], "target": [0, 2.2, 0], "fov": 50, "ease": "smooth" },
+    { "tick": 120, "eye": [-6, 4, 8], "target": [0, 2.8, 0], "fov": 46 }
+  ]
+}

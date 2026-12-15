@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# studio-ai：AI 运行时命令行（combat/core 结算）。stdout 只有一个 JSON 文档；构建日志走 stderr。
+# 相对路径按调用者当前目录解析；配置文件里的路径按配置文件所在目录解析。
+# 环境变量：STUDIO_AI_SKIP_BUILD=1 跳过新鲜度检查（并发调用、MCP 常驻时用）；STUDIO_AI_JAVA_OPTS 透传给 java（如 -Xmx96m）。
+set -uo pipefail
+
+fail() { # code exit message hint
+  local msg=${3//\\/\\\\}; msg=${msg//\"/\\\"}
+  local hint=${4//\\/\\\\}; hint=${hint//\"/\\\"}
+  printf '{\n  "ok": false,\n  "command": "launcher",\n  "exitCode": %s,\n  "errors": [{"severity": "error", "code": "%s", "message": "%s", "hint": "%s"}],\n  "warnings": []\n}\n' "$2" "$1" "$msg" "$hint"
+  exit "$2"
+}
+
+SELF="${BASH_SOURCE[0]}"
+HERE="$(dirname -- "$SELF")"
+[[ "$HERE" == /* ]] || HERE="$PWD/$HERE"
+[[ -n "$HERE" && -f "$HERE/pom.xml" && -d "$HERE/src/main/java" ]] || fail launcher 5 "cannot locate bridge-core next to $SELF" "run the script from its checkout"
+
+command -v java >/dev/null 2>&1 || fail java_missing 5 "java not found on PATH" "install a Java 21+ runtime"
+JV="$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.specification.version = //p' | head -n1)"
+[[ "$JV" =~ ^[0-9]+$ ]] && (( JV >= 21 )) || fail java_version 5 "Java 21+ required, found ${JV:-unknown}" "point JAVA_HOME/PATH at a Java 21 JDK"
+
+CLASSES="$HERE/target/classes"
+STAMP="$HERE/target/studio-ai.stamp"
+if [[ "${STUDIO_AI_SKIP_BUILD:-0}" != "1" ]]; then
+  if [[ ! -f "$STAMP" || ! -d "$CLASSES" ]] || [[ -n "$(find "$HERE/src/main" "$HERE/../src/main" "$HERE/../../core/src/main" "$HERE/pom.xml" -newer "$STAMP" -print -quit 2>/dev/null)" ]]; then
+    command -v mvn >/dev/null 2>&1 || fail build 5 "classes are missing or stale and mvn is not on PATH" "install Maven or build once elsewhere"
+    mvn -o -q -f "$HERE/pom.xml" compile 1>&2 || fail build 5 "offline build failed (see stderr)" "run: mvn -o -f $HERE/pom.xml compile"
+    : > "$STAMP"
+  fi
+fi
+[[ -f "$CLASSES/studio/combat/ai/bridge/runtime/StudioAi.class" ]] || fail build 5 "StudioAi.class not found under $CLASSES" "unset STUDIO_AI_SKIP_BUILD to build"
+
+# shellcheck disable=SC2086
+exec java ${STUDIO_AI_JAVA_OPTS:-} -cp "$CLASSES" studio.combat.ai.bridge.runtime.StudioAi "$@"

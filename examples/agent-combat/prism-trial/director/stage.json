@@ -1,0 +1,362 @@
+{
+  "format": "studio.director.stage",
+  "version": 1,
+  "id": "prism-choir-arena",
+  "note": "为 examples/combat/prism-choir 的圆形竞技场（中心 [0,64,0]，半径 16，平地）配的舞台。战斗核心 v1 只有平地边界，所以半径 16 内只铺平面花纹，立柱、晶簇、崖壁都在场外。",
+  "bounds": [
+    -34,
+    -34,
+    34,
+    34
+  ],
+  "baseY": 64,
+  "floorDepth": 3,
+  "seed": 9203,
+  "sky": {
+    "zenith": [
+      0.18,
+      0.24,
+      0.46
+    ],
+    "horizon": [
+      0.8,
+      0.7,
+      0.8
+    ],
+    "ground": [
+      0.22,
+      0.2,
+      0.25
+    ],
+    "fog": [
+      0.66,
+      0.62,
+      0.76,
+      40.0,
+      95.0
+    ],
+    "sunDir": [
+      -0.42,
+      0.8,
+      0.4
+    ]
+  },
+  "features": [
+    {
+      "kind": "floor",
+      "center": [
+        0,
+        0
+      ],
+      "radius": 16.6,
+      "height": 64,
+      "material": "tile",
+      "ringMaterial": "dark_tile",
+      "ringEvery": 4
+    },
+    {
+      "kind": "floor",
+      "center": [
+        0,
+        2.6
+      ],
+      "radius": 4.2,
+      "height": 64,
+      "material": "dark_tile",
+      "ringMaterial": "rune",
+      "ringEvery": 1.4
+    },
+    {
+      "kind": "floor",
+      "center": [
+        -7,
+        -8
+      ],
+      "radius": 2.2,
+      "height": 64,
+      "material": "mossy",
+      "ringMaterial": "mossy",
+      "ringEvery": 9
+    },
+    {
+      "kind": "floor",
+      "center": [
+        8,
+        -6
+      ],
+      "radius": 1.8,
+      "height": 64,
+      "material": "mossy",
+      "ringMaterial": "mossy",
+      "ringEvery": 9
+    },
+    {
+      "kind": "rim",
+      "center": [
+        0,
+        0
+      ],
+      "radius": 18.5,
+      "height": 10,
+      "material": "stone",
+      "topMaterial": "grass",
+      "openings": [
+        [
+          0,
+          26
+        ],
+        [
+          180,
+          16
+        ],
+        [
+          95,
+          10
+        ]
+      ]
+    },
+    {
+      "kind": "pillar",
+      "at": [
+        -12,
+        -12
+      ],
+      "height": 7,
+      "material": "slate"
+    },
+    {
+      "kind": "pillar",
+      "at": [
+        -12,
+        12
+      ],
+      "height": 7,
+      "material": "slate"
+    },
+    {
+      "kind": "pillar",
+      "at": [
+        12,
+        12
+      ],
+      "height": 6,
+      "material": "slate",
+      "broken": true
+    },
+    {
+      "kind": "pillar",
+      "at": [
+        12,
+        -12
+      ],
+      "height": 7,
+      "material": "slate"
+    },
+    {
+      "kind": "pillar",
+      "at": [
+        17,
+        0
+      ],
+      "height": 5,
+      "material": "mossy",
+      "broken": true
+    },
+    {
+      "kind": "pillar",
+      "at": [
+        -17,
+        1
+      ],
+      "height": 6,
+      "material": "slate",
+      "broken": true
+    },
+    {
+      "kind": "pillar",
+      "at": [
+        -3,
+        17
+      ],
+      "height": 8,
+      "material": "slate"
+    },
+    {
+      "kind": "pillar",
+      "at": [
+        3,
+        17
+      ],
+      "height": 8,
+      "material": "slate"
+    },
+    {
+      "kind": "arch",
+      "from": [
+        -3,
+        17
+      ],
+      "to": [
+        3,
+        17
+      ],
+      "y": 72,
+      "material": "slate"
+    },
+    {
+      "kind": "crystal",
+      "at": [
+        -15.5,
+        64,
+        -9.5
+      ],
+      "height": 3.6,
+      "color": [
+        0.55,
+        0.85,
+        1.0
+      ],
+      "count": 6
+    },
+    {
+      "kind": "crystal",
+      "at": [
+        15.0,
+        64,
+        -10.0
+      ],
+      "height": 3.0,
+      "color": [
+        0.8,
+        0.55,
+        1.0
+      ],
+      "count": 5
+    },
+    {
+      "kind": "crystal",
+      "at": [
+        -16.0,
+        64,
+        8.5
+      ],
+      "height": 2.6,
+      "color": [
+        0.55,
+        0.85,
+        1.0
+      ],
+      "count": 4
+    },
+    {
+      "kind": "crystal",
+      "at": [
+        15.5,
+        64,
+        9.0
+      ],
+      "height": 2.4,
+      "color": [
+        0.95,
+        0.65,
+        0.95
+      ],
+      "count": 4
+    },
+    {
+      "kind": "crystal",
+      "at": [
+        0,
+        66,
+        21.5
+      ],
+      "height": 6.0,
+      "color": [
+        0.7,
+        0.7,
+        1.0
+      ],
+      "count": 8
+    },
+    {
+      "kind": "crystal",
+      "at": [
+        -6,
+        64,
+        -17.2
+      ],
+      "height": 2.2,
+      "color": [
+        0.7,
+        0.8,
+        1.0
+      ],
+      "count": 4
+    },
+    {
+      "kind": "pool",
+      "min": [
+        -4,
+        -29
+      ],
+      "max": [
+        5,
+        -22
+      ],
+      "level": 64
+    },
+    {
+      "kind": "tree",
+      "at": [
+        -24,
+        14
+      ],
+      "height": 5
+    },
+    {
+      "kind": "tree",
+      "at": [
+        24,
+        6
+      ],
+      "height": 5
+    },
+    {
+      "kind": "tree",
+      "at": [
+        12,
+        26
+      ],
+      "height": 4
+    },
+    {
+      "kind": "tree",
+      "at": [
+        -22,
+        -16
+      ],
+      "height": 5
+    },
+    {
+      "kind": "tree",
+      "at": [
+        20,
+        -22
+      ],
+      "height": 4
+    },
+    {
+      "kind": "scatter",
+      "min": [
+        -34,
+        -34
+      ],
+      "max": [
+        34,
+        34
+      ],
+      "density": 0.07,
+      "material": "grass"
+    }
+  ]
+}

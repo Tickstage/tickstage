@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "id": "layers-light-bands",
+  "seed": 1,
+  "durationTicks": 80,
+  "meta": {
+    "title": "连续光带 · Ribbon 拖尾",
+    "note": "spatial-fx 轨道：三角带网格构成的连续光带（双挂点环绕、倾斜轴长弧、朝向相机的螺旋线与断点），不是粒子拖尾。"
+  },
+  "camera": {
+    "eye": [
+      0,
+      3.6,
+      6.6
+    ],
+    "target": [
+      0,
+      2.2,
+      0
+    ],
+    "fov": 60
+  },
+  "environment": {
+    "sky": [
+      0.04,
+      0.05,
+      0.1
+    ],
+    "ground": [
+      0.14,
+      0.15,
+      0.2
+    ],
+    "groundY": 0
+  },
+  "blocks": [
+    {
+      "id": "pillar",
+      "position": [
+        0,
+        0.6,
+        0
+      ],
+      "size": [
+        0.8,
+        1.2,
+        0.8
+      ],
+      "color": [
+        0.3,
+        0.32,
+        0.4
+      ]
+    }
+  ],
+  "emitters": [],
+  "x-layers": [
+    {
+      "kind": "spatial-fx",
+      "id": "bands",
+      "scene": "light-bands.fx.json"
+    }
+  ]
+}

@@ -1,0 +1,176 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "party-vanguard-starcaller",
+  "role": "starcaller",
+  "skillLevel": "veteran",
+  "perception": {
+    "viewRange": 34,
+    "fovDeg": 160,
+    "hearingRange": 3
+  },
+  "options": [
+    {
+      "id": "bolt",
+      "weight": 1.2,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "star_bolt"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "self.extra.resource.mana",
+          "op": ">=",
+          "value": 12
+        },
+        {
+          "inRange": true
+        }
+      ]
+    },
+    {
+      "id": "lance",
+      "weight": 1.5,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "nova_lance"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "self.extra.resource.mana",
+          "op": ">=",
+          "value": 30
+        },
+        {
+          "inRange": true
+        }
+      ]
+    },
+    {
+      "id": "lattice",
+      "weight": 1.6,
+      "targets": "boss",
+      "action": {
+        "type": "cast",
+        "skill": "meteor_lattice"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "self.extra.resource.mana",
+          "op": ">=",
+          "value": 45
+        },
+        {
+          "inRange": true
+        }
+      ]
+    },
+    {
+      "id": "range",
+      "weight": 1.5,
+      "targets": "boss",
+      "action": {
+        "type": "move",
+        "mode": "keepRange",
+        "min": 9,
+        "max": 12
+      }
+    },
+    {
+      "id": "brace",
+      "weight": 2.0,
+      "targets": "boss",
+      "action": {
+        "type": "idle",
+        "reason": "brace_for_aoe"
+      },
+      "conditions": [
+        {
+          "fact": "target.casting",
+          "op": ">",
+          "value": 0.5
+        },
+        {
+          "fact": "target.targetingSelf",
+          "op": "<",
+          "value": 0.5
+        },
+        {
+          "fact": "target.targetingAlly",
+          "op": "<",
+          "value": 0.5
+        },
+        {
+          "fact": "hazards.count",
+          "op": "<",
+          "value": 1
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "evade_hazard",
+      "weight": 3.5,
+      "targets": "none",
+      "action": {
+        "type": "move",
+        "mode": "escape"
+      },
+      "conditions": [
+        {
+          "fact": "self.inDanger",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "危险紧迫度",
+          "input": "self.dangerUrgency",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.6
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.03,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

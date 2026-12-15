@@ -1,0 +1,1142 @@
+//! studio-fx-preview：以**最终交付目录**为准的目标预览。
+//!
+//! 交付目录（manifest + resourcepack.zip + effects/*.fxp.json）→ `bundle::verify` → 资源包解压 →
+//! 播放文件转 item-fx 时间线 + 原版粒子事件（中立层文件）→ studio-item-fx 解析真实物品模型
+//! （命名空间、父链、PNG/UV、镂空/半透明、元素旋转、display）→ studio-render 离屏出图 / MP4。
+//! 退出码：0 成功；1 校验失败或模型不忠实（有 Error 级资源诊断）；2 用法错误；3 IO/GPU 错误。
+
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use studio_delivery::fidelity::{self, AnchorOpts, Note};
+use studio_delivery::mclight::{self, LightEnv, LightTable};
+use studio_delivery::vparticles::{self, ParticleSim, SimOptions};
+use studio_delivery::zip::ZipReader;
+use studio_item_fx as fx;
+use studio_render as gpu;
+
+const USAGE: &str = "用法:
+  studio-fx-preview <交付目录> --out <dir> [选项]
+选项:
+  --effect <id>              只处理指定特效（默认全部）
+  --layers-only              只校验、解压并写中立层文件，不渲染
+  --size <W>x<H>             渲染尺寸（默认 1280x720，需偶数）
+  --fps <n>                  视频帧率（默认 30）
+  --eye <x,y,z>              相机位置，锚点坐标（默认：按全时段模型包围盒自动取景，从 +Z 方向、仰角 22°）
+  --target <x,y,z>           相机注视点（默认：包围盒中心）
+  --fov <deg>                垂直视场角（默认 70，原版默认 FOV）
+  --time <night|day|ticks>   天时：night = 18000（午夜）、day = 6000（正午）或 0..24000 的数（默认 night）。
+                             物品与粒子按原版 1.21.11 光照贴图（主世界天空光关键帧）着色
+  --gamma <0..1>             客户端亮度选项（默认 0.5，原版默认）
+  --particle-seed <n>        粒子随机序列盐值（默认 0）。换盐值可估计随机序列带来的离散度
+  --no-cull                  诊断用：物品不做背面剔除（原版剔除）
+  --anchor-yaw <deg>         施法者 yaw（仅 followYaw 特效生效，默认 0）
+  --ticks <a,b,...>          关键帧 tick（默认按时长取 6 个）
+  --client-jar <jar>         可选：只读读取 1.21.11 客户端：粒子贴图（仅内存）；资源包引用的包外原版
+                             模型/贴图复制进 <out>/pack/ 供解析（记录在 report.vanillaOverlay）
+  --no-video                 不写 MP4
+  --no-ground                不画地面
+  --layer <all|entities|particles>
+                             诊断用：只画实体或只画粒子（默认 all）。用于把法阵/水晶本体与粒子的面积分开计
+  --entity-states            诊断用：report.render.frames 每帧附上各实体的模型、平移与缩放（与出图同一次采样）";
+
+struct Opts {
+    bundle: PathBuf,
+    out: PathBuf,
+    effect: Option<String>,
+    layers_only: bool,
+    size: (u32, u32),
+    fps: u32,
+    /// None = 按时间线包围盒自动取景
+    eye: Option<[f32; 3]>,
+    target: Option<[f32; 3]>,
+    fov: f32,
+    time_of_day: u32,
+    gamma: f32,
+    particle_seed: u64,
+    cull: bool,
+    yaw: f64,
+    ticks: Option<Vec<f64>>,
+    client_jar: Option<PathBuf>,
+    video: bool,
+    ground: bool,
+    layer: Layer,
+    entity_states: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layer {
+    All,
+    Entities,
+    Particles,
+}
+
+impl Layer {
+    fn name(self) -> &'static str {
+        match self {
+            Layer::All => "all",
+            Layer::Entities => "entities",
+            Layer::Particles => "particles",
+        }
+    }
+}
+
+fn parse_vec3(s: &str) -> Result<[f32; 3], String> {
+    let v: Vec<f32> = s.split(',').map(|x| x.trim().parse::<f32>()).collect::<Result<_, _>>().map_err(|e| format!("`{s}`: {e}"))?;
+    v.try_into().map_err(|_| format!("`{s}` 需要 3 个数"))
+}
+
+fn parse(raw: &[String]) -> Result<Opts, String> {
+    let mut o = Opts {
+        bundle: PathBuf::new(),
+        out: PathBuf::new(),
+        effect: None,
+        layers_only: false,
+        size: (1280, 720),
+        fps: 30,
+        eye: None,
+        target: None,
+        fov: 70.0,
+        time_of_day: LightEnv::NIGHT_TICKS,
+        gamma: 0.5,
+        particle_seed: 0,
+        cull: true,
+        yaw: 0.0,
+        ticks: None,
+        client_jar: None,
+        video: true,
+        ground: true,
+        layer: Layer::All,
+        entity_states: false,
+    };
+    let mut pos = Vec::new();
+    let mut out = None;
+    let mut it = raw.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or_else(|| format!("{a} 需要参数"));
+        match a.as_str() {
+            "--out" => out = Some(PathBuf::from(val()?)),
+            "--effect" => o.effect = Some(val()?),
+            "--layers-only" => o.layers_only = true,
+            "--size" => {
+                let v = val()?;
+                let (w, h) = v.split_once('x').ok_or("--size 形如 1280x720")?;
+                o.size = (w.parse().map_err(|_| "--size 宽度非法")?, h.parse().map_err(|_| "--size 高度非法")?);
+                if o.size.0 % 2 == 1 || o.size.1 % 2 == 1 || o.size.0 < 64 || o.size.1 < 64 {
+                    return Err("--size 需为 ≥64 的偶数".into());
+                }
+            }
+            "--fps" => o.fps = val()?.parse().map_err(|_| "--fps 非法")?,
+            "--eye" => o.eye = Some(parse_vec3(&val()?)?),
+            "--target" => o.target = Some(parse_vec3(&val()?)?),
+            "--fov" => o.fov = val()?.parse().map_err(|_| "--fov 非法")?,
+            "--time" => {
+                o.time_of_day = match val()?.as_str() {
+                    "night" => LightEnv::NIGHT_TICKS,
+                    "day" => LightEnv::NOON_TICKS,
+                    t => t.parse::<u32>().ok().filter(|v| *v < 24000).ok_or_else(|| format!("--time 只能是 night/day 或 0..24000，实际 {t}"))?,
+                }
+            }
+            "--gamma" => o.gamma = val()?.parse::<f32>().ok().filter(|g| (0.0..=1.0).contains(g)).ok_or("--gamma 需在 0..1")?,
+            "--particle-seed" => o.particle_seed = val()?.parse().map_err(|_| "--particle-seed 非法")?,
+            "--no-cull" => o.cull = false,
+            "--anchor-yaw" => o.yaw = val()?.parse().map_err(|_| "--anchor-yaw 非法")?,
+            "--ticks" => o.ticks = Some(val()?.split(',').map(|s| s.trim().parse::<f64>().map_err(|_| format!("--ticks 项 `{s}` 非法"))).collect::<Result<_, _>>()?),
+            "--client-jar" => o.client_jar = Some(PathBuf::from(val()?)),
+            "--no-video" => o.video = false,
+            "--no-ground" => o.ground = false,
+            "--layer" => {
+                o.layer = match val()?.as_str() {
+                    "all" => Layer::All,
+                    "entities" => Layer::Entities,
+                    "particles" => Layer::Particles,
+                    v => return Err(format!("--layer 只能是 all/entities/particles，实际 {v}")),
+                }
+            }
+            "--entity-states" => o.entity_states = true,
+            s if s.starts_with("--") => return Err(format!("未知选项 {s}")),
+            s => pos.push(PathBuf::from(s)),
+        }
+    }
+    if pos.len() != 1 {
+        return Err("需要恰好一个交付目录".into());
+    }
+    o.bundle = pos.remove(0);
+    o.out = out.ok_or("缺少 --out")?;
+    if !(1..=120).contains(&o.fps) {
+        return Err("--fps 需在 1..=120".into());
+    }
+    Ok(o)
+}
+
+fn write_json(path: &Path, v: &Value) -> Result<(), String> {
+    let mut s = serde_json::to_string_pretty(v).unwrap();
+    s.push('\n');
+    std::fs::write(path, s).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// 可选的原版粒子贴图（只在内存里使用）。
+#[derive(Default)]
+struct ParticleSprites {
+    by_kind: HashMap<String, Vec<gpu::Image>>,
+    source: Option<String>,
+    /// 给了 jar 但 jar 里找不到贴图的粒子类型（这些仍画纯色方块）。
+    missing: Vec<String>,
+}
+
+impl ParticleSprites {
+    fn load(jar: &Path, kinds: &[String]) -> Result<Self, String> {
+        let data = std::fs::read(jar).map_err(|e| format!("{}: {e}", jar.display()))?;
+        let z = ZipReader::open(&data)?;
+        let mut by_kind = HashMap::new();
+        let mut missing = Vec::new();
+        for k in kinds {
+            let Some(def) = z.read_name(&format!("assets/minecraft/particles/{k}.json"))? else {
+                missing.push(k.clone());
+                continue;
+            };
+            let def: Value = serde_json::from_slice(&def).map_err(|e| format!("particles/{k}.json: {e}"))?;
+            let mut imgs = Vec::new();
+            for t in def["textures"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                let name = t.trim_start_matches("minecraft:");
+                if let Some(png) = z.read_name(&format!("assets/minecraft/textures/particle/{name}.png"))? {
+                    imgs.push(gpu::Image::read_png(&png[..]).map_err(|e| format!("{name}.png: {e}"))?);
+                }
+            }
+            if imgs.is_empty() {
+                missing.push(k.clone());
+            } else {
+                by_kind.insert(k.clone(), imgs);
+            }
+        }
+        Ok(ParticleSprites { by_kind, source: Some(jar.display().to_string()), missing })
+    }
+}
+
+/// GPU 资源缓存。物品网格走 studio-render 扩展绘制（逐顶点颜色 + 背面剔除），
+/// 光照（方向明暗 × 光照贴图）逐帧算进顶点色。
+#[derive(Default)]
+struct GpuCache {
+    meshes: HashMap<(String, usize), (gpu::ExtMeshId, gpu::ExtMeshData)>,
+    textures: HashMap<fx::TextureId, (gpu::TextureId, fx::TextureFrame)>,
+    sprites: HashMap<(String, u32), gpu::TextureId>,
+}
+
+/// 3×3 部分的逆转置（原版 `PoseStack.Pose.computeNormalMatrix`）作用到法线上并归一化。
+fn normal_to_world(m: &fx::Mat4, n: [f32; 3]) -> [f32; 3] {
+    let c = m.cols;
+    let a = [[c[0][0], c[1][0], c[2][0]], [c[0][1], c[1][1], c[2][1]], [c[0][2], c[1][2], c[2][2]]];
+    // 余子式矩阵 = det · M^{-T}
+    let cof = |r0: usize, c0: usize| {
+        let (r1, r2) = ((r0 + 1) % 3, (r0 + 2) % 3);
+        let (c1, c2) = ((c0 + 1) % 3, (c0 + 2) % 3);
+        a[r1][c1] * a[r2][c2] - a[r1][c2] * a[r2][c1]
+    };
+    let det = a[0][0] * cof(0, 0) + a[0][1] * cof(0, 1) + a[0][2] * cof(0, 2);
+    let s = if det < 0.0 { -1.0 } else { 1.0 };
+    let mut out = [0.0f32; 3];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = s * (cof(i, 0) * n[0] + cof(i, 1) * n[1] + cof(i, 2) * n[2]);
+    }
+    let l = (out[0] * out[0] + out[1] * out[1] + out[2] * out[2]).sqrt();
+    if l > 1e-12 {
+        out.map(|x| x / l)
+    } else {
+        [0.0, 1.0, 0.0]
+    }
+}
+
+impl GpuCache {
+    /// 取（必要时创建）批次的扩展网格，并按当帧光照重写顶点色。
+    fn mesh(&mut self, r: &mut gpu::Renderer, layer: &fx::LayerFrame, draw: &fx::DrawCall, light: &LightTable) -> gpu::Result<gpu::ExtMeshId> {
+        let key = (layer.model_id.to_string(), draw.batch);
+        let b = layer.batch(draw);
+        let lm = light.get(draw.block_light, draw.sky_light);
+        let entry = match self.meshes.entry(key) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let data = gpu::ExtMeshData { positions: b.positions.clone(), uvs: b.uvs.clone(), colors: vec![[1.0; 4]; b.positions.len()], indices: b.indices.clone() };
+                let id = r.create_ext_mesh(&data)?;
+                e.insert((id, data))
+            }
+        };
+        let m = &layer.model_to_world;
+        for (i, c) in entry.1.colors.iter_mut().enumerate() {
+            let n = b.normals.get(i).copied().unwrap_or([0.0, 1.0, 0.0]);
+            let k = mclight::entity_shade(normal_to_world(m, n));
+            *c = [draw.color[0] * lm[0] * k, draw.color[1] * lm[1] * k, draw.color[2] * lm[2] * k, draw.color[3]];
+        }
+        r.update_ext_mesh(entry.0, &entry.1)?;
+        Ok(entry.0)
+    }
+
+    fn texture(&mut self, r: &mut gpu::Renderer, lib: &fx::AssetLibrary, id: fx::TextureId, frame: fx::TextureFrame) -> gpu::Result<gpu::TextureId> {
+        let asset = lib.texture(id);
+        match self.textures.get_mut(&id) {
+            Some((gid, cur)) => {
+                if *cur != frame {
+                    r.update_texture(*gid, &asset.rgba(frame))?;
+                    *cur = frame;
+                }
+                Ok(*gid)
+            }
+            None => {
+                let gid = r.create_texture(asset.width, asset.height, &asset.rgba(frame))?;
+                self.textures.insert(id, (gid, frame));
+                Ok(gid)
+            }
+        }
+    }
+
+    fn sprite(&mut self, r: &mut gpu::Renderer, sprites: &ParticleSprites, kind: &str, i: u32) -> gpu::Result<Option<gpu::TextureId>> {
+        let Some(list) = sprites.by_kind.get(kind) else { return Ok(None) };
+        let key = (kind.to_string(), i);
+        if let Some(t) = self.sprites.get(&key) {
+            return Ok(Some(*t));
+        }
+        let t = r.create_texture_from_image(&list[i as usize % list.len()])?;
+        self.sprites.insert(key, t);
+        Ok(Some(t))
+    }
+
+    fn clear(&mut self, r: &mut gpu::Renderer) {
+        for (_, (id, _)) in self.meshes.drain() {
+            let _ = r.remove_ext_mesh(id);
+        }
+        for (_, (id, _)) in self.textures.drain() {
+            let _ = r.remove_texture(id);
+        }
+        for (_, id) in self.sprites.drain() {
+            let _ = r.remove_texture(id);
+        }
+    }
+}
+
+/// 原版物品渲染类型 `item_entity_translucent_cull`：剔除背面、写深度；镂空批次按不透明 cutout 画。
+/// 光照已在顶点色里，材质一律不再受渲染器自带的方向光影响。
+fn item_material(m: fx::Material, cull: bool) -> gpu::ExtMaterial {
+    let cull = if cull { gpu::CullMode::Back } else { gpu::CullMode::None };
+    match m {
+        fx::Material::Cutout => gpu::ExtMaterial::opaque().with_cull(cull).with_shading(gpu::Shading::Unlit),
+        fx::Material::Translucent => gpu::ExtMaterial::alpha().with_cull(cull).with_depth(true, true).sorted_by_depth(true),
+    }
+}
+
+struct Scene<'a> {
+    lib: &'a fx::AssetLibrary,
+    tl: &'a fx::Timeline,
+    sim: &'a ParticleSim,
+    sprites: &'a ParticleSprites,
+    camera: gpu::Camera,
+    env: gpu::Environment,
+    ground: Vec<gpu::Cube>,
+    light: LightTable,
+    cull: bool,
+    layer: Layer,
+}
+
+#[derive(Default, Clone)]
+struct FrameStats {
+    entities: usize,
+    triangles: usize,
+    particles: usize,
+    states: Vec<Value>,
+}
+
+/// `t = None`：只画环境与地面（同机位背景，供对照脚本做背景相减）。
+fn render_at(r: &mut gpu::Renderer, cache: &mut GpuCache, s: &Scene, t: Option<f64>) -> gpu::Result<(gpu::Image, FrameStats)> {
+    let mut frame = gpu::Frame::new(s.camera);
+    frame.environment = s.env;
+    frame.cubes.extend(s.ground.iter().cloned());
+    let mut ext = gpu::ExtFrame::new();
+    let mut st = FrameStats::default();
+    let Some(t) = t else { return Ok((r.render_ext(&frame, &ext)?, st)) };
+    let data = s.tl.sample(s.lib, fx::TickTime::from_ticks(t));
+    st.entities = data.entities.len();
+    st.states = data
+        .entities
+        .iter()
+        .map(|e| json!({ "id": e.id, "itemModel": e.item_model, "translation": e.transformation.translation.map(|v| fidelity_num(v as f64)), "scale": e.transformation.scale.map(|v| fidelity_num(v as f64)) }))
+        .collect();
+    let draw_entities = s.layer != Layer::Particles;
+    for e in data.entities.iter().filter(|_| draw_entities) {
+        for layer in &e.layers {
+            for d in &layer.draws {
+                let mesh = cache.mesh(r, layer, d, &s.light)?;
+                let texture = cache.texture(r, s.lib, d.texture, d.texture_frame)?;
+                st.triangles += layer.batch(d).indices.len() / 3;
+                ext.draws.push(gpu::ExtDraw::new(mesh, gpu::Mat4::from_cols(layer.model_to_world.cols), item_material(d.material, s.cull)).with_texture(texture));
+            }
+        }
+    }
+    let mut quads = s.sim.quads(t, &s.light, 15, |k| s.sprites.by_kind.get(k).map_or(0, |v| v.len() as u32));
+    if s.layer == Layer::Entities {
+        quads.clear();
+    }
+    st.particles = quads.len();
+    for q in quads {
+        let kind = &s.sim.kinds[q.kind as usize];
+        let texture = match q.sprite_index {
+            Some(i) => cache.sprite(r, s.sprites, kind, i)?,
+            None => None,
+        };
+        frame.particles.push(gpu::Particle {
+            position: q.position,
+            size: q.size,
+            color: q.color,
+            texture,
+            blend: gpu::ParticleBlend::Alpha,
+            ..Default::default()
+        });
+    }
+    Ok((r.render_ext(&frame, &ext)?, st))
+}
+
+/// 简化环境（天空渐变、雾、地面颜色）。地面颜色是实拍石砖地面的平均色（夜间约 (20,20,38)/255），
+/// 只作背景；物品与粒子的光照走原版光照贴图（`mclight`）。
+fn environment(env_light: &LightEnv) -> (gpu::Environment, [f32; 4]) {
+    // 地面立方体仍用渲染器自带光照：顶面接近 1
+    let light = gpu::Light { direction: [0.2, 1.0, 0.35], color: [0.45; 3], ambient: [0.55; 3] };
+    let night = env_light.sky_factor < 0.62;
+    if night {
+        let horizon = [0.045, 0.045, 0.08];
+        let env = gpu::Environment {
+            sky_zenith: [0.012, 0.012, 0.035],
+            sky_horizon: horizon,
+            sky_ground: horizon,
+            light,
+            fog: Some(gpu::Fog { color: horizon, start: 40.0, end: 120.0 }),
+            sun_size_deg: 0.0,
+            sun_color: [1.0; 3],
+        };
+        (env, [0.085, 0.085, 0.16, 1.0])
+    } else {
+        let env = gpu::Environment { light, ..Default::default() };
+        (env, [0.42, 0.42, 0.45, 1.0])
+    }
+}
+
+fn ground_cubes(color: [f32; 4]) -> Vec<gpu::Cube> {
+    let mut v = Vec::new();
+    for x in -14..14 {
+        for z in -14..14 {
+            let k = if (x + z) % 2 == 0 { 1.0 } else { 0.88 };
+            let c = [color[0] * k, color[1] * k, color[2] * k, 1.0];
+            v.push(gpu::Cube::new([x as f32, -1.0, z as f32], [x as f32 + 1.0, 0.0, z as f32 + 1.0]).with_color(c));
+        }
+    }
+    v
+}
+
+/// 3×5 点阵数字与少量字母，用于条带上的 tick 标签。
+fn glyph(c: char) -> [u8; 5] {
+    match c {
+        '0' => [7, 5, 5, 5, 7],
+        '1' => [2, 6, 2, 2, 7],
+        '2' => [7, 1, 7, 4, 7],
+        '3' => [7, 1, 7, 1, 7],
+        '4' => [5, 5, 7, 1, 1],
+        '5' => [7, 4, 7, 1, 7],
+        '6' => [7, 4, 7, 5, 7],
+        '7' => [7, 1, 1, 1, 1],
+        '8' => [7, 5, 7, 5, 7],
+        '9' => [7, 5, 7, 1, 7],
+        't' => [2, 7, 2, 2, 3],
+        '=' => [0, 7, 0, 7, 0],
+        '.' => [0, 0, 0, 0, 2],
+        _ => [0; 5],
+    }
+}
+
+fn draw_text(img: &mut gpu::Image, x0: u32, y0: u32, s: &str, scale: u32) {
+    let mut x = x0;
+    for c in s.chars() {
+        let g = glyph(c);
+        for (row, bits) in g.iter().enumerate() {
+            for col in 0..3 {
+                if bits & (4 >> col) != 0 {
+                    for dy in 0..scale {
+                        for dx in 0..scale {
+                            let (px, py) = (x + col * scale + dx, y0 + row as u32 * scale + dy);
+                            if px < img.width && py < img.height {
+                                let i = ((py * img.width + px) * 4) as usize;
+                                img.data[i..i + 4].copy_from_slice(&[255, 230, 120, 255]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        x += 4 * scale;
+    }
+}
+
+/// 2 列条带，每格缩小一半（2×2 平均）。
+fn contact_sheet(frames: &[(f64, gpu::Image)]) -> gpu::Image {
+    let (w, h) = (frames[0].1.width / 2, frames[0].1.height / 2);
+    let cols = 2u32;
+    let rows = (frames.len() as u32).div_ceil(cols);
+    let mut out = gpu::Image::new(w * cols, h * rows);
+    for (i, (t, img)) in frames.iter().enumerate() {
+        let (ox, oy) = ((i as u32 % cols) * w, (i as u32 / cols) * h);
+        for y in 0..h {
+            for x in 0..w {
+                let mut acc = [0u32; 4];
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let p = img.pixel(x * 2 + dx, y * 2 + dy).unwrap_or([0; 4]);
+                    for (a, v) in acc.iter_mut().zip(p) {
+                        *a += v as u32;
+                    }
+                }
+                let o = (((oy + y) * out.width + ox + x) * 4) as usize;
+                for (d, a) in out.data[o..o + 4].iter_mut().zip(acc) {
+                    *d = (a / 4) as u8;
+                }
+            }
+        }
+        draw_text(&mut out, ox + 8, oy + 8, &format!("t={}", fmt_tick(*t)), 4);
+    }
+    out
+}
+
+fn fmt_tick(t: f64) -> String {
+    if t.fract() == 0.0 {
+        format!("{}", t as i64)
+    } else {
+        format!("{t:.1}")
+    }
+}
+
+fn diag_json(d: &fx::Diagnostic) -> Value {
+    serde_json::to_value(d).unwrap_or(Value::Null)
+}
+
+/// 已解析模型的摘要：证明预览用的是真实几何（批次、三角形、纹理、镂空），而不是包围盒色块。
+fn model_summary(lib: &mut fx::AssetLibrary, ids: &[String]) -> Value {
+    let mut out = serde_json::Map::new();
+    for id in ids {
+        let item = lib.item(id);
+        let mut layers = Vec::new();
+        for l in &item.layers {
+            let m = &l.model;
+            let mut textures = BTreeMap::new();
+            let mut tris = 0;
+            for b in &m.batches {
+                tris += b.indices.len() / 3;
+                let t = lib.texture(b.texture);
+                let opaque = t.frames.first().map(|f| f.chunks(4).filter(|p| p[3] >= 26).count()).unwrap_or(0);
+                let total = (t.width * t.height).max(1) as usize;
+                textures.insert(
+                    t.id.to_string(),
+                    json!({ "size": [t.width, t.height], "alpha": format!("{:?}", t.alpha), "coverage": fidelity_num(opaque as f64 / total as f64), "missing": t.missing }),
+                );
+            }
+            layers.push(json!({
+                "model": m.id.to_string(),
+                "missing": m.missing,
+                "batches": m.batches.len(),
+                "triangles": tris,
+                "bounds": m.bounds.map(|(a, b)| json!([a, b])),
+                "textures": textures,
+            }));
+        }
+        out.insert(id.clone(), json!({ "missing": item.missing, "layers": layers }));
+    }
+    Value::Object(out)
+}
+
+fn fidelity_num(x: f64) -> Value {
+    studio_delivery::jsonv::num(x)
+}
+
+/// 全时段（每 2 tick 采样）模型包围盒 → 机位：从 +Z（锚点前方）方向、仰角 22° 看向中心，距离让包围球占画面约 70%。
+fn auto_camera(tl: &fx::Timeline, lib: &fx::AssetLibrary, fov: f32, size: (u32, u32)) -> ([f32; 3], [f32; 3]) {
+    let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    let mut t = 0;
+    while t <= tl.duration_ticks() {
+        if let Some((a, b)) = tl.sample(lib, fx::TickTime { tick: t, frac: 0.0 }).world_bounds() {
+            for k in 0..3 {
+                lo[k] = lo[k].min(a[k]);
+                hi[k] = hi[k].max(b[k]);
+            }
+        }
+        t += 2;
+    }
+    if !lo[0].is_finite() {
+        return ([0.0, 3.0, 8.0], [0.0, 1.0, 0.0]);
+    }
+    let c = [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5);
+    let r = (0..3).map(|k| (hi[k] - lo[k]) * 0.5).map(|h| h * h).sum::<f32>().sqrt().max(0.5);
+    let half = (fov.to_radians() * 0.5).tan() * (size.0.min(size.1) as f32 / size.1 as f32);
+    let d = r / (half * 0.7);
+    let el = 22f32.to_radians();
+    ([c[0], c[1] + d * el.sin(), c[2] + d * el.cos()], c)
+}
+
+fn default_ticks(duration: u32) -> Vec<f64> {
+    let d = duration as f64;
+    [0.06, 0.3, 0.45, 0.62, 0.8, 0.94].iter().map(|f| (d * f).round()).collect()
+}
+
+struct EffectResult {
+    report: Value,
+    faithful: bool,
+}
+
+fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, overlay: &[Value], eff: &fidelity::Effect, gpu_state: &mut Option<gpu::Renderer>) -> Result<EffectResult, String> {
+    let edir = o.out.join(&eff.id);
+    std::fs::create_dir_all(&edir).map_err(|e| e.to_string())?;
+    let layers = fidelity::layers_from_playback(&eff.fxp, AnchorOpts { yaw: o.yaw });
+    let mut timeline = layers.timeline.clone();
+    timeline["pack"] = json!("../pack");
+    let tl_path = edir.join("itemfx.timeline.json");
+    write_json(&tl_path, &timeline)?;
+    let particles_doc = json!({
+        "format": fidelity::PARTICLES_FORMAT,
+        "formatVersion": 1,
+        "coordinates": "锚点在原点、Y 向上、方块单位；已含挂实体时服务端估算的平移与 followYaw 旋转",
+        "durationTicks": layers.duration,
+        "events": layers.particles,
+    });
+    write_json(&edir.join("particles.json"), &particles_doc)?;
+
+    // 中立层文件只经由公开入口读回（与 CLI 接线方式相同）
+    let mut lib = fx::AssetLibrary::open(&ob.pack_dir).map_err(|d| d.to_string())?;
+    let spec = fx::Timeline::load_spec(&tl_path).map_err(|d| d.to_string())?;
+    let mut tl = fx::Timeline::compile(&spec, &mut lib).map_err(|ds| ds.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("; "))?;
+    let light_env = LightEnv::overworld(o.time_of_day, o.gamma);
+    let light = light_env.table();
+    let (env, ground_color) = environment(&light_env);
+    // 预览本身不用 item-fx 的标量 light_factor（改用 block/sky 查原版光照贴图）；daylight 只写给 CLI 场景：
+    // 取使 item-fx 标量亮度等于露天光照贴图平均亮度的值（标量无法表现夜间蓝色调，见 meta.warnings）
+    tl.daylight = cli_daylight(&light);
+    let models: Vec<String> = eff.fxp["models"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+    let model_info = model_summary(&mut lib, &models);
+    let lib_diags: Vec<Value> = lib.diagnostics().iter().map(diag_json).collect();
+    let tl_diags: Vec<Value> = tl.diagnostics().iter().map(diag_json).collect();
+    let faithful = !lib.has_errors() && !lib.diagnostics().iter().chain(tl.diagnostics()).any(|d| d.severity == fx::Severity::Error);
+
+    let sim = ParticleSim::with_options(&layers.particles, &SimOptions { ground: o.ground.then_some(0.0), seed: o.particle_seed });
+    let mut notes: Vec<Note> = layers.notes.clone();
+    let generic: Vec<&String> = sim.kinds.iter().filter(|k| !vparticles::MODELED.contains(&k.as_str())).collect();
+    if !generic.is_empty() {
+        notes.push(Note { kind: "approximated", code: "particle_generic".into(), message: format!("这些粒子只用通用参数近似：{generic:?}") });
+    }
+    let sprites = match &o.client_jar {
+        Some(j) => ParticleSprites::load(j, &sim.kinds)?,
+        None => ParticleSprites::default(),
+    };
+    let jar_mode = if o.client_jar.is_some() { "with-jar" } else { "no-jar" };
+    if o.client_jar.is_none() && !sim.kinds.is_empty() {
+        notes.push(Note {
+            kind: "approximated",
+            code: "particle_sprite".into(),
+            message: "未提供 --client-jar：粒子画成纯色方块（原版为 generic/glitter/sga 等贴图，外形与透明度不同；火焰类用代表色代替彩色贴图）".into(),
+        });
+    }
+    if !sprites.missing.is_empty() {
+        notes.push(Note {
+            kind: "approximated",
+            code: "particle_sprite_missing".into(),
+            message: format!("client jar 中找不到这些粒子的定义或贴图，仍画纯色方块：{:?}", sprites.missing),
+        });
+    }
+    if !overlay.is_empty() {
+        notes.push(Note {
+            kind: "supplemented",
+            code: "vanilla_overlay".into(),
+            message: format!("资源包引用的原版资源不在包内，已补进 pack/（客户端 jar 只读复制，或纯 display 父模型的等价空桩）：{}", overlay.iter().filter_map(|v| v["file"].as_str()).collect::<Vec<_>>().join(", ")),
+        });
+    }
+    let fixed_notes = [
+        ("approximated", "lighting", "物品与粒子按原版 1.21.11 光照贴图（lightmap.fsh + 主世界天空光关键帧，方块光闪烁取均值）和实体两盏方向光着色；未设 brightness 的实体按露天位置（方块光 0、天空光 15）。夜间天空与地面为简化环境（无星空、云、方块纹理）"),
+        ("approximated", "translucent_sort", "半透明物品批次按网格包围盒中心从远到近排序（原版按四边形排序），alpha < 0.002 丢弃（原版 < 0.1）"),
+        ("approximated", "particle_collision", "hasPhysics 粒子只与预览地面平面（y = 0）碰撞，不与其他方块碰撞；--no-ground 时不碰撞"),
+        ("approximated", "particle_layer", "原版 OPAQUE 层粒子（dust、flame 等）按 alpha 混合绘制，贴图半透明像素与原版 cutout 略有差异"),
+        ("approximated", "timing", "按服务端 tick 即时到达客户端计算，未模拟网络延迟与客户端插值起点相差的 0~1 tick"),
+        ("approximated", "camera", "相机由调用方给定或按包围盒自动取景，不是游戏内机位的测量值"),
+    ];
+    for (k, c, m) in fixed_notes {
+        notes.push(Note { kind: k, code: c.into(), message: m.into() });
+    }
+    if !o.cull {
+        notes.push(Note { kind: "approximated", code: "no_cull".into(), message: "诊断模式 --no-cull：物品未做背面剔除（原版剔除）".into() });
+    }
+
+    let ticks = o.ticks.clone().unwrap_or_else(|| default_ticks(layers.duration));
+    let (eye, target, auto_cam) = match (o.eye, o.target) {
+        (Some(e), Some(t)) => (e, t, false),
+        (e, t) => {
+            let (ae, at) = auto_camera(&tl, &lib, o.fov, o.size);
+            (e.unwrap_or(ae), t.unwrap_or(at), true)
+        }
+    };
+    let end_tick = (layers.duration as f64).max(sim.end_tick()).ceil();
+    let mut frames_out = Vec::new();
+    let mut video = Value::Null;
+    if !o.layers_only {
+        if gpu_state.is_none() {
+            let cfg = gpu::RendererConfig { width: o.size.0, height: o.size.1, ..Default::default() };
+            *gpu_state = Some(gpu::Renderer::new(cfg).map_err(|e| format!("GPU: {e}"))?);
+        }
+        let r = gpu_state.as_mut().unwrap();
+        let mut camera = gpu::Camera::look_at(eye, target, o.fov);
+        camera.far = 200.0;
+        let scene = Scene {
+            lib: &lib,
+            tl: &tl,
+            sim: &sim,
+            sprites: &sprites,
+            camera,
+            env,
+            ground: if o.ground { ground_cubes(ground_color) } else { Vec::new() },
+            light,
+            cull: o.cull,
+            layer: o.layer,
+        };
+        let mut cache = GpuCache::default();
+        let fdir = edir.join("frames");
+        if fdir.exists() {
+            std::fs::remove_dir_all(&fdir).map_err(|e| e.to_string())?;
+        }
+        std::fs::create_dir_all(&fdir).map_err(|e| e.to_string())?;
+        let (bg, _) = render_at(r, &mut cache, &scene, None).map_err(|e| e.to_string())?;
+        bg.save_png(fdir.join("background.png")).map_err(|e| e.to_string())?;
+        let mut stills = Vec::new();
+        for &t in &ticks {
+            let (img, st) = render_at(r, &mut cache, &scene, Some(t)).map_err(|e| e.to_string())?;
+            let name = format!("tick_{}.png", fmt_tick(t).replace('.', "_"));
+            img.save_png(fdir.join(&name)).map_err(|e| e.to_string())?;
+            let mut fr = json!({ "tick": t, "file": format!("frames/{name}"), "entities": st.entities, "triangles": st.triangles, "particles": st.particles });
+            if o.entity_states {
+                fr["entityStates"] = Value::Array(st.states);
+            }
+            frames_out.push(fr);
+            stills.push((t, img));
+        }
+        if !stills.is_empty() {
+            contact_sheet(&stills).save_png(edir.join("sheet.png")).map_err(|e| e.to_string())?;
+        }
+        if o.video {
+            let path = edir.join("preview.mp4");
+            let n = (end_tick * o.fps as f64 / 20.0).ceil() as u64;
+            let mut enc = gpu::VideoEncoder::create(&path, o.size.0, o.size.1, &gpu::VideoOptions { fps: o.fps, ..Default::default() }).map_err(|e| e.to_string())?;
+            for i in 0..=n {
+                let t = i as f64 * 20.0 / o.fps as f64;
+                let (img, _) = render_at(r, &mut cache, &scene, Some(t)).map_err(|e| e.to_string())?;
+                enc.write_frame(&img).map_err(|e| e.to_string())?;
+            }
+            let info = enc.finish().map_err(|e| e.to_string())?;
+            video = json!({ "file": "preview.mp4", "frames": info.frames, "fps": info.fps, "seconds": fidelity_num(info.frames as f64 / info.fps as f64), "codec": format!("{:?}", info.codec), "coversTicks": [0, end_tick] });
+        }
+        cache.clear(r);
+    }
+
+    let layers_doc = json!({
+        "format": fidelity::LAYERS_FORMAT,
+        "formatVersion": 1,
+        "effect": { "namespace": eff.namespace, "id": eff.id, "version": eff.version, "playback": eff.playback_path, "playbackSha256": eff.playback_sha256 },
+        "resourcePack": { "dir": "../pack", "sha256": ob.manifest["resourcePack"]["sha256"], "sha1": ob.manifest["resourcePack"]["sha1"] },
+        "durationTicks": layers.duration,
+        "anchor": { "position": [0, 0, 0], "yaw": o.yaw, "followYaw": eff.fxp["anchor"]["followYaw"] },
+        "layers": [
+            { "kind": "item-fx", "timeline": "itemfx.timeline.json", "pack": "../pack", "spec": "docs/item-fx.md §4（Timeline::load_spec 直接读取）" },
+            { "kind": "vanilla-particles", "events": "particles.json", "model": "studio_delivery::vparticles（1.21.11 客户端构造参数）" }
+        ],
+        "sounds": layers.sounds,
+        "notes": notes,
+    });
+    write_json(&edir.join("layers.json"), &layers_doc)?;
+    write_json(&edir.join("scene.cli.json"), &cli_scene(eff, &layers, &tl, o, eye, target, jar_mode, &notes))?;
+
+    let light_doc = json!({
+        "model": "minecraft 1.21.11 lightmap.fsh + 实体两盏方向光（mclight）",
+        "timeOfDay": light_env.time_of_day,
+        "gamma": light_env.gamma,
+        "skyLightColor": light_env.sky_light_color.map(|x| fidelity_num(x as f64)),
+        "skyFactor": fidelity_num(light_env.sky_factor as f64),
+        "openSky": light.get(0, 15).map(|x| fidelity_num(x as f64)),
+        "fullBright": light.get(15, 15).map(|x| fidelity_num(x as f64)),
+    });
+    let report = json!({
+        "format": "studio-fx-target-preview-report",
+        "formatVersion": 2,
+        "bundle": o.bundle.display().to_string(),
+        "effect": format!("{}:{}@{}", eff.namespace, eff.id, eff.version),
+        "faithfulModels": faithful,
+        "verify": { "ok": true, "summary": ob.verify_summary },
+        "resourcePack": { "extractedTo": "pack", "files": ob.pack_files, "sha256": ob.manifest["resourcePack"]["sha256"], "vanillaOverlay": overlay },
+        "models": model_info,
+        "diagnostics": { "assets": lib_diags, "timeline": tl_diags },
+        "clientJar": { "mode": jar_mode, "path": o.client_jar.as_ref().map(|p| p.display().to_string()), "spritesLoaded": sprites.by_kind.keys().collect::<std::collections::BTreeSet<_>>(), "spritesMissing": sprites.missing },
+        "particles": { "events": layers.particles.len(), "instances": sim.tracks.len(), "kinds": sim.kinds, "seed": o.particle_seed, "ground": o.ground.then_some(0.0), "landed": sim.tracks.iter().filter(|t| t.landed).count(), "sprites": sprites.source.clone().unwrap_or_else(|| "none（纯色）".into()) },
+        "lighting": light_doc,
+        "cull": if o.cull { "back" } else { "none" },
+        "sounds": layers.sounds.len(),
+        "notes": layers_doc["notes"],
+        "render": if o.layers_only { Value::Null } else { json!({
+            "size": [o.size.0, o.size.1],
+            "camera": { "eye": eye, "target": target, "fovY": o.fov, "auto": auto_cam, "note": "自动取景或手动给定，均不是游戏内机位的测量值" },
+            "time": light_env.time_of_day,
+            "background": "frames/background.png",
+            "frames": frames_out,
+            "sheet": "sheet.png",
+            "video": video,
+        }) },
+    });
+    let mut report = report;
+    if o.layer != Layer::All && report["render"].is_object() {
+        report["render"]["layer"] = json!(o.layer.name());
+    }
+    write_json(&edir.join("report.json"), &report)?;
+    Ok(EffectResult { report, faithful })
+}
+
+/// item-fx 标量亮度 `light_factor(0, 15, d)` 等于露天光照贴图三通道平均时的 d（二分）。
+fn cli_daylight(light: &LightTable) -> f32 {
+    let c = light.get(0, 15);
+    let goal = (c[0] + c[1] + c[2]) / 3.0;
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..30 {
+        let mid = (lo + hi) * 0.5;
+        if fx::timeline::light_factor(0, 15, mid) < goal {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (lo + hi) * 0.5
+}
+
+/// studio CLI 场景（`crates/cli/src/layers`）。item-fx 轨道照常接线；CLI 没有的原版粒子轨道也写进 `x-layers`
+/// （kind `vanilla-particles`），CLI 加载时会报 `unrendered_layer`，不会被静默丢掉。全部降级说明写进 `meta.warnings`。
+#[allow(clippy::too_many_arguments)]
+fn cli_scene(eff: &fidelity::Effect, layers: &fidelity::Layers, tl: &fx::Timeline, o: &Opts, eye: [f32; 3], target: [f32; 3], jar_mode: &str, notes: &[Note]) -> Value {
+    let night = LightEnv::overworld(o.time_of_day, o.gamma).sky_factor < 0.62;
+    let (sky, ground) = if night { ([0.012, 0.012, 0.035], [0.085, 0.085, 0.16]) } else { ([0.36, 0.55, 0.95], [0.42, 0.42, 0.45]) };
+    let mut warnings: Vec<Value> = notes
+        .iter()
+        .filter(|n| n.kind != "supplemented")
+        .map(|n| json!({ "code": n.code, "kind": n.kind, "message": n.message }))
+        .collect();
+    warnings.push(json!({
+        "code": "cli_scalar_light", "kind": "approximated",
+        "message": "CLI 的 item-fx 轨道用标量 daylight 计算物品亮度，没有原版夜间光照贴图的蓝色调；与 studio-fx-preview 的画面不同",
+    }));
+    if !layers.particles.is_empty() {
+        warnings.push(json!({
+            "code": "cli_particles_not_wired", "kind": "not_rendered",
+            "message": format!("CLI 尚无原版粒子轨道：{} 个粒子事件（particles.json）在 CLI 出图中缺失；x-layers 中的 vanilla-particles 项会触发 unrendered_layer 警告", layers.particles.len()),
+        }));
+    }
+    if !layers.sounds.is_empty() {
+        warnings.push(json!({ "code": "sounds_not_rendered", "kind": "not_rendered", "message": format!("{} 个声音事件不渲染（layers.json 列出）", layers.sounds.len()) }));
+    }
+    let mut x_layers = vec![json!({ "kind": "item-fx", "id": eff.id, "pack": "../pack", "timeline": "itemfx.timeline.json", "daylight": tl.daylight })];
+    if !layers.particles.is_empty() {
+        x_layers.push(json!({
+            "kind": "vanilla-particles",
+            "id": format!("{}-particles", eff.id),
+            "events": "particles.json",
+            "note": format!("CLI 未接入原版粒子：{} 个事件只在 studio-fx-preview 中渲染（{jar_mode}）", layers.particles.len()),
+        }));
+    }
+    json!({
+        "version": 1,
+        "id": format!("{}-target", eff.id),
+        "seed": 1,
+        "durationTicks": layers.duration,
+        "camera": { "eye": eye, "target": target, "fov": o.fov },
+        "environment": { "sky": sky, "ground": ground },
+        "blocks": [],
+        "emitters": [],
+        "displays": [],
+        "x-layers": x_layers,
+        "meta": {
+            "generatedBy": "studio-fx-preview（由交付目录生成）",
+            "clientJar": jar_mode,
+            "notWired": { "vanillaParticles": "particles.json", "particleEvents": layers.particles.len(), "sounds": layers.sounds.len() },
+            "warnings": warnings,
+        },
+    })
+}
+
+fn run(o: &Opts) -> Result<bool, (u8, String)> {
+    fidelity::prepare_out(&o.out).map_err(|e| (3, e))?;
+    let ob = match fidelity::open_bundle(&o.bundle, &o.out) {
+        Ok(b) => b,
+        Err((iss, _)) => {
+            let v = json!({ "ok": false, "stage": "verify", "errors": iss.errors, "warnings": iss.warnings });
+            let _ = write_json(&o.out.join("report.json"), &v);
+            println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            return Ok(false);
+        }
+    };
+    let overlay = fidelity::vanilla_overlay(&ob.pack_dir, &ob.verify_summary, o.client_jar.as_deref()).map_err(|e| (3, e))?;
+    let mut renderer = None;
+    let mut all_ok = true;
+    let mut summary = Vec::new();
+    let mut matched = false;
+    for eff in &ob.effects {
+        if o.effect.as_deref().is_some_and(|id| id != eff.id) {
+            continue;
+        }
+        matched = true;
+        let r = process_effect(o, &ob, &overlay, eff, &mut renderer).map_err(|e| (3, format!("{}: {e}", eff.id)))?;
+        all_ok &= r.faithful;
+        summary.push(json!({
+            "effect": r.report["effect"],
+            "faithfulModels": r.faithful,
+            "dir": eff.id,
+            "errors": r.report["diagnostics"]["assets"].as_array().map(|a| a.iter().filter(|d| d["severity"] == "error").count()),
+            "frames": r.report["render"]["frames"].as_array().map(|a| a.len()),
+            "video": r.report["render"]["video"]["file"],
+        }));
+    }
+    if !matched {
+        return Err((2, format!("交付目录中没有特效 {:?}", o.effect)));
+    }
+    let v = json!({
+        "ok": all_ok,
+        "bundle": o.bundle.display().to_string(),
+        "warnings": ob.warnings.warnings,
+        "pack": { "dir": "pack", "files": ob.pack_files, "vanillaOverlay": overlay },
+        "effects": summary,
+        "renderer": renderer.as_ref().map(|r| r.adapter_summary()),
+    });
+    write_json(&o.out.join("report.json"), &v).map_err(|e| (3, e))?;
+    println!("{}", serde_json::to_string_pretty(&v).unwrap());
+    Ok(all_ok)
+}
+
+fn main() -> ExitCode {
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.is_empty() || raw.iter().any(|a| a == "-h" || a == "--help") {
+        eprintln!("{USAGE}");
+        return ExitCode::from(if raw.is_empty() { 2 } else { 0 });
+    }
+    let o = match parse(&raw) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("{e}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match run(&o) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err((code, e)) => {
+            eprintln!("{e}");
+            ExitCode::from(code)
+        }
+    }
+}
+
+/// 剔除不变量（需要 GPU）：封闭体剔除前后一致；单面片背面不可见；零厚度双面（正反两套三角形）与
+/// item/generated 两侧可见；镂空（alpha < 0.1）透出背景。无 GPU 时设 `STUDIO_SKIP_GPU_TESTS=1` 跳过。
+#[cfg(test)]
+mod cull_tests {
+    use super::*;
+
+    const S: u32 = 64;
+
+    fn renderer() -> Option<gpu::Renderer> {
+        if std::env::var_os("STUDIO_SKIP_GPU_TESTS").is_some() {
+            eprintln!("STUDIO_SKIP_GPU_TESTS：跳过 GPU 剔除测试");
+            return None;
+        }
+        Some(gpu::Renderer::new(gpu::RendererConfig { width: S, height: S, ..Default::default() }).expect("GPU 不可用（可设 STUDIO_SKIP_GPU_TESTS=1 跳过）"))
+    }
+
+    /// 逆时针（从正面看）四边形 a b c d。
+    fn quad(m: &mut gpu::ExtMeshData, q: [[f32; 3]; 4]) {
+        let uv = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+        let i: Vec<u32> = (0..4).map(|k| m.push_vertex(q[k], uv[k], [1.0, 0.1, 0.1, 1.0])).collect();
+        m.push_triangle(i[0], i[1], i[2]);
+        m.push_triangle(i[0], i[2], i[3]);
+    }
+
+    fn front_quad() -> [[f32; 3]; 4] {
+        [[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.5, 0.5, 0.0], [-0.5, 0.5, 0.0]]
+    }
+
+    fn reversed(q: [[f32; 3]; 4]) -> [[f32; 3]; 4] {
+        [q[0], q[3], q[2], q[1]]
+    }
+
+    fn render(r: &mut gpu::Renderer, mesh: &gpu::ExtMeshData, tex: Option<gpu::TextureId>, mat: gpu::ExtMaterial, eye: [f32; 3]) -> gpu::Image {
+        let id = r.create_ext_mesh(mesh).unwrap();
+        let frame = gpu::Frame::new(gpu::Camera::look_at(eye, [0.0, 0.0, 0.0], 50.0));
+        let mut ext = gpu::ExtFrame::new();
+        let mut d = gpu::ExtDraw::new(id, gpu::Mat4::IDENTITY, mat);
+        if let Some(t) = tex {
+            d = d.with_texture(t);
+        }
+        ext.draws.push(d);
+        let img = r.render_ext(&frame, &ext).unwrap();
+        r.remove_ext_mesh(id).unwrap();
+        img
+    }
+
+    fn px(img: &gpu::Image, x: u32, y: u32) -> [u8; 3] {
+        let o = ((y * img.width + x) * 4) as usize;
+        [img.data[o], img.data[o + 1], img.data[o + 2]]
+    }
+
+    fn is_red(p: [u8; 3]) -> bool {
+        p[0] > 180 && p[1] < 80 && p[2] < 80
+    }
+
+    #[test]
+    fn closed_opaque_model_is_unchanged_by_culling() {
+        let Some(mut r) = renderer() else { return };
+        let mut m = gpu::ExtMeshData::new();
+        let h = 0.5;
+        // 立方体六面，均从外侧看为逆时针
+        quad(&mut m, [[-h, -h, h], [h, -h, h], [h, h, h], [-h, h, h]]);
+        quad(&mut m, [[h, -h, -h], [-h, -h, -h], [-h, h, -h], [h, h, -h]]);
+        quad(&mut m, [[h, -h, h], [h, -h, -h], [h, h, -h], [h, h, h]]);
+        quad(&mut m, [[-h, -h, -h], [-h, -h, h], [-h, h, h], [-h, h, -h]]);
+        quad(&mut m, [[-h, h, h], [h, h, h], [h, h, -h], [-h, h, -h]]);
+        quad(&mut m, [[-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h]]);
+        for eye in [[1.6, 1.2, 2.4], [-2.0, -1.0, -1.5]] {
+            let a = render(&mut r, &m, None, item_material(fx::Material::Cutout, true), eye);
+            let b = render(&mut r, &m, None, item_material(fx::Material::Cutout, false), eye);
+            let diff = a.data.chunks(4).zip(b.data.chunks(4)).filter(|(p, q)| (0..3).any(|k| p[k].abs_diff(q[k]) > 8)).count();
+            assert!(diff <= (S * S / 200) as usize, "封闭体剔除前后有 {diff} 个像素不同");
+            assert!(is_red(px(&a, S / 2, S / 2)));
+        }
+    }
+
+    #[test]
+    fn single_sided_face_hidden_from_behind_only_when_culled() {
+        let Some(mut r) = renderer() else { return };
+        let mut m = gpu::ExtMeshData::new();
+        quad(&mut m, front_quad());
+        for mat in [fx::Material::Cutout, fx::Material::Translucent] {
+            assert!(is_red(px(&render(&mut r, &m, None, item_material(mat, true), [0.0, 0.0, 2.0]), S / 2, S / 2)), "{mat:?} 正面不可见");
+            assert!(!is_red(px(&render(&mut r, &m, None, item_material(mat, true), [0.0, 0.0, -2.0]), S / 2, S / 2)), "{mat:?} 背面未被剔除");
+            assert!(is_red(px(&render(&mut r, &m, None, item_material(mat, false), [0.0, 0.0, -2.0]), S / 2, S / 2)), "{mat:?} --no-cull 背面应可见");
+        }
+    }
+
+    #[test]
+    fn double_sided_zero_thickness_and_generated_items_stay_visible() {
+        let Some(mut r) = renderer() else { return };
+        // 零厚度双面（Blockbench 双面 / item/generated 正反两层）：两套绕序相反的三角形共面
+        let mut m = gpu::ExtMeshData::new();
+        quad(&mut m, front_quad());
+        quad(&mut m, reversed(front_quad()));
+        // item/generated 的挤出：正反面相距 1/16
+        let mut g = gpu::ExtMeshData::new();
+        quad(&mut g, front_quad().map(|p| [p[0], p[1], 1.0 / 32.0]));
+        quad(&mut g, reversed(front_quad()).map(|p| [p[0], p[1], -1.0 / 32.0]));
+        for mesh in [&m, &g] {
+            for mat in [fx::Material::Cutout, fx::Material::Translucent] {
+                for eye in [[0.0, 0.0, 2.0], [0.0, 0.0, -2.0], [1.2, 0.4, -1.5]] {
+                    let img = render(&mut r, mesh, None, item_material(mat, true), eye);
+                    assert!(is_red(px(&img, S / 2, S / 2)), "{mat:?} 双面在 {eye:?} 被误剔除");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cutout_holes_show_the_background() {
+        let Some(mut r) = renderer() else { return };
+        // 4×4 白色纹理，中间 2×2 alpha = 0（原版 alpha < 0.1 丢弃）
+        let mut rgba = vec![255u8; 4 * 4 * 4];
+        for y in 1..3 {
+            for x in 1..3 {
+                rgba[(y * 4 + x) * 4 + 3] = 0;
+            }
+        }
+        let tex = r.create_texture(4, 4, &rgba).unwrap();
+        let mut m = gpu::ExtMeshData::new();
+        quad(&mut m, front_quad());
+        quad(&mut m, reversed(front_quad()));
+        let empty = render(&mut r, &gpu::ExtMeshData::new(), None, item_material(fx::Material::Cutout, true), [0.0, 0.0, 2.0]);
+        for mat in [fx::Material::Cutout, fx::Material::Translucent] {
+            for eye in [[0.0, 0.0, 2.0], [0.0, 0.0, -2.0]] {
+                let img = render(&mut r, &m, Some(tex), item_material(mat, true), eye);
+                let c = px(&img, S / 2, S / 2);
+                let bg = px(&empty, S / 2, S / 2);
+                assert!((0..3).all(|k| c[k].abs_diff(bg[k]) <= 6), "{mat:?} {eye:?}：镂空处 {c:?} ≠ 背景 {bg:?}");
+                // 四边一圈不透明（四边形在画面中约占 ±13 像素）
+                assert!(is_red(px(&img, S / 2 - 11, S / 2)), "{mat:?} {eye:?}：镂空边框不可见");
+            }
+        }
+    }
+}
+
+/// 诊断开关 `--layer` / `--entity-states`：解析、默认值，以及对交付样例的分层出图（需要 GPU）。
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
+
+    fn args(extra: &[&str]) -> Vec<String> {
+        ["bundle", "--out", "o"].iter().chain(extra).map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn defaults_draw_everything_without_states() {
+        let o = parse(&args(&[])).unwrap();
+        assert!(o.layer == Layer::All);
+        assert!(!o.entity_states);
+    }
+
+    #[test]
+    fn layer_values_parse_and_reject_unknown() {
+        assert!(parse(&args(&["--layer", "entities"])).unwrap().layer == Layer::Entities);
+        assert!(parse(&args(&["--layer", "particles"])).unwrap().layer == Layer::Particles);
+        assert!(parse(&args(&["--layer", "all", "--entity-states"])).unwrap().entity_states);
+        assert!(parse(&args(&["--layer", "sky"])).is_err());
+    }
+
+    fn render_layer(layer: &[&str], tag: &str) -> Option<Value> {
+        if std::env::var_os("STUDIO_SKIP_GPU_TESTS").is_some() {
+            return None;
+        }
+        let bundle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/rune_crystal");
+        if !bundle.join("manifest.json").exists() {
+            eprintln!("缺少交付样例 {}，跳过", bundle.display());
+            return None;
+        }
+        // 输出放在本次构建的 target 目录下（测试二进制在 <target>/<profile>/deps/），不写系统临时目录
+        let target = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
+        let out = target.join("layer-tests").join(format!("{tag}-{}", std::process::id()));
+        let mut a: Vec<String> = vec![bundle.display().to_string(), "--out".into(), out.display().to_string()];
+        for s in ["--size", "128x72", "--ticks", "30,94.5", "--no-video", "--eye", "0,3.5,8", "--target", "0,1.2,0", "--fov", "77"].iter().chain(layer) {
+            a.push(s.to_string());
+        }
+        let o = parse(&a).unwrap();
+        assert!(run(&o).unwrap());
+        serde_json::from_slice(&std::fs::read(out.join("rune_crystal/report.json")).unwrap()).ok()
+    }
+
+    #[test]
+    fn layers_split_entities_and_particles() {
+        let (Some(all), Some(ent), Some(par)) =
+            (render_layer(&[], "all"), render_layer(&["--layer", "entities", "--entity-states"], "ent"), render_layer(&["--layer", "particles"], "par"))
+        else {
+            return;
+        };
+        let f = |r: &Value, i: usize, k: &str| r["render"]["frames"][i][k].as_u64().unwrap();
+        // 默认输出不带诊断字段（与修改前逐字节一致由 crystal-calibration.sh 对 QA 参考帧比对）
+        assert!(all["render"].get("layer").is_none());
+        assert!(all["render"]["frames"][0].get("entityStates").is_none());
+        assert_eq!(ent["render"]["layer"], "entities");
+        assert_eq!(par["render"]["layer"], "particles");
+        for i in 0..2 {
+            assert_eq!(f(&ent, i, "particles"), 0);
+            assert_eq!(f(&par, i, "triangles"), 0);
+            assert_eq!(f(&ent, i, "triangles"), f(&all, i, "triangles"));
+            assert_eq!(f(&par, i, "particles"), f(&all, i, "particles"));
+        }
+        // tick 30：法阵缩放 4；tick 94.5：t92 起 4 tick 从 2.988889 插值到 1.111111，进度 2.5/4
+        let disc = |i: usize| ent["render"]["frames"][i]["entityStates"].as_array().unwrap().iter().find(|e| e["id"] == "disc").unwrap()["scale"][0].as_f64().unwrap();
+        assert!((disc(0) - 4.0).abs() < 1e-6);
+        assert!((disc(1) - (2.988889 + (1.111111 - 2.988889) * 2.5 / 4.0)).abs() < 1e-4, "{}", disc(1));
+    }
+}

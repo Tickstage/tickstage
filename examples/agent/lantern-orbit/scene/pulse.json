@@ -1,0 +1,9 @@
+{
+  "emitters": [
+    {
+      "id": "pulse", "kind": "ring", "start": 60, "end": 63,
+      "position": [0, 1.55, 0], "color": [0.95, 0.85, 0.55], "colorEnd": [0.6, 0.3, 0.9], "alphaEnd": 0,
+      "count": 48, "radius": 0.6, "speed": 0.22, "lifetime": 24, "size": 0.14, "gravity": 0
+    }
+  ]
+}

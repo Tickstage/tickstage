@@ -1,0 +1,30 @@
+{
+  "format": "studio-model/material-tracks",
+  "version": 1,
+  "animations": {
+    "cast_forward": {
+      "core": [
+        {"channel":"color","data_points":[{"x":1.0,"y":1.0,"z":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":1.6,"y":1.6,"z":1.4}],"interpolation":"linear","time":0.15},
+        {"channel":"color","data_points":[{"x":1.0,"y":1.0,"z":1.0}],"interpolation":"linear","time":0.5}
+      ]
+    },
+    "dead": {
+      "core": [
+        {"channel":"opacity","data_points":[{"x":1.0}],"interpolation":"linear","time":0.0},
+        {"channel":"opacity","data_points":[{"x":0.0}],"interpolation":"linear","time":0.9}
+      ]
+    },
+    "idle": {
+      "core": [
+        {"channel":"opacity","data_points":[{"x":"0.85+math.sin(q.anim_time*1440)*0.15"}],"interpolation":"linear","time":0.0}
+      ]
+    },
+    "spawn": {
+      "core": [
+        {"channel":"color","data_points":[{"x":2.0,"y":2.0,"z":2.0}],"interpolation":"linear","time":0.0},
+        {"channel":"color","data_points":[{"x":1.0,"y":1.0,"z":1.0}],"interpolation":"linear","time":0.6}
+      ]
+    }
+  }
+}

@@ -1,0 +1,16 @@
+name: StudioFxPlayer
+version: '${project.version}'
+main: studio.fx.player.bukkit.StudioFxPlugin
+api-version: '1.21.11'
+description: 播放 studio-fx 交付包中的特效（ItemDisplay + item_model 资源包模型、原版粒子与声音）
+load: POSTWORLD
+commands:
+  studiofx:
+    description: 播放、停止与管理 studio-fx 特效
+    aliases: [sfx]
+    permission: studiofx.admin
+    usage: /studiofx <play|playat|stop|list|effects|info|reload>
+permissions:
+  studiofx.admin:
+    description: 使用 /studiofx 全部子命令
+    default: op

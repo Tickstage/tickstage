@@ -1,0 +1,1904 @@
+{
+ "format": "studio.choreography",
+ "version": 1,
+ "id": "star-astrolabe-rite",
+ "durationTicks": 140,
+ "groundY": 0,
+ "meta": {
+  "title": "星盘召晶",
+  "note": "原创示例：双臂抬起召出立体星盘，内环符文逐帧切换，晶灵独立飞行并锁定落点，收势消散。"
+ },
+ "models": [
+  {
+   "id": "astro_outer",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "bar_n",
+     "size": [
+      44,
+      1.5,
+      2
+     ],
+     "origin": [
+      0,
+      0,
+      21.0
+     ],
+     "color": [
+      0.95,
+      0.78,
+      0.3
+     ],
+     "emissive": true
+    },
+    {
+     "id": "bar_s",
+     "size": [
+      44,
+      1.5,
+      2
+     ],
+     "origin": [
+      0,
+      0,
+      -21.0
+     ],
+     "color": [
+      0.95,
+      0.78,
+      0.3
+     ],
+     "emissive": true
+    },
+    {
+     "id": "bar_e",
+     "size": [
+      2,
+      1.5,
+      40
+     ],
+     "origin": [
+      21.0,
+      0,
+      0
+     ],
+     "color": [
+      0.95,
+      0.78,
+      0.3
+     ],
+     "emissive": true
+    },
+    {
+     "id": "bar_w",
+     "size": [
+      2,
+      1.5,
+      40
+     ],
+     "origin": [
+      -21.0,
+      0,
+      0
+     ],
+     "color": [
+      0.95,
+      0.78,
+      0.3
+     ],
+     "emissive": true
+    },
+    {
+     "id": "stud_0",
+     "size": [
+      3,
+      3,
+      3
+     ],
+     "origin": [
+      21,
+      0,
+      21
+     ],
+     "rotation": [
+      0,
+      45,
+      0
+     ],
+     "color": [
+      1,
+      0.9,
+      0.55
+     ],
+     "emissive": true
+    },
+    {
+     "id": "stud_1",
+     "size": [
+      3,
+      3,
+      3
+     ],
+     "origin": [
+      -21,
+      0,
+      21
+     ],
+     "rotation": [
+      0,
+      45,
+      0
+     ],
+     "color": [
+      1,
+      0.9,
+      0.55
+     ],
+     "emissive": true
+    },
+    {
+     "id": "stud_2",
+     "size": [
+      3,
+      3,
+      3
+     ],
+     "origin": [
+      21,
+      0,
+      -21
+     ],
+     "rotation": [
+      0,
+      45,
+      0
+     ],
+     "color": [
+      1,
+      0.9,
+      0.55
+     ],
+     "emissive": true
+    },
+    {
+     "id": "stud_3",
+     "size": [
+      3,
+      3,
+      3
+     ],
+     "origin": [
+      -21,
+      0,
+      -21
+     ],
+     "rotation": [
+      0,
+      45,
+      0
+     ],
+     "color": [
+      1,
+      0.9,
+      0.55
+     ],
+     "emissive": true
+    }
+   ]
+  },
+  {
+   "id": "astro_outer_spent",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "bar_n",
+     "size": [
+      44,
+      1.5,
+      2
+     ],
+     "origin": [
+      0,
+      0,
+      21.0
+     ],
+     "color": [
+      0.45,
+      0.38,
+      0.2
+     ],
+     "emissive": false
+    },
+    {
+     "id": "bar_s",
+     "size": [
+      44,
+      1.5,
+      2
+     ],
+     "origin": [
+      0,
+      0,
+      -21.0
+     ],
+     "color": [
+      0.45,
+      0.38,
+      0.2
+     ],
+     "emissive": false
+    },
+    {
+     "id": "bar_e",
+     "size": [
+      2,
+      1.5,
+      40
+     ],
+     "origin": [
+      21.0,
+      0,
+      0
+     ],
+     "color": [
+      0.45,
+      0.38,
+      0.2
+     ],
+     "emissive": false
+    },
+    {
+     "id": "bar_w",
+     "size": [
+      2,
+      1.5,
+      40
+     ],
+     "origin": [
+      -21.0,
+      0,
+      0
+     ],
+     "color": [
+      0.45,
+      0.38,
+      0.2
+     ],
+     "emissive": false
+    }
+   ]
+  },
+  {
+   "id": "astro_mid",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "bar_n",
+     "size": [
+      32,
+      1.5,
+      1.5
+     ],
+     "origin": [
+      0,
+      0,
+      15.25
+     ],
+     "color": [
+      0.5,
+      0.8,
+      1.0
+     ],
+     "emissive": true
+    },
+    {
+     "id": "bar_s",
+     "size": [
+      32,
+      1.5,
+      1.5
+     ],
+     "origin": [
+      0,
+      0,
+      -15.25
+     ],
+     "color": [
+      0.5,
+      0.8,
+      1.0
+     ],
+     "emissive": true
+    },
+    {
+     "id": "bar_e",
+     "size": [
+      1.5,
+      1.5,
+      29.0
+     ],
+     "origin": [
+      15.25,
+      0,
+      0
+     ],
+     "color": [
+      0.5,
+      0.8,
+      1.0
+     ],
+     "emissive": true
+    },
+    {
+     "id": "bar_w",
+     "size": [
+      1.5,
+      1.5,
+      29.0
+     ],
+     "origin": [
+      -15.25,
+      0,
+      0
+     ],
+     "color": [
+      0.5,
+      0.8,
+      1.0
+     ],
+     "emissive": true
+    }
+   ]
+  },
+  {
+   "id": "astro_mid_spent",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "bar_n",
+     "size": [
+      32,
+      1.5,
+      1.5
+     ],
+     "origin": [
+      0,
+      0,
+      15.25
+     ],
+     "color": [
+      0.25,
+      0.35,
+      0.45
+     ],
+     "emissive": false
+    },
+    {
+     "id": "bar_s",
+     "size": [
+      32,
+      1.5,
+      1.5
+     ],
+     "origin": [
+      0,
+      0,
+      -15.25
+     ],
+     "color": [
+      0.25,
+      0.35,
+      0.45
+     ],
+     "emissive": false
+    },
+    {
+     "id": "bar_e",
+     "size": [
+      1.5,
+      1.5,
+      29.0
+     ],
+     "origin": [
+      15.25,
+      0,
+      0
+     ],
+     "color": [
+      0.25,
+      0.35,
+      0.45
+     ],
+     "emissive": false
+    },
+    {
+     "id": "bar_w",
+     "size": [
+      1.5,
+      1.5,
+      29.0
+     ],
+     "origin": [
+      -15.25,
+      0,
+      0
+     ],
+     "color": [
+      0.25,
+      0.35,
+      0.45
+     ],
+     "emissive": false
+    }
+   ]
+  },
+  {
+   "id": "astro_inner",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "bar_n",
+     "size": [
+      20,
+      1.2,
+      1.2
+     ],
+     "origin": [
+      0,
+      0,
+      9.4
+     ],
+     "color": [
+      0.78,
+      0.6,
+      1.0
+     ],
+     "emissive": true
+    },
+    {
+     "id": "bar_s",
+     "size": [
+      20,
+      1.2,
+      1.2
+     ],
+     "origin": [
+      0,
+      0,
+      -9.4
+     ],
+     "color": [
+      0.78,
+      0.6,
+      1.0
+     ],
+     "emissive": true
+    },
+    {
+     "id": "bar_e",
+     "size": [
+      1.2,
+      1.2,
+      17.6
+     ],
+     "origin": [
+      9.4,
+      0,
+      0
+     ],
+     "color": [
+      0.78,
+      0.6,
+      1.0
+     ],
+     "emissive": true
+    },
+    {
+     "id": "bar_w",
+     "size": [
+      1.2,
+      1.2,
+      17.6
+     ],
+     "origin": [
+      -9.4,
+      0,
+      0
+     ],
+     "color": [
+      0.78,
+      0.6,
+      1.0
+     ],
+     "emissive": true
+    },
+    {
+     "id": "glyph",
+     "size": [
+      2.4,
+      2.4,
+      2.4
+     ],
+     "origin": [
+      9.4,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      45,
+      0
+     ],
+     "color": [
+      0.95,
+      0.78,
+      0.3
+     ],
+     "emissive": true
+    }
+   ]
+  },
+  {
+   "id": "astro_glyph_1",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "glyph",
+     "size": [
+      2.4,
+      2.4,
+      2.4
+     ],
+     "origin": [
+      9.4,
+      0,
+      0
+     ],
+     "rotation": [
+      45,
+      45,
+      0
+     ],
+     "color": [
+      0.95,
+      0.78,
+      0.3
+     ],
+     "emissive": true
+    }
+   ]
+  },
+  {
+   "id": "astro_glyph_2",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "glyph",
+     "size": [
+      2.4,
+      2.4,
+      2.4
+     ],
+     "origin": [
+      0,
+      0,
+      9.4
+     ],
+     "rotation": [
+      45,
+      45,
+      0
+     ],
+     "color": [
+      0.5,
+      0.8,
+      1.0
+     ],
+     "emissive": true
+    }
+   ]
+  },
+  {
+   "id": "astro_glyph_3",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "glyph",
+     "size": [
+      2.4,
+      2.4,
+      2.4
+     ],
+     "origin": [
+      -9.4,
+      0,
+      0
+     ],
+     "rotation": [
+      45,
+      45,
+      0
+     ],
+     "color": [
+      0.78,
+      0.6,
+      1.0
+     ],
+     "emissive": true
+    }
+   ]
+  },
+  {
+   "id": "astro_glyph_4",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "glyph",
+     "size": [
+      2.4,
+      2.4,
+      2.4
+     ],
+     "origin": [
+      0,
+      0,
+      -9.4
+     ],
+     "rotation": [
+      45,
+      45,
+      0
+     ],
+     "color": [
+      1,
+      1,
+      1
+     ],
+     "emissive": true
+    }
+   ]
+  },
+  {
+   "id": "astro_core",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "core",
+     "size": [
+      4,
+      4,
+      4
+     ],
+     "rotation": [
+      45,
+      45,
+      0
+     ],
+     "color": [
+      0.7,
+      0.9,
+      1.0
+     ],
+     "emissive": true
+    }
+   ]
+  },
+  {
+   "id": "astro_core_bright",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "core",
+     "size": [
+      6,
+      6,
+      6
+     ],
+     "rotation": [
+      45,
+      45,
+      0
+     ],
+     "color": [
+      1.0,
+      1.0,
+      0.85
+     ],
+     "emissive": true
+    }
+   ]
+  },
+  {
+   "id": "sprite_core",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "crystal",
+     "size": [
+      5,
+      5,
+      5
+     ],
+     "rotation": [
+      45,
+      0,
+      45
+     ],
+     "color": [
+      0.45,
+      0.95,
+      0.9
+     ],
+     "emissive": true
+    },
+    {
+     "id": "tip",
+     "size": [
+      2,
+      3,
+      2
+     ],
+     "origin": [
+      0,
+      -4.5,
+      0
+     ],
+     "color": [
+      0.3,
+      0.7,
+      0.8
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sprite_wing_l",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "plate",
+     "size": [
+      6,
+      1,
+      4
+     ],
+     "origin": [
+      3,
+      0,
+      0
+     ],
+     "color": [
+      0.75,
+      0.92,
+      1.0
+     ],
+     "alpha": 0.75
+    }
+   ]
+  },
+  {
+   "id": "sprite_wing_r",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "plate",
+     "size": [
+      6,
+      1,
+      4
+     ],
+     "origin": [
+      -3,
+      0,
+      0
+     ],
+     "color": [
+      0.75,
+      0.92,
+      1.0
+     ],
+     "alpha": 0.75
+    }
+   ]
+  },
+  {
+   "id": "sprite_halo",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "band",
+     "size": [
+      6,
+      0.8,
+      6
+     ],
+     "color": [
+      1.0,
+      0.95,
+      0.6
+     ],
+     "emissive": true
+    }
+   ]
+  },
+  {
+   "id": "hand_glow",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "glow",
+     "size": [
+      3,
+      3,
+      3
+     ],
+     "rotation": [
+      45,
+      45,
+      0
+     ],
+     "color": [
+      0.6,
+      0.9,
+      1.0
+     ],
+     "emissive": true,
+     "alpha": 0.8
+    }
+   ]
+  },
+  {
+   "id": "land_marker",
+   "unit": "px",
+   "parts": [
+    {
+     "id": "edge_n",
+     "size": [
+      16,
+      0.5,
+      1.5
+     ],
+     "origin": [
+      0,
+      0,
+      7.25
+     ],
+     "color": [
+      0.4,
+      1.0,
+      0.8
+     ],
+     "emissive": true
+    },
+    {
+     "id": "edge_s",
+     "size": [
+      16,
+      0.5,
+      1.5
+     ],
+     "origin": [
+      0,
+      0,
+      -7.25
+     ],
+     "color": [
+      0.4,
+      1.0,
+      0.8
+     ],
+     "emissive": true
+    },
+    {
+     "id": "edge_e",
+     "size": [
+      1.5,
+      0.5,
+      13.0
+     ],
+     "origin": [
+      7.25,
+      0,
+      0
+     ],
+     "color": [
+      0.4,
+      1.0,
+      0.8
+     ],
+     "emissive": true
+    },
+    {
+     "id": "edge_w",
+     "size": [
+      1.5,
+      0.5,
+      13.0
+     ],
+     "origin": [
+      -7.25,
+      0,
+      0
+     ],
+     "color": [
+      0.4,
+      1.0,
+      0.8
+     ],
+     "emissive": true
+    }
+   ]
+  }
+ ],
+ "rigs": [
+  {
+   "id": "astrolabe_rig",
+   "unit": "px",
+   "bones": [
+    {
+     "name": "root"
+    },
+    {
+     "name": "ring_outer",
+     "parent": "root"
+    },
+    {
+     "name": "ring_mid",
+     "parent": "root"
+    },
+    {
+     "name": "ring_inner",
+     "parent": "ring_mid"
+    },
+    {
+     "name": "core",
+     "parent": "root"
+    }
+   ],
+   "sockets": [
+    {
+     "name": "rim",
+     "bone": "ring_outer",
+     "offset": [
+      21,
+      0,
+      0
+     ]
+    }
+   ],
+   "skin": {
+    "ring_outer": "astro_outer",
+    "ring_mid": "astro_mid",
+    "ring_inner": "astro_inner",
+    "core": "astro_core"
+   }
+  },
+  {
+   "id": "sprite_rig",
+   "unit": "px",
+   "bones": [
+    {
+     "name": "root"
+    },
+    {
+     "name": "core",
+     "parent": "root"
+    },
+    {
+     "name": "wing_l",
+     "parent": "core",
+     "pivot": [
+      2,
+      1,
+      0
+     ]
+    },
+    {
+     "name": "wing_r",
+     "parent": "core",
+     "pivot": [
+      -2,
+      1,
+      0
+     ]
+    },
+    {
+     "name": "halo",
+     "parent": "core",
+     "pivot": [
+      0,
+      6,
+      0
+     ]
+    }
+   ],
+   "skin": {
+    "core": "sprite_core",
+    "wing_l": "sprite_wing_l",
+    "wing_r": "sprite_wing_r",
+    "halo": "sprite_halo"
+   }
+  }
+ ],
+ "poses": [
+  {
+   "id": "arms_up",
+   "bones": {
+    "arm_r": {
+     "rot": [
+      -150,
+      0,
+      -20
+     ]
+    },
+    "arm_l": {
+     "rot": [
+      -150,
+      0,
+      20
+     ]
+    },
+    "head": {
+     "rot": [
+      -15,
+      0,
+      0
+     ]
+    },
+    "body": {
+     "rot": [
+      0,
+      0,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "arms_up_wide",
+   "bones": {
+    "arm_r": {
+     "rot": [
+      -160,
+      0,
+      -28
+     ]
+    },
+    "arm_l": {
+     "rot": [
+      -160,
+      0,
+      28
+     ]
+    }
+   }
+  },
+  {
+   "id": "arms_thrust",
+   "bones": {
+    "arm_r": {
+     "rot": [
+      -90,
+      0,
+      -35
+     ]
+    },
+    "arm_l": {
+     "rot": [
+      -90,
+      0,
+      35
+     ]
+    },
+    "body": {
+     "rot": [
+      8,
+      0,
+      0
+     ]
+    },
+    "head": {
+     "rot": [
+      -5,
+      0,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "rest_upper",
+   "bones": {
+    "arm_r": {
+     "rot": [
+      0,
+      0,
+      0
+     ]
+    },
+    "arm_l": {
+     "rot": [
+      0,
+      0,
+      0
+     ]
+    },
+    "head": {
+     "rot": [
+      0,
+      0,
+      0
+     ]
+    },
+    "body": {
+     "rot": [
+      0,
+      0,
+      0
+     ]
+    }
+   }
+  }
+ ],
+ "actions": [
+  {
+   "id": "idle_breath",
+   "mode": "additive",
+   "phases": [
+    {
+     "name": "sustain",
+     "keys": [
+      {
+       "at": 0,
+       "pose": {
+        "body": {
+         "rot": [
+          0,
+          0,
+          0
+         ]
+        },
+        "arm_r": {
+         "rot": [
+          0,
+          0,
+          0
+         ]
+        },
+        "arm_l": {
+         "rot": [
+          0,
+          0,
+          0
+         ]
+        }
+       }
+      },
+      {
+       "at": 20,
+       "pose": {
+        "body": {
+         "rot": [
+          2,
+          0,
+          0
+         ]
+        },
+        "arm_r": {
+         "rot": [
+          0,
+          0,
+          -3
+         ]
+        },
+        "arm_l": {
+         "rot": [
+          0,
+          0,
+          3
+         ]
+        }
+       },
+       "ease": "smooth"
+      },
+      {
+       "at": 40,
+       "pose": {
+        "body": {
+         "rot": [
+          0,
+          0,
+          0
+         ]
+        },
+        "arm_r": {
+         "rot": [
+          0,
+          0,
+          0
+         ]
+        },
+        "arm_l": {
+         "rot": [
+          0,
+          0,
+          0
+         ]
+        }
+       },
+       "ease": "smooth"
+      }
+     ],
+     "loop": 40
+    }
+   ]
+  },
+  {
+   "id": "raise_arms",
+   "blendIn": 2,
+   "interrupt": "recover",
+   "phases": [
+    {
+     "name": "windup",
+     "ticks": 10,
+     "to": "arms_up",
+     "ease": "smooth"
+    },
+    {
+     "name": "sustain",
+     "keys": [
+      {
+       "at": 0,
+       "pose": "arms_up"
+      },
+      {
+       "at": 20,
+       "pose": "arms_up_wide",
+       "ease": "smooth"
+      },
+      {
+       "at": 40,
+       "pose": "arms_up",
+       "ease": "smooth"
+      }
+     ],
+     "loop": 40
+    },
+    {
+     "name": "release",
+     "ticks": 6,
+     "to": "arms_thrust",
+     "ease": "smooth"
+    },
+    {
+     "name": "recover",
+     "ticks": 12,
+     "to": "rest_upper",
+     "ease": "smooth"
+    }
+   ]
+  },
+  {
+   "id": "astro_turn",
+   "phases": [
+    {
+     "name": "sustain",
+     "keys": [
+      {
+       "at": 0,
+       "pose": {
+        "ring_outer": {
+         "rot": [
+          0,
+          0,
+          0
+         ]
+        },
+        "ring_mid": {
+         "rot": [
+          35,
+          0,
+          0
+         ]
+        },
+        "ring_inner": {
+         "rot": [
+          0,
+          0,
+          0
+         ]
+        },
+        "core": {
+         "rot": [
+          0,
+          0,
+          0
+         ]
+        }
+       }
+      },
+      {
+       "at": 40,
+       "pose": {
+        "ring_outer": {
+         "rot": [
+          0,
+          180,
+          0
+         ]
+        },
+        "ring_mid": {
+         "rot": [
+          35,
+          -180,
+          0
+         ]
+        },
+        "ring_inner": {
+         "rot": [
+          0,
+          0,
+          180
+         ]
+        },
+        "core": {
+         "rot": [
+          0,
+          360,
+          0
+         ]
+        }
+       }
+      },
+      {
+       "at": 80,
+       "pose": {
+        "ring_outer": {
+         "rot": [
+          0,
+          360,
+          0
+         ]
+        },
+        "ring_mid": {
+         "rot": [
+          35,
+          -360,
+          0
+         ]
+        },
+        "ring_inner": {
+         "rot": [
+          0,
+          0,
+          360
+         ]
+        },
+        "core": {
+         "rot": [
+          0,
+          720,
+          0
+         ]
+        }
+       }
+      }
+     ],
+     "loop": 80
+    }
+   ]
+  },
+  {
+   "id": "flutter",
+   "phases": [
+    {
+     "name": "sustain",
+     "keys": [
+      {
+       "at": 0,
+       "pose": {
+        "wing_l": {
+         "rot": [
+          0,
+          0,
+          30
+         ]
+        },
+        "wing_r": {
+         "rot": [
+          0,
+          0,
+          -30
+         ]
+        }
+       }
+      },
+      {
+       "at": 4,
+       "pose": {
+        "wing_l": {
+         "rot": [
+          0,
+          0,
+          -10
+         ]
+        },
+        "wing_r": {
+         "rot": [
+          0,
+          0,
+          10
+         ]
+        }
+       },
+       "ease": "smooth"
+      },
+      {
+       "at": 8,
+       "pose": {
+        "wing_l": {
+         "rot": [
+          0,
+          0,
+          30
+         ]
+        },
+        "wing_r": {
+         "rot": [
+          0,
+          0,
+          -30
+         ]
+        }
+       },
+       "ease": "smooth"
+      }
+     ],
+     "loop": 8
+    }
+   ]
+  }
+ ],
+ "scripts": [
+  {
+   "id": "idle",
+   "steps": [
+    {
+     "op": "animate",
+     "target": "/hero",
+     "action": "idle_breath",
+     "id": "breath",
+     "layer": 2
+    }
+   ]
+  },
+  {
+   "id": "star_rite",
+   "steps": [
+    {
+     "at": 0,
+     "op": "animate",
+     "target": "caster",
+     "action": "raise_arms",
+     "id": "arms",
+     "layer": 1
+    },
+    {
+     "at": 0,
+     "op": "spawn",
+     "id": "hand_glow",
+     "model": "hand_glow",
+     "views": [
+      "first"
+     ],
+     "motion": {
+      "type": "follow",
+      "anchor": "caster#hand_r_grip"
+     },
+     "fadeIn": {
+      "ticks": 4,
+      "scale": 0.2
+     }
+    },
+    {
+     "op": "sound",
+     "anchor": "caster#chest",
+     "sound": "rite.charge",
+     "volume": 0.8
+    },
+    {
+     "at": 0,
+     "op": "camera",
+     "effect": "fov_pulse",
+     "ticks": 10,
+     "params": {
+      "fovDelta": -6
+     }
+    },
+    {
+     "on": "arms.sustain",
+     "op": "spawn",
+     "id": "astrolabe",
+     "rig": "astrolabe_rig",
+     "motion": {
+      "type": "follow",
+      "anchor": "caster",
+      "offset": [
+       0,
+       1.3,
+       0
+      ],
+      "inheritRotation": false
+     },
+     "fadeIn": {
+      "ticks": 10,
+      "scale": 0.2
+     },
+     "fadeOut": {
+      "ticks": 12,
+      "scale": 1.4
+     }
+    },
+    {
+     "on": "arms.sustain",
+     "op": "animate",
+     "target": "astrolabe",
+     "action": "astro_turn",
+     "id": "turn"
+    },
+    {
+     "on": "arms.sustain",
+     "delay": 2,
+     "op": "cue",
+     "name": "astro.sparkle",
+     "anchor": "astrolabe",
+     "data": {
+      "preset": "ring_sparks",
+      "count": 24
+     }
+    },
+    {
+     "on": "arms.sustain",
+     "delay": 4,
+     "op": "flipbook",
+     "target": "astrolabe",
+     "bone": "ring_inner",
+     "parts": [
+      "glyph"
+     ],
+     "frames": [
+      "astro_glyph_1",
+      "astro_glyph_2",
+      "astro_glyph_3",
+      "astro_glyph_4"
+     ],
+     "interval": 3,
+     "cycles": 0
+    },
+    {
+     "on": "arms.sustain",
+     "delay": 10,
+     "op": "branch",
+     "when": {
+      "input": "variant",
+      "equals": "twin"
+     },
+     "then": [
+      {
+       "op": "spawn",
+       "id": "sprite_a",
+       "rig": "sprite_rig",
+       "motion": {
+        "type": "orbit",
+        "anchor": "astrolabe",
+        "radius": 2.2,
+        "periodTicks": 60,
+        "phase": 0,
+        "face": "tangent",
+        "bob": [
+         0.1,
+         20
+        ]
+       },
+       "fadeIn": {
+        "ticks": 6,
+        "scale": 0.1
+       },
+       "fadeOut": {
+        "ticks": 10,
+        "scale": 0.05
+       }
+      },
+      {
+       "op": "spawn",
+       "id": "sprite_b",
+       "rig": "sprite_rig",
+       "motion": {
+        "type": "orbit",
+        "anchor": "astrolabe",
+        "radius": 2.2,
+        "periodTicks": 60,
+        "phase": 180,
+        "face": "tangent",
+        "bob": [
+         0.1,
+         20
+        ]
+       },
+       "fadeIn": {
+        "ticks": 6,
+        "scale": 0.1
+       },
+       "fadeOut": {
+        "ticks": 10,
+        "scale": 0.05
+       }
+      },
+      {
+       "op": "animate",
+       "target": "sprite_a",
+       "action": "flutter",
+       "id": "wings_a"
+      },
+      {
+       "op": "animate",
+       "target": "sprite_b",
+       "action": "flutter",
+       "id": "wings_b"
+      }
+     ],
+     "else": [
+      {
+       "op": "run",
+       "script": "crystal_sprite",
+       "as": "sprite",
+       "detached": true,
+       "bind": {
+        "home": "astrolabe"
+       }
+      }
+     ]
+    },
+    {
+     "at": 50,
+     "op": "release",
+     "play": "arms"
+    },
+    {
+     "on": "arms.release",
+     "op": "sound",
+     "sound": "rite.release",
+     "anchor": "astrolabe",
+     "pitch": 1.2
+    },
+    {
+     "on": "arms.release",
+     "op": "camera",
+     "effect": "shake",
+     "ticks": 6,
+     "params": {
+      "amplitude": 0.15
+     }
+    },
+    {
+     "on": "arms.release",
+     "op": "swap_part",
+     "target": "astrolabe",
+     "bone": "core",
+     "model": "astro_core_bright"
+    },
+    {
+     "on": "arms.release",
+     "delay": 4,
+     "op": "remap_model",
+     "target": "astrolabe",
+     "skin": {
+      "ring_outer": "astro_outer_spent",
+      "ring_mid": "astro_mid_spent"
+     }
+    },
+    {
+     "on": "arms.recover",
+     "op": "remove",
+     "target": "astrolabe"
+    },
+    {
+     "on": "arms.recover",
+     "op": "remove",
+     "target": "hand_glow",
+     "fadeOut": {
+      "ticks": 4
+     }
+    },
+    {
+     "on": "arms.end",
+     "op": "emit",
+     "signal": "rite.done"
+    }
+   ]
+  },
+  {
+   "id": "crystal_sprite",
+   "steps": [
+    {
+     "at": 0,
+     "op": "spawn",
+     "id": "body",
+     "rig": "sprite_rig",
+     "motion": {
+      "type": "path",
+      "anchor": "home",
+      "loop": 80,
+      "bob": [
+       0.08,
+       16
+      ],
+      "keys": [
+       {
+        "t": 0,
+        "position": [
+         1.6,
+         0.2,
+         0
+        ]
+       },
+       {
+        "t": 20,
+        "position": [
+         0.6,
+         1.0,
+         1.6
+        ],
+        "ease": "smooth"
+       },
+       {
+        "t": 40,
+        "position": [
+         -1.4,
+         0.6,
+         0.8
+        ],
+        "ease": "smooth"
+       },
+       {
+        "t": 60,
+        "position": [
+         -0.8,
+         1.4,
+         -1.2
+        ],
+        "ease": "smooth"
+       },
+       {
+        "t": 80,
+        "position": [
+         1.6,
+         0.2,
+         0
+        ],
+        "ease": "smooth"
+       }
+      ]
+     },
+     "fadeIn": {
+      "ticks": 6,
+      "scale": 0.1
+     },
+     "fadeOut": {
+      "ticks": 12,
+      "scale": 0.05
+     }
+    },
+    {
+     "at": 0,
+     "op": "animate",
+     "target": "body",
+     "action": "flutter",
+     "id": "wings"
+    },
+    {
+     "op": "sound",
+     "anchor": "body",
+     "sound": "sprite.chime"
+    },
+    {
+     "at": 70,
+     "op": "move",
+     "target": "body",
+     "motion": {
+      "type": "travel",
+      "to": {
+       "anchor": "caster",
+       "offset": [
+        2.5,
+        0.4,
+        2.0
+       ],
+       "ground": true
+      },
+      "ticks": 16,
+      "arc": 1.2,
+      "ease": "smooth",
+      "face": "velocity"
+     }
+    },
+    {
+     "at": 70,
+     "op": "spawn",
+     "id": "marker",
+     "model": "land_marker",
+     "views": [
+      "first",
+      "third"
+     ],
+     "motion": {
+      "type": "lock",
+      "anchor": "caster",
+      "offset": [
+       2.5,
+       0.02,
+       2.0
+      ],
+      "ground": true
+     },
+     "lifetime": 20,
+     "fadeOut": {
+      "ticks": 4
+     }
+    },
+    {
+     "at": 86,
+     "op": "cue",
+     "anchor": "body",
+     "name": "sprite.land",
+     "data": {
+      "preset": "crystal_dust"
+     }
+    },
+    {
+     "at": 86,
+     "op": "animate",
+     "target": "body",
+     "action": "flutter",
+     "id": "wings_slow"
+    },
+    {
+     "at": 96,
+     "op": "remove",
+     "target": "body"
+    }
+   ]
+  }
+ ],
+ "actors": [
+  {
+   "id": "hero",
+   "rig": "builtin:blockman",
+   "motion": {
+    "type": "fixed",
+    "position": [
+     0,
+     0,
+     0
+    ]
+   }
+  }
+ ],
+ "runs": [
+  {
+   "tick": 0,
+   "script": "idle",
+   "caster": "hero"
+  },
+  {
+   "tick": 0,
+   "script": "star_rite",
+   "as": "rite",
+   "caster": "hero",
+   "bind": {
+    "caster": "hero"
+   }
+  }
+ ]
+}

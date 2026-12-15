@@ -1,0 +1,14 @@
+{
+  "format": "studio-audio-cues",
+  "formatVersion": 1,
+  "tickRate": 20,
+  "durationTicks": 80,
+  "events": [
+    { "id": "charge", "tick": 0, "sound": "studiodemo:rite.charge", "category": "player", "volume": 1.0, "pitch": 1.0, "position": [0, 1, 0] },
+    { "id": "chime-left", "tick": 16, "sound": "studiodemo:sprite.chime", "volume": 0.9, "pitch": 1.0, "position": [3, 1.5, 2], "seed": 11 },
+    { "id": "chime-right", "tick": 20, "sound": "studiodemo:sprite.chime", "volume": 0.9, "pitch": 1.26, "position": [-3, 1.5, 2], "seed": 12 },
+    { "id": "release", "tick": 32, "sound": "studiodemo:rite.release", "volume": 1.0, "pitch": 1.0, "position": [0, 1, 0] },
+    { "id": "echo", "tick": 44, "sound": "studiodemo:rite.echo", "volume": 0.6, "pitch": 0.8, "position": [0, 1, 6] },
+    { "id": "ui-tick", "tick": 60, "sound": "studiodemo:sprite.chime", "category": "ui", "volume": 0.4, "pitch": 2.0, "position": null }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@tickstage/fx-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI 专用 TypeScript 场景创作 SDK（粒子发射器 + 展示体）：脚本 → 可重现的 v1 场景 JSON",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "bin": { "mcfx": "./src/cli.ts" },
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "fx": "node src/cli.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "samples": "node src/cli.ts batch frost-bloom nebula-rite copper-bell --variants all --seeds 7 --out ../examples/effects/out"
+  }
+}

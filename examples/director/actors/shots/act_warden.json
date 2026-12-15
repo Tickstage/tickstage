@@ -1,0 +1,5 @@
+{ "format": "studio.director.shot", "version": 1, "id": "act_warden",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 0, "toTick": 300 },
+  "camera": { "mode": "third_person", "actor": "warden" },
+  "keyframes": [ 10, 60, 125, 200 ] }

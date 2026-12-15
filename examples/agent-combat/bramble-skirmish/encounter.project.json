@@ -1,0 +1,19 @@
+{
+  "format": "studio-agent-encounter-project",
+  "formatVersion": 1,
+  "id": "bramble-skirmish",
+  "title": "荆棘门混战：脚本与混合控制范例",
+  "note": "矩形场地三方混战，没有阶段。守灯人是脚本角色、荆棘守卫是混合控制，导演中途生成援军。只用 core 内置策略。",
+  "encounter": "encounter.json",
+  "policies": { "builtin": { "kind": "builtin" } },
+  "variants": {
+    "base": {},
+    "slow-dust": { "set": { "abilities[id=moth_dust].cooldownTicks": 200 }, "note": "灰蛾粉尘冷却拉长" }
+  },
+  "director": {
+    "visuals": "director/visuals.json",
+    "stage": "director/stage.json",
+    "shots": { "auto": "director/shots/auto.json" }
+  },
+  "defaults": { "variant": "base", "policy": "builtin", "seed": 1, "shot": "auto" }
+}

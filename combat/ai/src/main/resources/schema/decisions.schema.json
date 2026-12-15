@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "studio.combat.ai/decisions.schema.json",
+  "title": "studio.combat.ai.decisions v1 —— 决策追踪日志",
+  "type": "object",
+  "required": [
+    "format",
+    "decisions"
+  ],
+  "properties": {
+    "format": {
+      "const": "studio.combat.ai.decisions"
+    },
+    "version": {
+      "const": 1
+    },
+    "scenario": {
+      "type": "string"
+    },
+    "seed": {
+      "type": "integer"
+    },
+    "tps": {
+      "type": "integer"
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/trace"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "candidate": {
+      "type": "object",
+      "required": [
+        "option",
+        "score"
+      ],
+      "properties": {
+        "option": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "intent": {
+          "type": "string"
+        },
+        "weight": {
+          "type": "number"
+        },
+        "base": {
+          "type": "number"
+        },
+        "multipliers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "noise": {
+          "type": "number"
+        },
+        "score": {
+          "type": "number"
+        },
+        "considerations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "input",
+              "score"
+            ]
+          }
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "check",
+              "pass"
+            ]
+          }
+        },
+        "rejectReason": {
+          "type": "string"
+        },
+        "rejectDetail": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "trace": {
+      "type": "object",
+      "required": [
+        "actor",
+        "tick",
+        "perceivedTick",
+        "reactionDelay",
+        "perception",
+        "ranked",
+        "rejected"
+      ],
+      "properties": {
+        "actor": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "policy": {
+          "type": "string"
+        },
+        "tick": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "perceivedTick": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reactionDelay": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duty": {
+          "type": "string"
+        },
+        "perception": {
+          "type": "object",
+          "required": [
+            "decisionTick",
+            "perceivedTick",
+            "enemiesVisible",
+            "hazards"
+          ]
+        },
+        "chosen": {
+          "$ref": "#/$defs/candidate"
+        },
+        "ranked": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/candidate"
+          }
+        },
+        "rejected": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/candidate"
+          }
+        },
+        "candidatesTotal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rejectedTotal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "counterfactuals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "candidate",
+              "score"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "runner_up",
+                  "blocked_better"
+                ]
+              }
+            }
+          }
+        },
+        "claims": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "observation": {
+          "type": "object",
+          "required": [
+            "tick",
+            "perceivedTick",
+            "self",
+            "actors",
+            "hazards"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,168 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "party-steady-binder",
+  "role": "binder",
+  "skillLevel": "veteran",
+  "perception": {
+    "viewRange": 34,
+    "fovDeg": 180,
+    "hearingRange": 4
+  },
+  "options": [
+    {
+      "id": "lumen",
+      "weight": 2.0,
+      "targets": "self",
+      "action": {
+        "type": "cast",
+        "skill": "call_lumen"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "self.extra.resource.mana",
+          "op": ">=",
+          "value": 60
+        }
+      ]
+    },
+    {
+      "id": "tether",
+      "weight": 1.3,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "tether_bind"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "fact": "self.extra.resource.mana",
+          "op": ">=",
+          "value": 20
+        },
+        {
+          "inRange": true
+        }
+      ]
+    },
+    {
+      "id": "wisp",
+      "weight": 1.0,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "wisp_shot"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        }
+      ]
+    },
+    {
+      "id": "range",
+      "weight": 1.7,
+      "targets": "boss",
+      "action": {
+        "type": "move",
+        "mode": "keepRange",
+        "min": 10,
+        "max": 12.5
+      }
+    },
+    {
+      "id": "brace",
+      "weight": 2.2,
+      "targets": "boss",
+      "action": {
+        "type": "idle",
+        "reason": "brace_for_aoe"
+      },
+      "conditions": [
+        {
+          "fact": "target.casting",
+          "op": ">",
+          "value": 0.5
+        },
+        {
+          "fact": "target.targetingSelf",
+          "op": "<",
+          "value": 0.5
+        },
+        {
+          "fact": "target.targetingAlly",
+          "op": "<",
+          "value": 0.5
+        },
+        {
+          "fact": "hazards.count",
+          "op": "<",
+          "value": 1
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "evade_hazard",
+      "weight": 3.5,
+      "targets": "none",
+      "action": {
+        "type": "move",
+        "mode": "escape"
+      },
+      "conditions": [
+        {
+          "fact": "self.inDanger",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "危险紧迫度",
+          "input": "self.dangerUrgency",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.6
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.03,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

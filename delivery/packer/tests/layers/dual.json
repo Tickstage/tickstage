@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "id": "qa-dual",
+  "seed": 3,
+  "durationTicks": 64,
+  "meta": {
+    "note": "导出回归：普通 display + 两条 item-fx 轨道，覆盖 offset/yawDeg/scale/timeScale/startTick/endTick/loopTicks"
+  },
+  "camera": {
+    "eye": [
+      3,
+      4,
+      8
+    ],
+    "target": [
+      0,
+      1,
+      0
+    ],
+    "fov": 60
+  },
+  "environment": {
+    "sky": [
+      0.07,
+      0.08,
+      0.15
+    ],
+    "ground": [
+      0.24,
+      0.25,
+      0.3
+    ],
+    "groundY": 0
+  },
+  "blocks": [],
+  "displays": [
+    {
+      "id": "beacon",
+      "color": [
+        0.4,
+        0.8,
+        1.0
+      ],
+      "size": [
+        0.5,
+        0.5,
+        0.5
+      ],
+      "keyframes": [
+        {
+          "tick": 0,
+          "translation": [
+            -2,
+            1,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "tick": 64,
+          "translation": [
+            -2,
+            2,
+            0
+          ],
+          "rotation": [
+            0,
+            90,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  ],
+  "emitters": [],
+  "x-layers": [
+    {
+      "id": "core",
+      "kind": "item-fx",
+      "pack": "../../../../examples/item-fx/crystal_ripple_pack",
+      "timeline": "../../../../examples/item-fx/crystal_ripple.timeline.json",
+      "startTick": 4,
+      "endTick": 14,
+      "timeScale": 0.5,
+      "offset": [
+        1,
+        0.5,
+        -2
+      ],
+      "yawDeg": 30,
+      "scale": 0.8
+    },
+    {
+      "id": "ring",
+      "kind": "item-fx",
+      "pack": "../../../../examples/item-fx/crystal_ripple_pack",
+      "timeline": "../../../../examples/item-fx/crystal_ripple_x8.timeline.json",
+      "startTick": 20,
+      "endTick": 60,
+      "timeScale": 1,
+      "loopTicks": 18,
+      "offset": [
+        0,
+        0.25,
+        1
+      ],
+      "yawDeg": -45,
+      "scale": 1.5
+    }
+  ]
+}

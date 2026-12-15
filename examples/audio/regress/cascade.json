@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "id": "audio-cascade",
+  "seed": 3,
+  "durationTicks": 160,
+  "meta": {
+    "title": "音效回归 · 变速错峰循环与打断",
+    "note": "同一条 star_rite 编舞放进 4 个层：fast（startTick 12、timeScale 1.5、yaw 90、scale 0.8、第一人称 viewer）、loop（startTick 30、loopTicks 40、endTick 150）、cancel（cancel_mid 输入、timeScale 2）、early（early_release 输入、endTick 100）；再加 prism-ward 模型导演层（timeScale 1.6、yaw 30）。镜头移动，听者按发声时刻取相机。"
+  },
+  "camera": {
+    "eye": [0, 4.5, 10],
+    "target": [0, 1.2, 0],
+    "fov": 60,
+    "keyframes": [
+      { "tick": 0, "eye": [-4, 4.5, 10], "target": [0, 1.2, 0], "fov": 60 },
+      { "tick": 160, "eye": [4, 4, 10], "target": [0, 1.2, 0], "fov": 60, "ease": "smooth" }
+    ]
+  },
+  "environment": { "sky": [0.08, 0.09, 0.16], "ground": [0.2, 0.22, 0.27], "groundY": 0 },
+  "blocks": [
+    { "id": "floor", "position": [0, 0.05, 0], "size": [14, 0.1, 9], "color": [0.28, 0.28, 0.34] }
+  ],
+  "emitters": [],
+  "x-layers": [
+    {
+      "kind": "choreography", "id": "fast", "timeline": "../../choreography/star_rite.json",
+      "viewer": "hero:first", "startTick": 12, "timeScale": 1.5, "offset": [-3.5, 0.1, 0], "yawDeg": 90, "scale": 0.8,
+      "acknowledge": ["events"]
+    },
+    {
+      "kind": "choreography", "id": "loop", "timeline": "../../choreography/star_rite.json",
+      "startTick": 30, "loopTicks": 40, "endTick": 150, "offset": [3.5, 0.1, 0],
+      "acknowledge": ["events"]
+    },
+    {
+      "kind": "choreography", "id": "cancel", "timeline": "../../choreography/star_rite.json",
+      "inputs": "../../choreography/inputs/cancel_mid.json",
+      "startTick": 4, "timeScale": 2, "offset": [0, 0.1, -3],
+      "acknowledge": ["events"]
+    },
+    {
+      "kind": "choreography", "id": "early", "timeline": "../../choreography/star_rite.json",
+      "inputs": "../../choreography/inputs/early_release.json",
+      "startTick": 60, "endTick": 100, "offset": [0, 0.1, 3],
+      "acknowledge": ["events"]
+    },
+    {
+      "kind": "model", "id": "ward", "model": "../../models/prism_ward.bbmodel",
+      "director": { "kind": "prism-ward", "events": "../../models/prism_ward.events.json" },
+      "startTick": 6, "timeScale": 1.6, "offset": [-6, 0, 2.5], "yawDeg": 30,
+      "acknowledge": ["cues"]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "neg-phase",
+  "description": "Boss 阶段写错名字、并把二阶段才有的技能档案绑到一阶段。",
+  "encounter": {
+    "path": "../../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "defaultPolicy": "core",
+  "actors": {
+    "colossus": {
+      "phases": {
+        "facet": "../profiles/colossus-shatter.json",
+        "shatterr": "../profiles/colossus-shatter.json"
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "studio-item-fx"
+description = "离线解析 Minecraft Java 1.21.11 资源包物品模型，按 ItemDisplay 时间线逐 tick 切换 item_model，输出可交给 wgpu 的逐帧三角网格/纹理/变换数据。"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.80"
+publish = false
+
+[lib]
+name = "studio_item_fx"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+png = "0.17"

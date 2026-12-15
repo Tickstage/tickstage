@@ -1,0 +1,8 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pc_segments",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 0, "toTick": 760 },
+  "camera": { "mode": "auto" }, "autoSlowmo": true,
+  "segments": [
+    { "fromTick": 150, "toTick": 260, "camera": { "mode": "first_person", "actor": "starcaller" } },
+    { "fromTick": 530, "toTick": 620, "camera": { "mode": "orbit", "actor": "colossus", "distance": 13, "height": 16, "orbitSpeed": 20 } }
+  ] }

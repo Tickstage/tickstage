@@ -1,0 +1,36 @@
+export * from './types.ts';
+export * from './math.ts';
+export { Rng, deriveSeed, hashString } from './rng.ts';
+export { param } from './params.ts';
+export type { ParamSchema, ParamSpec, ParamValues, ParamInput } from './params.ts';
+export { SceneBuilder, Phase, DisplayTrack, EMITTER_DEFAULTS } from './builder.ts';
+export type { EmitOptions, AnimateOptions, EmitterProps, Val, PhaseInfo, DisplayOptions, PathOptions } from './builder.ts';
+export { displayPoseAt, sampleKeys, applyEase, eulerToMatrix, matrixToEuler, composeEuler, unwrapEuler, mulMat3, rotateVec } from './display.ts';
+export type { Mat3, ResolvedPose } from './display.ts';
+export { defineEffect, buildEffect, formatScene, sha256, describeEffect, variantNames, SDK_VERSION } from './effect.ts';
+export type { Effect, EffectDef, BuildOptions, BuildResult, SceneManifest } from './effect.ts';
+export { validateScene, computeStats, collapseIssues, collisionDensity, checkInputSize, LIMITS } from './validate.ts';
+export type { ValidationResult, SceneStats } from './validate.ts';
+export { loadEffect, resolveEffectPath, listEffectFiles, EXAMPLES_DIR, STUDIO_ROOT } from './loader.ts';
+export {
+  Rig,
+  RigNode,
+  RigError,
+  quatFromAxisAngle,
+  quatFromEuler,
+  quatMul,
+  quatNormalize,
+  quatToMatrix,
+  matrixToQuat,
+  quatSlerp,
+  rotationAngleDeg,
+  axisAngleMatrix,
+  matrixToEulerNear,
+  progress,
+  stagger,
+  spinDeg,
+  curve,
+} from './rig.ts';
+export type { Quat, LocalPose, Inherit, NodeOptions, PartOptions, WorldPose, RigOptions, RigReport, RigPartReport, RigErrorStat } from './rig.ts';
+export { DELIVERY_LIMITS, TARGETS, checkPaper, parseTargets } from './delivery.ts';
+export type { Target, DeliveryCheck } from './delivery.ts';

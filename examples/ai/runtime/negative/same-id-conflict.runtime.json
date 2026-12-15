@@ -1,0 +1,19 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "neg-same-id",
+  "description": "两个内容不同的文件声明同一个档案 id（runtime-warden）。",
+  "encounter": {
+    "path": "../../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "defaultPolicy": "core",
+  "actors": {
+    "warden": {
+      "profile": "../profiles/warden.json"
+    },
+    "binder": {
+      "profile": "profiles/binder-mislabeled.json"
+    }
+  }
+}

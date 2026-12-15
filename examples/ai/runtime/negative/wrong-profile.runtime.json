@@ -1,0 +1,19 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "neg-wrong-profile",
+  "description": "同名档案错配：mender 绑定了 ArenaSim 参考模拟器的 healer.json（技能名 mend 等不在 core 遭遇里）；warden 绑定了治疗档案。",
+  "encounter": {
+    "path": "../../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "defaultPolicy": "core",
+  "actors": {
+    "mender": {
+      "profile": "../../profiles/healer.json"
+    },
+    "warden": {
+      "profile": "../profiles/mender.json"
+    }
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "format": "studio.combat.sound.map",
+  "version": 1,
+  "description": "通用战斗声音映射：按合同事件类型/子类型 + 角色（role）选原创合成音色。只有少量规则看 ability/fx 通配，全部是数据。",
+  "namespace": "combatsfx",
+  "attenuation": 48,
+  "presets": {
+    "release.party":    { "instrument": "pulse",    "variants": 3, "params": { "base": 330, "drop": 0.6, "dur": 0.32, "overtone": 5.2, "verb": 0.16 } },
+    "release.charged":  { "instrument": "pulse",    "variants": 1, "params": { "base": 196, "drop": 0.45, "dur": 0.6, "overtone": 8.0, "verb": 0.28 } },
+    "release.heavy":    { "instrument": "whoosh",   "variants": 2, "params": { "dur": 0.34, "from": 220, "to": 760, "q": 1.3, "peakAt": 0.22, "thump": 0.45, "verb": 0.12 } },
+    "release.small":    { "instrument": "blip",     "variants": 3, "params": { "base": 2093, "decay": 0.03, "verb": 0.12 } },
+    "projectile.launch":{ "instrument": "whoosh",   "variants": 3, "params": { "dur": 0.18, "from": 900, "to": 2600, "q": 2.5, "zip": 0.06, "peakAt": 0.15, "thump": 0.12, "thumpHz": 420 } },
+    "impact.tiny":      { "instrument": "impact",   "variants": 3, "params": { "weight": 0.08, "glass": 0.5 } },
+    "impact.light":     { "instrument": "impact",   "variants": 3, "params": { "weight": 0.25, "glass": 0.35 } },
+    "impact.mid":       { "instrument": "impact",   "variants": 3, "params": { "weight": 0.55, "glass": 0.25 } },
+    "impact.heavy":     { "instrument": "impact",   "variants": 2, "params": { "weight": 0.9, "glass": 0.15, "verb": 0.16 } },
+    "dot.tick":         { "instrument": "blip",     "variants": 3, "params": { "base": 880, "decay": 0.04, "verb": 0.08 } },
+    "heal.soft":        { "instrument": "heal",     "variants": 2, "params": { "base": 659.25, "gap": 0.045 } },
+    "heal.big":         { "instrument": "heal",     "variants": 1, "params": { "base": 523.25, "steps": [1, 1.25, 1.5, 2, 2.5], "gap": 0.06, "verb": 0.35 } },
+    "heal.tick":        { "instrument": "blip",     "variants": 2, "params": { "base": 1318.5, "second": 1.5, "decay": 0.05, "verb": 0.2 } },
+    "shield.up":        { "instrument": "swell",    "variants": 1, "params": { "base": 392, "dur": 0.6 } },
+    "shield.break":     { "instrument": "fracture",  "variants": 2, "params": { "size": 0.35 } },
+    "shield.fade":      { "instrument": "dissolve", "variants": 1, "params": { "dur": 0.45 } },
+    "area.burst":       { "instrument": "fracture",  "variants": 3, "params": { "size": 0.5, "verb": 0.25 } },
+    "area.party":       { "instrument": "crystal",  "variants": 2, "params": { "base": 659.25, "decay": 0.8, "bright": 0.6, "verb": 0.3 } },
+    "interrupt":        { "instrument": "snap",     "variants": 2, "params": {} },
+    "cancel.soft":      { "instrument": "blip",     "variants": 1, "params": { "base": 880, "second": 0.75, "decay": 0.06, "verb": 0.18 } },
+    "status.apply":     { "instrument": "blip",     "variants": 2, "params": { "base": 1568, "decay": 0.03 } },
+    "status.cleanse":   { "instrument": "sparkle",  "variants": 1, "params": { "dur": 0.22, "grains": 5, "base": 2000 } },
+    "phase.shatter":    { "instrument": "fracture",  "variants": 1, "params": { "size": 1.0, "verb": 0.4 } },
+    "phase.bloom":      { "instrument": "bloom",    "variants": 1, "params": { "base": 110 } },
+    "death.party":      { "instrument": "fall",     "variants": 2, "params": { "base": 392, "dur": 1.1 } },
+    "death.boss":       { "instrument": "fracture",  "variants": 1, "params": { "size": 0.95, "verb": 0.45 } },
+    "death.small":      { "instrument": "dissolve", "variants": 2, "params": { "dur": 0.35 } },
+    "spawn":            { "instrument": "sparkle",  "variants": 2, "params": { "dur": 0.4, "grains": 10 } },
+    "despawn":          { "instrument": "dissolve", "variants": 2, "params": { "dur": 0.5 } },
+    "displace":         { "instrument": "whoosh",   "variants": 2, "params": { "dur": 0.35, "from": 180, "to": 700, "q": 1.0, "peakAt": 0.2, "thump": 0.3 } },
+    "cue.banner":       { "instrument": "crystal",  "variants": 1, "params": { "base": 784, "decay": 1.0, "bright": 0.3, "verb": 0.35 } },
+    "cue.intro":        { "instrument": "bloom",    "variants": 1, "params": { "base": 82.41 } }
+  },
+  "sustains": {
+    "windup.party":     { "kind": "windup",    "params": { "base": 392, "gain": 0.55 } },
+    "windup.boss":      { "kind": "windup",    "params": { "base": 164.8, "gain": 0.9 } },
+    "charge":           { "kind": "charge",    "params": { "base": 261.6, "semitones": 7 } },
+    "telegraph.boss":   { "kind": "telegraph", "params": { "base": 98, "rateFrom": 1.6, "rateTo": 6.0, "tick": 0.12, "gain": 0.9 } },
+    "telegraph.party":  { "kind": "telegraph", "params": { "base": 146.8, "tickBase": 2093, "rateFrom": 2.0, "rateTo": 5.0, "tick": 0.1, "gain": 0.6 } },
+    "phase.riser":      { "kind": "riser",     "params": { "base": 110 } }
+  },
+  "rules": [
+    { "match": { "type": ["decision", "recover", "reject", "control"] }, "silent": true, "why": "可解释/控制类事件没有画面动作" },
+
+    { "match": { "type": "cast", "actorRole": "boss", "min": { "windup": 8 } }, "sustain": "windup.boss", "sustainVolume": 0.4, "priority": 4 },
+    { "match": { "type": "cast", "actorRole": ["summon", "add", "sprout", "swarm"] }, "silent": true, "why": "小单位读条太频繁，只给释放和命中" },
+    { "match": { "type": "cast", "min": { "windup": 24 } }, "sustain": "windup.party", "sustainVolume": 0.22, "priority": 2, "why": "只给较长的读条起底音，短读条太频繁" },
+    { "match": { "type": "cast" }, "silent": true, "why": "瞬发：由 release 出声" },
+    { "match": { "type": "charge" }, "sustain": "charge", "sustainVolume": 0.45, "priority": 5 },
+
+    { "match": { "type": "release", "min": { "scale": 0 } }, "sound": "release.charged", "volume": 0.55, "priority": 6, "why": "带 scale 的是蓄力释放" },
+    { "match": { "type": "release", "actorRole": "boss" }, "sound": "release.heavy", "volume": 0.5, "priority": 5 },
+    { "match": { "type": "release", "actorRole": ["summon", "add", "sprout", "swarm"] }, "silent": true, "why": "小单位出手太频繁：只给命中" },
+    { "match": { "type": "release" }, "sound": "release.party", "volume": 0.3, "priority": 3, "fatigue": { "ms": 300, "gain": 0.7 } },
+
+    { "match": { "type": "projectile", "actorRole": ["summon", "add", "sprout", "swarm"] }, "sound": "projectile.launch", "volume": 0.08, "priority": 1, "cooldownMs": 220 },
+    { "match": { "type": "projectile" }, "sound": "projectile.launch", "volume": 0.14, "priority": 2, "cooldownMs": 150 },
+
+    { "match": { "type": "hit", "where": { "immune": true } }, "sound": "cancel.soft", "volume": 0.15, "priority": 1, "cooldownMs": 200 },
+    { "match": { "type": "hit", "ability": "status:*" }, "sound": "dot.tick", "volume": 0.1, "priority": 0, "cooldownMs": 400 },
+    { "match": { "type": "hit", "ability": "phase:*" }, "sound": "impact.heavy", "volume": 0.55, "priority": 6 },
+    { "match": { "type": "hit", "actorRole": "boss" }, "sound": "impact.heavy", "volume": 0.5, "priority": 6, "at": "target" },
+    { "match": { "type": "hit", "actorRole": ["summon", "add", "sprout", "swarm"] }, "sound": "impact.tiny", "volume": 0.13, "priority": 1, "cooldownMs": 150, "at": "target" },
+    { "match": { "type": "hit", "min": { "amount": 60 } }, "sound": "impact.mid", "volume": 0.4, "priority": 4, "at": "target" },
+    { "match": { "type": "hit" }, "sound": "impact.light", "volume": 0.28, "priority": 3, "at": "target", "fatigue": { "ms": 250, "gain": 0.75 } },
+
+    { "match": { "type": "heal", "ability": "status:*" }, "sound": "heal.tick", "volume": 0.12, "priority": 1, "cooldownMs": 300, "at": "target" },
+    { "match": { "type": "heal", "min": { "amount": 200 } }, "sound": "heal.big", "volume": 0.38, "priority": 4, "at": "target" },
+    { "match": { "type": "heal" }, "sound": "heal.soft", "volume": 0.3, "priority": 3, "at": "target", "cooldownMs": 60 },
+
+    { "match": { "type": "shield", "sub": "gain" }, "sound": "shield.up", "volume": 0.4, "priority": 5, "at": "target" },
+    { "match": { "type": "shield", "sub": "break" }, "sound": "shield.break", "volume": 0.5, "priority": 6, "at": "target" },
+    { "match": { "type": "shield", "sub": "expire" }, "sound": "shield.fade", "volume": 0.25, "priority": 2 },
+
+    { "match": { "type": "status", "sub": "apply" }, "sound": "status.apply", "volume": 0.13, "priority": 1, "cooldownMs": 150, "at": "target" },
+    { "match": { "type": "status", "sub": "remove", "where": { "reason": "cleanse" } }, "sound": "status.cleanse", "volume": 0.25, "priority": 3 },
+    { "match": { "type": "status" }, "silent": true, "why": "刷新/到期/移除没有醒目的画面变化" },
+
+    { "match": { "type": "telegraph", "actorRole": ["boss", "add", "totem", "swarm"] }, "sustain": "telegraph.boss", "sustainVolume": 0.4, "priority": 4, "at": "pos" },
+    { "match": { "type": "telegraph" }, "sustain": "telegraph.party", "sustainVolume": 0.25, "priority": 3, "at": "pos" },
+    { "match": { "type": "area", "actorRole": ["boss", "add", "totem", "swarm"] }, "sound": "area.burst", "volume": 0.45, "priority": 6, "at": "pos" },
+    { "match": { "type": "area" }, "sound": "area.party", "volume": 0.38, "priority": 5, "at": "pos" },
+    { "match": { "type": "cancel", "sub": "telegraph" }, "sound": "cancel.soft", "volume": 0.2, "priority": 2, "at": "pos" },
+    { "match": { "type": "cancel" }, "silent": true, "why": "投射物取消：飞行物消失即可，不额外出声" },
+
+    { "match": { "type": "interrupt", "sub": ["interrupted", "stunned", "silenced"] }, "sound": "interrupt", "volume": 0.45, "priority": 6 },
+    { "match": { "type": "interrupt" }, "silent": true, "why": "死亡/移除/丢目标/超距等打断只截断持续音，不额外出声" },
+
+    { "match": { "type": "phase" }, "sound": "phase.shatter", "sustain": "phase.riser", "volume": 0.6, "sustainVolume": 0.5, "priority": 9 },
+
+    { "match": { "type": "death", "actorRole": "boss" }, "sound": "death.boss", "volume": 0.7, "priority": 10 },
+    { "match": { "type": "death", "actorRole": ["summon", "add", "sprout", "swarm"] }, "sound": "death.small", "volume": 0.3, "priority": 3 },
+    { "match": { "type": "death" }, "sound": "death.party", "volume": 0.55, "priority": 8 },
+
+    { "match": { "type": "spawn" }, "sound": "spawn", "volume": 0.3, "priority": 3, "cooldownMs": 80 },
+    { "match": { "type": "despawn", "sub": "died" }, "silent": true, "why": "死亡已出声" },
+    { "match": { "type": "despawn" }, "sound": "despawn", "volume": 0.25, "priority": 2 },
+    { "match": { "type": "displace" }, "sound": "displace", "volume": 0.3, "priority": 3, "cooldownMs": 100 },
+
+    { "match": { "type": "cue", "where": { "source": "director" } }, "sound": "cue.intro", "volume": 0.35, "priority": 3 },
+    { "match": { "type": "cue" }, "sound": "cue.banner", "volume": 0.2, "priority": 2 }
+  ],
+  "mix": {
+    "merge": { "windowMs": 45, "gainPerDouble": 0.3, "maxGain": 1.5 },
+    "budget": { "windowMs": 60, "maxVoices": 4, "maxGain": 1.3, "minScale": 0.35, "spanMs": 300, "spanGain": 1.6, "spanExemptPriority": 6 },
+    "duck": { "minPriority": 8, "belowPriority": 4, "ms": 500, "gain": 0.6 },
+    "slowmo": { "pitchExponent": 0.14, "minPitch": 0.86, "below": 0.97 },
+    "jitter": 0.02,
+    "master": 1.2
+  }
+}

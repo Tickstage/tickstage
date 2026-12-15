@@ -1,0 +1,42 @@
+{
+  "format": "studio.combat.ai.runtime",
+  "version": 1,
+  "id": "prism-choir-parity-party-ai",
+  "description": "公平对照·小队 AI：与 parity.full-ai 同一套小队与小队召唤物档案、同一投影；Boss 与 Boss 召唤物交给 core 内置策略。",
+  "encounter": {
+    "path": "../../combat/prism-choir.encounter.json",
+    "id": "prism-choir"
+  },
+  "seed": 11,
+  "projection": "core-v2",
+  "teams": {
+    "party": {
+      "coordinator": "teams/party.team.json"
+    }
+  },
+  "actors": {
+    "warden": {
+      "profile": "../party-profiles/warden-first/warden.json"
+    },
+    "mender": {
+      "profile": "../party-profiles/warden-first/mender.json"
+    },
+    "starcaller": {
+      "profile": "../party-profiles/warden-first/starcaller.json"
+    },
+    "binder": {
+      "profile": "../party-profiles/warden-first/binder.json"
+    },
+    "colossus": {
+      "policy": "core"
+    }
+  },
+  "templates": {
+    "lumen_sprite": {
+      "profile": "profiles/lumen-sprite.json"
+    },
+    "shard_wisp": {
+      "policy": "core"
+    }
+  }
+}

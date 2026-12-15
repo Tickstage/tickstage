@@ -1,0 +1,5 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pg_orbit_keeper",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 460, "toTick": 620 },
+  "camera": { "mode": "orbit", "actor": "keeper", "distance": 9, "height": 8, "orbitSpeed": 22 },
+  "keyframes": [ 478, 522, 560, 600 ] }

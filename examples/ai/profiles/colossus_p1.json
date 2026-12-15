@@ -1,0 +1,223 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "colossus-p1",
+  "role": "boss",
+  "skillLevel": "veteran",
+  "proficiency": 0.85,
+  "perception": {
+    "viewRange": 30,
+    "fovDeg": 220,
+    "hearingRange": 5,
+    "reactionDelayTicks": 4,
+    "memoryTicks": 200
+  },
+  "targetPreferences": {
+    "healer": 1.1
+  },
+  "options": [
+    {
+      "id": "crush",
+      "weight": 1.5,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "prism_crush"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "仇恨",
+          "input": "target.threat",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.3
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "name": "被嘲讽",
+          "input": "target.selfExtra.tauntedBy.",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "step",
+            "threshold": 0.5,
+            "below": 0.15,
+            "above": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "chase",
+      "weight": 1.0,
+      "targets": "enemies",
+      "action": {
+        "type": "move",
+        "mode": "approach",
+        "range": "skill:prism_crush"
+      },
+      "considerations": [
+        {
+          "name": "仇恨",
+          "input": "target.threat",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.2
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "name": "被嘲讽",
+          "input": "target.selfExtra.tauntedBy.",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "step",
+            "threshold": 0.5,
+            "below": 0.2,
+            "above": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "spikes",
+      "weight": 1.4,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "spike_eruption"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        },
+        {
+          "lineOfSight": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "远处的人",
+          "input": "target.distance",
+          "range": [
+            3,
+            16
+          ]
+        },
+        {
+          "name": "聚团",
+          "input": "target.clusterSize",
+          "range": [
+            0,
+            3
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.5
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "evade_hazard",
+      "weight": 1.2,
+      "targets": "none",
+      "action": {
+        "type": "move",
+        "mode": "escape"
+      },
+      "conditions": [
+        {
+          "fact": "self.inDanger",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "危险紧迫度",
+          "input": "self.dangerUrgency",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.6
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.03,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

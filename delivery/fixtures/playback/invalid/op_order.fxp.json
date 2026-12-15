@@ -1,0 +1,173 @@
+{
+  "format": "studio-fx-playback",
+  "formatVersion": 1,
+  "effect": {
+    "id": "fixture",
+    "version": "1.0.0",
+    "namespace": "testfx"
+  },
+  "target": {
+    "minecraft": "1.21.11",
+    "resourcePackFormat": 75
+  },
+  "resourcePack": {
+    "sha1": "0000000000000000000000000000000000000000",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "generator": {
+    "name": "fixture",
+    "version": "0"
+  },
+  "durationTicks": 20,
+  "timeoutTicks": 40,
+  "anchor": {
+    "mode": "caster",
+    "followYaw": false
+  },
+  "models": [
+    "testfx:fixture/a",
+    "testfx:fixture/b"
+  ],
+  "entities": [
+    {
+      "id": "core",
+      "billboard": "fixed",
+      "brightness": 15,
+      "viewRange": 1
+    }
+  ],
+  "notes": {
+    "omitted": [],
+    "approximated": []
+  },
+  "timeline": [
+    {
+      "tick": 0,
+      "ops": [
+        {
+          "op": "spawn",
+          "entity": "core",
+          "model": "testfx:fixture/a",
+          "transform": {
+            "translation": [
+              0,
+              1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "op": "sound",
+          "sound": "minecraft:block.amethyst_block.chime",
+          "category": "player",
+          "volume": 1,
+          "pitch": 1,
+          "offset": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "tick": 1,
+      "ops": [
+        {
+          "op": "transform",
+          "entity": "core",
+          "transform": {
+            "translation": [
+              0,
+              2,
+              0
+            ],
+            "rotation": [
+              0,
+              0.707107,
+              0,
+              0.707107
+            ],
+            "scale": [
+              2,
+              2,
+              2
+            ]
+          },
+          "duration": 9
+        }
+      ]
+    },
+    {
+      "tick": 10,
+      "ops": [
+        {
+          "op": "particle",
+          "particle": "minecraft:end_rod",
+          "offset": [
+            0,
+            0,
+            0
+          ],
+          "count": 1,
+          "spread": [
+            0,
+            0,
+            0
+          ],
+          "speed": 0.1,
+          "force": true
+        },
+        {
+          "op": "particle",
+          "particle": "minecraft:dust",
+          "entity": "core",
+          "offset": [
+            0,
+            0.5,
+            0
+          ],
+          "count": 4,
+          "spread": [
+            0.2,
+            0.2,
+            0.2
+          ],
+          "speed": 0,
+          "force": false,
+          "color": [
+            1,
+            0.5,
+            0
+          ],
+          "size": 1
+        },
+        {
+          "op": "model",
+          "entity": "core",
+          "model": "testfx:fixture/b"
+        }
+      ]
+    },
+    {
+      "tick": 20,
+      "ops": [
+        {
+          "op": "despawn",
+          "entity": "core"
+        }
+      ]
+    }
+  ]
+}

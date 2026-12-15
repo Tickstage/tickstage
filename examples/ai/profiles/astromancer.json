@@ -1,0 +1,234 @@
+{
+  "format": "studio.combat.ai.profile",
+  "version": 1,
+  "id": "astromancer-standard",
+  "role": "astromancer",
+  "skillLevel": "veteran",
+  "proficiency": 0.85,
+  "targetPreferences": {
+    "add": 1.1
+  },
+  "focusBonus": 1.2,
+  "perception": {
+    "viewRange": 30,
+    "fovDeg": 140,
+    "hearingRange": 3,
+    "memoryTicks": 100
+  },
+  "options": [
+    {
+      "id": "starbolt",
+      "weight": 1.2,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "starbolt"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        },
+        {
+          "lineOfSight": true
+        }
+      ],
+      "considerations": [
+        {
+          "name": "集火目标",
+          "input": "target.isFocus",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.75
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "starfall",
+      "weight": 1.7,
+      "targets": "visibleEnemies",
+      "action": {
+        "type": "cast",
+        "skill": "starfall"
+      },
+      "conditions": [
+        {
+          "skillReady": true
+        },
+        {
+          "inRange": true
+        },
+        {
+          "lineOfSight": true
+        },
+        {
+          "fact": "target.isBoss",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "聚团程度",
+          "input": "target.clusterSize",
+          "range": [
+            0,
+            3
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.5
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "firing_position",
+      "weight": 1.3,
+      "targets": "boss",
+      "action": {
+        "type": "move",
+        "mode": "keepRange",
+        "min": 10,
+        "max": 15,
+        "lineOfSight": true
+      },
+      "considerations": [
+        {
+          "name": "没有射界",
+          "input": "target.losFromSelf",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "step",
+            "threshold": 0.5,
+            "below": 1.0,
+            "above": 0.25
+          }
+        },
+        {
+          "name": "站位偏离",
+          "input": "target.distance",
+          "range": [
+            0,
+            20
+          ],
+          "curve": {
+            "type": "bell",
+            "mean": 0.6,
+            "width": 0.25
+          },
+          "missing": 0.5
+        }
+      ]
+    },
+    {
+      "id": "kite_add",
+      "weight": 1.6,
+      "targets": "adds",
+      "action": {
+        "type": "move",
+        "mode": "away",
+        "distance": 7
+      },
+      "conditions": [
+        {
+          "fact": "target.distance",
+          "op": "<",
+          "value": 5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "小怪贴身",
+          "input": "target.distance",
+          "range": [
+            0,
+            5
+          ],
+          "curve": {
+            "type": "inverse"
+          }
+        }
+      ]
+    },
+    {
+      "id": "evade_hazard",
+      "weight": 4.0,
+      "targets": "none",
+      "action": {
+        "type": "move",
+        "mode": "escape"
+      },
+      "conditions": [
+        {
+          "fact": "self.inDanger",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "considerations": [
+        {
+          "name": "危险紧迫度",
+          "input": "self.dangerUrgency",
+          "range": [
+            0,
+            1
+          ],
+          "curve": {
+            "type": "points",
+            "points": [
+              [
+                0,
+                0.6
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        }
+      ],
+      "tags": [
+        "survival"
+      ]
+    },
+    {
+      "id": "hold",
+      "weight": 0.03,
+      "targets": "none",
+      "action": {
+        "type": "idle",
+        "reason": "nothing_better"
+      }
+    }
+  ]
+}

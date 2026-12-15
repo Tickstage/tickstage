@@ -1,0 +1,69 @@
+{
+  "format": "studio-spatial-fx",
+  "version": 1,
+  "id": "light-ribbon",
+  "durationTicks": 60,
+  "meta": { "note": "光带：高速双挂点挥砍、带断点的单轨迹朝向相机光带、中途打断" },
+  "ground": { "kind": "flat", "y": 0 },
+  "observers": [
+    { "id": "witness", "eye": [0, 6, 9], "target": [0, 1.2, 0], "fovDeg": 65 }
+  ],
+  "ribbons": [
+    {
+      "id": "crescent-sweep",
+      "mode": "twoAnchor",
+      "motion": {
+        "kind": "orbit", "center": [0, 1.2, 0], "axis": [0.15, 1, 0.1],
+        "startTick": 4, "endTick": 22, "startDeg": -100, "degPerTick": 48,
+        "radiusA": 1.0, "radiusB": 2.6, "heightA": 0, "heightB": 0.2
+      },
+      "style": {
+        "lifetimeTicks": 7, "samplesPerTick": 4, "maxSegmentLength": 0.2, "maxSubdivisions": 24,
+        "widthStart": 1.0, "widthEnd": 0.2,
+        "gradient": [
+          { "t": 0, "color": [1.0, 0.98, 0.85, 0.95] },
+          { "t": 0.4, "color": [1.0, 0.75, 0.3, 0.7] },
+          { "t": 1, "color": [0.9, 0.3, 0.1, 0.0] }
+        ],
+        "blend": "additive"
+      }
+    },
+    {
+      "id": "comet-thread",
+      "mode": "billboard",
+      "motion": {
+        "kind": "keyframes",
+        "keys": [
+          { "tick": 10, "a": [-4, 0.6, 2] },
+          { "tick": 14, "a": [-2, 2.2, 1] },
+          { "tick": 18, "a": [0, 1.0, 2.5] },
+          { "tick": 22, "a": [2, 2.6, 1] },
+          { "tick": 24, "a": [3.5, 1.5, -1], "break": true },
+          { "tick": 28, "a": [3, 2.5, -2.5] },
+          { "tick": 34, "a": [0.5, 1.2, -3] },
+          { "tick": 40, "a": [-2.5, 2.0, -1.5] }
+        ]
+      },
+      "stopTick": 36,
+      "style": {
+        "lifetimeTicks": 12, "samplesPerTick": 4, "interpolation": "catmullRom",
+        "width": 0.35, "widthStart": 1.0, "widthEnd": 0.0, "breakSpeed": 6,
+        "gradient": [
+          { "t": 0, "color": [0.6, 0.9, 1.0, 1.0] },
+          { "t": 1, "color": [0.2, 0.3, 1.0, 0.0] }
+        ],
+        "uvMode": "world", "uvTicksPerRepeat": 8,
+        "blend": "additive"
+      }
+    }
+  ],
+  "cameraEffects": [
+    {
+      "id": "sweep-kick",
+      "observer": "witness",
+      "startTick": 12,
+      "seed": 3,
+      "effect": { "kind": "shake", "durationTicks": 8, "amplitude": 0.08, "rotationDeg": 0.8, "frequencyHz": 18 }
+    }
+  ]
+}

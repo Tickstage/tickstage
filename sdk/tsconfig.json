@@ -1,0 +1,15 @@
+{
+  "//": "仅供编辑器/可选的 tsc --noEmit 使用；运行时由 Node 24 直接擦除类型执行",
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "types": ["node"]
+  },
+  "include": ["src", "test", "../examples/effects"]
+}

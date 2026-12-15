@@ -1,0 +1,5 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pg_auto",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "camera": { "mode": "auto" },
+  "autoSlowmo": true,
+  "keyframes": [ 76, 166, 210, 522, 776, 840, 848, 1048 ] }

@@ -1,0 +1,63 @@
+{
+  "format": "studio-spatial-fx",
+  "version": 1,
+  "id": "echo-array",
+  "durationTicks": 90,
+  "meta": { "note": "回响法阵：连续斜坡上依次展开的同心环与外圈圆阵，其中一环被打断；闪白只给施法者" },
+  "ground": { "kind": "plane", "y0": 0, "slopeX": 0.18, "slopeZ": -0.1 },
+  "observers": [
+    { "id": "caster", "eye": [0, 10, 12], "target": [0, 0, 0], "fovDeg": 60 },
+    { "id": "bystander", "eye": [12, 6, -6], "target": [0, 0, 0], "fovDeg": 70 }
+  ],
+  "decals": [
+    {
+      "id": "echo-1",
+      "spawnTick": 0,
+      "position": [0, 0, 0],
+      "shape": { "kind": "ring", "innerRadius": 1.0, "outerRadius": 2.0 },
+      "style": { "fillColor": [0.3, 1.0, 0.7, 0.15], "progressColor": [0.3, 1.0, 0.7, 0.45], "outlineColor": [0.6, 1.0, 0.85, 0.95] },
+      "timing": { "chargeTicks": 20, "holdTicks": 30, "fadeOutTicks": 8 }
+    },
+    {
+      "id": "echo-2",
+      "spawnTick": 8,
+      "position": [0, 0, 0],
+      "shape": { "kind": "ring", "innerRadius": 2.6, "outerRadius": 3.6 },
+      "style": { "fillColor": [0.3, 1.0, 0.7, 0.15], "progressColor": [0.3, 1.0, 0.7, 0.45], "outlineColor": [0.6, 1.0, 0.85, 0.95] },
+      "timing": { "chargeTicks": 20, "holdTicks": 22, "fadeOutTicks": 8 }
+    },
+    {
+      "id": "echo-3",
+      "spawnTick": 16,
+      "cancelTick": 30,
+      "position": [0, 0, 0],
+      "shape": { "kind": "ring", "innerRadius": 4.2, "outerRadius": 5.2 },
+      "style": { "fillColor": [0.3, 1.0, 0.7, 0.15], "progressColor": [0.3, 1.0, 0.7, 0.45], "outlineColor": [0.6, 1.0, 0.85, 0.95], "cancelColor": [0.6, 0.6, 0.6], "progressMode": "sweep" },
+      "timing": { "chargeTicks": 20, "holdTicks": 14, "fadeOutTicks": 8, "cancelFadeTicks": 6 }
+    },
+    {
+      "id": "echo-node",
+      "spawnTick": 4,
+      "position": [6.5, 1.2, 0],
+      "shape": { "kind": "circle", "radius": 1.2 },
+      "style": { "fillColor": [1.0, 0.9, 0.3, 0.18], "progressColor": [1.0, 0.85, 0.3, 0.5], "outlineColor": [1.0, 0.95, 0.6, 0.95] },
+      "timing": { "chargeTicks": 24, "holdTicks": 20, "fadeOutTicks": 6 },
+      "visibleTo": ["caster"]
+    }
+  ],
+  "cameraEffects": [
+    {
+      "id": "caster-flash",
+      "observer": "caster",
+      "startTick": 28,
+      "effect": { "kind": "flash", "color": [0.8, 1.0, 0.9], "alpha": 0.5, "attackTicks": 1, "holdTicks": 2, "releaseTicks": 8 }
+    },
+    {
+      "id": "caster-tremor",
+      "observer": "caster",
+      "startTick": 28,
+      "seed": 11,
+      "effect": { "kind": "shake", "durationTicks": 12, "amplitude": 0.12, "rotationDeg": 1.0, "decay": "linear" }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "jobs": [
+    { "effect": "frost-bloom", "seed": 7, "params": { "hue": -40 }, "id": "frost-bloom.hue-m40.7" },
+    { "effect": "frost-bloom", "seed": 7, "params": { "hue": 40 }, "id": "frost-bloom.hue-p40.7" },
+    { "effect": "nebula-rite", "seed": 11, "params": { "pillars": 5, "bpm": 84 }, "id": "nebula-rite.p5-slow.11" },
+    { "effect": "nebula-rite", "seed": 11, "params": { "pillars": 14, "bpm": 132 }, "id": "nebula-rite.p14-fast.11" },
+    { "effect": "copper-bell", "seed": 3, "params": { "patina": 0 }, "id": "copper-bell.bright.3" },
+    { "effect": "copper-bell", "seed": 3, "params": { "patina": 1, "strikes": 4 }, "id": "copper-bell.aged.3" }
+  ]
+}

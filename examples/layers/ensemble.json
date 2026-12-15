@@ -1,0 +1,357 @@
+{
+  "version": 1,
+  "id": "layers-ensemble",
+  "seed": 7,
+  "durationTicks": 160,
+  "meta": {
+    "title": "星阶合奏 · 多轨同一时间轴",
+    "note": "同一 core 时间轴上叠五条轨道：编舞角色召唤星盘（choreography）、棱光守护从左侧走来（model，1.6 倍速）、侧台上的水晶涟漪（item-fx，慢放）、台阶法印与镜头冲击（spatial-fx）、环绕角色的连续光带（spatial-fx），外加 core 粒子环与展示体作对照。关闭粒子后各轨道几何与动作完整。"
+  },
+  "camera": {
+    "eye": [
+      -2,
+      6.6,
+      12.2
+    ],
+    "target": [
+      0,
+      1.4,
+      -0.5
+    ],
+    "fov": 56,
+    "keyframes": [
+      {
+        "tick": 0,
+        "eye": [
+          -2.5,
+          6.4,
+          12.2
+        ],
+        "target": [
+          -0.5,
+          1.4,
+          -0.5
+        ],
+        "fov": 56
+      },
+      {
+        "tick": 160,
+        "eye": [
+          2.5,
+          7.2,
+          11.6
+        ],
+        "target": [
+          0.5,
+          1.5,
+          -0.5
+        ],
+        "fov": 54,
+        "ease": "smooth"
+      }
+    ]
+  },
+  "environment": {
+    "sky": [
+      0.07,
+      0.08,
+      0.15
+    ],
+    "ground": [
+      0.24,
+      0.25,
+      0.3
+    ],
+    "groundY": 0
+  },
+  "blocks": [
+    {
+      "id": "step-1",
+      "position": [
+        0,
+        0.5,
+        -2.5
+      ],
+      "size": [
+        16,
+        1,
+        3
+      ],
+      "color": [
+        0.36,
+        0.37,
+        0.42
+      ]
+    },
+    {
+      "id": "step-2",
+      "position": [
+        0,
+        1,
+        -5.5
+      ],
+      "size": [
+        16,
+        2,
+        3
+      ],
+      "color": [
+        0.4,
+        0.41,
+        0.47
+      ]
+    },
+    {
+      "id": "step-3",
+      "position": [
+        0,
+        1.5,
+        -8.5
+      ],
+      "size": [
+        16,
+        3,
+        3
+      ],
+      "color": [
+        0.44,
+        0.45,
+        0.52
+      ]
+    },
+    {
+      "id": "plinth",
+      "position": [
+        5.5,
+        0.25,
+        1.5
+      ],
+      "size": [
+        3,
+        0.5,
+        3
+      ],
+      "color": [
+        0.38,
+        0.34,
+        0.44
+      ]
+    },
+    {
+      "id": "dais",
+      "position": [
+        0,
+        0.05,
+        2
+      ],
+      "size": [
+        4,
+        0.1,
+        4
+      ],
+      "color": [
+        0.3,
+        0.3,
+        0.38
+      ]
+    }
+  ],
+  "emitters": [
+    {
+      "kind": "ring",
+      "start": 40,
+      "end": 100,
+      "position": [
+        0,
+        0.3,
+        2
+      ],
+      "color": [
+        0.55,
+        0.8,
+        1.0
+      ],
+      "count": 3,
+      "radius": 2.4,
+      "speed": 0.03,
+      "lifetime": 24,
+      "size": 0.12,
+      "gravity": 0,
+      "rise": 0.03,
+      "alphaEnd": 0
+    },
+    {
+      "kind": "burst",
+      "start": 84,
+      "end": 86,
+      "position": [
+        5.5,
+        1.6,
+        1.5
+      ],
+      "color": [
+        1.0,
+        0.7,
+        1.0
+      ],
+      "count": 40,
+      "radius": 0.2,
+      "speed": 0.18,
+      "lifetime": 20,
+      "size": 0.1,
+      "gravity": 0.004,
+      "alphaEnd": 0
+    }
+  ],
+  "displays": [
+    {
+      "id": "keystone",
+      "color": [
+        0.9,
+        0.75,
+        0.35
+      ],
+      "size": [
+        0.6,
+        0.6,
+        0.6
+      ],
+      "keyframes": [
+        {
+          "tick": 0,
+          "translation": [
+            0,
+            4.6,
+            -8.5
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "tick": 80,
+          "translation": [
+            0,
+            5.2,
+            -8.5
+          ],
+          "rotation": [
+            45,
+            180,
+            0
+          ],
+          "scale": [
+            1.2,
+            1.2,
+            1.2
+          ]
+        },
+        {
+          "tick": 160,
+          "translation": [
+            0,
+            4.6,
+            -8.5
+          ],
+          "rotation": [
+            0,
+            360,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  ],
+  "x-layers": [
+    {
+      "kind": "choreography",
+      "id": "rite",
+      "timeline": "../choreography/star_rite.json",
+      "viewer": "spectator",
+      "offset": [
+        0,
+        0.1,
+        2
+      ],
+      "startTick": 10,
+      "acknowledge": [
+        "events"
+      ]
+    },
+    {
+      "kind": "model",
+      "id": "ward",
+      "model": "../models/prism_ward.bbmodel",
+      "director": {
+        "kind": "prism-ward",
+        "events": "../models/prism_ward.events.json"
+      },
+      "offset": [
+        -7,
+        0,
+        1.5
+      ],
+      "startTick": 6,
+      "timeScale": 1.6,
+      "acknowledge": [
+        "cues"
+      ]
+    },
+    {
+      "kind": "item-fx",
+      "id": "ripple-core",
+      "pack": "../item-fx/crystal_ripple_pack",
+      "timeline": "../item-fx/crystal_ripple.timeline.json",
+      "offset": [
+        5.5,
+        0.5,
+        1.5
+      ],
+      "startTick": 60,
+      "timeScale": 0.25
+    },
+    {
+      "kind": "item-fx",
+      "id": "ripple-ring",
+      "pack": "../item-fx/crystal_ripple_pack",
+      "timeline": "../item-fx/crystal_ripple_x8.timeline.json",
+      "offset": [
+        5.5,
+        0.5,
+        1.5
+      ],
+      "scale": 0.6,
+      "startTick": 86,
+      "timeScale": 0.5
+    },
+    {
+      "kind": "spatial-fx",
+      "id": "sigils",
+      "scene": "stair-sigils.fx.json",
+      "startTick": 40
+    },
+    {
+      "kind": "spatial-fx",
+      "id": "bands",
+      "scene": "light-bands.fx.json",
+      "offset": [
+        0,
+        0,
+        2
+      ],
+      "startTick": 24
+    }
+  ]
+}

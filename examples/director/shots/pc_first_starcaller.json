@@ -1,0 +1,4 @@
+{ "format": "studio.director.shot", "version": 1, "id": "pc_first_starcaller",
+  "output": { "width": 1280, "height": 720, "fps": 30 },
+  "range": { "fromTick": 40, "toTick": 300 },
+  "camera": { "mode": "first_person", "actor": "starcaller" } }
