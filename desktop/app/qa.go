@@ -263,8 +263,7 @@ func (q *QA) exec(c map[string]any) {
 	case "combat_shot":
 		for _, p := range a.combatShots() {
 			if shotName(p) == str(c, "name") {
-				a.cb.shot = p
-				a.requestStill()
+				a.setCombatShot(p)
 			}
 		}
 	case "compare_side":

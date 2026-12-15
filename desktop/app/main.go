@@ -69,6 +69,11 @@ func (a *App) root(c *ui.Context) {
 	t := *c.Theme()
 	c.SetTheme(&t)
 	a.syncWindow()
+	// 首页、观看、其它工作区及交付预览都不再使用战斗画面。
+	if a.cb.preview != nil && (a.ws != WsCombat || a.page != 1 || a.viewer != nil || a.doc != nil && !a.detail) {
+		a.clearCombatPreview()
+		a.cb.lastNow, a.cb.scrub = time.Time{}, false
+	}
 	rootBox := ui.Box(c).Fill()
 	if b := rootBox.Bounds(); b.W > 0 {
 		a.winW = b.W // 上一帧的窗口宽度：窄窗口时收窄编辑侧栏

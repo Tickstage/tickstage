@@ -6,9 +6,11 @@
 //! studio-director plan     --replay R --visuals V --stage S --shot SHOT      # 只出分镜表 JSON（不渲染）
 //! studio-director render   --replay R --visuals V --stage S --shot SHOT... --out DIR [--name N] [--no-video] [--no-keyframes]
 //! studio-director still    --replay R --visuals V --stage S --shot SHOT --tick T --out PNG
+//! studio-director preview  --replay R --visuals V --stage S --shot SHOT      # 桌面预览，见 preview
 //! ```
 
 use std::collections::BTreeMap;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -69,8 +71,35 @@ fn main() -> ExitCode {
     }
 }
 
+// TSP1：先发版本标识，随后每读一个 u32 LE tick，就回显该 tick 和
+// 960×540 紧密排列的 RGBA8。固定尺寸，一问一答，暂停时阻塞在 stdin。
+// 诊断只走 stderr；EOF 正常退出，半个请求或输出断管则终止会话。
+fn preview(a: &Args) -> Result<(), String> {
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    let send = |out: &mut io::StdoutLock<'_>, bytes: &[u8]| {
+        out.write_all(bytes).and_then(|_| out.flush()).map_err(|e| e.to_string())
+    };
+    send(&mut output, b"TSP1")?;
+    let p = studio_director::prepare(&a.get("replay")?, &a.get("visuals")?, &a.get("stage")?)?;
+    let mut doc = shot::load_str(&std::fs::read_to_string(a.get("shot")?).map_err(|e| e.to_string())?)?;
+    (doc.output.width, doc.output.height) = (960, 540);
+    let mut renderer = session::Renderer::new(&p, doc.output.width, doc.output.height)?;
+    let job = session::Job::plan(&p, doc);
+    let mut request = [0; 4];
+    while input.read(&mut request[..1]).map_err(|e| e.to_string())? != 0 {
+        input.read_exact(&mut request[1..]).map_err(|e| e.to_string())?;
+        let tick = u32::from_le_bytes(request) as f64;
+        renderer.render(&job, tick, job.shot.hud, job.shot.particles && !a.flag("no-particles"))?;
+        output.write_all(&request).map_err(|e| e.to_string())?;
+        send(&mut output, &renderer.img.data)?;
+    }
+    Ok(())
+}
+
 fn run(a: Args) -> Result<(), String> {
     match a.cmd.as_str() {
+        "preview" => preview(&a),
         "fixture" => {
             let st = stage::load_file(&a.get("stage")?)?;
             let r = match a.kv.get("which").and_then(|v| v.first()).map(String::as_str).unwrap_or("colossus") {
@@ -151,6 +180,6 @@ fn run(a: Args) -> Result<(), String> {
             let _ = scene::opts_default;
             Ok(())
         }
-        _ => Err("用法：studio-director <fixture|validate|plan|render|still> ...（见源码头注释）".into()),
+        _ => Err("用法：studio-director <fixture|validate|plan|render|still|preview> ...（见源码头注释）".into()),
     }
 }

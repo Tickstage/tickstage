@@ -225,9 +225,12 @@ func (a *App) Close() {
 		return
 	}
 	a.closed = true
+	a.clearCombatPreview()
+	a.stopValidation()
 	a.setWatch(nil, nil)
 	a.closeViewer()
 	a.vd.Close()
+	a.cb.work.Wait()
 	if a.thumbVD != nil {
 		a.thumbVD.Close()
 	}

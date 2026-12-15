@@ -1,9 +1,10 @@
 package main
 
 // 战斗模拟工作区：读真实回放（studio.replay），用 studio-director validate 规范化出技能实例与诊断，
-// studio-director still 按播放头出导演画面；选角色、点事件定位、时间轴与画面联动。不改动当前作品。
+// studio-director preview 按播放头出导演画面；选角色、点事件定位、时间轴与画面联动。不改动当前作品。
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -114,20 +116,25 @@ type combatState struct {
 	speed   float64
 	shot    string
 	// 导演画面：最新一帧 + 按 tick 缓存；渲染中再请求只记下最新目标（latest-wins）。
-	bmp       *ui.Bitmap
-	imgTick   float64
-	imgShot   string
-	rendering bool
-	want      float64
-	renderErr string
-	renderMs  float64
-	frames    map[string]*image.RGBA
-	order     []string
-	laneR     ui.Rect
-	scrub     bool
-	tab       int
-	panels    bool   // 单位与事件侧栏；默认收起，先看画面
-	loadSeq   uint64 // 只采用最后一次 LoadReplay 的结果
+	bmp            *ui.Bitmap
+	imgTick        float64
+	imgShot        string
+	rendering      bool
+	preview        *combatPreview
+	seekSeq        uint64
+	legacy         bool
+	work           sync.WaitGroup
+	validateCancel context.CancelFunc
+	validateSeq    uint64
+	renderErr      string
+	renderMs       float64
+	frames         map[int]*image.RGBA
+	order          []int
+	laneR          ui.Rect
+	scrub          bool
+	tab            int
+	panels         bool   // 单位与事件侧栏；默认收起，先看画面
+	loadSeq        uint64 // 只采用最后一次 LoadReplay 的结果
 }
 
 // ---- 数据源发现 ----
@@ -209,7 +216,11 @@ func (a *App) combatEnter() {
 func (a *App) LoadReplay(path string) {
 	a.cb.loadSeq++
 	seq := a.cb.loadSeq
-	a.cb.playing = false
+	a.cb.playing, a.cb.scrub = false, false
+	a.cb.lastNow = time.Time{}
+	a.clearCombatPreview()
+	a.stopValidation()
+	a.cb.rp, a.cb.val = nil, nil
 	a.cb.loading, a.cb.loadErr, a.cb.valErr = true, "", ""
 	a.logf("combat load %s", path)
 	go func() {
@@ -233,7 +244,7 @@ func (a *App) LoadReplay(path string) {
 			if rp.TickRate <= 0 {
 				rp.TickRate = 20
 			}
-			a.cb.rp, a.cb.val, a.cb.frames, a.cb.order, a.cb.bmp = &rp, nil, nil, nil, nil
+			a.cb.rp = &rp
 			a.cb.src = combatSrc{Replay: path, Visuals: a.pairFile(path, rp.ID, "visuals"), Stage: a.pairFile(path, rp.ID, "stage")}
 			a.cb.tick = math.Min(a.cb.tick, rp.Duration)
 			if a.cb.sel == "" || a.replayActor(a.cb.sel) == nil {
@@ -256,7 +267,20 @@ func (a *App) LoadReplay(path string) {
 	}()
 }
 
+func (a *App) stopValidation() {
+	a.cb.validateSeq++
+	if a.cb.validateCancel != nil {
+		a.cb.validateCancel()
+		a.cb.validateCancel = nil
+	}
+}
+
 func (a *App) validateReplay() {
+	a.stopValidation()
+	a.cb.val, a.cb.valErr = nil, ""
+	if a.cb.rp == nil {
+		return
+	}
 	d := a.env.Director()
 	if !d.Found {
 		a.cb.valErr = d.Hint
@@ -266,15 +290,29 @@ func (a *App) validateReplay() {
 	if a.cb.src.Visuals != "" && a.cb.src.Stage != "" {
 		args = append(args, "--visuals", a.cb.src.Visuals, "--stage", a.cb.src.Stage)
 	}
-	src := a.cb.src
-	go func() {
-		v, stderr, err := runJSON[directorValidate](d.Path, args...)
+	seq := a.cb.validateSeq
+	ctx, cancel := context.WithTimeout(context.Background(), previewTimeout)
+	a.cb.validateCancel = cancel
+	a.cb.work.Go(func() {
+		defer cancel()
+		cmd := exec.CommandContext(ctx, d.Path, args...)
+		cmd.WaitDelay = directorExit
+		var stderr directorLog
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		v := new(directorValidate)
+		if err == nil {
+			err = json.Unmarshal(out, v)
+		}
+		if ctx.Err() == context.Canceled {
+			return
+		}
 		a.post(func() {
-			if src != a.cb.src {
+			if seq != a.cb.validateSeq {
 				return
 			}
 			if err != nil {
-				a.cb.valErr = "studio-director validate 失败：" + err.Error() + " " + clip(stderr, 300)
+				a.cb.valErr = "studio-director validate 失败：" + err.Error() + " " + clip(stderr.String(), 300)
 				return
 			}
 			for i := range v.Instances {
@@ -289,7 +327,7 @@ func (a *App) validateReplay() {
 			sort.SliceStable(v.Instances, func(i, j int) bool { return v.Instances[i].Start < v.Instances[j].Start })
 			a.cb.val = v
 		})
-	}()
+	})
 }
 
 func (a *App) chooseReplayFile(kind string) {
@@ -304,12 +342,12 @@ func (a *App) chooseReplayFile(kind string) {
 				a.LoadReplay(paths[0])
 			case "visuals":
 				a.cb.src.Visuals = paths[0]
-				a.cb.frames, a.cb.order = nil, nil
+				a.clearCombatPreview()
 				a.validateReplay()
 				a.requestStill()
 			case "stage":
 				a.cb.src.Stage = paths[0]
-				a.cb.frames, a.cb.order = nil, nil
+				a.clearCombatPreview()
 				a.validateReplay()
 				a.requestStill()
 			}
@@ -319,64 +357,98 @@ func (a *App) chooseReplayFile(kind string) {
 
 // ---- 导演画面 ----
 
-func (a *App) stillKey(t float64) string { return fmt.Sprintf("%s@%d", a.cb.shot, int(math.Round(t))) }
+const combatFrameLimit = 8 // 960×540 RGBA，约 16 MiB
 
-// requestStill 让 studio-director still 渲染当前播放头；有缓存直接用，渲染中只更新目标。
+func (a *App) clearCombatPreview() {
+	c := &a.cb
+	if c.preview != nil {
+		c.preview.cancel()
+		c.preview = nil
+	}
+	c.bmp, c.frames, c.order = nil, nil, nil
+	c.imgShot, c.imgTick, c.renderMs = "", 0, 0
+	c.rendering, c.legacy, c.renderErr = false, false, ""
+}
+
+func (a *App) setCombatShot(path string) {
+	a.clearCombatPreview()
+	a.cb.shot = path
+	a.requestStill()
+}
+
+// 由当前播放头决定下一次请求，绝不重放等待期间的中间位置。播放时最多提前
+// 渲染一帧，等时钟走到该 tick 才显示。暂停、拖动和旧版后端不预取。
 func (a *App) requestStill() {
-	rp := a.cb.rp
-	if rp == nil || a.cb.src.Visuals == "" || a.cb.src.Stage == "" || a.cb.shot == "" {
+	c := &a.cb
+	if a.closed || c.rp == nil || c.src.Visuals == "" || c.src.Stage == "" || c.shot == "" {
 		return
 	}
-	t := math.Round(a.cb.tick)
-	if img := a.cb.frames[a.stillKey(t)]; img != nil {
-		a.showStill(img, t)
-		return
-	}
-	a.cb.want = t
-	if a.cb.rendering {
-		return
-	}
-	d := a.env.Director()
-	if !d.Found {
-		a.cb.renderErr = d.Hint
-		return
-	}
-	shot, err := a.previewShot(a.cb.shot)
-	if err != nil {
-		a.cb.renderErr = err.Error()
-		return
-	}
-	key, src := a.stillKey(t), a.cb.src
-	out := filepath.Join(a.env.Cache, fmt.Sprintf("still-%d.png", time.Now().UnixNano()))
-	a.cb.rendering = true
-	go func() {
-		t0 := time.Now()
-		cmd := exec.Command(d.Path, "still", "--replay", src.Replay, "--visuals", src.Visuals, "--stage", src.Stage, "--shot", shot, "--tick", fmt.Sprint(t), "--out", out)
-		msg, err := cmd.CombinedOutput()
-		var img *image.RGBA
-		if err == nil {
-			img, err = readPNG(out)
+	t := int(math.Round(c.tick))
+	if img := c.frames[t]; img != nil {
+		c.renderErr = ""
+		if c.bmp == nil || c.imgTick != float64(t) {
+			a.showStill(img, float64(t))
 		}
-		_ = os.Remove(out)
-		ms := float64(time.Since(t0).Microseconds()) / 1000
-		a.post(func() {
-			a.cb.rendering = false
-			if src != a.cb.src {
-				a.requestStill()
-				return
-			}
-			if err != nil {
-				a.cb.renderErr = "studio-director still 失败：" + err.Error() + " " + clip(strings.TrimSpace(string(msg)), 300)
-			} else {
-				a.cb.renderErr, a.cb.renderMs = "", ms
-				a.cacheStill(key, img)
-				a.showStill(img, t) // 播放中也显示刚出的帧，画面持续追播放头
-			}
-			if a.stillKey(a.cb.want) != key {
-				a.requestStill()
-			}
+		if !c.playing || c.scrub || c.legacy || float64(t+1) > c.rp.Duration || c.frames[t+1] != nil {
+			return
+		}
+		t++
+	}
+	if c.rendering {
+		return
+	}
+	if c.preview == nil {
+		d := a.env.Director()
+		if !d.Found {
+			c.renderErr = d.Hint
+			return
+		}
+		p := newCombatPreview(d.Path, c.src, c.shot, a.env.Cache)
+		c.preview = p
+		c.work.Go(func() {
+			p.loop(previewIdle, func(r combatResult) {
+				a.post(func() {
+					// 即使 A → B → A 或就地重新载入，也不能接收旧会话的帧。
+					if a.cb.preview == p {
+						a.combatFrame(r)
+					}
+				})
+			})
 		})
-	}()
+	}
+	c.rendering = true
+	req := combatRequest{tick: t, seek: c.seekSeq}
+	// Bitmap.Update 直接持有像素。只把已从缓存移除、且不在显示中的旧缓冲交还给渲染线程。
+	if !c.legacy && len(c.order) == combatFrameLimit && float64(c.order[0]) != c.imgTick {
+		req.reuse = c.frames[c.order[0]]
+		delete(c.frames, c.order[0])
+		c.order = c.order[1:]
+	}
+	c.preview.request <- req
+}
+
+func (a *App) combatFrame(r combatResult) {
+	c := &a.cb
+	c.rendering, c.legacy = false, r.legacy
+	want := int(math.Round(c.tick))
+	if r.err != nil {
+		if r.seek != c.seekSeq || (!c.playing && r.tick != want) {
+			a.requestStill()
+			return
+		}
+		c.playing = false
+		c.renderErr = "studio-director 预览失败：" + r.err.Error()
+		return
+	}
+	c.renderErr, c.renderMs = "", r.ms
+	a.cacheStill(r.tick, r.img)
+	// 慢设备和旧版 still 仍需看到前进的画面。只有同一次连续播放允许
+	// 补上迟到的帧，拖动、暂停、跳转后只显示精确命中当前播放头的帧。
+	if c.playing && !c.scrub && r.seek == c.seekSeq && r.tick < want &&
+		(c.bmp == nil || float64(r.tick) > c.imgTick) && c.frames[want] == nil {
+		a.showStill(r.img, float64(r.tick))
+	}
+	a.requestStill()
 }
 
 func (a *App) showStill(img *image.RGBA, t float64) {
@@ -388,39 +460,18 @@ func (a *App) showStill(img *image.RGBA, t float64) {
 	a.cb.imgTick, a.cb.imgShot = t, a.cb.shot
 }
 
-func (a *App) cacheStill(key string, img *image.RGBA) {
+func (a *App) cacheStill(key int, img *image.RGBA) {
 	if a.cb.frames == nil {
-		a.cb.frames = map[string]*image.RGBA{}
+		a.cb.frames = map[int]*image.RGBA{}
 	}
 	if _, ok := a.cb.frames[key]; !ok {
 		a.cb.order = append(a.cb.order, key)
 	}
 	a.cb.frames[key] = img
-	for len(a.cb.order) > 96 {
+	for len(a.cb.order) > combatFrameLimit {
 		delete(a.cb.frames, a.cb.order[0])
 		a.cb.order = a.cb.order[1:]
 	}
-}
-
-// previewShot：镜头文件的预览副本（输出 960×540，其余不变），写在缓存里。
-func (a *App) previewShot(p string) (string, error) {
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return "", err
-	}
-	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
-		return "", fmt.Errorf("镜头 %s：%v", filepath.Base(p), err)
-	}
-	o, _ := m["output"].(map[string]any)
-	if o == nil {
-		o = map[string]any{}
-	}
-	o["width"], o["height"] = 960, 540
-	m["output"] = o
-	nb, _ := json.Marshal(m)
-	out := filepath.Join(a.env.Cache, "shot-preview-"+filepath.Base(p))
-	return out, os.WriteFile(out, nb, 0o644)
 }
 
 func readPNG(p string) (*image.RGBA, error) {
@@ -447,6 +498,8 @@ func (a *App) CombatSeek(t float64) {
 	if a.cb.rp == nil {
 		return
 	}
+	a.cb.seekSeq++
+	a.cb.lastNow = time.Time{}
 	a.cb.tick = math.Max(0, math.Min(a.cb.rp.Duration, t))
 	a.requestStill()
 }
@@ -458,13 +511,15 @@ func (a *App) CombatTogglePlay() {
 	a.cb.playing = !a.cb.playing
 	if a.cb.tick >= a.cb.rp.Duration {
 		a.cb.tick = 0
+		a.cb.seekSeq++
 	}
 	a.cb.lastNow = time.Time{}
+	a.requestStill()
 	a.logf("combat play=%v", a.cb.playing)
 }
 
 func (a *App) combatAdvance(now time.Time) {
-	if !a.cb.playing || a.cb.rp == nil {
+	if !a.cb.playing || a.cb.scrub || a.cb.rp == nil {
 		a.cb.lastNow = time.Time{}
 		return
 	}
@@ -557,8 +612,11 @@ var keyEventTypes = map[string]string{"interrupt": "打断", "phase": "阶段", 
 // ---- 界面 ----
 
 func (a *App) combatView(c *ui.Context) {
+	if a.cb.preview == nil && a.cb.renderErr == "" && a.cb.rp != nil {
+		a.requestStill()
+	}
 	a.combatAdvance(c.Now())
-	if a.cb.playing || a.cb.rendering {
+	if a.cb.playing && !a.cb.scrub {
 		c.AnimationFrame()
 	}
 	ui.Row(c).Grow(1).Gap(1).Background(cEdge).AlignItems(ui.Stretch).MinHeight(0).Children(func() {
@@ -615,8 +673,7 @@ func (a *App) combatToolbar(c *ui.Context) {
 		menuLabel(c.Key("cb-shot"), "导演 · "+shotName(a.cb.shot)+" ▾").Label("导演镜头").Menu(func(m *ui.Menu) {
 			for _, p := range a.combatShots() {
 				if m.Item(shotName(p)).Checked(p == a.cb.shot).Chosen() {
-					a.cb.shot = p
-					a.requestStill()
+					a.setCombatShot(p)
 				}
 			}
 		})
@@ -659,7 +716,7 @@ func (a *App) combatViewport(c *ui.Context) {
 			}
 			ui.Spacer(c)
 			if a.cb.bmp != nil {
-				if a.cb.rendering || a.cb.imgTick != math.Round(a.cb.tick) {
+				if a.cb.imgTick != math.Round(a.cb.tick) {
 					ui.Text(c, "画面追赶中…").FontSize(11).TextColor(cMuted).Background(ui.Hex("#1e1f23cc")).Padding(3, 8).Radius(3)
 				}
 			}
@@ -845,10 +902,12 @@ func (a *App) drawCombatLanes(p *ui.Painter, r ui.Rect, main, summons []replayAc
 	if a.cb.val != nil {
 		for _, in := range a.cb.val.Instances {
 			row, ok := rowOf[in.Actor]
-			if !ok {
+			col := ui.Hex("#9a9ea7")
+			if ok {
+				col = teamColors[row%len(teamColors)]
+			} else {
 				row = sumRow
 			}
-			col := a.actorColor(in.Actor)
 			y := r.Y + 18 + float32(row*cbLaneH) + 6
 			x0, x1, xr := a.cbX(in.Start, r), a.cbX(in.End, r), a.cbX(in.Release, r)
 			if x1-x0 < 2 {
