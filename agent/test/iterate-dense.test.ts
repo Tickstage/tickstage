@@ -1,6 +1,7 @@
 /**
  * 逐 tick 复核（iterate_control review）与换采样集（resample）：真实后端。
- * 反例：spore-bloom 的内置搜索最佳在 5 个采样时刻上 0 分，逐 tick 双变体复核在 T83 出框（default 0.047796、night 0.058004，上限 0.03）。
+ * 反例：spore-bloom 的内置搜索最佳在 5 个采样时刻上 0 分，逐 tick 双变体复核在 T83 出框（两个变体都超过 border.peak 上限 0.03，night 更差）。
+ * 具体像素值随离线渲染基线变化，断言只看判定、最差帧位置，以及同一数值在复核、结论文字与换采样集之间是否一致。
  * 证明：普通结果只声明覆盖采样帧；复核给出最差帧/区间/证据/新采样集；预算截断与续扫；换采样集后旧分数不比较；
  * 失败不改源文件、不写回、不导出；暂停/取消/冲突/中断/变体来源不一致都如实处理；lantern-orbit 换一张参数表，不按样例特判。
  */
@@ -41,6 +42,12 @@ function assertStream(proj: string, runId: string, ws: string): any[] {
   assert.ok(!text.includes(ws) && !/\/Users\/|\/private\/|\/home\//.test(text), '事件里没有本机路径');
   return evs;
 }
+
+/** failingTicks 形如 'T76,T78-79,T81-83'，判断某 tick 是否落在其中。 */
+const inTicks = (s: string, t: number) => s.split(',').some((r) => {
+  const [a, b = a] = r.replace(/T/g, '').split('-').map(Number);
+  return t >= a && t <= b;
+});
 
 const tk = (variant: string, tick: number, coverage: number, border = 0) => ({ tick, variant, coverage, border, occlusion: 0, clipped: 0, contrast: coverage ? 0.3 : 0, centerOffset: 0, subjectPixels: 0.1 });
 
@@ -93,6 +100,8 @@ describe('真实后端：spore-bloom 采样达标 ≠ 整段达标', { skip: !ca
   const runId = 'auto-a';
   let orig: Record<string, string>;
   let c018Sheet: string;
+  const LIMIT = 0.03;
+  let worst: { variant: string; tick: number; value: number };
 
   test('内置搜索采样 0 分；结果、事件与 next 明确只覆盖采样帧', () => {
     must(tool(ws, 'create_project', { dir: 'sb', example: 'spore-bloom' }));
@@ -126,27 +135,32 @@ describe('真实后端：spore-bloom 采样达标 ≠ 整段达标', { skip: !ca
     assert.equal(d.verified.default.wholeSegment, true);
     assert.equal(d.verified.night.wholeSegment, false);
     assert.equal(d.verified.night.ticks, 'T0-18');
-    assert.deepEqual([d.failedFrames[0].variant, d.failedFrames[0].tick, d.failedFrames[0].value], ['default', 83, 0.047796]);
-    assert.equal(d.failedFrames[0].failingTicks, 'T76,T78-79,T81-83');
+    const f0 = d.failedFrames[0];
+    assert.deepEqual([f0.variant, f0.tick, f0.metric, f0.limit], ['default', 83, 'border.peak', LIMIT], '已扫完的 default 在 T83 出框');
+    assert.ok(f0.value > LIMIT, `default T83 border.peak=${f0.value} 超过上限`);
+    assert.ok(inTicks(f0.failingTicks, 83), f0.failingTicks);
     assert.equal(d.diagnostics[0].code, 'review_failed');
     assert.ok(d.next.some((x: string) => /"review":"r001"/.test(x) && /82 帧/.test(x)), '给出续扫入口');
   });
 
-  test('续扫：night T83 = 0.058004 最差；给出证据图、新采样集与可执行入口；复核不动候选、源文件与选定版本', () => {
+  test('续扫：night T83 最差；给出证据图、新采样集与可执行入口；复核不动候选、源文件与选定版本', () => {
     const d = tool(ws, 'iterate_control', { project: 'sb', runId, action: 'review', review: 'r001', images: true }).data;
     assert.equal(d.verdict, 'failed');
     assert.equal(d.stoppedBy, 'complete');
     assert.deepEqual(d.frames, { done: 202, total: 202, remaining: 0 });
     const top = d.failedFrames[0];
-    assert.deepEqual([top.variant, top.tick, top.metric, top.value, top.limit], ['night', 83, 'border.peak', 0.058004, 0.03]);
-    assert.equal(top.failingTicks, 'T76,T78-79,T81-86');
+    assert.deepEqual([top.variant, top.tick, top.metric, top.limit], ['night', 83, 'border.peak', LIMIT]);
+    assert.ok(top.value > LIMIT, `night T83 border.peak=${top.value} 超过上限`);
+    assert.ok(inTicks(top.failingTicks, 83), top.failingTicks);
+    assert.ok(d.failedFrames.every((f: any) => f.value <= top.value), '最差帧排在最前');
+    worst = { variant: top.variant, tick: top.tick, value: top.value };
     assert.deepEqual(d.failed, ['border.peak']);
     assert.deepEqual(d.passed.sort(), ['active.ratio', 'clipped.peak', 'contrast.mean', 'coverage.peak', 'occlusion.peak']);
-    assert.match(d.claim, /night T83 border\.peak=0\.058004/);
+    assert.ok(d.claim.includes(`night T83 border.peak=${top.value}`), d.claim);
     assert.ok(readFileSync(path.join(proj, d.evidence.sheet)).subarray(1, 4).toString() === 'PNG');
     assert.ok(d.evidence.frames.some((f: any) => f.variant === 'night' && f.tick === 83 && existsSync(path.join(proj, f.mask))));
     assert.deepEqual(d.nextSampling.addedVariants, ['night']);
-    assert.ok(d.nextSampling.added.includes(83));
+    assert.ok(d.nextSampling.added.includes(worst.tick));
     const goal = JSON.parse(readFileSync(path.join(proj, d.nextGoal), 'utf8'));
     assert.deepEqual(goal.objectives, JSON.parse(readFileSync(path.join(proj, 'goals/readable.json'), 'utf8')).objectives, '同一组目标（不改阈值）');
     assert.ok(d.next[0].includes('"action":"resample","review":"r001"'));
@@ -188,7 +202,7 @@ describe('真实后端：spore-bloom 采样达标 ≠ 整段达标', { skip: !ca
     assert.equal(d.carried.from, 'c018');
     const carried = d.carried.observation;
     assert.ok(carried.score > 0, 'c018 在新采样集上不再是 0 分');
-    assert.deepEqual([carried.violations[0].metric, carried.violations[0].worstTick, carried.violations[0].worstVariant, carried.violations[0].value], ['border.peak', 83, 'night', 0.058004]);
+    assert.deepEqual([carried.violations[0].metric, carried.violations[0].worstTick, carried.violations[0].worstVariant, carried.violations[0].value], ['border.peak', worst.tick, worst.variant, worst.value], '新采样集上 c018 的最差帧与复核一致');
     const st = must(tool(ws, 'iterate_status', { project: 'sb', runId }));
     assert.equal(st.candidates.find((c: any) => c.id === 'c018').comparable, false);
     assert.equal(st.candidates.find((c: any) => c.id === carried.candidate).comparable, true);
