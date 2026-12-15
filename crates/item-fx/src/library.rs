@@ -4,10 +4,11 @@ use crate::bake::{self, BakedModel, FaceTexture};
 use crate::diag::{DiagCode, Diagnostic, ResourceLocation, Severity};
 use crate::math::Mat4;
 use crate::model::{self, DisplayContext, DisplayTransforms, RawModel, RawTexture};
-use crate::pack::{AssetKind, Pack};
+use crate::pack::{AssetFallback, AssetKind, Pack, MAX_FILE_BYTES};
 use crate::texture::{self, TextureAsset, TextureId};
 use crate::transform::parse_transformation;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -55,6 +56,7 @@ enum Geometry {
 
 pub struct AssetLibrary {
     pack: Pack,
+    fallback: Option<Arc<dyn AssetFallback>>,
     textures: Vec<TextureAsset>,
     texture_ids: HashMap<ResourceLocation, TextureId>,
     missing_texture: TextureId,
@@ -65,12 +67,39 @@ pub struct AssetLibrary {
     seen: HashSet<(DiagCode, String, String)>,
 }
 
+thread_local! {
+    static SCOPED_FALLBACK: RefCell<Option<Arc<dyn AssetFallback>>> = const { RefCell::new(None) };
+}
+
 impl AssetLibrary {
-    /// 打开本地资源包目录（只读，所有访问限定在该目录内）。
+    /// 默认只读本地目录。若外层通过 `with_scoped_fallback` 显式指定了资源层，则在打开时绑定。
     pub fn open(root: impl AsRef<Path>) -> Result<Self, Diagnostic> {
+        Self::open_inner(root.as_ref(), SCOPED_FALLBACK.with(|f| f.borrow().clone()))
+    }
+
+    /// 只在包内文件不存在时才查询只读资源层。不会将其内容写回目录或暴露给 `pack()`。
+    pub fn open_with_fallback(root: impl AsRef<Path>, fallback: Arc<dyn AssetFallback>) -> Result<Self, Diagnostic> {
+        Self::open_inner(root.as_ref(), Some(fallback))
+    }
+
+    /// 供在内部调用 `open` 的同步分层加载器使用；只影响本线程、此闭包内新打开的库。
+    /// 嵌套调用、提前返回或 panic 展开时均恢复旧值。可直接传参时优先使用 `open_with_fallback`。
+    pub fn with_scoped_fallback<T>(fallback: Arc<dyn AssetFallback>, load: impl FnOnce() -> T) -> T {
+        struct Restore(Option<Arc<dyn AssetFallback>>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                SCOPED_FALLBACK.with(|f| f.replace(self.0.take()));
+            }
+        }
+        let _restore = Restore(SCOPED_FALLBACK.with(|f| f.replace(Some(fallback))));
+        load()
+    }
+
+    fn open_inner(root: &Path, fallback: Option<Arc<dyn AssetFallback>>) -> Result<Self, Diagnostic> {
         let (pack, diags) = Pack::open(root)?;
         let mut lib = Self {
             pack,
+            fallback,
             textures: vec![TextureAsset::missing(ResourceLocation::new("minecraft", "missingno"))],
             texture_ids: HashMap::new(),
             missing_texture: TextureId(0),
@@ -84,6 +113,23 @@ impl AssetLibrary {
             lib.push(d);
         }
         Ok(lib)
+    }
+
+    fn read_fallback(&self, kind: AssetKind, loc: &ResourceLocation) -> Result<Option<Vec<u8>>, Diagnostic> {
+        let Some(layer) = &self.fallback else { return Ok(None) };
+        let bytes = layer.read(kind, loc)?;
+        if bytes.as_ref().is_some_and(|b| b.len() as u64 > MAX_FILE_BYTES) {
+            return Err(Diagnostic::error(DiagCode::FileTooLarge, loc.to_string(), format!("补充资源超过上限 {MAX_FILE_BYTES}")));
+        }
+        Ok(bytes)
+    }
+
+    // 返回是否使用了补充层，防止给用户自己的 PNG 套上另一个来源的动画元数据。
+    fn read_asset(&self, kind: AssetKind, loc: &ResourceLocation) -> Result<(Option<Vec<u8>>, bool), Diagnostic> {
+        match self.pack.read(kind, loc)? {
+            Some(data) => Ok((Some(data), false)),
+            None => Ok((self.read_fallback(kind, loc)?, true)),
+        }
     }
 
     pub fn pack(&self) -> &Pack {
@@ -149,7 +195,7 @@ impl AssetLibrary {
             }
         };
         let subject = format!("items/{loc}");
-        let bytes = match self.pack.read(AssetKind::ItemDefinition, &loc) {
+        let bytes = match self.read_asset(AssetKind::ItemDefinition, &loc).map(|(data, _)| data) {
             Ok(Some(b)) => b,
             Ok(None) => {
                 self.push(Diagnostic::error(DiagCode::MissingItemDefinition, &subject, format!("找不到 assets/{}/items/{}.json", loc.namespace, loc.path)));
@@ -298,7 +344,7 @@ impl AssetLibrary {
             return r.clone().map(Some).ok_or(());
         }
         let subject = format!("models/{loc}");
-        let result = match self.pack.read(AssetKind::Model, loc) {
+        let result = match self.read_asset(AssetKind::Model, loc).map(|(data, _)| data) {
             Ok(None) => return Ok(None),
             Err(d) => {
                 self.push(d);
@@ -364,7 +410,7 @@ impl AssetLibrary {
                         generated = true;
                         break;
                     }
-                    let hint = if cur.namespace == "minecraft" && !chain.is_empty() { "（原版模型不在包内，离线预览只读包内文件）" } else { "" };
+                    let hint = if cur.namespace == "minecraft" && !chain.is_empty() { "（原版模型不在包内，也没有可用的本机资源或几何回退）" } else { "" };
                     self.push(Diagnostic::error(DiagCode::MissingModel, &subject, format!("找不到模型 {cur}{hint}")));
                     return None;
                 }
@@ -521,9 +567,9 @@ impl AssetLibrary {
                 return None;
             }
         };
-        let bytes = match self.pack.read(AssetKind::Texture, &file) {
-            Ok(Some(b)) => b,
-            Ok(None) => {
+        let (bytes, supplemented) = match self.read_asset(AssetKind::Texture, &file) {
+            Ok((Some(b), extra)) => (b, extra),
+            Ok((None, _)) => {
                 self.push(Diagnostic::error(DiagCode::MissingTexture, &subject, format!("找不到 assets/{}/textures/{}.png", file.namespace, file.path)));
                 return None;
             }
@@ -539,7 +585,9 @@ impl AssetLibrary {
                 return None;
             }
         };
-        let meta = match self.pack.read(AssetKind::TextureMeta, &file) {
+        let meta = match self.pack.read(AssetKind::TextureMeta, &file).and_then(|data| {
+            if data.is_none() && supplemented { self.read_fallback(AssetKind::TextureMeta, &file) } else { Ok(data) }
+        }) {
             Ok(None) => None,
             Ok(Some(b)) => match serde_json::from_slice::<Value>(&b) {
                 Ok(v) => Some(v),

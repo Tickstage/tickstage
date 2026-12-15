@@ -2,7 +2,7 @@
 //! 不回看 fx 源、不复用打包期的包围盒信息。
 //!
 //! 1. `bundle::verify` 全量校验（哈希、ZIP CRC、播放文件、引用闭合、版本）；有错即拒绝。
-//! 2. 资源包 ZIP 按条目名白名单解压到专用目录（`studio_item_fx::AssetLibrary` 只读目录）。
+//! 2. 资源包 ZIP 按条目名白名单解压到专用目录（仅交付包内容，包外资源在内存按需读取）。
 //! 3. 播放文件按 StudioFxPlayer 的执行语义转成中立层：
 //!    - item-fx 时间线 v1（`docs/item-fx.md` §4，`Timeline::load_spec` 直接可读）；
 //!    - 原版粒子事件（已展开到锚点坐标，含挂实体时服务端估算的平移）与声音事件。
@@ -12,11 +12,16 @@
 //! 实例在 `durationTicks` 执行完该 tick 的操作后结束并移除全部实体。
 
 use crate::bundle;
+use crate::hash::{hex, sha256};
 use crate::jsonv::Issues;
 use crate::zip::ZipReader;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+mod fallback;
+mod overlay;
+pub use overlay::*;
 
 pub const LAYERS_FORMAT: &str = "studio-fx-target-layers";
 pub const PARTICLES_FORMAT: &str = "studio-fx-vanilla-particles";
@@ -63,14 +68,54 @@ pub fn safe_entry_name(name: &str) -> Result<Option<&str>, String> {
 /// 准备输出目录：不存在则创建；已存在则必须为空或带有 [`OUT_MARKER`]（本命令此前的输出）。
 pub fn prepare_out(out: &Path) -> Result<(), String> {
     if out.exists() {
-        let marker = out.join(OUT_MARKER).exists();
+        let marker = out.join(OUT_MARKER);
+        if marker.is_symlink() {
+            return Err("拒绝跟随预览目录标记的符号链接".into());
+        }
+        if marker.is_file() {
+            return Ok(());
+        }
         let empty = std::fs::read_dir(out).map_err(|e| format!("{}: {e}", out.display()))?.next().is_none();
-        if !marker && !empty {
+        if !empty {
             return Err(format!("{} 已存在且不是 studio-fx-preview 的输出目录，拒绝覆盖", out.display()));
         }
     }
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     std::fs::write(out.join(OUT_MARKER), b"studio-fx-preview output\n").map_err(|e| e.to_string())
+}
+
+// 重用输出时，必须确认每个现存文件都是上次解压的未改动副本。
+// 遇到旧版混合目录、作者新增文件或符号链接时，保留现场，绝不递归删除。
+fn previous_pack(out: &Path, root: &Path) -> Result<Vec<PathBuf>, String> {
+    let refuse = "pack/ 含旧版预览、额外文件或作者改动，已保留原目录，请指定新的 --out";
+    if root.is_symlink() {
+        return Err(refuse.into());
+    }
+    if !root.exists() {
+        return Ok(Vec::new());
+    }
+    let mut files = Vec::new();
+    let mut stack = vec![root.to_owned()];
+    let owned: BTreeMap<String, String> = std::fs::read(out.join(OUT_MARKER)).ok()
+        .and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let ty = entry.file_type().map_err(|e| e.to_string())?;
+            let path = entry.path();
+            if ty.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let name = path.strip_prefix(root).unwrap().to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+            let Some(expected) = owned.get(&name) else { return Err(refuse.into()) };
+            if !ty.is_file() || hex(&sha256(&std::fs::read(&path).map_err(|e| e.to_string())?)) != *expected {
+                return Err(refuse.into());
+            }
+            files.push(path);
+        }
+    }
+    Ok(files)
 }
 
 /// 校验交付目录并把资源包解压到 `out/pack/`。
@@ -92,10 +137,11 @@ pub fn open_bundle(dir: &Path, out: &Path) -> Result<OpenedBundle, (Issues, Valu
     let zip = std::fs::read(dir.join(zip_rel)).map_err(|e| fail("io", zip_rel, e.to_string()))?;
     let z = ZipReader::open(&zip).map_err(|e| fail("bad_zip", zip_rel, e))?;
     let pack_dir = out.join("pack");
-    if pack_dir.exists() {
-        std::fs::remove_dir_all(&pack_dir).map_err(|e| fail("io", "pack", e.to_string()))?;
+    let old = previous_pack(out, &pack_dir).map_err(|e| fail("existing_pack", "pack", e))?;
+    for path in old {
+        std::fs::remove_file(path).map_err(|e| fail("io", "pack", e.to_string()))?;
     }
-    let mut n = 0;
+    let mut extracted = BTreeMap::new();
     for e in &z.entries {
         let name = match safe_entry_name(&e.name) {
             Ok(Some(n)) => n,
@@ -106,7 +152,11 @@ pub fn open_bundle(dir: &Path, out: &Path) -> Result<OpenedBundle, (Issues, Valu
         let dst = pack_dir.join(name);
         std::fs::create_dir_all(dst.parent().unwrap()).map_err(|err| fail("io", name, err.to_string()))?;
         std::fs::write(&dst, &data).map_err(|err| fail("io", name, err.to_string()))?;
-        n += 1;
+        extracted.insert(name, hex(&sha256(&data)));
+    }
+    let marker = out.join(OUT_MARKER);
+    if marker.is_file() && !marker.is_symlink() {
+        std::fs::write(marker, serde_json::to_vec(&extracted).unwrap()).map_err(|e| fail("io", OUT_MARKER, e.to_string()))?;
     }
     let mut effects = Vec::new();
     for (i, eff) in manifest["effects"].as_array().into_iter().flatten().enumerate() {
@@ -132,90 +182,7 @@ pub fn open_bundle(dir: &Path, out: &Path) -> Result<OpenedBundle, (Issues, Valu
             fxp,
         });
     }
-    Ok(OpenedBundle { manifest, verify_summary: summary, warnings: extra, pack_dir, pack_files: n, effects })
-}
-
-/// 只含 display 变换的原版父模型。插件恒用 `ItemDisplayTransform.NONE`（display 为单位阵），
-/// 所以没有客户端 jar 时用空桩代替是精确的。
-const DISPLAY_ONLY_PARENTS: &[&str] = &["block/block"];
-
-/// 资源包引用、但不在包内的原版资源（来自 `verify` 摘要的 `closure.unverifiedVanilla`）补进解压目录：
-/// 有客户端 jar 时只读复制模型（沿 parent 链）与贴图；没有 jar 时只为 [`DISPLAY_ONLY_PARENTS`] 写空桩。
-/// `minecraft:item/generated|handheld` 由 item-fx 内置生成，不需要补。返回补充记录（写进 report）。
-pub fn vanilla_overlay(pack_dir: &Path, verify_summary: &Value, client_jar: Option<&Path>) -> Result<Vec<Value>, String> {
-    let wanted: Vec<(String, String)> = verify_summary["closure"]["unverifiedVanilla"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|v| {
-            let (kind, key) = v.as_str()?.split_once(' ')?;
-            let path = key.strip_prefix("minecraft:")?;
-            matches!(kind, "model" | "texture").then(|| (kind.to_string(), path.to_string()))
-        })
-        .filter(|(k, p)| !(k == "model" && matches!(p.as_str(), "item/generated" | "item/handheld")))
-        .collect();
-    if wanted.is_empty() {
-        return Ok(Vec::new());
-    }
-    let jar = match client_jar {
-        Some(p) => Some(std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?),
-        None => None,
-    };
-    let z = match &jar {
-        Some(d) => Some(ZipReader::open(d)?),
-        None => None,
-    };
-    let mut out = Vec::new();
-    let mut queue = wanted;
-    let mut seen = std::collections::BTreeSet::new();
-    while let Some((kind, path)) = queue.pop() {
-        if !seen.insert((kind.clone(), path.clone())) || path.split('/').any(|s| s.is_empty() || s == "." || s == "..") {
-            continue;
-        }
-        let rel = if kind == "model" { format!("assets/minecraft/models/{path}.json") } else { format!("assets/minecraft/textures/{path}.png") };
-        let dst = pack_dir.join(&rel);
-        if dst.exists() {
-            continue;
-        }
-        let from_jar = match &z {
-            Some(z) => z.read_name(&rel)?,
-            None => None,
-        };
-        let (data, source) = match from_jar {
-            Some(d) => (d, "client-jar"),
-            None if kind == "model" && DISPLAY_ONLY_PARENTS.contains(&path.as_str()) => (b"{}\n".to_vec(), "stub(display-only)"),
-            None => continue,
-        };
-        if kind == "model" && source == "client-jar" {
-            if let Ok(m) = serde_json::from_slice::<Value>(&data) {
-                if let Some(p) = m["parent"].as_str().map(|p| p.trim_start_matches("minecraft:")) {
-                    if !p.starts_with("builtin/") && !matches!(p, "item/generated" | "item/handheld") {
-                        queue.push(("model".into(), p.to_string()));
-                    }
-                }
-                for t in m["textures"].as_object().into_iter().flatten().filter_map(|(_, v)| v.as_str()) {
-                    if let Some(tp) = (!t.starts_with('#')).then(|| t.trim_start_matches("minecraft:")) {
-                        if !t.contains(':') || t.starts_with("minecraft:") {
-                            queue.push(("texture".into(), tp.to_string()));
-                        }
-                    }
-                }
-            }
-        }
-        if kind == "texture" {
-            if let Some(z) = &z {
-                if let Some(meta) = z.read_name(&format!("{rel}.mcmeta"))? {
-                    std::fs::create_dir_all(dst.parent().unwrap()).map_err(|e| e.to_string())?;
-                    std::fs::write(pack_dir.join(format!("{rel}.mcmeta")), meta).map_err(|e| e.to_string())?;
-                }
-            }
-        }
-        std::fs::create_dir_all(dst.parent().unwrap()).map_err(|e| e.to_string())?;
-        std::fs::write(&dst, &data).map_err(|e| e.to_string())?;
-        out.push(json!({ "file": rel, "source": source }));
-    }
-    out.sort_by(|a, b| a["file"].as_str().cmp(&b["file"].as_str()));
-    Ok(out)
+    Ok(OpenedBundle { manifest, verify_summary: summary, warnings: extra, pack_dir, pack_files: extracted.len(), effects })
 }
 
 /// 播放时的锚点姿态。预览把锚点放在原点；`yaw` 只在 `followYaw` 时生效（与插件一致）。

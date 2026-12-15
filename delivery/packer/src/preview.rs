@@ -103,6 +103,19 @@ pub fn preview_scene(src: &Source, baked: &Baked, models: &[ModelInfo]) -> Value
             model = m.clone();
         }
         spans.push((start, e.despawn, model));
+        // model 分层：材质状态逐 tick 换模型，包围盒相同的相邻区间合并为一个方块（取首段颜色），空模型区间不画
+        if e.layer.is_some_and(|l| matches!(src.layers.get(l).map(|l| &l.status), Some(crate::source::LayerStatus::ExportModel(_)))) {
+            let boxed = |m: &String| info(&src.entity_model_key(e, m)).map(|i| (i.size, i.center));
+            let mut merged: Vec<(u32, u32, String)> = Vec::new();
+            for (a, z, m) in spans {
+                match merged.last_mut() {
+                    Some(last) if boxed(&last.2) == boxed(&m) => last.1 = z,
+                    _ => merged.push((a, z, m)),
+                }
+            }
+            merged.retain(|(_, _, m)| boxed(m).map_or(true, |(size, _)| size.iter().any(|v| *v > 0.0)));
+            spans = merged;
+        }
         // 采样位姿：每段断点 + 段内每 2 tick
         let mut ticks: Vec<u32> = vec![e.spawn, e.despawn];
         for s in &b.segments {

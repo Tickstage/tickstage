@@ -17,7 +17,21 @@ pub const RESOURCE_PACK_FORMAT: i64 = 75;
 pub const PROTOCOL_VERSION: i64 = 774;
 pub const JAVA_VERSION: i64 = 21;
 
-pub const ALLOWED_PARENTS: &[&str] = &["minecraft:block/block", "minecraft:item/generated", "minecraft:item/handheld"];
+pub const ALLOWED_PARENTS: &[&str] = &[
+    "minecraft:block/block", "minecraft:item/generated", "minecraft:item/handheld",
+    "minecraft:block/cube_all", "minecraft:block/cube_column", "minecraft:block/cube_bottom_top", "minecraft:block/cube_top",
+];
+
+/// 仅接收继承完整单位立方体的变体。合并源文件的纹理覆盖后还要逐个解析必填变量。
+fn cube_textures(parent: &str) -> Option<&'static [&'static str]> {
+    match parent {
+        "minecraft:block/cube_all" => Some(&["all"]),
+        "minecraft:block/cube_column" => Some(&["side", "end"]),
+        "minecraft:block/cube_bottom_top" => Some(&["side", "bottom", "top"]),
+        "minecraft:block/cube_top" => Some(&["side", "top"]),
+        _ => None,
+    }
+}
 const FACES: &[&str] = &["north", "south", "east", "west", "up", "down"];
 const DISPLAY_CONTEXTS: &[&str] = &[
     "thirdperson_righthand",
@@ -115,6 +129,10 @@ pub fn build_pack(sources: &[Source], description: &str) -> Result<(Files, Vec<M
             let mut textures_out = Map::new();
             let mut colors = Vec::new();
             for (var, val) in &tex_map {
+                if val.starts_with("minecraft:") && studio_item_fx::ResourceLocation::parse(val).is_err() {
+                    iss.err("invalid_value", format!("{mp}/textures/{var}"), format!("原版贴图引用不合法：{val}"));
+                    continue;
+                }
                 let resolved = if val.starts_with('#') || val.starts_with("minecraft:") {
                     val.clone()
                 } else {
@@ -369,7 +387,13 @@ fn check_model(v: &Value, fp: &str, tex_map: &mut BTreeMap<String, String>, iss:
         out.insert("elements".into(), Value::Array(els));
     }
     let is_generated = parent.as_deref().is_some_and(|p| p.starts_with("minecraft:item/"));
-    if is_generated {
+    if parent.as_deref().and_then(cube_textures).is_some() {
+        if out.contains_key("elements") {
+            iss.err("invalid_value", format!("{fp}/elements"), "立方体父模型必须继承其几何，不能覆盖 elements");
+        }
+        lo = [0.0; 3];
+        hi = [16.0; 3];
+    } else if is_generated {
         if has_elements {
             iss.err("invalid_value", fp, "parent 为 item/generated|handheld 时不能有 elements");
         }
@@ -444,6 +468,14 @@ fn check_texture_refs(model: &Map<String, Value>, textures: &Map<String, Value>,
         false
     };
     let mut vars = BTreeSet::new();
+    if let Some(required) = model.get("parent").and_then(Value::as_str).and_then(cube_textures) {
+        vars.extend(required.iter().map(|v| v.to_string()));
+        for dir in FACES {
+            if textures.contains_key(*dir) {
+                iss.err("invalid_value", p, format!("立方体模板不能覆盖继承的面变量 #{dir}"));
+            }
+        }
+    }
     if let Some(Value::Array(els)) = model.get("elements") {
         for e in els {
             if let Some(Value::Object(faces)) = e.get("faces") {
@@ -473,7 +505,7 @@ pub struct Vanilla {
 
 impl Vanilla {
     pub fn from_client_jar(path: &Path) -> Result<Vanilla, String> {
-        let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let data = std::fs::read(path).map_err(|e| format!("无法读取本机资源 ZIP：{e}"))?;
         let z = ZipReader::open(&data)?;
         let mut v = Vanilla::default();
         if let Some(vj) = z.read_name("version.json")? {
@@ -485,7 +517,7 @@ impl Vanilla {
         Ok(v)
     }
     pub fn load_sounds(&mut self, sounds_json: &Path) -> Result<(), String> {
-        let data = std::fs::read(sounds_json).map_err(|e| format!("{}: {e}", sounds_json.display()))?;
+        let data = std::fs::read(sounds_json).map_err(|e| format!("无法读取本机 sounds.json：{e}"))?;
         let j: Value = serde_json::from_slice(&data).map_err(|e| format!("sounds.json: {e}"))?;
         let keys = j.as_object().ok_or("sounds.json 不是对象")?.keys().map(|k| format!("minecraft:{k}")).collect();
         self.sounds = Some(keys);

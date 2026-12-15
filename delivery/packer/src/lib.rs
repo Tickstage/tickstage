@@ -8,7 +8,7 @@ pub mod hash;
 pub mod itemfx_export;
 pub mod jsonv;
 pub mod mclight;
-#[cfg(feature = "preview")]
+pub mod model_export;
 pub mod fidelity;
 pub mod pack;
 pub mod particles;

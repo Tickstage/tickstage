@@ -4,6 +4,7 @@ use crate::hash::crc32;
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
 use flate2::Compression;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 
@@ -76,7 +77,7 @@ pub struct Entry {
 }
 
 pub struct ZipReader<'a> {
-    data: &'a [u8],
+    data: Cow<'a, [u8]>,
     pub entries: Vec<Entry>,
 }
 
@@ -129,7 +130,13 @@ impl<'a> ZipReader<'a> {
             });
             p += 46 + name_len + extra_len + comment_len;
         }
-        Ok(ZipReader { data, entries })
+        Ok(ZipReader { data: Cow::Borrowed(data), entries })
+    }
+
+    /// 持有压缩字节，供多个惰性读者共享同一份索引和数据。
+    pub fn open_owned(data: Vec<u8>) -> Result<ZipReader<'static>, String> {
+        let entries = ZipReader::open(&data)?.entries;
+        Ok(ZipReader { data: Cow::Owned(data), entries })
     }
 
     pub fn find(&self, name: &str) -> Option<&Entry> {
@@ -138,13 +145,14 @@ impl<'a> ZipReader<'a> {
 
     pub fn read(&self, e: &Entry) -> Result<Vec<u8>, String> {
         let lo = e.local_offset;
-        if u32_at(self.data, lo)? != 0x0403_4b50 {
+        if u32_at(&self.data, lo)? != 0x0403_4b50 {
             return Err(format!("{}: 本地头损坏", e.name));
         }
-        let start = lo + 30 + u16_at(self.data, lo + 26)? as usize + u16_at(self.data, lo + 28)? as usize;
+        let start = lo + 30 + u16_at(&self.data, lo + 26)? as usize + u16_at(&self.data, lo + 28)? as usize;
         let body = self.data.get(start..start + e.comp_size).ok_or("截断的条目")?;
         let out = match e.method {
-            0 => body.to_vec(),
+            0 if body.len() == e.size => body.to_vec(),
+            0 => return Err(format!("{}: 存储条目长度不符", e.name)),
             8 => {
                 let mut v = Vec::with_capacity(e.size);
                 DeflateDecoder::new(body)
@@ -166,6 +174,13 @@ impl<'a> ZipReader<'a> {
             Some(e) => self.read(e).map(Some),
             None => Ok(None),
         }
+    }
+
+    pub fn read_limited(&self, entry: &Entry, limit: u64) -> Result<Vec<u8>, String> {
+        if entry.size as u64 > limit {
+            return Err(format!("{}: 解压后超过 {limit} 字节", entry.name));
+        }
+        self.read(entry)
     }
 }
 

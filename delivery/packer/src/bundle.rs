@@ -44,6 +44,42 @@ pub fn check(path: &Path) -> Result<(Checked, Issues), (Issues, Option<Report>)>
         }
         layer_iss.extend(li);
     }
+    // model 分层：在 item-fx 之后导出，按剩余的模型数 / 实体数预算平分
+    let model_layers: Vec<_> = src.layers.iter().filter(|l| matches!(l.status, crate::source::LayerStatus::ExportModel(_))).cloned().collect();
+    if !model_layers.is_empty() {
+        let mut used_models: BTreeSet<String> = BTreeSet::new();
+        for e in &src.entities {
+            used_models.insert(src.entity_model_key(e, &e.model));
+            for (_, m) in &e.swaps {
+                used_models.insert(src.entity_model_key(e, m));
+            }
+        }
+        let mut used_entities = src.entities.len();
+        for ex in &baked.layers {
+            used_entities += ex.entities.len();
+            for (e, _) in &ex.entities {
+                used_models.insert(e.model.clone());
+                used_models.extend(e.swaps.iter().map(|(_, m)| m.clone()));
+            }
+        }
+        let mut left = model_layers.len();
+        for l in &model_layers {
+            let crate::source::LayerStatus::ExportModel(spec) = &l.status else { continue };
+            let budget = playback::MAX_MODELS.saturating_sub(used_models.len()) / left;
+            let entity_budget = playback::MAX_PLAYBACK_ENTITIES.saturating_sub(used_entities);
+            left -= 1;
+            let mut li = Issues::default();
+            if let Some(ex) = crate::model_export::export(&src, l, spec, budget, entity_budget, &mut taken, &mut occs, &mut li) {
+                used_entities += ex.entities.len();
+                for (e, _) in &ex.entities {
+                    used_models.insert(e.model.clone());
+                    used_models.extend(e.swaps.iter().map(|(_, m)| m.clone()));
+                }
+                baked.layers.push(ex);
+            }
+            layer_iss.extend(li);
+        }
+    }
     for ex in &mut baked.layers {
         for (e, b) in ex.entities.drain(..) {
             src.entities.push(e);

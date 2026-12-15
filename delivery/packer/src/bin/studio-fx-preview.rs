@@ -3,7 +3,7 @@
 //! 交付目录（manifest + resourcepack.zip + effects/*.fxp.json）→ `bundle::verify` → 资源包解压 →
 //! 播放文件转 item-fx 时间线 + 原版粒子事件（中立层文件）→ studio-item-fx 解析真实物品模型
 //! （命名空间、父链、PNG/UV、镂空/半透明、元素旋转、display）→ studio-render 离屏出图 / MP4。
-//! 退出码：0 成功；1 校验失败或模型不忠实（有 Error 级资源诊断）；2 用法错误；3 IO/GPU 错误。
+//! 退出码：0 成功；1 校验失败或有 Error 级资源诊断（仅几何近似仍成功）；2 用法错误；3 IO/GPU 错误。
 
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -12,7 +12,6 @@ use std::process::ExitCode;
 use studio_delivery::fidelity::{self, AnchorOpts, Note};
 use studio_delivery::mclight::{self, LightEnv, LightTable};
 use studio_delivery::vparticles::{self, ParticleSim, SimOptions};
-use studio_delivery::zip::ZipReader;
 use studio_item_fx as fx;
 use studio_render as gpu;
 
@@ -33,8 +32,8 @@ const USAGE: &str = "用法:
   --no-cull                  诊断用：物品不做背面剔除（原版剔除）
   --anchor-yaw <deg>         施法者 yaw（仅 followYaw 特效生效，默认 0）
   --ticks <a,b,...>          关键帧 tick（默认按时长取 6 个）
-  --client-jar <jar>         可选：只读读取 1.21.11 客户端：粒子贴图（仅内存）；资源包引用的包外原版
-                             模型/贴图复制进 <out>/pack/ 供解析（记录在 report.vanillaOverlay）
+  --client-jar <jar|zip>     只读本机资源，只在内存按需解析。包内优先，缺少时尝试算法几何和自有粒子。
+                             近似模型仍可预览，报告标记 faithfulModels=false。重放本机资源需再次提供。
   --no-video                 不写 MP4
   --no-ground                不画地面
   --layer <all|entities|particles>
@@ -176,41 +175,81 @@ fn write_json(path: &Path, v: &Value) -> Result<(), String> {
     std::fs::write(path, s).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// 可选的原版粒子贴图（只在内存里使用）。
+/// 默认使用 Tickstage 自有 RGBA 帧。显式提供外部资源时，仅在内存中覆盖对应类型。
 #[derive(Default)]
 struct ParticleSprites {
     by_kind: HashMap<String, Vec<gpu::Image>>,
-    source: Option<String>,
-    /// 给了 jar 但 jar 里找不到贴图的粒子类型（这些仍画纯色方块）。
+    /// 资源可能来自包内、自有贴图或显式提供的本机 ZIP。仅保留逻辑键。
+    external: Vec<String>,
+    packaged: Vec<String>,
+    builtin: Vec<String>,
     missing: Vec<String>,
 }
 
 impl ParticleSprites {
-    fn load(jar: &Path, kinds: &[String]) -> Result<Self, String> {
-        let data = std::fs::read(jar).map_err(|e| format!("{}: {e}", jar.display()))?;
-        let z = ZipReader::open(&data)?;
-        let mut by_kind = HashMap::new();
-        let mut missing = Vec::new();
+    // 供复用本渲染器的桌面端单独加载粒子。
+    #[allow(dead_code)]
+    fn load(jar: Option<&Path>, kinds: &[String]) -> Result<Self, String> {
+        let overlay = fidelity::Overlay::new(&fidelity::OverlayOptions { client_jar: jar, geometry_fallback: false })?;
+        Self::load_for_pack(None, &overlay, kinds)
+    }
+
+    fn load_for_pack(pack: Option<&Path>, overlay: &fidelity::Overlay, kinds: &[String]) -> Result<Self, String> {
+        let mut sprites = Self::default();
         for k in kinds {
-            let Some(def) = z.read_name(&format!("assets/minecraft/particles/{k}.json"))? else {
-                missing.push(k.clone());
-                continue;
+            let mut local = false;
+            let mut read = |rel: &str| -> Result<Option<Vec<u8>>, String> {
+                fidelity::safe_entry_name(rel)?;
+                if let Some(root) = pack {
+                    match std::fs::read(root.join(rel)) {
+                        Ok(data) => return Ok(Some(data)),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(e) => return Err(format!("{rel}: {e}")),
+                    }
+                }
+                let data = overlay.particle_file(rel)?;
+                local |= data.is_some();
+                Ok(data)
             };
-            let def: Value = serde_json::from_slice(&def).map_err(|e| format!("particles/{k}.json: {e}"))?;
-            let mut imgs = Vec::new();
-            for t in def["textures"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                let name = t.trim_start_matches("minecraft:");
-                if let Some(png) = z.read_name(&format!("assets/minecraft/textures/particle/{name}.png"))? {
-                    imgs.push(gpu::Image::read_png(&png[..]).map_err(|e| format!("{name}.png: {e}"))?);
+            let mut frames = Vec::new();
+            if let Some(def) = read(&format!("assets/minecraft/particles/{k}.json"))? {
+                let def: Value = serde_json::from_slice(&def).map_err(|e| format!("particles/{k}.json: {e}"))?;
+                for name in def["textures"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    let id = fx::ResourceLocation::parse(name)?;
+                    let rel = format!("assets/{}/textures/particle/{}.png", id.namespace, id.path);
+                    if let Some(png) = read(&rel)? {
+                        frames.push(gpu::Image::read_png(&png[..]).map_err(|e| format!("{rel}: {e}"))?);
+                    } else {
+                        // 不把缺帧的序列伪装成完整的本机动画。
+                        frames.clear();
+                        break;
+                    }
                 }
             }
-            if imgs.is_empty() {
-                missing.push(k.clone());
+            if frames.is_empty() {
+                frames = vparticles::original_sprites(k);
+                if frames.is_empty() {
+                    sprites.missing.push(k.clone());
+                    continue;
+                }
+                sprites.builtin.push(k.clone());
+            } else if local {
+                sprites.external.push(k.clone());
             } else {
-                by_kind.insert(k.clone(), imgs);
+                sprites.packaged.push(k.clone());
             }
+            sprites.by_kind.insert(k.clone(), frames);
         }
-        Ok(ParticleSprites { by_kind, source: Some(jar.display().to_string()), missing })
+        Ok(sprites)
+    }
+
+    fn source(&self) -> &'static str {
+        match (self.external.is_empty(), self.packaged.is_empty(), self.builtin.is_empty()) {
+            (true, true, _) => "tickstage",
+            (true, false, true) => "pack",
+            (false, true, true) => fidelity::SOURCE_CLIENT_JAR,
+            _ => "mixed",
+        }
     }
 }
 
@@ -218,7 +257,9 @@ impl ParticleSprites {
 /// 光照（方向明暗 × 光照贴图）逐帧算进顶点色。
 #[derive(Default)]
 struct GpuCache {
-    meshes: HashMap<(String, usize), (gpu::ExtMeshId, gpu::ExtMeshData)>,
+    // 一帧内每个连续绘制批次独占一个槽。按峰值复用，不能按模型 ID 覆写仍待提交的顶点色。
+    meshes: Vec<gpu::ExtMeshId>,
+    scratch: gpu::ExtMeshData,
     textures: HashMap<fx::TextureId, (gpu::TextureId, fx::TextureFrame)>,
     sprites: HashMap<(String, u32), gpu::TextureId>,
 }
@@ -247,28 +288,74 @@ fn normal_to_world(m: &fx::Mat4, n: [f32; 3]) -> [f32; 3] {
     }
 }
 
-impl GpuCache {
-    /// 取（必要时创建）批次的扩展网格，并按当帧光照重写顶点色。
-    fn mesh(&mut self, r: &mut gpu::Renderer, layer: &fx::LayerFrame, draw: &fx::DrawCall, light: &LightTable) -> gpu::Result<gpu::ExtMeshId> {
-        let key = (layer.model_id.to_string(), draw.batch);
-        let b = layer.batch(draw);
-        let lm = light.get(draw.block_light, draw.sky_light);
-        let entry = match self.meshes.entry(key) {
-            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-            std::collections::hash_map::Entry::Vacant(e) => {
-                let data = gpu::ExtMeshData { positions: b.positions.clone(), uvs: b.uvs.clone(), colors: vec![[1.0; 4]; b.positions.len()], indices: b.indices.clone() };
-                let id = r.create_ext_mesh(&data)?;
-                e.insert((id, data))
-            }
-        };
-        let m = &layer.model_to_world;
-        for (i, c) in entry.1.colors.iter_mut().enumerate() {
-            let n = b.normals.get(i).copied().unwrap_or([0.0, 1.0, 0.0]);
-            let k = mclight::entity_shade(normal_to_world(m, n));
-            *c = [draw.color[0] * lm[0] * k, draw.color[1] * lm[1] * k, draw.color[2] * lm[2] * k, draw.color[3]];
+/// 只排四边形引用，排序时不搬动顶点。每个实例保留自己的变换、颜色和亮度。
+struct ItemQuad<'a> {
+    transform: &'a fx::Mat4,
+    batch: &'a fx::MeshBatch,
+    first: usize,
+    color: [f32; 4],
+    texture: gpu::TextureId,
+    distance_squared: f32,
+}
+
+impl ItemQuad<'_> {
+    fn append(&self, mesh: &mut gpu::ExtMeshData) {
+        let base = mesh.positions.len() as u32;
+        for i in self.first..self.first + 4 {
+            mesh.push_vertex(self.transform.transform_point(self.batch.positions[i]), self.batch.uvs[i], self.color);
         }
-        r.update_ext_mesh(entry.0, &entry.1)?;
-        Ok(entry.0)
+        mesh.push_triangle(base, base + 1, base + 2);
+        mesh.push_triangle(base, base + 2, base + 3);
+    }
+}
+
+impl GpuCache {
+    fn items(&mut self, r: &mut gpu::Renderer, ext: &mut gpu::ExtFrame, s: &Scene, frame: &fx::FrameData) -> gpu::Result<usize> {
+        let (mut opaque, mut translucent) = (Vec::new(), Vec::new());
+        for layer in frame.entities.iter().flat_map(|e| &e.layers) {
+            let transform = &layer.model_to_world;
+            for draw in &layer.draws {
+                let texture = self.texture(r, s.lib, draw.texture, draw.texture_frame)?;
+                let batch = layer.batch(draw);
+                let lm = s.light.get(draw.block_light, draw.sky_light);
+                let [red, green, blue, alpha] = draw.color;
+                for (q, &normal) in batch.quad_facings.iter().enumerate() {
+                    let k = mclight::entity_shade(normal_to_world(transform, normal));
+                    let color = [red * lm[0] * k, green * lm[1] * k, blue * lm[2] * k, alpha];
+                    let first = q * 4;
+                    let mut quad = ItemQuad { transform, batch, first, color, texture, distance_squared: 0.0 };
+                    if draw.material == fx::Material::Translucent {
+                        let center = fx::math::lerp3(batch.positions[first], batch.positions[first + 2], 0.5);
+                        let delta = fx::math::sub(transform.transform_point(center), s.camera.position);
+                        quad.distance_squared = fx::math::dot(delta, delta);
+                        translucent.push(quad);
+                    } else {
+                        opaque.push(quad);
+                    }
+                }
+            }
+        }
+        // 透视视图按四边形中心到相机的距离稳定排序。跨模型、跨纹理保持顺序，只合并连续同材质段。
+        translucent.sort_by(|a, b| b.distance_squared.total_cmp(&a.distance_squared));
+        for quads in [&opaque, &translucent] {
+            for run in quads.chunk_by(|a, b| a.texture == b.texture) {
+                self.scratch.clear();
+                for q in run {
+                    q.append(&mut self.scratch);
+                }
+                let mesh = if let Some(&id) = self.meshes.get(ext.draws.len()) {
+                    r.update_ext_mesh(id, &self.scratch)?;
+                    id
+                } else {
+                    let id = r.create_ext_mesh(&self.scratch)?;
+                    self.meshes.push(id);
+                    id
+                };
+                let material = item_material(run[0].batch.material, s.cull);
+                ext.draws.push(gpu::ExtDraw::new(mesh, gpu::Mat4::IDENTITY, material).with_texture(run[0].texture));
+            }
+        }
+        Ok(2 * (opaque.len() + translucent.len()))
     }
 
     fn texture(&mut self, r: &mut gpu::Renderer, lib: &fx::AssetLibrary, id: fx::TextureId, frame: fx::TextureFrame) -> gpu::Result<gpu::TextureId> {
@@ -301,7 +388,7 @@ impl GpuCache {
     }
 
     fn clear(&mut self, r: &mut gpu::Renderer) {
-        for (_, (id, _)) in self.meshes.drain() {
+        for id in self.meshes.drain(..) {
             let _ = r.remove_ext_mesh(id);
         }
         for (_, (id, _)) in self.textures.drain() {
@@ -319,7 +406,7 @@ fn item_material(m: fx::Material, cull: bool) -> gpu::ExtMaterial {
     let cull = if cull { gpu::CullMode::Back } else { gpu::CullMode::None };
     match m {
         fx::Material::Cutout => gpu::ExtMaterial::opaque().with_cull(cull).with_shading(gpu::Shading::Unlit),
-        fx::Material::Translucent => gpu::ExtMaterial::alpha().with_cull(cull).with_depth(true, true).sorted_by_depth(true),
+        fx::Material::Translucent => gpu::ExtMaterial::alpha().with_cull(cull).with_depth(true, true).with_alpha_cutoff(0.1),
     }
 }
 
@@ -359,21 +446,14 @@ fn render_at(r: &mut gpu::Renderer, cache: &mut GpuCache, s: &Scene, t: Option<f
         .iter()
         .map(|e| json!({ "id": e.id, "itemModel": e.item_model, "translation": e.transformation.translation.map(|v| fidelity_num(v as f64)), "scale": e.transformation.scale.map(|v| fidelity_num(v as f64)) }))
         .collect();
-    let draw_entities = s.layer != Layer::Particles;
-    for e in data.entities.iter().filter(|_| draw_entities) {
-        for layer in &e.layers {
-            for d in &layer.draws {
-                let mesh = cache.mesh(r, layer, d, &s.light)?;
-                let texture = cache.texture(r, s.lib, d.texture, d.texture_frame)?;
-                st.triangles += layer.batch(d).indices.len() / 3;
-                ext.draws.push(gpu::ExtDraw::new(mesh, gpu::Mat4::from_cols(layer.model_to_world.cols), item_material(d.material, s.cull)).with_texture(texture));
-            }
-        }
+    if s.layer != Layer::Particles {
+        st.triangles = cache.items(r, &mut ext, s, &data)?;
     }
-    let mut quads = s.sim.quads(t, &s.light, 15, |k| s.sprites.by_kind.get(k).map_or(0, |v| v.len() as u32));
-    if s.layer == Layer::Entities {
-        quads.clear();
-    }
+    let quads = if s.layer == Layer::Entities {
+        Vec::new()
+    } else {
+        s.sim.render_quads(t, &s.light, 15, |k| s.sprites.by_kind.get(k).map_or(0, |v| v.len() as u32))
+    };
     st.particles = quads.len();
     for q in quads {
         let kind = &s.sim.kinds[q.kind as usize];
@@ -581,17 +661,17 @@ fn default_ticks(duration: u32) -> Vec<f64> {
 
 struct EffectResult {
     report: Value,
-    faithful: bool,
+    valid: bool,
 }
 
-fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, overlay: &[Value], eff: &fidelity::Effect, gpu_state: &mut Option<gpu::Renderer>) -> Result<EffectResult, String> {
+fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, resources: &fidelity::Overlay, eff: &fidelity::Effect, gpu_state: &mut Option<gpu::Renderer>) -> Result<EffectResult, String> {
     let edir = o.out.join(&eff.id);
     std::fs::create_dir_all(&edir).map_err(|e| e.to_string())?;
     let layers = fidelity::layers_from_playback(&eff.fxp, AnchorOpts { yaw: o.yaw });
     let mut timeline = layers.timeline.clone();
     timeline["pack"] = json!("../pack");
     let tl_path = edir.join("itemfx.timeline.json");
-    write_json(&tl_path, &timeline)?;
+
     let particles_doc = json!({
         "format": fidelity::PARTICLES_FORMAT,
         "formatVersion": 1,
@@ -601,9 +681,10 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, overlay: &[Value], eff:
     });
     write_json(&edir.join("particles.json"), &particles_doc)?;
 
-    // 中立层文件只经由公开入口读回（与 CLI 接线方式相同）
-    let mut lib = fx::AssetLibrary::open(&ob.pack_dir).map_err(|d| d.to_string())?;
-    let spec = fx::Timeline::load_spec(&tl_path).map_err(|d| d.to_string())?;
+    // 每个效果单独记录实际读取的资源，避免整包的引用污染单效果报告。
+    let resources = resources.for_effect();
+    let mut lib = fx::AssetLibrary::open_with_fallback(&ob.pack_dir, resources.clone()).map_err(|d| d.to_string())?;
+    let spec = serde_json::from_value(timeline.clone()).map_err(|e| e.to_string())?;
     let mut tl = fx::Timeline::compile(&spec, &mut lib).map_err(|ds| ds.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("; "))?;
     let light_env = LightEnv::overworld(o.time_of_day, o.gamma);
     let light = light_env.table();
@@ -615,7 +696,7 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, overlay: &[Value], eff:
     let model_info = model_summary(&mut lib, &models);
     let lib_diags: Vec<Value> = lib.diagnostics().iter().map(diag_json).collect();
     let tl_diags: Vec<Value> = tl.diagnostics().iter().map(diag_json).collect();
-    let faithful = !lib.has_errors() && !lib.diagnostics().iter().chain(tl.diagnostics()).any(|d| d.severity == fx::Severity::Error);
+    let valid = !lib.diagnostics().iter().chain(tl.diagnostics()).any(|d| d.severity == fx::Severity::Error);
 
     let sim = ParticleSim::with_options(&layers.particles, &SimOptions { ground: o.ground.then_some(0.0), seed: o.particle_seed });
     let mut notes: Vec<Note> = layers.notes.clone();
@@ -623,35 +704,74 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, overlay: &[Value], eff:
     if !generic.is_empty() {
         notes.push(Note { kind: "approximated", code: "particle_generic".into(), message: format!("这些粒子只用通用参数近似：{generic:?}") });
     }
-    let sprites = match &o.client_jar {
-        Some(j) => ParticleSprites::load(j, &sim.kinds)?,
-        None => ParticleSprites::default(),
-    };
+    let sprites = ParticleSprites::load_for_pack(Some(&ob.pack_dir), &resources, &sim.kinds)?;
+    let overlay = resources.records();
+    let uses_local = overlay.iter().any(|r| r["source"] == fidelity::SOURCE_CLIENT_JAR);
+    let approximate = overlay.iter().any(|r| r["approximate"] == true);
+    let display_stub = overlay.iter().any(|r| r["source"] == fidelity::SOURCE_DISPLAY_STUB);
+    let faithful = valid && !approximate;
+    let replay = json!({
+        "requiresClientJar": uses_local,
+        "requiresGeometryFallback": approximate,
+        "requiresDisplayStub": display_stub,
+        "overlayIncluded": false,
+        "missingModelResources": !valid,
+    });
+    timeline["meta"]["replay"] = replay.clone();
+    write_json(&tl_path, &timeline)?;
     let jar_mode = if o.client_jar.is_some() { "with-jar" } else { "no-jar" };
-    if o.client_jar.is_none() && !sim.kinds.is_empty() {
+    if !sprites.builtin.is_empty() {
         notes.push(Note {
             kind: "approximated",
             code: "particle_sprite".into(),
-            message: "未提供 --client-jar：粒子画成纯色方块（原版为 generic/glitter/sga 等贴图，外形与透明度不同；火焰类用代表色代替彩色贴图）".into(),
+            message: format!("以下粒子使用 Tickstage 自有贴图，轮廓、颜色和消散动画为近似效果：{:?}", sprites.builtin),
         });
     }
     if !sprites.missing.is_empty() {
         notes.push(Note {
             kind: "approximated",
             code: "particle_sprite_missing".into(),
-            message: format!("client jar 中找不到这些粒子的定义或贴图，仍画纯色方块：{:?}", sprites.missing),
+            message: format!("未支持的粒子没有贴图，用纯色方块显示：{:?}", sprites.missing),
         });
     }
     if !overlay.is_empty() {
         notes.push(Note {
             kind: "supplemented",
             code: "vanilla_overlay".into(),
-            message: format!("资源包引用的原版资源不在包内，已补进 pack/（客户端 jar 只读复制，或纯 display 父模型的等价空桩）：{}", overlay.iter().filter_map(|v| v["file"].as_str()).collect::<Vec<_>>().join(", ")),
+            message: "包外资源只在内存中解析，pack/ 只含交付包文件。实际使用记录见 resourcePack.vanillaOverlay。".into(),
+        });
+    }
+    if uses_local {
+        notes.push(Note {
+            kind: "local_only",
+            code: "local_resources".into(),
+            message: "本次预览使用本机资源，仅供本机查看。这些资源不可再分发，也未写入场景或资源包。重放需向 studio-fx-preview 再次提供相同的 --client-jar。".into(),
+        });
+    }
+    if approximate {
+        notes.push(Note {
+            kind: "approximated",
+            code: "geometry_fallback".into(),
+            message: "部分父模型使用 Tickstage 算法几何近似。重放需使用支持该回退的预览器，不能据此确认原版一致性。".into(),
+        });
+    }
+    if display_stub {
+        notes.push(Note {
+            kind: "replay",
+            code: "display_stub".into(),
+            message: "block/block 仅补充空的 display 变换，适用于本次 itemDisplay=none。重放需要支持该处理的预览器。".into(),
+        });
+    }
+    if !valid {
+        notes.push(Note {
+            kind: "not_rendered",
+            code: "incomplete_models".into(),
+            message: "模型资源或时间线有错误，画面可能包含占位。请检查 diagnostics。".into(),
         });
     }
     let fixed_notes = [
         ("approximated", "lighting", "物品与粒子按原版 1.21.11 光照贴图（lightmap.fsh + 主世界天空光关键帧，方块光闪烁取均值）和实体两盏方向光着色；未设 brightness 的实体按露天位置（方块光 0、天空光 15）。夜间天空与地面为简化环境（无星空、云、方块纹理）"),
-        ("approximated", "translucent_sort", "半透明物品批次按网格包围盒中心从远到近排序（原版按四边形排序），alpha < 0.002 丢弃（原版 < 0.1）"),
+        ("approximated", "translucent_sort", "半透明物品按四边形中心到相机的距离从远到近绘制，alpha < 0.1 丢弃。镂空批次先写深度，交叉面和共面重叠仍可能有差异"),
         ("approximated", "particle_collision", "hasPhysics 粒子只与预览地面平面（y = 0）碰撞，不与其他方块碰撞；--no-ground 时不碰撞"),
         ("approximated", "particle_layer", "原版 OPAQUE 层粒子（dust、flame 等）按 alpha 混合绘制，贴图半透明像素与原版 cutout 略有差异"),
         ("approximated", "timing", "按服务端 tick 即时到达客户端计算，未模拟网络延迟与客户端插值起点相差的 0~1 tick"),
@@ -697,9 +817,6 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, overlay: &[Value], eff:
         };
         let mut cache = GpuCache::default();
         let fdir = edir.join("frames");
-        if fdir.exists() {
-            std::fs::remove_dir_all(&fdir).map_err(|e| e.to_string())?;
-        }
         std::fs::create_dir_all(&fdir).map_err(|e| e.to_string())?;
         let (bg, _) = render_at(r, &mut cache, &scene, None).map_err(|e| e.to_string())?;
         bg.save_png(fdir.join("background.png")).map_err(|e| e.to_string())?;
@@ -735,6 +852,7 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, overlay: &[Value], eff:
 
     let layers_doc = json!({
         "format": fidelity::LAYERS_FORMAT,
+        "replay": replay,
         "formatVersion": 1,
         "effect": { "namespace": eff.namespace, "id": eff.id, "version": eff.version, "playback": eff.playback_path, "playbackSha256": eff.playback_sha256 },
         "resourcePack": { "dir": "../pack", "sha256": ob.manifest["resourcePack"]["sha256"], "sha1": ob.manifest["resourcePack"]["sha1"] },
@@ -748,7 +866,9 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, overlay: &[Value], eff:
         "notes": notes,
     });
     write_json(&edir.join("layers.json"), &layers_doc)?;
-    write_json(&edir.join("scene.cli.json"), &cli_scene(eff, &layers, &tl, o, eye, target, jar_mode, &notes))?;
+    let mut scene = cli_scene(eff, &layers, &tl, o, eye, target, jar_mode, &notes);
+    scene["meta"]["replay"] = replay.clone();
+    write_json(&edir.join("scene.cli.json"), &scene)?;
 
     let light_doc = json!({
         "model": "minecraft 1.21.11 lightmap.fsh + 实体两盏方向光（mclight）",
@@ -759,18 +879,21 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, overlay: &[Value], eff:
         "openSky": light.get(0, 15).map(|x| fidelity_num(x as f64)),
         "fullBright": light.get(15, 15).map(|x| fidelity_num(x as f64)),
     });
+    let sprite_frames: BTreeMap<_, _> = sprites.by_kind.iter().map(|(k, v)| (k, v.len())).collect();
     let report = json!({
         "format": "studio-fx-target-preview-report",
         "formatVersion": 2,
-        "bundle": o.bundle.display().to_string(),
+        "bundle": o.bundle.file_name().unwrap_or_default().to_string_lossy(),
         "effect": format!("{}:{}@{}", eff.namespace, eff.id, eff.version),
         "faithfulModels": faithful,
+        "usesLocalResources": uses_local,
+        "replay": replay,
         "verify": { "ok": true, "summary": ob.verify_summary },
         "resourcePack": { "extractedTo": "pack", "files": ob.pack_files, "sha256": ob.manifest["resourcePack"]["sha256"], "vanillaOverlay": overlay },
         "models": model_info,
         "diagnostics": { "assets": lib_diags, "timeline": tl_diags },
-        "clientJar": { "mode": jar_mode, "path": o.client_jar.as_ref().map(|p| p.display().to_string()), "spritesLoaded": sprites.by_kind.keys().collect::<std::collections::BTreeSet<_>>(), "spritesMissing": sprites.missing },
-        "particles": { "events": layers.particles.len(), "instances": sim.tracks.len(), "kinds": sim.kinds, "seed": o.particle_seed, "ground": o.ground.then_some(0.0), "landed": sim.tracks.iter().filter(|t| t.landed).count(), "sprites": sprites.source.clone().unwrap_or_else(|| "none（纯色）".into()) },
+        "clientJar": { "mode": jar_mode, "path": null, "spritesLoaded": sprites.external, "spritesMissing": sprites.missing },
+        "particles": { "events": layers.particles.len(), "instances": sim.tracks.len(), "kinds": sim.kinds, "seed": o.particle_seed, "ground": o.ground.then_some(0.0), "landed": sim.tracks.iter().filter(|t| t.landed).count(), "sprites": sprites.source(), "packSprites": sprites.packaged, "builtinSprites": sprites.builtin, "spriteFrames": sprite_frames },
         "lighting": light_doc,
         "cull": if o.cull { "back" } else { "none" },
         "sounds": layers.sounds.len(),
@@ -790,7 +913,7 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, overlay: &[Value], eff:
         report["render"]["layer"] = json!(o.layer.name());
     }
     write_json(&edir.join("report.json"), &report)?;
-    Ok(EffectResult { report, faithful })
+    Ok(EffectResult { report, valid })
 }
 
 /// item-fx 标量亮度 `light_factor(0, 15, d)` 等于露天光照贴图三通道平均时的 d（二分）。
@@ -863,17 +986,29 @@ fn cli_scene(eff: &fidelity::Effect, layers: &fidelity::Layers, tl: &fx::Timelin
 }
 
 fn run(o: &Opts) -> Result<bool, (u8, String)> {
+    if let Some(path) = &o.client_jar {
+        let local = path.canonicalize().map_err(|e| (3, format!("无法读取本机资源 ZIP：{e}")))?;
+        if o.out.canonicalize().is_ok_and(|out| local.starts_with(out)) {
+            return Err((3, "本机资源 ZIP 必须位于预览输出目录之外".into()));
+        }
+    }
     fidelity::prepare_out(&o.out).map_err(|e| (3, e))?;
     let ob = match fidelity::open_bundle(&o.bundle, &o.out) {
         Ok(b) => b,
         Err((iss, _)) => {
             let v = json!({ "ok": false, "stage": "verify", "errors": iss.errors, "warnings": iss.warnings });
-            let _ = write_json(&o.out.join("report.json"), &v);
+            if !iss.errors.iter().any(|e| e.code == "existing_pack") {
+                let _ = write_json(&o.out.join("report.json"), &v);
+            }
             println!("{}", serde_json::to_string_pretty(&v).unwrap());
             return Ok(false);
         }
     };
-    let overlay = fidelity::vanilla_overlay(&ob.pack_dir, &ob.verify_summary, o.client_jar.as_deref()).map_err(|e| (3, e))?;
+    // 不让失败或被中断的重渲染沿用上一次的成功状态。
+    write_json(&o.out.join("report.json"), &json!({"ok":false,"stage":"preview","incomplete":true})).map_err(|e| (3, e))?;
+    let resources = fidelity::Overlay::new(&fidelity::OverlayOptions { client_jar: o.client_jar.as_deref(), geometry_fallback: true })
+        .map_err(|e| (3, e))?;
+    let mut overlay = BTreeMap::new();
     let mut renderer = None;
     let mut all_ok = true;
     let mut summary = Vec::new();
@@ -883,11 +1018,16 @@ fn run(o: &Opts) -> Result<bool, (u8, String)> {
             continue;
         }
         matched = true;
-        let r = process_effect(o, &ob, &overlay, eff, &mut renderer).map_err(|e| (3, format!("{}: {e}", eff.id)))?;
-        all_ok &= r.faithful;
+        let r = process_effect(o, &ob, &resources, eff, &mut renderer).map_err(|e| (3, format!("{}: {e}", eff.id)))?;
+        all_ok &= r.valid;
+        for record in r.report["resourcePack"]["vanillaOverlay"].as_array().into_iter().flatten() {
+            overlay.insert(record["file"].as_str().unwrap().to_owned(), record.clone());
+        }
         summary.push(json!({
             "effect": r.report["effect"],
-            "faithfulModels": r.faithful,
+            "faithfulModels": r.report["faithfulModels"],
+            "usesLocalResources": r.report["usesLocalResources"],
+            "replay": r.report["replay"],
             "dir": eff.id,
             "errors": r.report["diagnostics"]["assets"].as_array().map(|a| a.iter().filter(|d| d["severity"] == "error").count()),
             "frames": r.report["render"]["frames"].as_array().map(|a| a.len()),
@@ -899,9 +1039,10 @@ fn run(o: &Opts) -> Result<bool, (u8, String)> {
     }
     let v = json!({
         "ok": all_ok,
-        "bundle": o.bundle.display().to_string(),
+        "bundle": o.bundle.file_name().unwrap_or_default().to_string_lossy(),
         "warnings": ob.warnings.warnings,
-        "pack": { "dir": "pack", "files": ob.pack_files, "vanillaOverlay": overlay },
+        "usesLocalResources": summary.iter().any(|v| v["usesLocalResources"] == true),
+        "pack": { "dir": "pack", "files": ob.pack_files, "vanillaOverlay": overlay.into_values().collect::<Vec<_>>() },
         "effects": summary,
         "renderer": renderer.as_ref().map(|r| r.adapter_summary()),
     });
@@ -931,6 +1072,13 @@ fn main() -> ExitCode {
             ExitCode::from(code)
         }
     }
+}
+
+#[cfg(test)]
+fn test_dir(tag: &str) -> PathBuf {
+    let target = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().to_owned();
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    target.join("layer-tests").join(format!("{tag}-{}-{stamp}", std::process::id()))
 }
 
 /// 剔除不变量（需要 GPU）：封闭体剔除前后一致；单面片背面不可见；零厚度双面（正反两套三角形）与
@@ -986,6 +1134,86 @@ mod cull_tests {
 
     fn is_red(p: [u8; 3]) -> bool {
         p[0] > 180 && p[1] < 80 && p[2] < 80
+    }
+
+    #[test]
+    fn alpha_threshold_is_local_to_item_materials() {
+        let Some(mut r) = renderer() else { return };
+        let mut m = gpu::ExtMeshData::new();
+        quad(&mut m, front_quad());
+        let old = gpu::ExtMaterial::alpha();
+        let item = item_material(fx::Material::Translucent, true);
+        let center = |r: &mut gpu::Renderer, mesh: &gpu::ExtMeshData, tex, mat| px(&render(r, mesh, tex, mat, [0., 0., 2.]), S / 2, S / 2);
+        let background = center(&mut r, &gpu::ExtMeshData::new(), None, old);
+        let low = r.create_texture(1, 1, &[255, 255, 255, 25]).unwrap();
+        let high = r.create_texture(1, 1, &[255, 255, 255, 26]).unwrap();
+        assert_ne!(center(&mut r, &m, Some(low), old), background);
+        assert_eq!(center(&mut r, &m, Some(low), item), background);
+        assert_ne!(center(&mut r, &m, Some(high), item), background);
+        assert!(r.prewarm_ext_materials(&[old.with_alpha_cutoff(f32::NAN)]).is_err());
+    }
+
+    #[test]
+    fn reflected_nonuniform_scale_keeps_inverse_transpose_normal() {
+        let mirrored = fx::Mat4::scale([-2.0, 3.0, 0.5]);
+        assert_eq!(normal_to_world(&mirrored, [1., 0., 0.]), [-1., 0., 0.]);
+        assert_eq!(normal_to_world(&mirrored, [0., 1., 0.]), [0., 1., 0.]);
+        let n = normal_to_world(&mirrored, [1., 1., 0.]);
+        assert!((n[0] / n[1] + 1.5).abs() < 1e-6);
+    }
+
+    /// 两个同模型实例，位置与光照不同。另一个模型的一片绿玻璃插在红蓝两面之间。
+    /// 交换提交次序不应让末实例的灯光覆盖前者，也不能丢掉深处的颜色。
+    #[test]
+    fn independent_instances_and_interleaved_glass() {
+        let Some(mut r) = renderer() else { return };
+        let dir = test_dir("glass");
+        let write = |path: &str, data: &[u8]| {
+            let p = dir.join(path);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, data).unwrap();
+        };
+        let plane = |z, u| json!({"from":[0,0,z],"to":[16,16,z],"faces":{"north":{"texture":"#a","uv":[u,0,u+8,16]}}});
+        for (name, elements, pixels) in [
+            ("pair", vec![plane(5, 8), plane(11, 0)], [255, 0, 0, 128, 0, 0, 255, 128]),
+            ("middle", vec![plane(8, 0)], [0, 255, 0, 128, 0, 255, 0, 128]),
+        ] {
+            let id = format!("probe:item/{name}");
+            write(&format!("assets/probe/items/{name}.json"), json!({"model":{"type":"minecraft:model","model":id}}).to_string().as_bytes());
+            write(&format!("assets/probe/models/item/{name}.json"), json!({"textures":{"a":id},"elements":elements}).to_string().as_bytes());
+            write(&format!("assets/probe/textures/item/{name}.png"), &fx::texture::encode_png(2, 1, &pixels));
+        }
+        let mut library = fx::AssetLibrary::open(dir).unwrap();
+        let entity = |id, model, x, light| json!({"id":id,"spawnTick":0,"itemModel":model,"position":[x,0,0],"brightness":{"block":light,"sky":0}});
+        let mut spec: fx::TimelineSpec = serde_json::from_value(json!({"version":1, "durationTicks":2, "entities":[
+            entity("bright", "probe:pair", -0.7, 15), entity("dim", "probe:pair", 0.7, 0), entity("green", "probe:middle", -0.7, 15)
+        ]})).unwrap();
+        let normal = fx::Timeline::compile(&spec, &mut library).unwrap();
+        spec.entities.reverse();
+        let reversed = fx::Timeline::compile(&spec, &mut library).unwrap();
+        assert!(!library.has_errors(), "{:?}", library.diagnostics());
+        let mut light = LightTable([[[1.; 3]; 16]; 16]);
+        light.0[0][0] = [0.2; 3];
+        let mut cache = GpuCache::default();
+        let mut draw = |tl: &fx::Timeline| {
+            let scene = Scene {
+                lib: &library, tl, sim: &ParticleSim::new(&[]), sprites: &ParticleSprites::default(),
+                camera: gpu::Camera::look_at([0., 0., 3.], [0.; 3], 50.),
+                env: gpu::Environment { sky_horizon: [0.; 3], sky_ground: [0.; 3], sky_zenith: [0.; 3], ..Default::default() },
+                ground: vec![], light, cull: true, layer: Layer::Entities,
+            };
+            let (image, stats) = render_at(&mut r, &mut cache, &scene, Some(0.)).unwrap();
+            assert_eq!(stats.triangles, 10);
+            image
+        };
+        let a = draw(&normal);
+        let b = draw(&reversed);
+        assert_eq!(a.data, b.data);
+        let [red, green, blue] = px(&a, 16, 32);
+        assert!(red > 10 && green > red && blue > green, "三层应从远到近混合，实际 {red} {green} {blue}");
+        let right = px(&a, 48, 32);
+        assert!(right[2] > 5 && right[2] < blue / 3, "同模型的暗实例应独立着色：{right:?}");
+        assert_eq!(cache.meshes.len(), 3, "合并连续同纹理段并跨帧复用");
     }
 
     #[test]
@@ -1098,14 +1326,12 @@ mod layer_tests {
         if std::env::var_os("STUDIO_SKIP_GPU_TESTS").is_some() {
             return None;
         }
-        let bundle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/rune_crystal");
-        if !bundle.join("manifest.json").exists() {
-            eprintln!("缺少交付样例 {}，跳过", bundle.display());
-            return None;
-        }
-        // 输出放在本次构建的 target 目录下（测试二进制在 <target>/<profile>/deps/），不写系统临时目录
-        let target = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
-        let out = target.join("layer-tests").join(format!("{tag}-{}", std::process::id()));
+        let dir = test_dir(tag);
+        let bundle = dir.join("bundle");
+        let out = dir.join("preview");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/rune_crystal/rune_crystal.fx.json");
+        studio_delivery::bundle::build(&[source], &studio_delivery::bundle::BuildOptions { out: bundle.clone(), description: None, vanilla: None })
+            .map_err(|(issues, _)| issues.errors).unwrap();
         let mut a: Vec<String> = vec![bundle.display().to_string(), "--out".into(), out.display().to_string()];
         for s in ["--size", "128x72", "--ticks", "30,94.5", "--no-video", "--eye", "0,3.5,8", "--target", "0,1.2,0", "--fov", "77"].iter().chain(layer) {
             a.push(s.to_string());

@@ -272,7 +272,16 @@ fn layers_capabilities() -> Value {
                 "approximations": ["item_fx.spawn_lag", "item_fx.brightness_pair", "item_fx.texture_animation", "item_fx.shear", "item_fx.display_layers", "item_fx.display_select", "item_fx.cull_none", "timing.subtick"],
                 "errorStats": "report.layers[].stats.maxError（子 tick 回放 vs item-fx 采样：平移/旋转度/缩放/单位立方体角点，方块）"
             },
-            { "kind": "model", "feature": "layer.model", "level": "unsupported", "exported": false, "accept": "layer.model:omit:<原因>" },
+            {
+                "kind": "model", "feature": "layer.model", "level": "baked", "exported": true,
+                "fields": ["model", "play", "director", "startTick", "endTick", "timeScale", "loopTicks", "offset", "yawDeg", "scale", "enabled", "id", "note", "acknowledge"],
+                "drivers": ["play: [{animation, startTick, mode, speed, weight, stopTick}]", "director: {kind: \"prism-ward\", events}"],
+                "becomes": "相对父骨骼有运动/显隐/材质变化的骨骼（连同静止子骨骼）→ 一个部件实体（ItemDisplayTransform.NONE，骨骼层级、导演跟随与层摆放合成为单一 transformation，子 tick 烘焙为插值段）；cube 元素旋转不在已验证子集时拆成独立部件；mesh 面 → 零厚度元素 + 逐面烘焙贴图；透明度/颜色/UV 滚动/序列帧按量化状态生成派生贴图与模型，整 tick 换模型，整部件不可见时换空模型（见 docs/model-delivery.md）",
+                "approximations": ["model.spawn_lag", "model.opacity", "model.color", "model.uv_scroll", "model.additive", "model.fullbright", "model.mesh_faces", "model.frame_interpolation", "model.double_sided", "model.mirror", "model.shear", "timing.subtick"],
+                "omitOnly": ["model.cues"],
+                "budgets": "部件实体与源内其他实体共用插件上限 64；生成的物品模型与其他内容共用播放文件 models 上限 1024，量化粒度自适应变粗（stats.quantization），最粗仍超出则 limit_exceeded",
+                "errorStats": "report.layers[].stats.maxError（子 tick 回放 vs studio-model 采样：平移/旋转度/缩放/单位立方体角点，方块）、maxCornerError（部件包围盒角点，方块）、maxStartLag、maxSubtickTiming、maxShear"
+            },
             { "kind": "choreography", "feature": "layer.choreography", "level": "unsupported", "exported": false, "accept": "layer.choreography:omit:<原因>" },
             { "kind": "spatial-fx", "feature": "layer.spatial_fx", "level": "unsupported", "exported": false, "accept": "layer.spatial_fx:omit:<原因>" },
             { "kind": "<其他>", "feature": "layer.<kind 中 [a-z_] 以外写成 _>", "level": "unsupported", "exported": false, "accept": "layer.<kind>:omit:<原因>" }
@@ -309,7 +318,8 @@ fn error_codes() -> Value {
     add(&["capability_blocked"], "check", "error", "存在未确认的近似/不可导出内容（含未知或不可导出的分层、x- 扩展）；消息附可粘贴的 degrade 条目");
     add(&["item_fx.<code>"], "check", "error|warning", "studio-item-fx 资源诊断：error 级阻断（客户端同样缺失），warning 级为警告");
     add(&["resource_conflict"], "build", "error", "不同分层资源包在同一路径放了不同内容");
-    add(&["limit_exceeded"], "check", "error", "导出后实体实例超过插件上限 64");
+    add(&["limit_exceeded"], "check", "error", "导出后实体实例超过插件上限 64，或 model 分层在最粗量化下物品模型仍超出播放文件 models 上限 1024 的剩余预算");
+    add(&["model.<code>"], "from-scene|check", "error|warning", "studio-model 模型诊断：error 级阻断（交付同样缺失），warning 级为警告");
     add(&["out_of_range"], "check", "error", "导出后实体平移或缩放超出 ±64");
     add(&["layer_empty"], "from-scene", "warning", "空层（enabled=false 或开始时刻不早于场景结束）未导出");
     add(&["layer_outside_scene"], "check", "warning", "导出层的 startTick 不早于场景时长，本层不会出现");

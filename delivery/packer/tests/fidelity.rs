@@ -203,11 +203,13 @@ fn vanilla_references_outside_the_pack_are_stubbed_or_reported() {
     fidelity::prepare_out(&out).unwrap();
     let ob = fidelity::open_bundle(&b, &out).map_err(|(i, _)| i.errors).unwrap();
     let overlay = fidelity::vanilla_overlay(&ob.pack_dir, &ob.verify_summary, None).unwrap();
-    assert_eq!(overlay, vec![json!({"file": "assets/minecraft/models/block/block.json", "source": "stub(display-only)"})]);
-    let mut lib = fx::AssetLibrary::open(&ob.pack_dir).unwrap();
+    assert!(overlay.records().is_empty(), "不能预取未请求的父模型");
+    let mut lib = fx::AssetLibrary::open_with_fallback(&ob.pack_dir, overlay.clone()).unwrap();
     // 父模型空桩后 icicle 是真实几何；原版贴图没有 jar 时无法补，必须是 Error（预览不忠实 → 退出码 1）
     let icicle = lib.item("glacierfx:frost_lantern/icicle");
     assert!(!icicle.layers[0].model.missing);
+    assert_eq!(overlay.records(), vec![json!({"file": "assets/minecraft/models/block/block.json", "source": "stub(display-only)", "inMemory": true})]);
+    assert!(!ob.pack_dir.join("assets/minecraft").exists());
     let _ = lib.item("glacierfx:frost_lantern/lantern_vanilla");
     let errs: Vec<String> = lib.diagnostics().iter().filter(|d| d.severity == fx::Severity::Error).map(|d| d.subject.clone()).collect();
     assert_eq!(errs, vec!["textures/minecraft:block/ice".to_string()], "{:?}", lib.diagnostics());
@@ -261,11 +263,45 @@ fn baked_winding_agrees_with_normals_so_back_face_cull_is_safe() {
     }
 }
 
+/// 七个项目模型的独立逐面参考值。只检查烘焙输出，不需要客户端、探针或录制文件。
+#[test]
+fn reference_facing_for_all_rotated_models() {
+    let lamp = "DUNSWE DUNSWE DUNSSN DUNSSE DUNSSE DUNESE DUNSWE DUNSWE";
+    let crystal = "DUNSSN DUNSSN DUNSSN DUNSWE DUNSWE";
+    let mut checked = 0;
+    for (example, cases) in [
+        ("frost_lantern", vec![("lantern_lit", lamp), ("lantern_dim", lamp), ("icicle", "DUNSWE DUNSUE")]),
+        ("rune_crystal", vec![("crystal_awakened", crystal), ("crystal_dormant", crystal), ("crystal_fractured", crystal), ("shard", "DUNSWE DUNSWE")]),
+    ] {
+        let bundle = build(example, &format!("facings-{example}"));
+        let mut loaded = load(&bundle, &tmp(&format!("facings-{example}-out")));
+        let namespace = loaded.fxp["effect"]["namespace"].as_str().unwrap();
+        for (model, expected) in cases {
+            let item = loaded.lib.item(&format!("{namespace}:{example}/{model}"));
+            let mut directions = String::new();
+            for batch in &item.layers[0].model.batches {
+                for &n in &batch.quad_facings {
+                    directions.push(match n {
+                        [0., -1., 0.] => 'D',
+                        [0., 1., 0.] => 'U',
+                        [0., 0., -1.] => 'N',
+                        [0., 0., 1.] => 'S',
+                        [-1., 0., 0.] => 'W',
+                        [1., 0., 0.] => 'E',
+                        _ => panic!("{model}: {n:?}"),
+                    });
+                }
+            }
+            assert_eq!(directions, expected.replace(' ', ""), "{model}");
+            checked += directions.len();
+        }
+    }
+    assert_eq!(checked, 210);
+}
+
 fn client_jar() -> Option<PathBuf> {
-    let p = std::env::var_os("STUDIO_FX_CLIENT_JAR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".mct/cache/client/runtime/1.21.11/versions/1.21.11/1.21.11.jar")))?;
-    p.exists().then_some(p)
+    // 日常回归一律可独立运行。历史素材对照只接受显式指定的路径。
+    std::env::var_os("STUDIO_FX_CLIENT_JAR").map(PathBuf::from)
 }
 
 /// scene.cli.json 不能静默丢掉原版粒子：x-layers 带 `vanilla-particles` 项、meta.warnings 列出降级，
@@ -276,7 +312,7 @@ fn cli_scene_lists_unwired_particles_and_jar_mode() {
     let mut modes = vec![("no-jar", None)];
     match client_jar() {
         Some(j) => modes.push(("with-jar", Some(j))),
-        None => eprintln!("未找到 1.21.11 客户端 jar（STUDIO_FX_CLIENT_JAR），只测无 jar 模式"),
+        None => eprintln!("运行默认离线贴图测试，未指定额外历史对照素材"),
     }
     for (mode, jar) in modes {
         let out = tmp(&format!("fid-cli-scene-{mode}"));
@@ -306,6 +342,13 @@ fn cli_scene_lists_unwired_particles_and_jar_mode() {
         assert_eq!(sprite_note, jar.is_none(), "{mode}: 无 jar 时必须有 particle_sprite 降级说明，有 jar 时不应有：{codes:?}");
         if jar.is_some() {
             assert!(!report["clientJar"]["spritesLoaded"].as_array().unwrap().is_empty());
+        } else {
+            let particles = &report["particles"];
+            assert_eq!(particles["sprites"], "tickstage");
+            assert_eq!(particles["builtinSprites"], particles["kinds"]);
+            assert!(report["clientJar"]["spritesLoaded"].as_array().unwrap().is_empty());
+            assert!(report["clientJar"]["spritesMissing"].as_array().unwrap().is_empty());
+            assert!(particles["spriteFrames"]["snowflake"].as_u64().unwrap() > 1);
         }
     }
 }

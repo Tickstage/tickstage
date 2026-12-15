@@ -17,6 +17,8 @@ pub const MAX_TICK: i64 = 24_000;
 pub const MAX_OPS_PER_TICK: usize = 1024;
 pub const MAX_OPS: usize = 200_000;
 pub const MAX_PLAYBACK_ENTITIES: usize = 64;
+/// 播放文件 `models` 数组上限（插件校验）。
+pub const MAX_MODELS: usize = 1024;
 pub const MAX_INTERPOLATION: i64 = 1200;
 
 /// 同一 tick 内的执行顺序（插件按此顺序执行并校验文件顺序）。
@@ -306,7 +308,7 @@ pub fn validate_playback(v: &Value, iss: &mut Issues) -> PlaybackSummary {
         }
     }
     let mut models = BTreeSet::new();
-    for (i, m) in o.req_arr("models", 1024, iss).into_iter().flatten().enumerate() {
+    for (i, m) in o.req_arr("models", MAX_MODELS, iss).into_iter().flatten().enumerate() {
         let p = ptr_i("/models", i);
         if let Some(s) = as_str(m, &p, iss) {
             if !is_resource_location(s) {

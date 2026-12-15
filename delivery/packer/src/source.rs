@@ -85,9 +85,46 @@ pub struct ItemFxSpec {
     pub cull_none: bool,
 }
 
+/// model 分层的一个播放项（`play[i]`，与 `./studio` 的 model 轨道相同）。
+#[derive(Debug, Clone)]
+pub struct PlaySpec {
+    pub animation: String,
+    pub start_tick: f64,
+    /// once | hold | loop；缺省用动画自身设置。
+    pub mode: Option<String>,
+    pub speed: f64,
+    pub weight: f64,
+    pub stop_tick: Option<f64>,
+    pub pointer: String,
+}
+
+/// model 分层的驱动：通用关键帧播放，或内置导演。
+#[derive(Debug, Clone)]
+pub enum ModelDriver {
+    Play(Vec<PlaySpec>),
+    /// `director: {kind: "prism-ward", events}`。
+    PrismWard { events: String },
+}
+
+/// model 分层（`layers[i]`，kind = model、status = export）：Blockbench `.bbmodel` 骨骼动画，
+/// 时间映射与摆放与 `./studio` 的 x-layers 相同。
+#[derive(Debug, Clone)]
+pub struct ModelSpec {
+    pub model: String,
+    pub driver: ModelDriver,
+    pub start_tick: f64,
+    pub end_tick: Option<f64>,
+    pub time_scale: f64,
+    pub loop_ticks: Option<f64>,
+    pub offset: [f64; 3],
+    pub yaw_deg: f64,
+    pub scale: f64,
+}
+
 #[derive(Debug, Clone)]
 pub enum LayerStatus {
     Export(ItemFxSpec),
+    ExportModel(ModelSpec),
     /// 不导出：除非 degrade 中 `layer.<kind>` omit，否则阻断。
     Unexported(String),
     /// 空层（禁用、不在场景时间内、没有内容）：不阻断，记警告。
@@ -472,7 +509,7 @@ fn parse_inner(v: &Value, dir: PathBuf, iss: &mut Issues) -> Option<Source> {
         occ(&mut occs, "entity.item_display", "/entities");
     }
     for l in &layers {
-        if matches!(l.status, LayerStatus::Export(_)) {
+        if matches!(l.status, LayerStatus::Export(_) | LayerStatus::ExportModel(_)) {
             let key = format!("layer.{}", crate::capability::layer_kind_key(&l.kind));
             if let Some(d) = degrade.iter().find(|d: &&Degrade| d.feature == key && d.action == "omit") {
                 iss.err(
@@ -483,7 +520,7 @@ fn parse_inner(v: &Value, dir: PathBuf, iss: &mut Issues) -> Option<Source> {
             }
         }
     }
-    let exports_layers = layers.iter().any(|l| matches!(l.status, LayerStatus::Export(_)));
+    let exports_layers = layers.iter().any(|l| matches!(l.status, LayerStatus::Export(_) | LayerStatus::ExportModel(_)));
     // 有未确认省略的不可导出层时由能力评估逐层阻断，不笼统报 nothing_to_export
     let pending_layers = layers.iter().any(|l| {
         let key = format!("layer.{}", crate::capability::layer_kind_key(&l.kind));
@@ -554,9 +591,41 @@ fn parse_layers(o: &mut Obj, duration: u32, occs: &mut Vec<Occurrence>, iss: &mu
         let status = lo.opt_str("status", iss).unwrap_or("export").to_string();
         let feature_key = format!("layer.{}", crate::capability::layer_kind_key(&kind));
         let status = match status.as_str() {
+            "export" if kind == "model" => {
+                let model = lo.req_str("model", iss).unwrap_or("").to_string();
+                check_rel_path(&model, &lo.p("model"), ".bbmodel", iss);
+                let driver = match (lo.has("play"), lo.has("director")) {
+                    (true, false) => ModelDriver::Play(parse_play(&mut lo, iss)),
+                    (false, true) => {
+                        let dp = lo.p("director");
+                        let mut events = String::new();
+                        if let Some(mut d) = lo.get("director").and_then(|d| obj(d, &dp, iss)) {
+                            match d.req_str("kind", iss) {
+                                Some("prism-ward") | None => {}
+                                Some(k) => iss.err("invalid_value", d.p("kind"), format!("未知导演 `{k}`（可用：prism-ward）")),
+                            }
+                            events = d.req_str("events", iss).unwrap_or("").to_string();
+                            check_rel_path(&events, &d.p("events"), ".json", iss);
+                            d.finish(iss);
+                        }
+                        ModelDriver::PrismWard { events }
+                    }
+                    _ => {
+                        iss.err("invalid_value", p.clone(), "model 分层需要 play 或 director 之一");
+                        ModelDriver::Play(Vec::new())
+                    }
+                };
+                let t = parse_layer_timing(&mut lo, iss);
+                lo.mark("acknowledge");
+                occs.push(Occurrence::new(feature_key, p.clone()));
+                if t.0 >= duration as f64 {
+                    iss.warn("layer_outside_scene", lo.p("startTick"), format!("startTick {} 不早于 durationTicks {duration}，本层不会出现", t.0));
+                }
+                LayerStatus::ExportModel(ModelSpec { model, driver, start_tick: t.0, end_tick: t.1, time_scale: t.2, loop_ticks: t.3, offset: t.4, yaw_deg: t.5, scale: t.6 })
+            }
             "export" => {
                 if kind != "item-fx" {
-                    iss.err("invalid_value", lo.p("kind"), format!("只有 item-fx 分层能导出；`{kind}` 须写成 status = \"unexported\" 的存根"));
+                    iss.err("invalid_value", lo.p("kind"), format!("只有 item-fx / model 分层能导出；`{kind}` 须写成 status = \"unexported\" 的存根"));
                 }
                 let pack = lo.req_str("pack", iss).unwrap_or("").to_string();
                 check_rel_dir(&pack, &lo.p("pack"), iss);
@@ -641,6 +710,47 @@ fn parse_scene_extensions(o: &mut Obj, occs: &mut Vec<Occurrence>, iss: &mut Iss
         occs.push(Occurrence { feature: "scene.extension".into(), pointer: p, unexported: true });
     }
     eo.finish(iss);
+}
+
+/// startTick, endTick, timeScale, loopTicks, offset, yawDeg, scale（与 item-fx 分层相同的范围）。
+type LayerTiming = (f64, Option<f64>, f64, Option<f64>, [f64; 3], f64, f64);
+
+fn parse_layer_timing(lo: &mut Obj, iss: &mut Issues) -> LayerTiming {
+    let start_tick = lo.opt_num("startTick", 0.0, MAX_DURATION as f64, iss).flatten().unwrap_or(0.0);
+    let end_tick = lo.opt_num("endTick", 0.0, 1e9, iss).flatten();
+    if end_tick.is_some_and(|e| e <= start_tick) {
+        iss.err("invalid_order", lo.p("endTick"), "endTick 必须大于 startTick");
+    }
+    let time_scale = lo.opt_num("timeScale", 1e-3, 1e3, iss).flatten().unwrap_or(1.0);
+    let loop_ticks = lo.opt_num("loopTicks", 1e-3, 1e6, iss).flatten();
+    let offset = lo.opt_vec3("offset", -MAX_LOCAL, MAX_LOCAL, iss).flatten().unwrap_or([0.0; 3]);
+    let yaw_deg = lo.opt_num("yawDeg", -36_000.0, 36_000.0, iss).flatten().unwrap_or(0.0);
+    let scale = lo.opt_num("scale", 1e-3, 64.0, iss).flatten().unwrap_or(1.0);
+    (start_tick, end_tick, time_scale, loop_ticks, offset, yaw_deg, scale)
+}
+
+fn parse_play(lo: &mut Obj, iss: &mut Issues) -> Vec<PlaySpec> {
+    let pp = lo.p("play");
+    let mut out = Vec::new();
+    for (i, v) in lo.req_arr("play", 64, iss).into_iter().flatten().enumerate() {
+        let p = ptr_i(&pp, i);
+        let Some(mut o) = obj(v, &p, iss) else { continue };
+        let animation = o.req_str("animation", iss).unwrap_or("").to_string();
+        let start_tick = o.opt_num("startTick", -1e9, 1e9, iss).flatten().unwrap_or(0.0);
+        let mode = o.opt_str("mode", iss).map(str::to_string);
+        if mode.as_deref().is_some_and(|m| !["once", "hold", "loop"].contains(&m)) {
+            iss.err("invalid_value", o.p("mode"), "mode 只能是 once|hold|loop");
+        }
+        let speed = o.opt_num("speed", -1e3, 1e3, iss).flatten().unwrap_or(1.0);
+        let weight = o.opt_num("weight", -1e3, 1e3, iss).flatten().unwrap_or(1.0);
+        let stop_tick = o.opt_num("stopTick", -1e9, 1e9, iss).flatten();
+        o.finish(iss);
+        out.push(PlaySpec { animation, start_tick, mode, speed, weight, stop_tick, pointer: p });
+    }
+    if out.is_empty() && lo.has("play") {
+        iss.err("out_of_range", pp, "play 至少需要一项");
+    }
+    out
 }
 
 fn is_empty_value(v: &Value) -> bool {

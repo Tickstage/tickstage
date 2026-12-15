@@ -134,9 +134,11 @@ fn unsupported_layers_block_and_leave_no_buildable_draft() {
     let (code, v) = from_scene(&scene, &draft, &APPROX_ACCEPTS);
     assert_eq!(code, 1);
     let b = blocked(&v);
-    for f in ["layer.choreography", "layer.model", "layer.spatial_fx"] {
+    // model 层可以导出（见 tests/model_layers.rs）：不再整层阻断，而是阻断未确认的 model.* 近似项
+    for f in ["layer.choreography", "layer.spatial_fx", "model.cues", "model.opacity"] {
         assert!(b.contains(f), "{b:?}");
     }
+    assert!(!b.contains("layer.model"), "{b:?}");
     let by_id: BTreeMap<&str, &Value> = v["layers"].as_array().unwrap().iter().map(|l| (l["id"].as_str().unwrap(), l)).collect();
     assert_eq!(by_id["rite"]["decision"], "blocked");
     assert_eq!(by_id["rite"]["scenePointer"], "/x-layers/0");
@@ -146,9 +148,9 @@ fn unsupported_layers_block_and_leave_no_buildable_draft() {
     let (code, c) = cli(&["check", fx.to_str().unwrap()]);
     assert_eq!(code, 1, "{c}");
     let pointers: BTreeSet<(String, String)> = error_codes(&c["results"][0]);
-    for i in 0..2 {
-        assert!(pointers.contains(&("capability_blocked".into(), format!("/layers/{i}"))), "{pointers:?}");
-    }
+    assert!(pointers.contains(&("capability_blocked".into(), "/layers/0".into())), "{pointers:?}");
+    // model 层（/layers/1）的阻断落在其字段上（model / director / timeScale），而不是整层
+    assert!(pointers.iter().any(|(c, p)| c == "capability_blocked" && p.starts_with("/layers/1/")), "{pointers:?}");
     assert!(bundle::build(&[fx.clone()], &BuildOptions { out: tmp("ensemble-blocked-bundle"), description: None, vanilla: None }).is_err());
     // 删掉草稿里已有的 degrade（近似项确认）后仍被阻断：阻断不依赖某条 degrade 是否存在
     let mut src: Value = serde_json::from_slice(&std::fs::read(&fx).unwrap()).unwrap();
@@ -505,10 +507,10 @@ mod replay {
 
     fn delivered(bundle_dir: &Path, work: &Path) -> Delivered {
         let ob = fidelity::open_bundle(bundle_dir, work).unwrap_or_else(|(iss, _)| panic!("{:?}", iss.errors));
-        fidelity::vanilla_overlay(&ob.pack_dir, &ob.verify_summary, None).unwrap();
+        let overlay = fidelity::vanilla_overlay(&ob.pack_dir, &ob.verify_summary, None).unwrap();
         let layers = fidelity::layers_from_playback(&ob.effects[0].fxp, AnchorOpts::default());
         let spec: fx::TimelineSpec = serde_json::from_value(layers.timeline).unwrap();
-        let mut lib = fx::AssetLibrary::open(&ob.pack_dir).unwrap();
+        let mut lib = fx::AssetLibrary::open_with_fallback(&ob.pack_dir, overlay).unwrap();
         let tl = fx::Timeline::compile(&spec, &mut lib).unwrap();
         Delivered { lib, tl, duration: layers.duration }
     }

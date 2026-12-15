@@ -3,13 +3,17 @@
 //! 构造参数、`tick`、`move`、光照与贴图选择按 1.21.11 客户端字节码核对（`Particle`、`SingleQuadParticle`、
 //! `DustParticleBase`、`DustColorTransitionParticle`、`SimpleAnimatedParticle`/`EndRodParticle`、
 //! `RisingParticle`/`FlameParticle`、`GlowParticle` 各 Provider、`FlyTowardsPositionParticle`、`SnowflakeParticle`）。
-//! 这些是**确定值**；随机序列由事件序号确定性生成，与真实客户端不同（只有统计意义上一致）。
+//! 随机序列由事件序号确定性生成，保留预览种子重放能力。客户端在收包、工厂和粒子实例各用独立随机源。
 //!
 //! 输入是交付播放文件里已展开的 `particle` 事件（锚点坐标）。客户端收包语义：
 //! `count = 0` 时速度 = `spread × speed`、位置不偏移；否则每个粒子位置 + 高斯×spread、速度 = 高斯×speed。
 //! 之后按粒子类型套用客户端构造器逐 tick 积分。`hasPhysics` 的粒子与地面平面（预览画出的地面，默认 y = 0）
 //! 碰撞：竖直速度被挡住即 `stoppedByCollision`，此后不再移动；落地时水平速度每 tick ×0.7。
 //! 不做其他方块碰撞。
+
+mod sprites;
+
+pub use sprites::original_sprites;
 
 use crate::mclight::LightTable;
 use serde_json::Value;
@@ -49,25 +53,33 @@ pub enum Sprite {
     Fixed(u32),
 }
 
-/// 粒子光照（`getLightColor`）：世界光、全亮（15728880），或方块光随年龄抬升到 15（线性 / 四次方）。
+/// 粒子光照（`getLightColor`）：世界光、全亮（15728880），方块光随年龄线性抬升到 15
+/// （`FlameParticle`/`GlowParticle`：`(age+pt)/lifetime`，改打包值的低半 `j & 255`），
+/// 或天空光随年龄四次方抬升到 15（`FlyTowardsPositionParticle`/`PortalParticle`：整数 `age/lifetime`、
+/// 不含 partialTick，改的是高半 `j >> 16 & 255`，即天空光；露天天空光已是 15 时与世界光相同）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Light {
     World,
     Full,
     AgeLinear,
-    AgeQuartic,
+    SkyAgeQuartic,
 }
 
 impl Light {
     /// 光照贴图的方块光等级。原版 `j += (int)(f·15·16)`、上限 240，取贴图时 `UV2/16`。
     pub fn block_level(self, world_block: u8, age: f64, life: f64) -> u8 {
-        let f = (age / life.max(1.0)).clamp(0.0, 1.0);
-        let ramp = |g: f64| ((world_block as u32 * 16 + (g * 240.0) as u32).min(240) / 16) as u8;
+        self.levels(world_block, 15, age, life).0
+    }
+
+    /// （方块光, 天空光）等级。`age` 为含 partialTick 的连续年龄。
+    pub fn levels(self, world_block: u8, world_sky: u8, age: f64, life: f64) -> (u8, u8) {
+        let life = life.max(1.0);
+        let ramp = |base: u8, g: f64| ((base as u32 * 16 + (g * 240.0) as u32).min(240) / 16) as u8;
         match self {
-            Light::World => world_block,
-            Light::Full => 15,
-            Light::AgeLinear => ramp(f),
-            Light::AgeQuartic => ramp(f.powi(4)),
+            Light::World => (world_block, world_sky),
+            Light::Full => (15, 15),
+            Light::AgeLinear => (ramp(world_block, (age / life).clamp(0.0, 1.0)), world_sky),
+            Light::SkyAgeQuartic => (world_block, ramp(world_sky, (age.floor().max(0.0) / life).powi(4))),
         }
     }
 }
@@ -83,12 +95,17 @@ pub struct Track {
     pub rgba: Vec<[f32; 4]>,
     pub light: Light,
     pub sprite: Sprite,
-    /// 没有原版贴图（未给 client jar）时额外乘的颜色：原版靠彩色贴图表现的粒子（火焰等）用它代替贴图颜色。
+    /// 调用者不提供任何贴图时额外乘的颜色：原版靠彩色贴图表现的粒子（火焰等）用它代替贴图颜色。
     pub fallback_tint: Option<[f32; 3]>,
     /// 是否曾被地面挡住（`stoppedByCollision`）。
     pub landed: bool,
     /// 构造器给出的 quadSize（半宽）；渲染时按年龄曲线连续求尺寸。
     pub quad: f64,
+    /// `DustColorTransitionParticle.extract`：颜色按 `(age+pt)/(lifetime+1)` 在起止色之间连续插值。
+    pub color_lerp: Option<([f64; 3], [f64; 3])>,
+    /// 首帧插值起点 `xo`（默认 = `pos[0]`）。`RisingParticle` 构造时只改 x/y/z 不改 xo 与包围盒，
+    /// 抖动只在 age 0 的 x 上，首次 move 后由包围盒复位。
+    pub first_prev: Option<[f64; 3]>,
 }
 
 /// 渲染一帧用的粒子。
@@ -116,15 +133,15 @@ pub struct SimOptions {
 enum Fade {
     None,
     /// `SimpleAnimatedParticle`：过半寿命后 alpha 线性下降，颜色每 tick 向淡出色逼近 20%。
-    Animated([f64; 3]),
+    Animated(Option<[f64; 3]>),
 }
 
 struct Body {
     p: [f64; 3],
     v: [f64; 3],
     lifetime: u32,
-    gravity: f64,
-    friction: f64,
+    gravity: f32,
+    friction: f32,
     speed_up_y_blocked: bool,
     physics: bool,
     quad: f64,
@@ -132,7 +149,7 @@ struct Body {
     alpha: f64,
     fade: Fade,
     /// `SnowflakeParticle.tick` 额外的逐轴阻尼。
-    extra_damp: Option<[f64; 3]>,
+    extra_damp: Option<[f32; 3]>,
 }
 
 impl Body {
@@ -156,19 +173,19 @@ impl Body {
 
 /// `Particle(level, x, y, z, xd, yd, zd)` 的初速抖动与归一化。
 fn base_velocity(v: [f64; 3], r: &mut Rng) -> [f64; 3] {
-    let mut d = [0, 1, 2].map(|k| v[k] + (r.f() * 2.0 - 1.0) * 0.4);
-    let s = (r.f() + r.f() + 1.0) * 0.15;
+    let mut d = [0, 1, 2].map(|k| v[k] + f64::from((r.f() as f32 * 2.0 - 1.0) * 0.4));
+    let s = f64::from((r.f() as f32 + r.f() as f32 + 1.0) * 0.15);
     let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-9);
     for x in &mut d {
-        *x = *x / len * s * 0.4;
+        *x = *x / len * s * f64::from(0.4_f32);
     }
-    d[1] += 0.1;
+    d[1] += f64::from(0.1_f32);
     d
 }
 
 /// `SingleQuadParticle` 构造器的 quadSize。
 fn base_quad(r: &mut Rng) -> f64 {
-    0.1 * (r.f() * 0.5 + 0.5) * 2.0
+    f64::from(0.1 * (r.f() as f32 * 0.5 + 0.5) * 2.0)
 }
 
 /// `Particle` 构造器的默认寿命。
@@ -179,6 +196,16 @@ fn base_lifetime(r: &mut Rng) -> u32 {
 fn rgb_of(v: &Value) -> Option<[f64; 3]> {
     let a = v.as_array()?;
     Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+}
+
+// BukkitBackend.color 先四舍五入到 RGB24，客户端解码后才对尘粒随机调色。
+fn packet_rgb(v: &Value) -> Option<[f64; 3]> {
+    Some(rgb_of(v)?.map(|c| f64::from((c.clamp(0.0, 1.0) * 255.0).round() as f32 / 255.0)))
+}
+
+// CritParticle 在构造器末尾已执行一次 tick，初次渲染由构造前的位置插值至 age 1。
+fn initial_age(kind: &str) -> f64 {
+    if matches!(kind, "crit" | "enchanted_hit") { 1.0 } else { 0.0 }
 }
 
 fn lerp3(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
@@ -201,10 +228,11 @@ fn quad_size(kind: &str, q: f64, age: f64, life: f64) -> f64 {
             let f = age / life;
             q * (1.0 - f * f * 0.5)
         }
-        "portal" | "reverse_portal" => {
+        "portal" => {
             let f = 1.0 - age / life;
-            q * (1.0 - (1.0 - f) * (1.0 - f))
+            q * (1.0 - f * f)
         }
+        "reverse_portal" => q * (1.0 - age / (life * 1.5)),
         _ => q,
     }
 }
@@ -218,17 +246,20 @@ fn flash_alpha(kind: &str, age: f64) -> Option<f64> {
 fn collide(b: &mut Body, ground: Option<f64>, stopped: &mut bool, on_ground: &mut bool) {
     let d0 = b.v;
     let mut d = d0;
-    if b.physics {
+    // Particle.move 对单 tick 长度 >= 100 的移动跳过碰撞。只处理从平面上方下落。
+    if b.physics && d[1] < 0.0 && d.iter().map(|v| v * v).sum::<f64>() < 100.0 * 100.0 {
         if let Some(g) = ground {
-            if b.p[1] >= g - 1e-9 && b.p[1] + d[1] < g {
-                d[1] = g - b.p[1];
+            let gap = g - b.p[1];
+            if gap <= 1e-7 && d[1] < gap {
+                d[1] = if d[1].abs() < 1e-7 { 0.0 } else { gap };
             }
         }
     }
     for (p, dk) in b.p.iter_mut().zip(d) {
         *p += dk;
     }
-    if d0[1].abs() >= 1e-5 && d[1].abs() < 1e-5 {
+    let eps = f64::from(1e-5_f32);
+    if d0[1].abs() >= eps && d[1].abs() < eps {
         *stopped = true;
     }
     // 原版只在 x/z 被挡时清零对应速度；平面只挡 y，yd 保留（下一 tick 位移为 0 → stoppedByCollision）
@@ -268,11 +299,18 @@ fn integrate(b: &mut Body, kind: &str, to_color: Option<[f64; 3]>, ground: Optio
                 let f1 = (1.0 - f).powi(4);
                 [start[0] + jitter_start[0] * f, start[1] + jitter_start[1] * f - f1 * 1.2, start[2] + jitter_start[2] * f]
             }
-            "portal" | "reverse_portal" => {
-                let f = a / life;
-                let g = -f + f * f * 2.0;
-                let h = 1.0 - g;
-                [start[0] + jitter_start[0] * h, start[1] + jitter_start[1] * h + (1.0 - f), start[2] + jitter_start[2] * h]
+            // PortalParticle 构造时停在事件坐标，第一步才引入速度偏移和垂直抬升。
+            "portal" if age > 0 => {
+                let f = a as f32 / life as f32;
+                let h = f64::from(1.0 - (-f + f * f * 2.0));
+                [start[0] + jitter_start[0] * h, start[1] + jitter_start[1] * h + f64::from(1.0 - f), start[2] + jitter_start[2] * h]
+            }
+            "reverse_portal" => {
+                let f = f64::from(a as f32 / life as f32);
+                for (axis, speed) in b.p.iter_mut().zip(jitter_start) {
+                    *axis += speed * f;
+                }
+                b.p
             }
             _ => b.p,
         };
@@ -283,7 +321,7 @@ fn integrate(b: &mut Body, kind: &str, to_color: Option<[f64; 3]>, ground: Optio
         if matches!(kind, "enchant" | "portal" | "reverse_portal" | "flash") {
             continue;
         }
-        b.v[1] -= 0.04 * b.gravity;
+        b.v[1] -= 0.04 * f64::from(b.gravity);
         let y0 = b.p[1];
         if !stopped {
             collide(b, ground, &mut stopped, &mut on_ground);
@@ -294,23 +332,30 @@ fn integrate(b: &mut Body, kind: &str, to_color: Option<[f64; 3]>, ground: Optio
             b.v[2] *= 1.1;
         }
         for k in 0..3 {
-            b.v[k] *= b.friction;
+            b.v[k] *= f64::from(b.friction);
         }
         if on_ground {
-            b.v[0] *= 0.7;
-            b.v[2] *= 0.7;
+            b.v[0] *= f64::from(0.7_f32);
+            b.v[2] *= f64::from(0.7_f32);
         }
         if let Some(dmp) = b.extra_damp {
             for (v, m) in b.v.iter_mut().zip(dmp) {
-                *v *= m;
+                *v *= f64::from(m);
             }
         }
-        if let Fade::Animated(to) = b.fade {
+        if matches!(kind, "crit" | "enchanted_hit") {
+            col[1] = f64::from(col[1] as f32 * 0.96);
+            col[2] = f64::from(col[2] as f32 * 0.9);
+        }
+        if let Fade::Animated(target) = b.fade {
             let next = age as u32 + 1;
             if next > b.lifetime / 2 {
-                alpha = 1.0 - (next as f64 - (b.lifetime / 2) as f64) / life;
-                for k in 0..3 {
-                    col[k] += (to[k] - col[k]) * 0.2;
+                alpha = f64::from(1.0 - (next - b.lifetime / 2) as f32 / life as f32);
+                if let Some(to) = target {
+                    for k in 0..3 {
+                        let c = col[k] as f32;
+                        col[k] = f64::from(c + (to[k] as f32 - c) * 0.2);
+                    }
                 }
             }
         }
@@ -325,10 +370,11 @@ pub fn spawn_event(ev: &Value, seed: u64, opts: &SimOptions) -> Vec<Track> {
     let tick = ev["tick"].as_f64().unwrap_or(0.0);
     let origin = rgb_of(&ev["position"]).unwrap_or([0.0; 3]);
     let count = ev["count"].as_u64().unwrap_or(1);
-    let spread = rgb_of(&ev["spread"]).unwrap_or([0.0; 3]);
-    let speed = ev["speed"].as_f64().unwrap_or(0.0);
-    let color = rgb_of(&ev["color"]);
-    let to_color = rgb_of(&ev["toColor"]);
+    // 数据包里的位置为 double，散布和速度为 float。
+    let spread = rgb_of(&ev["spread"]).unwrap_or([0.0; 3]).map(|x| x as f32);
+    let speed = ev["speed"].as_f64().unwrap_or(0.0) as f32;
+    let color = packet_rgb(&ev["color"]);
+    let to_color = packet_rgb(&ev["toColor"]);
     let scale = ev["size"].as_f64().unwrap_or(1.0).clamp(0.01, 4.0);
     let salt = opts.seed.wrapping_mul(0xD6E8_FEB8_6659_FD93);
     let mut r = Rng::new(seed.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ tick.to_bits() ^ salt);
@@ -336,44 +382,52 @@ pub fn spawn_event(ev: &Value, seed: u64, opts: &SimOptions) -> Vec<Track> {
     let n = count.clamp(1, 4096);
     for _ in 0..n {
         let (p, v) = if count == 0 {
-            (origin, [spread[0] * speed, spread[1] * speed, spread[2] * speed])
+            (origin, spread.map(|x| f64::from(x * speed)))
         } else {
-            let p = [0, 1, 2].map(|k| origin[k] + r.gauss() * spread[k]);
-            (p, [r.gauss() * speed, r.gauss() * speed, r.gauss() * speed])
+            let p = [0, 1, 2].map(|k| origin[k] + r.gauss() * f64::from(spread[k]));
+            (p, [0; 3].map(|_| r.gauss() * f64::from(speed)))
         };
         let mut sprite = Sprite::Age;
         let mut light = Light::World;
         let mut fallback_tint = None;
         let mut to = None;
+        let mut jitter = None;
         let mut b = match kind.as_str() {
             "dust" | "dust_color_transition" => {
                 let mut v2 = base_velocity(v, &mut r);
                 let q = base_quad(&mut r);
                 for x in &mut v2 {
-                    *x *= 0.1;
+                    *x *= f64::from(0.1_f32);
                 }
-                let f = r.f() * 0.4 + 0.6;
-                let c = color.unwrap_or([1.0, 0.0, 0.0]);
-                let rgb = [0, 1, 2].map(|k| (r.f() * 0.2 + 0.8) * c[k] * f);
-                if let Some(tc) = to_color {
-                    to = Some([0, 1, 2].map(|k| (r.f() * 0.2 + 0.8) * tc[k] * f));
-                }
-                let life = ((8.0 / (r.f() * 0.8 + 0.2)) as u32 as f64 * scale).max(1.0) as u32;
-                Body { friction: 0.96, speed_up_y_blocked: true, rgb, ..Body::new(p, v2, life, q * 0.75 * scale) }
+                // 保持预览种子的既有抽取顺序，不用另一次随机抽样掩盖视觉差异。
+                let f = r.f() as f32 * 0.4 + 0.6;
+                let mut shade = |c: f64| f64::from((r.f() as f32 * 0.2 + 0.8) * c as f32 * f);
+                let rgb = color.unwrap_or([1.0, 0.0, 0.0]).map(&mut shade);
+                to = to_color.map(|c| c.map(shade));
+                let scale = scale as f32;
+                let life = ((8.0 / (r.f() * 0.8 + 0.2)) as u32 as f32 * scale).max(1.0) as u32;
+                let quad = f64::from(q as f32 * (0.75 * scale));
+                Body { friction: 0.96, speed_up_y_blocked: true, rgb, ..Body::new(p, v2, life, quad) }
             }
             "end_rod" | "totem_of_undying" | "firework" => {
                 let q = base_quad(&mut r);
                 light = Light::Full;
-                let life = if kind == "firework" { 4 + r.int(4) } else { 60 + r.int(12) };
-                let rgb = if kind == "totem_of_undying" { [0.6 + r.f() * 0.2, 0.75 + r.f() * 0.2, 0.2] } else { [1.0; 3] };
-                let fade = if kind == "end_rod" { Fade::Animated([0xF2 as f64 / 255.0, 0xDE as f64 / 255.0, 0xC9 as f64 / 255.0]) } else { Fade::None };
-                // EndRodParticle 覆写 move：只平移包围盒，不碰撞
+                let life = (if kind == "firework" { 48 } else { 60 }) + r.int(12);
+                let rgb = if kind == "totem_of_undying" {
+                    let (red, green) = if r.int(4) == 0 { (0.6, 0.6) } else { (0.1, 0.4) };
+                    [red + r.f() * 0.2, green + r.f() * 0.3, r.f() * 0.2]
+                } else {
+                    [1.0; 3]
+                };
+                let fade_color = (kind == "end_rod").then_some([242.0 / 255.0, 222.0 / 255.0, 201.0 / 255.0]);
+                // 三者都按 SimpleAnimatedParticle 淡出，只有 EndRod 改色并跳过方块碰撞。
                 Body {
                     gravity: if kind == "firework" { 0.1 } else if kind == "end_rod" { 0.0125 } else { 1.25 },
-                    friction: 0.91,
+                    friction: if kind == "totem_of_undying" { 0.6 } else { 0.91 },
                     physics: kind != "end_rod",
                     rgb,
-                    fade,
+                    alpha: if kind == "firework" { 0.99 } else { 1.0 },
+                    fade: Fade::Animated(fade_color),
                     ..Body::new(p, v, life, q * 0.75)
                 }
             }
@@ -381,7 +435,7 @@ pub fn spawn_event(ev: &Value, seed: u64, opts: &SimOptions) -> Vec<Track> {
                 let q = 0.1 * (r.f() * 0.5 + 0.2);
                 let f = r.f() * 0.6 + 0.4;
                 sprite = Sprite::Fixed(r.int(26));
-                light = Light::AgeQuartic;
+                light = Light::SkyAgeQuartic;
                 // 起点 = 事件位置 + 速度，飞回事件位置（FlyTowardsPositionParticle）
                 Body { friction: 1.0, physics: false, rgb: [0.9 * f, 0.9 * f, f], ..Body::new(p, v, (r.f() * 10.0) as u32 + 30, q) }
             }
@@ -389,7 +443,9 @@ pub fn spawn_event(ev: &Value, seed: u64, opts: &SimOptions) -> Vec<Track> {
                 let q = 0.1 * (r.f() * 0.2 + 0.5);
                 let f = r.f() * 0.6 + 0.4;
                 sprite = Sprite::Fixed(r.int(8));
-                Body { friction: 1.0, physics: false, rgb: [f * 0.9, f * 0.3, f], ..Body::new(p, v, (r.f() * 10.0) as u32 + 40, q) }
+                light = Light::SkyAgeQuartic;
+                let (life, q) = if kind == "reverse_portal" { (60 + r.int(2), q * 1.5) } else { (40 + r.int(10), q) };
+                Body { friction: 1.0, physics: false, rgb: [f * 0.9, f * 0.3, f], ..Body::new(p, v, life, q) }
             }
             "flash" => {
                 // OverlayParticle 不覆写 getLightColor：取世界光照（实拍夜间为暗蓝光晕，tick 43）
@@ -434,26 +490,27 @@ pub fn spawn_event(ev: &Value, seed: u64, opts: &SimOptions) -> Vec<Track> {
                 light = Light::AgeLinear;
                 sprite = Sprite::Fixed(0);
                 fallback_tint = Some(if kind == "soul_fire_flame" { [0.35, 0.9, 1.0] } else { [1.0, 0.75, 0.35] });
-                Body { friction: 0.96, physics: false, ..Body::new(pj, v2, (8.0 / (r.f() * 0.8 + 0.2)) as u32 + 4, q) }
+                jitter = Some(pj);
+                Body { friction: 0.96, physics: false, ..Body::new(p, v2, (8.0 / (r.f() * 0.8 + 0.2)) as u32 + 4, q) }
             }
             "snowflake" => {
                 // SnowflakeParticle：不经基础速度归一化；gravity 0.225、friction 1，tick 后再 ×(0.95, 0.9, 0.95)
-                let v2 = [0, 1, 2].map(|k| v[k] + (r.f() * 2.0 - 1.0) * 0.05);
-                let q = 0.1 * (r.f() * r.f() + 1.0);
+                let v2 = v.map(|speed| speed + f64::from((r.f() as f32 * 2.0 - 1.0) * 0.05));
+                let q = f64::from(0.1 * (r.f() as f32 * r.f() as f32 + 1.0));
                 let life = (16.0 / (r.f() * 0.8 + 0.2)) as u32 + 2;
                 // SnowflakeParticle.Provider 另设颜色 (0.923, 0.964, 0.999)
                 Body { gravity: 0.225, friction: 1.0, extra_damp: Some([0.95, 0.9, 0.95]), rgb: [0.923, 0.964, 0.999], ..Body::new(p, v2, life, q) }
             }
             "crit" | "enchanted_hit" => {
-                let mut v2 = base_velocity(v, &mut r);
+                let mut v2 = base_velocity([0.0; 3], &mut r);
                 for k in 0..3 {
-                    v2[k] = v2[k] * 0.1 + v[k] * 0.4;
+                    v2[k] = v2[k] * f64::from(0.1_f32) + v[k] * 0.4;
                 }
                 let g = r.f() * 0.3 + 0.6;
                 let rgb = if kind == "crit" { [g, g, g] } else { [g * 0.3, g * 0.8, g] };
                 let q = base_quad(&mut r) * 0.75;
                 let life = ((6.0 / (r.f() * 0.8 + 0.6)) as u32).max(1);
-                Body { friction: 0.7, rgb, ..Body::new(p, v2, life, q) }
+                Body { gravity: 0.5, friction: 0.7, physics: false, rgb, ..Body::new(p, v2, life, q) }
             }
             _ => {
                 let v2 = base_velocity(v, &mut r);
@@ -461,8 +518,25 @@ pub fn spawn_event(ev: &Value, seed: u64, opts: &SimOptions) -> Vec<Track> {
                 Body { rgb: color.unwrap_or([1.0; 3]), ..Body::new(p, v2, base_lifetime(&mut r).max(1), q) }
             }
         };
-        let (pos, size, rgba, landed) = integrate(&mut b, &kind, to.or(to_color), opts.ground);
-        out.push(Track { kind: kind.clone(), spawn: tick, lifetime: b.lifetime, pos, size, rgba, light, sprite, fallback_tint, landed, quad: b.quad });
+        let from = b.rgb;
+        let (mut pos, size, rgba, landed) = integrate(&mut b, &kind, to, opts.ground);
+        let first_prev = jitter.map(|pj| std::mem::replace(&mut pos[0], pj));
+        let color_lerp = (kind == "dust_color_transition").then_some(()).and(to).map(|t| (from, t));
+        out.push(Track {
+            kind: kind.clone(),
+            spawn: tick,
+            lifetime: b.lifetime,
+            pos,
+            size,
+            rgba,
+            light,
+            sprite,
+            fallback_tint,
+            landed,
+            quad: b.quad,
+            color_lerp,
+            first_prev,
+        });
     }
     out
 }
@@ -493,32 +567,49 @@ impl ParticleSim {
     }
 
     /// 最后一个粒子消失的时刻（tick）。原版 `Particle.tick` 为 `if (age++ >= lifetime) remove()`，
-    /// 年龄 0..=lifetime 都会渲染，共 lifetime + 1 个 tick。
+    /// 通常从年龄 0 渲染到 lifetime（含），构造时已 tick 的暴击粒子从 1 开始。
     pub fn end_tick(&self) -> f64 {
-        self.tracks.iter().map(|t| t.spawn + t.lifetime as f64 + 1.0).fold(0.0, f64::max)
+        self.tracks.iter().map(|t| t.spawn + t.lifetime as f64 + 1.0 - initial_age(&t.kind)).fold(0.0, f64::max)
     }
 
-    /// `t` 时刻的全部可见粒子。颜色 = 粒子色 × 光照贴图(方块光按光照模式, 天空光 `sky`)；
+    /// `t` 时刻的粒子采样（含零尺寸，未量化顶点色）。颜色 = 粒子色 × 光照贴图(方块光按光照模式, 天空光 `sky`)；
     /// `sprite_count(kind)` 给出该类型贴图数（0 = 无贴图，画纯色并乘 `fallback_tint`）。
     pub fn quads(&self, t: f64, light: &LightTable, sky: u8, sprite_count: impl Fn(&str) -> u32) -> Vec<Quad> {
+        self.sample(t, light, sky, sprite_count, false)
+    }
+
+    /// 送往渲染器的四边形。先量化顶点 RGBA，再乘光照贴图，保留亮度计算顺序。
+    pub fn render_quads(&self, t: f64, light: &LightTable, sky: u8, sprite_count: impl Fn(&str) -> u32) -> Vec<Quad> {
+        self.sample(t, light, sky, sprite_count, true)
+    }
+
+    fn sample(&self, t: f64, light: &LightTable, sky: u8, sprite_count: impl Fn(&str) -> u32, packed: bool) -> Vec<Quad> {
         let mut out = Vec::new();
         for (tr, &kid) in self.tracks.iter().zip(&self.kind_ids) {
-            let age = t - tr.spawn;
-            if age < 0.0 || age >= tr.lifetime as f64 + 1.0 {
+            let age = t - tr.spawn + initial_age(&tr.kind);
+            if t < tr.spawn || age >= tr.lifetime as f64 + 1.0 {
                 continue;
             }
             let a = age.floor() as usize;
             let f = (age - a as f64) as f32;
             // 原版按 lerp(partialTick, xo, x) 画：第 a 次 tick 后 xo = pos[a-1]、x = pos[a]；刚入组时 xo = x = pos[0]
-            let (p0, p1) = if a == 0 { (tr.pos[0], tr.pos[0]) } else { (tr.pos[a - 1], tr.pos[a]) };
+            let (p0, p1) = if a == 0 { (tr.first_prev.unwrap_or(tr.pos[0]), tr.pos[0]) } else { (tr.pos[a - 1], tr.pos[a]) };
             let p = [0, 1, 2].map(|k| (p0[k] + (p1[k] - p0[k]) * f as f64) as f32);
             let life = tr.lifetime.max(1) as f64;
             let size = (quad_size(&tr.kind, tr.quad, age, life) * 2.0) as f32;
             let mut c = tr.rgba[a];
+            if let Some((from, to)) = tr.color_lerp {
+                let rgb = lerp3(from, to, age / (tr.lifetime as f64 + 1.0));
+                c[..3].copy_from_slice(&rgb.map(|x| x as f32));
+            }
             if let Some(fa) = flash_alpha(&tr.kind, age) {
                 c[3] = fa as f32;
             }
-            let lm = light.get(tr.light.block_level(0, age, tr.lifetime as f64), sky);
+            if packed {
+                c = c.map(|x| (x.clamp(0.0, 1.0) * 255.0).floor() / 255.0);
+            }
+            let (block, sky) = tr.light.levels(0, sky, age, tr.lifetime as f64);
+            let lm = light.get(block, sky);
             let n = sprite_count(&tr.kind);
             for k in 0..3 {
                 c[k] *= lm[k];
@@ -527,10 +618,12 @@ impl ParticleSim {
                 }
             }
             let sprite_index = (n > 0).then(|| match tr.sprite {
+                Sprite::Fixed(_) if tr.kind == "flash" => sprites::flash_frame(n, c[3]),
                 Sprite::Age => (a as u32 * (n - 1)) / tr.lifetime.max(1),
                 Sprite::Fixed(i) => i % n,
             });
-            if size > 0.0 && c[3] > 0.0 {
+            // 保留未打包的零尺寸几何数据，渲染时无需提交退化四边形。
+            if c[3] > 0.0 && (!packed || (size > 0.0 && c[3] >= 0.1)) {
                 out.push(Quad { position: p, size, color: c, sprite_index, kind: kid });
             }
         }
@@ -618,7 +711,9 @@ mod tests {
         assert_eq!(Light::World.block_level(0, 5.0, 10.0), 0);
         assert_eq!(Light::Full.block_level(0, 0.0, 10.0), 15);
         assert_eq!(Light::AgeLinear.block_level(0, 5.0, 10.0), 7);
-        assert_eq!(Light::AgeQuartic.block_level(0, 5.0, 10.0), 0);
+        assert_eq!(Light::SkyAgeQuartic.block_level(0, 9.9, 10.0), 0);
+        assert_eq!(Light::SkyAgeQuartic.levels(0, 0, 9.9, 10.0), (0, 9));
+        assert_eq!(Light::SkyAgeQuartic.levels(0, 15, 3.0, 10.0), (0, 15));
         assert_eq!(Light::AgeLinear.block_level(0, 10.0, 10.0), 15);
         let ev = json!({"tick": 0, "particle": "minecraft:dust", "position": [0, 0.1, 0], "count": 1, "spread": [0, 0, 0], "speed": 0, "color": [1, 1, 1], "size": 1});
         let sim = ParticleSim::new(&[ev]);

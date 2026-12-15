@@ -548,3 +548,35 @@ fn invalid_timelines_are_rejected_with_all_errors() {
     assert!(f.entities[0].layers[0].model.missing);
     assert!(has(&lib, Severity::Error, DiagCode::MissingItemDefinition));
 }
+
+/// 独立非对称长方体的离线参考值。方向顺序为下、上、北、南、西、东。
+/// 同为 45°，不同面的顶点取整会产生真平局或微小胜差。
+#[test]
+fn baked_item_facings_follow_rotated_vertices() {
+    let pack = TempPack::new("facings");
+    let cases = [
+        ([8.5, -8.1, -13.7], [9.7, -0.6, -13.2], json!({"origin": [-9.8,-9,4.1], "axis":"x","angle":45}), [0, 1, 2, 3, 4, 5]),
+        ([-1.9, -13.2, -12.5], [-1.6, -8.7, -4.2], json!({"origin":[10.7,9.7,-6.4],"axis":"y","angle":45}), [0, 1, 2, 3, 3, 2]),
+        ([-9.4, -4.7, -8.2], [-9.2, 1.8, -1.9], json!({"origin":[-1.3,-10.7,13.7],"axis":"z","angle":45}), [0, 4, 2, 3, 4, 1]),
+        ([14.8, 5.7, 3.8], [21.2, 10.1, 11.3], json!({"origin":[9.9,10.3,-11.7],"axis":"x","angle":-45,"rescale":true}), [0, 2, 0, 1, 4, 5]),
+        ([9.2, -6.0, 10.0], [11.3, -4.6, 11.6], json!({"origin":[2.6,13.1,1.3],"x":135,"y":180,"z":-90,"rescale":true}), [3, 2, 2, 3, 0, 1]),
+    ];
+    let faces: Value = ["down", "up", "north", "south", "west", "east"].into_iter()
+        .map(|name| (name.to_owned(), json!({"texture":"#t"}))).collect();
+    let elements: Vec<_> = cases.iter().map(|(from, to, rotation, _)| {
+        json!({"from":from, "to":to, "rotation":rotation, "faces":faces})
+    }).collect();
+    pack.item("probe", "t:item/probe")
+        .texture("assets/t/textures/item/probe.png", 1, 1, &[255; 4])
+        .json("assets/t/models/item/probe.json", json!({"textures":{"t":"t:item/probe"}, "elements":elements}));
+    let mut lib = AssetLibrary::open(&pack.0).unwrap();
+    let item = lib.item("t:probe");
+    assert!(!lib.has_errors(), "{:?}", lib.diagnostics());
+    let batch = &item.layers[0].model.batches[0];
+    let axes = [[0.,-1.,0.], [0.,1.,0.], [0.,0.,-1.], [0.,0.,1.], [-1.,0.,0.], [1.,0.,0.]];
+    let expected: Vec<_> = cases.iter().flat_map(|case| case.3.map(|d| axes[d])).collect();
+    assert_eq!(batch.quad_facings, expected);
+    assert_eq!(batch.positions.len(), batch.quad_facings.len() * 4);
+    assert_ne!(batch.normals[0], batch.quad_facings[0], "编辑器仍使用连续法线");
+    assert!(serde_json::to_value(batch).unwrap().get("quad_facings").is_none());
+}

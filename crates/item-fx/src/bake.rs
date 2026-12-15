@@ -1,7 +1,7 @@
 //! 把合并后的模型烘焙成按 (纹理, 材质, 亮度, 着色索引) 分组的三角网格。
 
 use crate::diag::ResourceLocation;
-use crate::math::{self, Mat4, Quat, Vec3};
+use crate::math::{self, Mat4, Vec3};
 use crate::model::{DisplayTransforms, ElementRotation, RawElement, FACE_NAMES};
 use crate::texture::{AlphaKind, TextureAsset, TextureId};
 use serde::Serialize;
@@ -13,7 +13,7 @@ use std::collections::HashMap;
 pub enum Material {
     /// 不透明/镂空：alpha < 0.1 丢弃，写深度。
     Cutout,
-    /// 半透明：alpha 混合，从后往前，不写深度。
+    /// 半透明：alpha 混合，从后往前。深度写入由渲染管线决定。
     Translucent,
 }
 
@@ -26,10 +26,15 @@ pub struct MeshBatch {
     pub light_emission: u8,
     /// 面的 `tintindex`，-1 表示不着色。
     pub tint_index: i32,
-    /// 元素 `shade`：false 时渲染端应关闭方向明暗。
+    /// 元素 `shade` 标记。方块渲染可据此关闭方向明暗，物品实体始终使用实体光照。
     pub shade: bool,
     pub positions: Vec<Vec3>,
+    /// 连续几何法线，保留给编辑器和旧渲染端。
     pub normals: Vec<Vec3>,
+    /// 原版物品着色使用的轴向单位法线。每四个连续顶点一个，取决于实际烘焙后的角点精度。
+    /// 属于渲染缓存，不改变已有的内联网格 JSON 格式。
+    #[serde(skip)]
+    pub quad_facings: Vec<Vec3>,
     /// 归一化 UV，左上原点；对应纹理**单帧**（动画纹理按帧整体替换内容即可）。
     pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
@@ -86,6 +91,7 @@ impl Builder {
                 shade: key.shade,
                 positions: Vec::new(),
                 normals: Vec::new(),
+                quad_facings: Vec::new(),
                 uvs: Vec::new(),
                 indices: Vec::new(),
             });
@@ -95,6 +101,7 @@ impl Builder {
         let base = b.positions.len() as u32;
         b.positions.extend_from_slice(&pos);
         b.normals.extend_from_slice(&[normal; 4]);
+        b.quad_facings.push(quad_facing(&pos));
         b.uvs.extend_from_slice(&uv);
         b.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
@@ -113,7 +120,7 @@ impl Builder {
     }
 }
 
-/// 原版 `FaceInfo` 的角点顺序（0 = min，1 = max），按 down, up, north, south, west, east。
+/// 原版 `FaceInfo` 的角点顺序（0 = from，1 = to），按 down, up, north, south, west, east。
 const CORNERS: [[[usize; 3]; 4]; 6] = [
     [[0, 0, 1], [0, 0, 0], [1, 0, 0], [1, 0, 1]],
     [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]],
@@ -149,36 +156,71 @@ pub fn vertex_uvs(uv: [f32; 4], rotation: u32) -> [[f32; 2]; 4] {
     out
 }
 
-/// 元素旋转：返回 (旋转矩阵, 旋转后的逐轴缩放, 原点)，作用方式为 `origin + (R·(p−origin)) ⊙ scale`。
-fn element_rotation(rot: &ElementRotation) -> (Mat4, Vec3, Vec3, Option<String>) {
-    match *rot {
-        ElementRotation::Single { origin, axis, angle, rescale } => {
-            let mut a = [0.0; 3];
-            a[axis] = 1.0;
-            let r = Quat::from_axis_angle(a, angle.to_radians()).to_mat4();
-            let mut s = [1.0; 3];
-            let mut warn = None;
-            if rescale {
-                let c = angle.to_radians().cos();
-                if c.abs() < 1e-4 {
-                    warn = Some(format!("angle={angle} 时 rescale 发散，已忽略"));
-                } else {
-                    for (k, v) in s.iter_mut().enumerate() {
-                        if k != axis {
-                            *v = 1.0 / c.abs();
-                        }
-                    }
+/// 物品按前三个已烘焙角点求法线。方向比较必须在单精度归一化之后进行，
+/// 精确平局保留 NORMALS 中较早的方向，无法构成面的四边形回退为 UP。
+fn quad_facing(p: &[Vec3; 4]) -> Vec3 {
+    let [x, y, z] = math::cross(math::sub(p[1], p[0]), math::sub(p[2], p[0]));
+    let len = (x * x + (y * y + z * z)).sqrt();
+    if len == 0.0 || !len.is_finite() {
+        return NORMALS[1];
+    }
+    let n = math::scale3([x, y, z], 1.0 / len);
+    let (mut best, mut facing) = (0.0, NORMALS[1]);
+    for axis in NORMALS {
+        let d = math::dot(n, axis);
+        if d > best {
+            best = d;
+            facing = axis;
+        }
+    }
+    facing
+}
+
+/// 轴旋转走全角矩阵。JOML 默认模式先把 sin 舍入到 f32，再从它求 cos 的绝对值。
+/// 改用半角四元数或直接 cos 会在 45° 附近改变烘焙方向。
+fn axis_rotation(axis: usize, degrees: f32) -> Mat4 {
+    let radians = f64::from(degrees.to_radians());
+    let sin = radians.sin() as f32;
+    let cos = (1.0 - sin * sin).sqrt().copysign(radians.cos() as f32);
+    let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+    let mut rotation = Mat4::IDENTITY;
+    rotation.cols[a][a] = cos;
+    rotation.cols[a][b] = sin;
+    rotation.cols[b][a] = -sin;
+    rotation.cols[b][b] = cos;
+    rotation
+}
+
+struct ElementTransform {
+    origin: Vec3,
+    matrix: Mat4,
+}
+
+impl ElementTransform {
+    fn new(rot: &ElementRotation) -> Self {
+        let (origin, mut matrix, rescale) = match *rot {
+            ElementRotation::Single { origin, axis, angle, rescale } => (origin, axis_rotation(axis, angle), rescale),
+            ElementRotation::Multi { origin, angles: [x, y, z], rescale } => {
+                (origin, axis_rotation(2, z) * axis_rotation(1, y) * axis_rotation(0, x), rescale)
+            }
+        };
+        // rescale 逐列乘以该列最大绝对分量的倒数，在变换顶点之前生效。
+        if rescale {
+            for col in &mut matrix.cols[..3] {
+                let scale = 1.0 / col[0].abs().max(col[1].abs()).max(col[2].abs());
+                for x in &mut col[..3] {
+                    *x *= scale;
                 }
             }
-            (r, s, origin, warn)
         }
-        ElementRotation::Multi { origin, angles } => {
-            // 先 X 再 Y 再 Z：R = Rz · Ry · Rx。
-            let q = Quat::from_axis_angle([0.0, 0.0, 1.0], angles[2].to_radians())
-                * Quat::from_axis_angle([0.0, 1.0, 0.0], angles[1].to_radians())
-                * Quat::from_axis_angle([1.0, 0.0, 0.0], angles[0].to_radians());
-            (q.to_mat4(), [1.0; 3], origin, None)
-        }
+        Self { origin: math::scale3(origin, 1.0 / 16.0), matrix }
+    }
+
+    fn point(&self, p: Vec3) -> Vec3 {
+        // 与默认未启用 FMA 的 JOML 相同，从 Z 到 X 累加，最后加回原点。
+        let [x, y, z] = math::sub(p, self.origin);
+        let c = &self.matrix.cols;
+        std::array::from_fn(|i| self.origin[i] + (c[0][i] * x + (c[1][i] * y + c[2][i] * z)))
     }
 }
 
@@ -201,12 +243,8 @@ pub(crate) fn bake_elements(
 ) -> BakedModel {
     let mut b = Builder::default();
     for (ei, e) in elements.iter().enumerate() {
-        let lo = [e.from[0].min(e.to[0]), e.from[1].min(e.to[1]), e.from[2].min(e.to[2])];
-        let hi = [e.from[0].max(e.to[0]), e.from[1].max(e.to[1]), e.from[2].max(e.to[2])];
-        let rot = e.rotation.as_ref().map(element_rotation);
-        if let Some((_, _, _, Some(w))) = &rot {
-            warnings.push(format!("elements[{ei}]: {w}"));
-        }
+        let corners = [e.from, e.to].map(|p| math::scale3(p, 1.0 / 16.0));
+        let rot = e.rotation.as_ref().map(ElementTransform::new);
         for f in &e.faces {
             let ft = tex_of(&f.texture);
             let tex = &textures[ft.id.0 as usize];
@@ -214,17 +252,20 @@ pub(crate) fn bake_elements(
             if uv.iter().any(|v| !(0.0..=16.0).contains(v)) {
                 warnings.push(format!("elements[{ei}].{}: uv {uv:?} 超出 0..16，真客户端表现不确定", FACE_NAMES[f.dir]));
             }
-            let mut pos = CORNERS[f.dir].map(|c| [if c[0] == 1 { hi[0] } else { lo[0] }, if c[1] == 1 { hi[1] } else { lo[1] }, if c[2] == 1 { hi[2] } else { lo[2] }]);
+            let mut pos = CORNERS[f.dir].map(|c| std::array::from_fn(|i| corners[c[i]][i]));
+            // 反向定义某条边时，连续法线也要与该面的有向边一致。
             let mut normal = NORMALS[f.dir];
-            if let Some((r, s, o, _)) = &rot {
-                for p in &mut pos {
-                    let v = r.transform_vector(math::sub(*p, *o));
-                    *p = math::add(*o, [v[0] * s[0], v[1] * s[1], v[2] * s[2]]);
+            for (axis, &component) in NORMALS[f.dir].iter().enumerate() {
+                if component == 0.0 && e.from[axis] > e.to[axis] {
+                    normal = math::scale3(normal, -1.0);
                 }
-                normal = math::normalize(r.transform_vector(normal));
+            }
+            if let Some(r) = &rot {
+                pos = pos.map(|p| r.point(p));
+                normal = math::normalize(r.matrix.transform_vector(normal));
             }
             let key = BatchKey { texture: ft.id, material: material_of(tex, ft.force_translucent), light_emission: e.light_emission, tint_index: f.tint_index, shade: e.shade };
-            b.quad(key, pos.map(|p| math::scale3(p, 1.0 / 16.0)), normal, vertex_uvs(uv, f.rotation));
+            b.quad(key, pos, normal, vertex_uvs(uv, f.rotation));
         }
     }
     b.finish(id, display, false)
@@ -294,6 +335,14 @@ mod tests {
         assert_eq!(base, [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]]);
         let r90 = vertex_uvs([0.0, 0.0, 16.0, 16.0], 90);
         assert_eq!(r90, [base[1], base[2], base[3], base[0]]);
+    }
+
+    #[test]
+    fn exact_ties_and_degenerate_quads() {
+        let facing = |a, b| quad_facing(&[[0.; 3], a, b, [0.; 3]]);
+        assert_eq!(facing([0., 1., 0.], [1., 0., -1.]), NORMALS[2]);
+        assert_eq!(facing([1., 0., 0.], [0., 1., -1.]), NORMALS[1]);
+        assert_eq!(facing([0.; 3], [0.; 3]), NORMALS[1]);
     }
 
     #[test]

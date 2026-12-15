@@ -33,4 +33,6 @@ studio-core = { path = "../../crates/core" }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # 场景分层 item-fx 轨道导出：复用其资源解析与时间线采样（纯 CPU）。
 studio-item-fx = { path = "../../crates/item-fx" }
+# 场景分层 model 轨道导出：复用 bbmodel 读取与姿态/几何采样（纯 CPU）。
+studio-model = { path = "../../crates/model" }
 studio-render = { path = "../../crates/render", optional = true }

@@ -813,6 +813,7 @@ dependencies = [
  "serde_json",
  "studio-core",
  "studio-item-fx",
+ "studio-model",
  "studio-render",
 ]
 
@@ -822,6 +823,14 @@ version = "0.1.0"
 dependencies = [
  "png",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "studio-model"
+version = "0.1.0"
+dependencies = [
+ "png",
  "serde_json",
 ]
 

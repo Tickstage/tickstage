@@ -75,7 +75,7 @@ pub const FEATURES: &[FeatureDef] = &[
     f!("preview.environment", PreviewOnly, "预览天空/地面颜色"),
     // 场景分层 x-layers（见 docs/export-layers.md）。`layer.<kind>` 的 kind 中 [a-z_] 以外的字符写成 `_`。
     f!("layer.item_fx", Baked, "item-fx 轨道：时间线逐 tick 采样为展示实体（生成/换模型/插值段/移除），资源包按引用闭包原样复制"),
-    f!("layer.model", Unsupported, "model 轨道（Blockbench 骨骼动画）：本管线不导出"),
+    f!("layer.model", Baked, "model 轨道（Blockbench 骨骼动画，studio-model 采样）：动态骨骼部件 → 物品展示实体，姿态按子 tick 烘焙为插值段，材质状态逐 tick 换模型，资源包为生成的部件模型与派生贴图（见 docs/model-delivery.md）"),
     f!("layer.choreography", Unsupported, "choreography 轨道（角色编排）：本管线不导出"),
     f!("layer.spatial_fx", Unsupported, "spatial-fx 轨道（贴花/光带/屏幕效果）：本管线不导出"),
     f!("scene.extension", Unsupported, "x-layers 以外的 x- 扩展字段：语义未知，不导出"),
@@ -92,6 +92,22 @@ pub const FEATURES: &[FeatureDef] = &[
     f!("item_fx.display_select", Approximate, "物品定义按 display_context 选分支：客户端按 none 上下文求值"),
     f!("item_fx.cull_none", Approximate, "cull=none 双面绘制：原版物品恒背面剔除"),
     f!("item_fx.daylight", PreviewOnly, "预览日照系数"),
+    f!("model.pose", Baked, "骨骼层级姿态（含导演跟随、层摆放）合成为每个部件的单一 transformation，按子 tick 分段线性烘焙（误差见层 stats.maxError）"),
+    f!("model.part_split", Baked, "cube 相对部件的旋转不在已验证子集（单轴 ±22.5°/±45°）内：拆成独立部件，旋转由实体变换承担（多占实体）"),
+    f!("model.visibility", Baked, "骨骼/元素显隐（含导演覆盖、透明度低于下限）：整部件不可见时换成空模型，部件内部分元素不可见时换成去掉这些元素的模型"),
+    f!("model.texture_sequence", Baked, "序列帧贴图：按 studio-model 的帧号在整 tick 换成对应帧切片的模型（与特效起点同步）"),
+    f!("model.spawn_lag", Approximate, "部件出现时已在运动：生成当 tick 不能插值，前 2 tick 内滞后（见层 stats.maxStartLag）"),
+    f!("model.opacity", Approximate, "透明度乘数烘焙进派生贴图 alpha（按 stats.quantization.opacityStep 量化），逐 tick 换模型；原版 alpha<0.1 的像素被丢弃，半透明排序由客户端决定"),
+    f!("model.color", Approximate, "颜色乘数烘焙进派生贴图 RGB（按 stats.quantization.colorStep 量化），逐 tick 换模型"),
+    f!("model.uv_scroll", Approximate, "UV 偏移（滚动）烘焙为平移后的派生贴图（按 stats.quantization.uvStepPixels 量化，单位为 UV 空间像素，按贴图周期取模），逐 tick 换模型"),
+    f!("model.additive", Approximate, "加色混合原版不可表达：改为全亮半透明（alpha = 亮度最大分量，背景按 1−alpha 变暗）"),
+    f!("model.mesh_faces", Approximate, "mesh 多边形 → 零厚度元素（任意角度/x,y,z 多轴元素旋转，依据 1.21.11 更新日志与 studio-item-fx，未经真客户端确认）+ 逐面烘焙贴图（多边形外 alpha=0，边缘按纹素锯齿）"),
+    f!("model.frame_interpolation", Approximate, "序列帧的 frame_interpolate 帧间混合不导出，按当前帧整帧切换"),
+    f!("model.double_sided", Approximate, "cube 面使用双面贴图：原版物品恒背面剔除，只显示正面（mesh 面另生成反向面，不在此列）"),
+    f!("model.fullbright", Approximate, "全亮贴图（emissive / 加色）：整部件全亮时实体亮度设 15，部分全亮时该元素 light_emission 15 + shade=false；原版物品仍有法线明暗，与预览的不受光不同"),
+    f!("model.mirror", Approximate, "部件变换行列式 < 0（镜像骨骼）：原版按里朝外绘制"),
+    f!("model.shear", Approximate, "合成后的部件变换含剪切（父骨骼非均匀缩放 + 子骨骼旋转），插件的 T·R·S 无法精确表达（见 stats.maxShear）"),
+    f!("model.cues", Unsupported, "动画 effects 关键帧（粒子/声音提示）：效果名不是原版资源键，本管线不导出"),
 ];
 
 /// 能力 id 的规范写法：`layer.<kind>` 中 [a-z_] 以外的字符写成 `_`（与 agent 的写法一致），其余原样。

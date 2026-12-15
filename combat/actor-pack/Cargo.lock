@@ -891,6 +891,7 @@ dependencies = [
  "serde_json",
  "studio-core",
  "studio-item-fx",
+ "studio-model",
 ]
 
 [[package]]

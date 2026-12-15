@@ -396,6 +396,9 @@ fn create_pipeline(
 }
 
 fn validate_material(m: &ExtMaterial) -> std::result::Result<(), String> {
+    if !(0.0..=1.0).contains(&m.alpha_cutoff) {
+        return Err("alpha 丢弃阈值需在 0..=1 内".into());
+    }
     if !m.emissive.is_finite() || !m.depth_bias.slope_scale.is_finite() {
         return Err("材质含非有限数".into());
     }
@@ -631,7 +634,7 @@ impl Renderer {
                 raw: ExtInstanceRaw {
                     model: d.transform.cols,
                     color: d.color,
-                    params: [m.emissive, unlit, 0.0, 0.0],
+                    params: [m.emissive, unlit, m.alpha_cutoff, 0.0],
                 },
             });
         }

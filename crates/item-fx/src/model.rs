@@ -123,7 +123,7 @@ pub enum ElementRotation {
     /// 旧写法 `axis` + `angle`，可带 `rescale`。
     Single { origin: Vec3, axis: usize, angle: f32, rescale: bool },
     /// 1.21.11 新写法：依次绕 X、Y、Z 旋转（度）。
-    Multi { origin: Vec3, angles: Vec3 },
+    Multi { origin: Vec3, angles: Vec3, rescale: bool },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -211,10 +211,8 @@ fn parse_rotation(v: &Value, warnings: &mut Vec<String>) -> Result<ElementRotati
             angles[i] = a.as_f64().filter(|f| f.is_finite()).ok_or_else(|| format!("rotation.{k} 必须是数字"))? as f32;
         }
     }
-    if o.contains_key("rescale") {
-        warnings.push("rescale 只对 axis/angle 写法生效，已忽略".into());
-    }
-    Ok(ElementRotation::Multi { origin, angles })
+    let rescale = o.get("rescale").and_then(Value::as_bool).unwrap_or(false);
+    Ok(ElementRotation::Multi { origin, angles, rescale })
 }
 
 fn parse_face(dir: usize, v: &Value) -> Result<RawFace, String> {

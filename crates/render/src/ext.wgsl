@@ -38,7 +38,7 @@ struct ExtIn {
     @location(5) m2: vec4f,
     @location(6) m3: vec4f,
     @location(7) tint: vec4f,
-    // x = emissive，y = 1 表示不受光照
+    // x = emissive，y = 1 表示不受光照，z = Alpha 混合的丢弃阈值
     @location(8) params: vec4f,
 };
 
@@ -47,7 +47,7 @@ struct ExtOut {
     @location(0) world: vec3f,
     @location(1) uv: vec2f,
     @location(2) color: vec4f,
-    @location(3) params: vec2f,
+    @location(3) @interpolate(flat) params: vec3f,
 };
 
 @vertex
@@ -59,7 +59,7 @@ fn vs_ext(v: ExtIn) -> ExtOut {
     o.world = world.xyz;
     o.uv = v.uv;
     o.color = v.color * v.tint;
-    o.params = v.params.xy;
+    o.params = v.params.xyz;
     return o;
 }
 
@@ -94,7 +94,7 @@ fn fs_ext_opaque(in: ExtOut) -> @location(0) vec4f {
 @fragment
 fn fs_ext_alpha(in: ExtOut) -> @location(0) vec4f {
     let c = shade_ext(in);
-    if (c.a < 0.002) {
+    if (c.a < in.params.z) {
         discard;
     }
     return vec4f(mix(c.rgb, g.fog_color.rgb, fog_factor(in.world)), clamp(c.a, 0.0, 1.0));

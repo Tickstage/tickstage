@@ -2,6 +2,7 @@
 //! `Particle.tick` 先 `xo = x` 再 `if (age++ >= lifetime) remove()`（年龄 0..=lifetime 都渲染）；
 //! `SingleQuadParticle.extractRotatedQuad` 用 `Mth.lerp(partialTick, xo, x)`；
 //! `ParticleEngine.tick` 先 tick 已有粒子，再把 `particlesToAdd` 入组（新粒子入组时 age = 0、xo = x）。
+#![cfg(feature = "preview")]
 
 use serde_json::json;
 use studio_delivery::mclight::LightTable;

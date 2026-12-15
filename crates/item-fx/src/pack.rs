@@ -29,6 +29,12 @@ impl AssetKind {
     }
 }
 
+/// 仅用于补充包内缺失的物品定义、模型、纹理和纹理元数据。实现方不得更改原包。
+/// 导出、枚举文件和读取图集仍只访问 `Pack` 的根目录。
+pub trait AssetFallback: Send + Sync {
+    fn read(&self, kind: AssetKind, loc: &ResourceLocation) -> Result<Option<Vec<u8>>, Diagnostic>;
+}
+
 /// 1.21.11 起物品纹理与方块纹理分属两张图集；一个物品模型的所有纹理必须来自同一张。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(rename_all = "snake_case")]

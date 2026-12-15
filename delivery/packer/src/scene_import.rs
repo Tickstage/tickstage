@@ -173,7 +173,7 @@ pub fn import_scene_json(bytes: &[u8], scene_dir: &Path, out: &Path, opts: &Impo
     let mut ignored = Vec::new();
     collect_extensions(&raw, "", &mut ignored);
     let scene = &parsed.scene;
-    if scene.displays.is_empty() && scene.emitters.is_empty() && layers.as_ref().is_none_or(|l| l.is_empty()) {
+    if iss.ok() && scene.displays.is_empty() && scene.emitters.is_empty() && layers.as_ref().is_none_or(|l| l.is_empty()) {
         iss.err(
             "scene_empty",
             "",
@@ -239,6 +239,8 @@ pub const LAYERS_KEY: &str = "x-layers";
 /// 与 `./studio` 的 x-layers 公共字段一致。
 const COMMON_FIELDS: &[&str] = &["kind", "id", "enabled", "startTick", "endTick", "timeScale", "loopTicks", "offset", "yawDeg", "scale", "acknowledge", "note"];
 const ITEM_FX_FIELDS: &[&str] = &["pack", "timeline", "daylight", "cull"];
+const MODEL_FIELDS: &[&str] = &["model", "play", "director"];
+const PLAY_FIELDS: &[&str] = &["animation", "startTick", "mode", "speed", "weight", "stopTick"];
 /// 不导出的轨道里会被哈希进 `inputSha256` 的资源字段（存在且可读时）。
 const RESOURCE_FIELDS: &[(&str, &str)] = &[("model", "model"), ("choreography", "timeline"), ("choreography", "inputs"), ("spatial-fx", "scene")];
 
@@ -263,6 +265,19 @@ fn walk_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Result
             walk_files(root, &e.path(), out)?;
         } else if ft.is_file() {
             let rel = e.path().strip_prefix(root).unwrap_or(&e.path()).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+            // 旧预览可能只写出一部分 overlay，甚至没有 report 或 marker。先审核完整的复制清单，
+            // 不能等到导出闭包发现冲突；未使用的残留文件和独立的 .mcmeta 也不能进入草稿。
+            let lower = rel.to_ascii_lowercase();
+            if lower.ends_with(".jar") || lower.ends_with(".zip") {
+                return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,
+                    format!("资源包中含有独立归档 {rel}，可能包含本机资源，不能随草稿复制。")));
+            }
+            let parts: Vec<_> = lower.split('/').collect();
+            if parts.windows(3).any(|w| w[0] == "assets" && w[1] == "minecraft"
+                && matches!(w[2], "models" | "textures" | "particles" | "items" | "blockstates" | "sounds" | "sounds.json")) {
+                return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,
+                    format!("发现原版命名空间资源 {rel}，可能是旧预览的本机副本，无法判定分发权限。请从原创包重新生成预览，或使用自己的命名空间。")));
+            }
             out.push(rel);
         }
     }
@@ -434,14 +449,18 @@ fn analyze_layers(raw: &Value, scene: &Scene, base: &Path, accept: &[Accept], is
             if let (Some(pack), Some(tl)) = (&pack, &tl) {
                 match dir_digest(pack) {
                     Ok((h, _)) => digest.push_str(&format!("pack\0{}\0{h}\n", map["pack"].as_str().unwrap_or(""))),
-                    Err(err) => iss.err("layer_resource_unreadable", at("pack"), format!("{}: {err}", pack.display())),
+                    Err(err) => {
+                        let code = if err.kind() == std::io::ErrorKind::InvalidData { "layer_resource_invalid" } else { "layer_resource_unreadable" };
+                        iss.err(code, at("pack"), err.to_string());
+                        continue;
+                    }
                 }
                 match std::fs::read(tl) {
                     Ok(b) => digest.push_str(&format!("timeline\0{}\0{}\n", map["timeline"].as_str().unwrap_or(""), hex(&sha256(&b)))),
                     Err(err) => iss.err("layer_resource_unreadable", at("timeline"), format!("{}: {err}", tl.display())),
                 }
                 // 用 item-fx 本身校验资源包与时间线（与预览同一套规则），失败则不写任何草稿
-                match fx::AssetLibrary::open(pack) {
+                match fx::AssetLibrary::open_with_fallback(pack, crate::fidelity::Overlay::offline()) {
                     Err(d) => iss.err("layer_resource_invalid", at("pack"), d.to_string()),
                     Ok(mut lib) => match fx::Timeline::load_spec(tl) {
                         Err(d) => iss.err("layer_resource_invalid", at("timeline"), d.to_string()),
@@ -449,6 +468,11 @@ fn analyze_layers(raw: &Value, scene: &Scene, base: &Path, accept: &[Accept], is
                             if let Err(ds) = fx::Timeline::compile(&spec, &mut lib) {
                                 for d in ds {
                                     iss.err("layer_resource_invalid", at("timeline"), d.to_string());
+                                }
+                            }
+                            if empty_reason.is_none() && omit.is_none() {
+                                for d in lib.diagnostics().iter().filter(|d| d.severity == fx::Severity::Error) {
+                                    iss.err("layer_resource_invalid", at("pack"), d.to_string());
                                 }
                             }
                         }
@@ -475,6 +499,128 @@ fn analyze_layers(raw: &Value, scene: &Scene, base: &Path, accept: &[Accept], is
                     entry.insert("cull".into(), json!(c));
                 }
             }
+        } else if kind == "model" && empty_reason.is_none() && omit.is_none() {
+            for k in map.keys() {
+                if !COMMON_FIELDS.contains(&k.as_str()) && !MODEL_FIELDS.contains(&k.as_str()) {
+                    iss.err("layer_unknown_field", at(k), format!("model 轨道不认识字段 {k}（可用：{}）", MODEL_FIELDS.join(", ")));
+                }
+            }
+            if map.get("model").is_none() {
+                iss.err("layer_missing_field", at("model"), "缺少必填字段 model");
+            }
+            let model_path = resolve("model", iss);
+            // 与不导出存根相同的哈希项（模型文件）；导出时另加导演事件脚本
+            if let (Some(mp), Some(Value::String(rel))) = (&model_path, map.get("model")) {
+                match std::fs::read(mp) {
+                    Ok(b) => digest.push_str(&format!("model\0{rel}\0{}\n", hex(&sha256(&b)))),
+                    Err(err) => iss.err("layer_resource_unreadable", at("model"), format!("{}: {err}", mp.display())),
+                }
+            }
+            if model_path.as_ref().is_some_and(|m| m.extension().and_then(|e| e.to_str()) != Some("bbmodel")) {
+                iss.err("layer_bad_value", at("model"), "model 应为 .bbmodel 文件");
+            }
+            let model = model_path.as_ref().and_then(|mp| match studio_model::Model::load_file(mp) {
+                Ok(m) => Some(m),
+                Err(e) => {
+                    iss.err("layer_resource_invalid", at("model"), e.to_string());
+                    None
+                }
+            });
+            if let Some(m) = &model {
+                for d in m.diagnostics.iter().filter(|d| d.severity == studio_model::Severity::Error) {
+                    iss.err(&format!("model.{}", d.code), at("model"), format!("{}: {}", d.path, d.message));
+                }
+            }
+            let mut events_path = None;
+            match (map.get("play"), map.get("director")) {
+                (Some(play), None) => match play.as_array() {
+                    None => iss.err("layer_bad_type", at("play"), "play 应为数组"),
+                    Some(items) => {
+                        for (j, it) in items.iter().enumerate() {
+                            let ip = format!("{p}/play/{j}");
+                            let Some(o) = it.as_object() else {
+                                iss.err("layer_bad_type", ip, "应为对象");
+                                continue;
+                            };
+                            for k in o.keys() {
+                                if !PLAY_FIELDS.contains(&k.as_str()) {
+                                    iss.err("layer_unknown_field", format!("{ip}/{k}"), format!("play 项不认识字段 {k}（可用：{}）", PLAY_FIELDS.join(", ")));
+                                }
+                            }
+                            match o.get("animation").and_then(Value::as_str) {
+                                None => iss.err("layer_missing_field", format!("{ip}/animation"), "缺少 animation"),
+                                Some(a) => {
+                                    if model.as_ref().is_some_and(|m| m.animation_index(a).is_none()) {
+                                        iss.err("layer_bad_value", format!("{ip}/animation"), format!("模型没有动画 {a:?}"));
+                                    }
+                                }
+                            }
+                            if let Some(m) = o.get("mode") {
+                                if !matches!(m.as_str(), Some("once" | "hold" | "loop")) {
+                                    iss.err("layer_bad_value", format!("{ip}/mode"), "mode 应为 once / hold / loop");
+                                }
+                            }
+                            for k in ["startTick", "speed", "weight", "stopTick"] {
+                                if o.get(k).is_some_and(|v| !v.as_f64().is_some_and(f64::is_finite)) {
+                                    iss.err("layer_bad_type", format!("{ip}/{k}"), "应为有限数");
+                                }
+                            }
+                        }
+                        entry.insert("play".into(), play.clone());
+                    }
+                },
+                (None, Some(dir)) => match dir.as_object() {
+                    None => iss.err("layer_bad_type", at("director"), "director 应为对象"),
+                    Some(d) => {
+                        for k in d.keys() {
+                            if !["kind", "events"].contains(&k.as_str()) {
+                                iss.err("layer_unknown_field", format!("{p}/director/{k}"), format!("director 不认识字段 {k}"));
+                            }
+                        }
+                        if d.get("kind").and_then(Value::as_str) != Some("prism-ward") {
+                            iss.err("layer_bad_value", format!("{p}/director/kind"), "未知导演（可用：prism-ward）");
+                        }
+                        match d.get("events").and_then(Value::as_str) {
+                            None => iss.err("layer_missing_field", format!("{p}/director/events"), "缺少 events"),
+                            Some(rel) if rel.is_empty() || Path::new(rel).is_absolute() => {
+                                iss.err("layer_path", format!("{p}/director/events"), format!("资源路径必须是相对路径，得到 {rel:?}"))
+                            }
+                            Some(rel) => match base.join(rel).canonicalize().and_then(|pth| std::fs::read(&pth).map(|b| (pth, b))) {
+                                Err(err) => iss.err("layer_resource_missing", format!("{p}/director/events"), format!("找不到 {rel}（相对 {}）: {err}", base.display())),
+                                Ok((pth, b)) => {
+                                    digest.push_str(&format!("director.events\0{rel}\0{}\n", hex(&sha256(&b))));
+                                    match studio_model::prism_ward::WardScript::parse(&String::from_utf8_lossy(&b)) {
+                                        Err(e) => iss.err("layer_resource_invalid", format!("{p}/director/events"), e),
+                                        Ok(script) => {
+                                            if let Some(m) = &model {
+                                                if let Err(e) = studio_model::prism_ward::WardDirector::new(m, script.events.clone(), Default::default()) {
+                                                    iss.err("layer_resource_invalid", format!("{p}/director"), e);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    events_path = Some(pth);
+                                }
+                            },
+                        }
+                        entry.insert("director".into(), json!({ "kind": "prism-ward" }));
+                    }
+                },
+                _ => iss.err("layer_bad_value", p.clone(), "model 轨道需要 play 或 director 之一"),
+            }
+            status = ("export", None);
+            if let Some(mp) = model_path {
+                copies.push(("model", mp, false));
+            }
+            if let Some(ev) = events_path {
+                copies.push(("director.events", ev, false));
+            }
+            for (k, v) in [("startTick", Some(start)), ("endTick", end), ("timeScale", Some(time_scale)), ("loopTicks", loop_ticks), ("yawDeg", Some(yaw)), ("scale", Some(scale))] {
+                if let Some(v) = v {
+                    entry.insert(k.into(), crate::jsonv::num(v));
+                }
+            }
+            entry.insert("offset".into(), vec_json(&offset));
         } else {
             for (k_kind, field) in RESOURCE_FIELDS {
                 if *k_kind == kind {
@@ -733,18 +879,30 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
                         let data = std::fs::read(from.join(f)).map_err(|e| format!("{}: {e}", from.join(f).display()))?;
                         write(&format!("{rel}/{f}"), &data, &mut written)?;
                     }
-                    copied.push(json!({ "role": role, "from": from, "to": rel, "sha256": h, "files": files.len() }));
+                    copied.push(json!({ "role": role, "from": name, "to": rel, "sha256": h, "files": files.len() }));
                     rel
                 } else {
                     let data = std::fs::read(from).map_err(|e| format!("{}: {e}", from.display()))?;
                     let h = hex(&sha256(&data));
-                    let stem = strip_hash_prefix(name.trim_end_matches(".json"), &h);
-                    let rel = format!("layers/{}-{stem}.json", &h[..12]);
+                    // .json 沿用旧写法；其他扩展名（.bbmodel）原样保留
+                    let rel = match name.strip_suffix(".json") {
+                        Some(stem) => format!("layers/{}-{}.json", &h[..12], strip_hash_prefix(stem, &h)),
+                        None => format!("layers/{}-{}", &h[..12], strip_hash_prefix(&name, &h)),
+                    };
                     write(&rel, &data, &mut written)?;
-                    copied.push(json!({ "role": role, "from": from, "to": rel, "sha256": h }));
+                    copied.push(json!({ "role": role, "from": name, "to": rel, "sha256": h }));
                     rel
                 };
-                plan.entry.insert((*role).into(), json!(rel));
+                match role.split_once('.') {
+                    Some((outer, inner)) => {
+                        if let Some(Value::Object(o)) = plan.entry.get_mut(outer) {
+                            o.insert(inner.into(), json!(rel));
+                        }
+                    }
+                    None => {
+                        plan.entry.insert((*role).into(), json!(rel));
+                    }
+                }
             }
             let mut rec = plan.record;
             rec["resources"] = Value::Array(copied);

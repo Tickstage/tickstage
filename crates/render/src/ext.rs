@@ -178,7 +178,7 @@ pub enum DrawPhase {
 /// | blend | 颜色 | 深度写入（构造函数默认） |
 /// |---|---|---|
 /// | `Opaque` | alpha < 0.1 的像素丢弃（cutout），其余按不透明写出 | 写 |
-/// | `Alpha` | `dst = src·a + dst·(1−a)`；a < 0.002 丢弃 | 不写 |
+/// | `Alpha` | `dst = src·a + dst·(1−a)`；默认 a < 0.002 丢弃 | 不写 |
 /// | `Additive` | `dst = dst + src·a`（alpha 当作强度） | 不写 |
 ///
 /// 其中 `src = 纹理 × 顶点色 × 实例色`（RGB 与 A 分别相乘）。雾对 Alpha/Opaque 混向雾色，对 Additive 衰减强度。
@@ -186,6 +186,9 @@ pub enum DrawPhase {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ExtMaterial {
     pub blend: BlendMode,
+    /// Alpha 混合时丢弃低于此值的片元，不写颜色或深度。默认沿用 0.002。
+    /// Opaque 仍使用固定的 0.1，Additive 不丢弃。
+    pub alpha_cutoff: f32,
     pub cull: CullMode,
     /// false 时不做深度测试（总是通过）。
     pub depth_test: bool,
@@ -211,6 +214,7 @@ impl ExtMaterial {
     pub fn opaque() -> Self {
         Self {
             blend: BlendMode::Opaque,
+            alpha_cutoff: 0.002,
             cull: CullMode::None,
             depth_test: true,
             depth_write: true,
@@ -240,6 +244,10 @@ impl ExtMaterial {
         }
     }
 
+    pub fn with_alpha_cutoff(mut self, cutoff: f32) -> Self {
+        self.alpha_cutoff = cutoff;
+        self
+    }
     pub fn with_cull(mut self, cull: CullMode) -> Self {
         self.cull = cull;
         self
