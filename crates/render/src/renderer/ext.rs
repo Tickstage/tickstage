@@ -621,7 +621,7 @@ impl Renderer {
             } else {
                 0.0
             };
-            let unlit = matches!(m.shading, Shading::Unlit) as u32 as f32;
+            let shading = match m.shading { Shading::Lit => 0., Shading::Unlit => 1., Shading::Entity => 2., Shading::Silhouette => 3. };
             s.entries.push(Entry {
                 group,
                 order: d.order,
@@ -634,7 +634,7 @@ impl Renderer {
                 raw: ExtInstanceRaw {
                     model: d.transform.cols,
                     color: d.color,
-                    params: [m.emissive, unlit, m.alpha_cutoff, 0.0],
+                    params: [m.emissive, shading, m.alpha_cutoff, m.filter_coverage as u32 as f32],
                 },
             });
         }

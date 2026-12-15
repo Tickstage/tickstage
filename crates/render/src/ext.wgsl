@@ -13,7 +13,9 @@ struct Globals {
     sky_zenith: vec4f,
     sky_horizon: vec4f,
     sky_ground: vec4f,
+
     sun_color: vec4f,
+    atmosphere: vec4f,
 };
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -24,7 +26,8 @@ fn fog_factor(world: vec3f) -> f32 {
     if (g.fog_color.w < 0.5) {
         return 0.0;
     }
-    let d = length(world - g.cam_pos.xyz);
+    let delta = abs(world - g.cam_pos.xyz);
+    let d = select(length(delta), max(length(delta.xz), delta.y), g.atmosphere.x > 0.5);
     let span = max(g.fog_params.y - g.fog_params.x, 1e-4);
     return clamp((d - g.fog_params.x) / span, 0.0, 1.0);
 }
@@ -38,7 +41,7 @@ struct ExtIn {
     @location(5) m2: vec4f,
     @location(6) m3: vec4f,
     @location(7) tint: vec4f,
-    // x = emissive，y = 1 表示不受光照，z = Alpha 混合的丢弃阈值
+    // x = emissive，y = 着色方式，z = Alpha 阈值，w = 覆盖率滤波
     @location(8) params: vec4f,
 };
 
@@ -47,7 +50,7 @@ struct ExtOut {
     @location(0) world: vec3f,
     @location(1) uv: vec2f,
     @location(2) color: vec4f,
-    @location(3) @interpolate(flat) params: vec3f,
+    @location(3) @interpolate(flat) params: vec4f,
 };
 
 @vertex
@@ -58,14 +61,34 @@ fn vs_ext(v: ExtIn) -> ExtOut {
     o.clip = g.view_proj * world;
     o.world = world.xyz;
     o.uv = v.uv;
-    o.color = v.color * v.tint;
-    o.params = v.params.xyz;
+    o.color = select(v.color * v.tint, v.tint, v.params.y > 2.5);
+    o.params = v.params;
     return o;
 }
 
 // 导数与采样必须处于统一控制流，因此先无条件求光照，再按标志选择。
 fn shade_ext(in: ExtOut) -> vec4f {
-    let base = textureSample(t_color, s_color, in.uv) * in.color;
+    let dx = dpdx(in.uv);
+    let dy = dpdy(in.uv);
+    var texel = textureSample(t_color, s_color, in.uv);
+    // MSAA 只对几何边缘取样。半透明物品内部的细线也要按投影像素覆盖率混合，
+    // 先预乘再求均值，保留近处像素风格和透明区中的正确颜色。
+    let dims = vec2f(textureDimensions(t_color));
+    let footprint = max(length(dx*dims), length(dy*dims));
+    let coverage = smoothstep(0.25, 0.5, footprint);
+    if (in.params.w > 0.5 && coverage > 0.) {
+        var sum = vec4f(0.);
+        let offsets = array<vec2f, 4>(vec2f(-0.125,-0.375), vec2f(0.375,-0.125),
+            vec2f(-0.375,0.125), vec2f(0.125,0.375));
+        for(var i=0u; i<4u; i++) {
+            // 旋转格覆盖相邻两个像素，减少倾斜表面的细线闪烁。
+            let shift = (dx*offsets[i].x + dy*offsets[i].y)*(2.0*coverage);
+            let c = textureSampleGrad(t_color, s_color, in.uv+shift, dx, dy);
+            sum += vec4f(c.rgb*c.a, c.a);
+        }
+        texel = vec4f(sum.rgb/max(0.0001,sum.a), sum.a*0.25);
+    }
+    let base = texel * in.color;
     let c = cross(dpdx(in.world), dpdy(in.world));
     let len = length(c);
     var n = vec3f(0.0, 1.0, 0.0);
@@ -78,8 +101,11 @@ fn shade_ext(in: ExtOut) -> vec4f {
     let diffuse = max(dot(n, normalize(g.light_dir.xyz)), 0.0);
     let light = min(g.ambient.rgb + g.light_color.rgb * diffuse, vec3f(1.0));
     let lit = mix(light, vec3f(1.0), clamp(in.params.x, 0.0, 1.0));
-    let k = select(lit, vec3f(1.0), in.params.y > 0.5);
-    return vec4f(base.rgb * k, base.a);
+    let a = max(0.,dot(n,normalize(vec3f(0.2,1.,-0.7))));
+    let b = max(0.,dot(n,normalize(vec3f(-0.2,1.,0.7))));
+    let entity = vec3f(min(1.,0.4+0.6*(a+b)));
+    let k = select(select(lit, vec3f(1.0), in.params.y > 0.5),entity,in.params.y>1.5);
+    return vec4f(select(base.rgb * k, in.color.rgb, in.params.y > 2.5), base.a);
 }
 
 @fragment

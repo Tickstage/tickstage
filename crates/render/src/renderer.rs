@@ -67,6 +67,7 @@ struct GlobalsRaw {
     sky_horizon: [f32; 4],
     sky_ground: [f32; 4],
     sun_color: [f32; 4],
+    atmosphere: [f32; 4],
 }
 
 #[repr(C)]
@@ -337,7 +338,7 @@ impl Renderer {
                 },
             ],
         });
-        // 最近邻、无 mip、边缘钳制：像素风且避免图集串色。
+        // 每层最近邻，带 mip 的单图在相邻层间插值。图集仍仅上传原图。
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("nearest"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -345,7 +346,7 @@ impl Renderer {
             address_mode_w: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
 
@@ -434,6 +435,16 @@ impl Renderer {
 
     /// 上传 RGBA8 纹理（行优先、左上原点）。采样为最近邻、无 mip。
     pub fn create_texture(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<TextureId> {
+        self.create_texture_levels(width, height, rgba, 1)
+    }
+
+    /// 独立物品和方块贴图，最多缩小四级。只配对可整除的尺寸，图集仍走单层接口。
+    pub fn create_mipped_texture(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<TextureId> {
+        let levels = (width | height).trailing_zeros().min(4) + 1;
+        self.create_texture_levels(width, height, rgba, levels)
+    }
+
+    fn create_texture_levels(&mut self, width: u32, height: u32, rgba: &[u8], levels: u32) -> Result<TextureId> {
         if width == 0 || height == 0 || width > self.max_texture || height > self.max_texture {
             return Err(RenderError::InvalidInput(format!(
                 "纹理尺寸 {width}x{height} 超出范围 1..={}",
@@ -449,7 +460,7 @@ impl Renderer {
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("user texture"),
             size,
-            mip_level_count: 1,
+            mip_level_count: levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
@@ -778,14 +789,14 @@ impl Renderer {
             }
             let tex = self.texture_key(p.texture)?;
             let pipe = match p.blend {
-                ParticleBlend::Alpha => Pipe::ParticleAlpha,
+                ParticleBlend::Alpha | ParticleBlend::TranslucentCutout => Pipe::ParticleAlpha,
                 ParticleBlend::Additive => Pipe::ParticleAdditive,
             };
             let raw = ParticleRaw {
                 pos_size: [p.position[0], p.position[1], p.position[2], p.size],
                 color: p.color,
                 uv: p.uv.to_array(),
-                params: [p.rotation_deg.to_radians(), 0.0, 0.0, 0.0],
+                params: [p.rotation_deg.to_radians(), if p.blend == ParticleBlend::TranslucentCutout { 0.1 } else { 0.002 }, 0.0, 0.0],
             };
             s.particles.push((depth(p.position), (pipe, tex), raw));
         }
@@ -928,6 +939,9 @@ impl Renderer {
             sky_horizon: v4(env.sky_horizon, 1.0),
             sky_ground: v4(env.sky_ground, 1.0),
             sun_color: v4(env.sun_color, sun_half_tan),
+            atmosphere: frame.atmosphere.map_or([0.; 4], |a| {
+                [if a.cloud_y.is_some() { 1. } else { 2. }, a.daylight, a.cloud_y.unwrap_or_default(), a.celestial_angle]
+            }),
         }
     }
 
@@ -1117,7 +1131,12 @@ fn cube_raw(c: &Cube) -> MeshInstanceRaw {
         model: model.cols,
         color: c.color,
         rects,
-        params: [mask, c.emissive.to_bits(), cull, 0],
+        params: [
+            mask,
+            c.emissive.to_bits(),
+            u32::from_le_bytes([cull, c.occlusion[0], c.occlusion[1], c.occlusion[2]]),
+            u32::from_le_bytes([c.surface as u8, c.occlusion[3], c.occlusion[4], c.occlusion[5]]),
+        ],
     }
 }
 
@@ -1165,20 +1184,45 @@ fn write_texture(
     height: u32,
     rgba: &[u8],
 ) {
-    queue.write_texture(
-        texture.as_image_copy(),
-        rgba,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(width * 4),
-            rows_per_image: Some(height),
-        },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    );
+    let mut pixels = std::borrow::Cow::Borrowed(rgba);
+    for level in 0..texture.mip_level_count() {
+        let (w, h) = (width >> level, height >> level);
+        if level > 0 {
+            pixels = std::borrow::Cow::Owned(downsample(&pixels, w as usize, h as usize));
+        }
+        let mut dst = texture.as_image_copy();
+        dst.mip_level = level;
+        queue.write_texture(
+            dst,
+            &pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h),
+            },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+    }
+}
+
+// 透明边缘按覆盖率加权，避免把透明像素里的黑色混进符文。近似线性空间平均。
+fn downsample(src: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let mut out = vec![0; 4 * w * h];
+    for (i, pixel) in out.chunks_exact_mut(4).enumerate() {
+        let base = (i / w * 2 * w + i % w) * 8;
+        let mut sum = [0u32; 3];
+        let mut alpha = 0u32;
+        for offset in [base, base + 4, base + w * 8, base + w * 8 + 4] {
+            let a = u32::from(src[offset + 3]);
+            for k in 0..3 {
+                sum[k] += u32::from(src[offset + k]).pow(2) * a;
+            }
+            alpha += a;
+        }
+        for k in 0..3 {
+            pixel[k] = (sum[k] as f32 / alpha.max(1) as f32).sqrt().round() as u8;
+        }
+        pixel[3] = ((alpha + 2) / 4) as u8;
+    }
+    out
 }
 
 fn create_targets(device: &wgpu::Device, width: u32, height: u32, samples: u32) -> Targets {
@@ -1454,4 +1498,17 @@ fn unit_cube_indices() -> Vec<u32> {
     (0..6u32)
         .flat_map(|f| [0, 2, 1, 0, 3, 2].map(|i| f * 4 + i))
         .collect()
+}
+
+#[cfg(test)]
+mod texture_tests {
+    use super::downsample;
+    #[test]
+    fn mip_colors_ignore_uncovered_texels() {
+        let mut src = [0; 16];
+        src[0..4].copy_from_slice(&[30,90,180,255]);
+        src[4..8].copy_from_slice(&[255,0,0,0]);
+        assert_eq!(downsample(&src,1,1), [30,90,180,64]);
+        assert_eq!(downsample(&[0;16],1,1), [0;4]);
+    }
 }

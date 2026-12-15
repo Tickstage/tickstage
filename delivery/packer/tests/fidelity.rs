@@ -307,7 +307,7 @@ fn client_jar() -> Option<PathBuf> {
 /// scene.cli.json 不能静默丢掉原版粒子：x-layers 带 `vanilla-particles` 项、meta.warnings 列出降级，
 /// 并区分有 jar / 无 jar 两种模式（report.json 与 scene.cli.json 一致）。
 #[test]
-fn cli_scene_lists_unwired_particles_and_jar_mode() {
+fn cli_scene_wires_particle_events_lighting_and_jar_mode() {
     let b = build("frost_lantern", "fid-cli-scene");
     let mut modes = vec![("no-jar", None)];
     match client_jar() {
@@ -331,11 +331,13 @@ fn cli_scene_lists_unwired_particles_and_jar_mode() {
         let vp = layers.iter().find(|l| l["kind"] == "vanilla-particles").expect("x-layers 缺少 vanilla-particles");
         assert_eq!(vp["events"], "particles.json");
         assert!(dir.join("particles.json").exists());
-        let events = scene["meta"]["notWired"]["particleEvents"].as_u64().unwrap();
+        let events = scene["meta"]["particleEvents"].as_u64().unwrap();
         assert!(events > 0);
         let codes: Vec<&str> = scene["meta"]["warnings"].as_array().unwrap().iter().filter_map(|w| w["code"].as_str()).collect();
-        assert!(codes.contains(&"cli_particles_not_wired"), "{codes:?}");
-        assert!(codes.contains(&"cli_scalar_light"), "{codes:?}");
+        assert!(codes.contains(&"cli_builtin_particles"), "{codes:?}");
+        assert_eq!(vp["seed"], 0);
+        assert_eq!(scene["environment"]["timeOfDay"], report["lighting"]["timeOfDay"]);
+        assert_eq!(scene["environment"]["gamma"], report["lighting"]["gamma"]);
         assert_eq!(scene["meta"]["clientJar"], mode);
         assert_eq!(report["clientJar"]["mode"], mode);
         let sprite_note = codes.contains(&"particle_sprite");

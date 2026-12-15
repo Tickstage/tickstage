@@ -116,7 +116,10 @@ def profile(offline):
     size = r["size"]
     require(len(size) == 2 and all(type(i) is int and 2 <= i <= limit
                                   for i, limit in zip(size, (7680, 4320))), "无效分辨率")
-    gamma = report["lighting"]["gamma"]
+    lighting = report["lighting"]
+    require(lighting.get("stage", STAGE) == STAGE and lighting.get("groundTexture") != "none",
+            "采集场地需要启用地面，并以 --stage flat 离线渲染")
+    gamma = lighting["gamma"]
     require(number(gamma) and 0 <= gamma <= 1 and r["time"] == report["lighting"]["timeOfDay"]
             and type(r["time"]) is int and 0 <= r["time"] < 24000
             and number(layers["anchor"]["yaw"]), "无效时间、亮度或锚点")

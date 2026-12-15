@@ -71,8 +71,8 @@ type Shape = { req: string[]; opt: string[] };
 const TOP = { req: ['version', 'id', 'seed', 'durationTicks', 'camera', 'environment', 'blocks', 'emitters'], opt: ['displays', 'meta'] };
 const CAMERA = { req: ['eye', 'target', 'fov'], opt: ['keyframes'] };
 const CAMERA_KEY = { req: ['tick', 'eye', 'target', 'fov'], opt: ['ease'] };
-const ENV = { req: ['sky', 'ground'], opt: ['groundY'] };
-const BLOCK = { req: ['position', 'size', 'color'], opt: ['id', 'collide'] };
+const ENV = { req: ['sky', 'ground'], opt: ['groundY', 'timeOfDay', 'gamma', 'clouds', 'groundHalfExtent', 'groundMaterial'] };
+const BLOCK = { req: ['position', 'size', 'color'], opt: ['id', 'collide', 'lightEmission'] };
 const DISPLAY = { req: ['id', 'color', 'keyframes'], opt: ['size'] };
 const DISPLAY_KEY = { req: ['tick', 'translation'], opt: ['rotation', 'scale', 'ease'] };
 const EMITTER = {
@@ -280,6 +280,14 @@ export function validateScene(scene: unknown, opts: { collapse?: boolean } = {})
     c.color(env.sky, 'environment.sky');
     c.color(env.ground, 'environment.ground');
     if (env.groundY !== undefined) c.num(env.groundY, 'environment.groundY', COORD);
+    if (env.timeOfDay !== undefined) c.num(env.timeOfDay, 'environment.timeOfDay', { int: true, min: 0, max: 24000 });
+    if (env.gamma !== undefined) c.num(env.gamma, 'environment.gamma', UNIT);
+    if (env.groundHalfExtent !== undefined) c.num(env.groundHalfExtent, 'environment.groundHalfExtent', { min: 0, max: 4096 });
+    c.bool(env.clouds, 'environment.clouds');
+    const materials = ['stone', 'stone_bricks', 'deepslate_bricks', 'solid'];
+    if (env.groundMaterial !== undefined && c.str(env.groundMaterial, 'environment.groundMaterial') && !materials.includes(env.groundMaterial)) {
+      c.err('invalid_value', 'environment.groundMaterial', `groundMaterial 应为 ${materials.join('|')}`, env.groundMaterial);
+    }
   }
 
   const validBlocks: Block[] = [];
@@ -294,6 +302,7 @@ export function validateScene(scene: unknown, opts: { collapse?: boolean } = {})
     // core 对方块 id 只要求是字符串，不做格式与查重
     if (b.id !== undefined) c.str(b.id, `${p}.id`);
     c.bool(b.collide, `${p}.collide`);
+    if (b.lightEmission !== undefined) c.num(b.lightEmission, `${p}.lightEmission`, { int: true, min: 0, max: 15 });
     if (c.errors.length === before) validBlocks.push(b as unknown as Block);
   });
 

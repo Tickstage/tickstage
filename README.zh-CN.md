@@ -53,6 +53,17 @@ node sdk/src/cli.ts build astral-lotus --variant jade --out out/lotus-preview.js
 
 打开交付目录或其中的 `manifest.json`，即可直接查看资源包和播放文件的实际组合。也可用 `./desktop/run.sh <交付目录> --effect <特效ID> --tick 22` 定位。桌面端只预览画面，游戏音效可用 [studio-audio](audio) 离线试听。
 
+<details>
+<summary>让离线预览匹配游戏场景</summary>
+
+在场景 JSON 的 `environment` 中设置 `timeOfDay`（正午 6000、午夜 18000）启用主世界光照和距离雾。`sky` 仍控制天顶颜色。用 `clouds: false` 关闭云层，用 `groundMaterial` 选择 `stone_bricks`、`deepslate_bricks`、`stone` 或 `solid`。方块的 `lightEmission` 范围为 0–15。
+
+预览战斗时，在舞台 JSON 中设置 `"paper": true`，即可查看带名牌、预警和投射物的 Paper 风格画面。设置为 `false` 可保留电影镜头的特效。若服务器使用额外的技能映射，请在 `paperPreview.directory` 下的 `effects/` 中放入同一份 `fx-map.json` 和 `studio-fx-preview --layers-only` 的输出。未提供映射时只显示内置战斗特效。
+
+这些设置只影响预览。比较实机时请保持机位、视场角和时间一致，粒子落点与透明面叠加仍可能有差异。
+
+</details>
+
 ### 在 Mac 上双击启动
 
 完成上面的依赖准备后，首次打包前联网缓存导演和打包器的依赖。最后一条命令会离线构建应用，并打印新生成的 `Tickstage.app` 路径。

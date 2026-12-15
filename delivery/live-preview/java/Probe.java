@@ -32,6 +32,10 @@ public final class Probe {
     private static int warmup, start, server, index;
     private static long deadline;
     private static float fraction;
+    // A display takes the previous rendered pose as its next interpolation origin.
+    // Rendering only at partial=0 drops the end of every one-tick transition.
+    // Keep a fixed 60 Hz presentation cadence, even between requested frames.
+    private static final int PRESENTATIONS = 3;
     private static ByteBuffer pixels;
 
     private static Shot load() {
@@ -62,7 +66,11 @@ public final class Probe {
             options.method_42528().method_41748(class_4063.field_18162);
             configured = true;
         }
-        if (warmup < 60 && mc.field_1687.method_8532() % 24000 == SHOT.time && ++warmup == 60) {
+        // The client's FOV still eases toward the configured value on world entry.
+        // Require a stable camera before asking the server to start, not a wider tolerance.
+        if (warmup < 60 && (mc.field_1687.method_8532() % 24000 != SHOT.time
+                || !(Math.abs(actualFov - SHOT.fov) < 1e-4))) warmup = 0;
+        else if (warmup < 60 && ++warmup == 60) {
             try {
                 require(mc.method_1520().method_29210().contains("file/tickstage.zip"), "Pack not selected");
                 Files.writeString(Path.of("ready"), SHOT.runId);
@@ -92,10 +100,21 @@ public final class Probe {
         double requested = SHOT.ticks[index];
         int age = server - start;
         boolean subframe = Math.floor(requested) == age;
-        int next = age + (subframe ? 0 : 1);
-        sample = Math.floor(requested) == next;
+        float next = subframe ? (float) (requested % 1) : 1;
+        if (age >= 0) {
+            for (int i = 1; i < PRESENTATIONS; ++i) {
+                float phase = i / (float) PRESENTATIONS;
+                if (fraction < phase && phase < next) {
+                    boundary = true;
+                    sample = false;
+                    fraction = phase;
+                    return 0;
+                }
+            }
+        }
         boundary = subframe;
-        fraction = sample ? (float) (requested % 1) : 0;
+        fraction = subframe ? next : 0;
+        sample = subframe || requested == age + 1;
         deadline = System.nanoTime() + 3_000_000_000L;
         return subframe ? 0 : 1;
     }
@@ -120,7 +139,7 @@ public final class Probe {
         var camera = mc.field_1773.method_19418();
         var pos = camera.method_71156();
         int w = target.field_1482, h = target.field_1481;
-        require(w == SHOT.size[0] && h == SHOT.size[1], "Native framebuffer dimensions changed");
+        require(w == SHOT.size[0] && h == SHOT.size[1], "Native framebuffer dimensions changed: "+w+"x"+h);
         var info = new LinkedHashMap<String, Object>();
         info.put("runId", SHOT.runId);
         info.put("minecraft", class_155.method_16673().comp_4024());
@@ -129,6 +148,7 @@ public final class Probe {
         info.put("startTick", start);
         info.put("clientGameTime", mc.field_1687.method_75260());
         info.put("partialTick", camera.method_55437());
+        info.put("presentationsPerTick", PRESENTATIONS);
         info.put("time", mc.field_1687.method_8532() % 24000);
         info.put("clear", !mc.field_1687.method_8419() && !mc.field_1687.method_8546());
         info.put("eye", new double[]{pos.field_1352, pos.field_1351, pos.field_1350});

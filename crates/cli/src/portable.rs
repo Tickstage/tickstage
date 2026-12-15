@@ -47,6 +47,7 @@ const REF_FIELDS: &[(&str, &[(&str, bool)])] = &[
     ("model", &[("model", false), ("director.events", false)]),
     ("item-fx", &[("pack", true), ("timeline", false)]),
     ("spatial-fx", &[("scene", false)]),
+    ("vanilla-particles", &[("events", false), ("pack",true)]),
 ];
 
 /// 场景原始字节与可公开的来源信息；重打包时沿着包链保留最初的原始场景。

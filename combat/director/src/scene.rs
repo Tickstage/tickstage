@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use studio_model::light::{LightEnv, entity_shade};
 use studio_render::{
     BlendMode, Camera, Cube, DrawPhase, Environment, ExtDraw, ExtFrame, ExtMaterial, ExtMeshData, ExtMeshId, Face, FaceDir, Fog, Frame, Light, Mat4,
     Renderer, RendererConfig, Shading, TextureId, UvRect,
@@ -40,6 +41,8 @@ pub struct Prepared {
     /// 镜头层看到的外观：模型演员换成同中心、同半径的内建原型代理。
     cam_looks: Vec<Look>,
     static_parts: Vec<Part>,
+    bursts: Option<crate::paper_scene::Bursts>,
+    delivery: crate::paper_fx::Effects,
 }
 
 impl Prepared {
@@ -57,7 +60,7 @@ impl Prepared {
         }
         let pack = vis.paper_preview.as_ref().and_then(|cfg| match paper::Pack::load(&vis_dir, cfg, &ix) {
             Ok(pack) => {
-                diags.info("paper.preview", "paperPreview", format!("离线 Paper 姿态 {:?}，不含客户端插值", cfg.sampling));
+                diags.info("paper.preview", "paperPreview", format!("离线 Paper 姿态 {:?}，下发值与画面插值分开采样", cfg.sampling));
                 Some(pack)
             }
             Err(e) => {
@@ -156,7 +159,12 @@ impl Prepared {
             diags.info("anim.unmapped", "anims", format!("anim 未映射，改用 action 映射：{}", list.join(", ")));
         }
         let static_parts = stage_parts(&stage);
-        let mut p = Prepared { ix, vis, vis_dir, stage, looks, look_src, fx, resolved, diags, models, assets, cam_looks, static_parts };
+        let paper = stage.doc.paper.unwrap_or(vis.paper_preview.is_some() && stage.doc.sky.is_none());
+        let bursts = paper.then(|| crate::paper_scene::Bursts::build(&ix, &stage, sunlight(&stage)));
+        let delivery = if paper && pack.is_some() {
+            crate::paper_fx::Effects::load(&ix, &vis_dir.join(&vis.paper_preview.as_ref().unwrap().directory), &mut diags)
+        } else { Default::default() };
+        let mut p = Prepared { delivery, bursts, ix, vis, vis_dir, stage, looks, look_src, fx, resolved, diags, models, assets, cam_looks, static_parts };
         p.probe_models();
         p
     }
@@ -312,6 +320,11 @@ pub struct Gpu {
     choreo: HashMap<String, Option<studio_choreography::Plan>>,
     terrain: Vec<Cube>,
     terrain_for: String,
+    dust: Vec<TextureId>,
+    plates: crate::paper_plate::Cache,
+    glass: Option<TextureId>,
+    delivery: crate::paper_fx::Cache,
+    sprites: HashMap<String, Vec<TextureId>>,
     pub notes: Vec<String>,
 }
 
@@ -325,7 +338,7 @@ impl Gpu {
             let id = r.create_ext_mesh(&geom::unit_mesh(u)).map_err(|e| e.to_string())?;
             units.insert(u, id);
         }
-        Ok(Gpu { r, atlas, units, pool: Vec::new(), used: 0, models: HashMap::new(), actor_tex: HashMap::new(), actor_stats: ActorGpuStats::default(), choreo: HashMap::new(), terrain: Vec::new(), terrain_for: String::new(), notes: Vec::new() })
+        Ok(Gpu { r, atlas, units, pool: Vec::new(), used: 0, models: HashMap::new(), actor_tex: HashMap::new(), actor_stats: ActorGpuStats::default(), choreo: HashMap::new(), terrain: Vec::new(), terrain_for: String::new(), dust: Vec::new(), plates: Default::default(), glass: None, delivery: Default::default(), sprites: HashMap::new(), notes: Vec::new() })
     }
 
     pub fn resize(&mut self, w: u32, h: u32) -> Result<(), String> {
@@ -353,7 +366,7 @@ impl Gpu {
 
     fn terrain(&mut self, stage: &Stage) -> &[Cube] {
         // 键含地形摘要：同一舞台配不同回放地形（或无地形）时重建，不串场。
-        let key = stage.render_key();
+        let key = format!("{}:{}", stage.render_key(), stage.doc.sky.is_some());
         if self.terrain_for != key {
             self.terrain = terrain_cubes(stage, self.atlas);
             self.terrain_for = key;
@@ -389,7 +402,7 @@ impl Gpu {
         }
         let mut v = Vec::new();
         for t in &asset.model.textures {
-            let id = t.rgba.as_ref().and_then(|px| self.r.create_texture(t.width, t.height, px).ok());
+            let id = t.rgba.as_ref().and_then(|px| self.r.create_mipped_texture(t.width, t.height, px).ok());
             self.actor_stats.textures_created += id.is_some() as usize;
             v.push(id);
         }
@@ -434,6 +447,15 @@ fn terrain_cubes(stage: &Stage, atlas: TextureId) -> Vec<Cube> {
     let depth = stage.doc.floor_depth.max(1);
     let grass = stage::material_index("grass");
     let dirt = stage::material_index("dirt");
+    let brick = stage::material_index("deepslate_bricks");
+    let light_brick = stage::material_index("stone_bricks");
+    let daylight = sunlight(stage).daylight();
+    let shade = |cube: &mut Cube| {
+        if stage.doc.sky.is_none() && cube.surface == studio_render::Surface::Model {
+            cube.surface = studio_render::Surface::Atlas;
+        }
+        cube.bake_occlusion(|p| stage.solid(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32));
+    };
     let uv = |m: usize| {
         let r = stage::atlas_uv(m);
         UvRect::new(r[0], r[1], r[2], r[3])
@@ -467,6 +489,17 @@ fn terrain_cubes(stage: &Stage, atlas: TextureId) -> Vec<Cube> {
             let v = 0.9 + 0.12 * hash01(((x as i64 as u64) << 20) ^ (z as i64 as u64) ^ (y as i64 as u64) << 40);
             cube = cube.with_color([v, v, v, 1.0]);
             if any {
+                if c.material == brick && c.top_material == brick {
+                    cube.texture = None;
+                    cube.surface = studio_render::Surface::Bricks;
+                    let b = 0.26 + 0.018 * daylight;
+                    cube.color = [b,b,b,1.];
+                } else if c.material == light_brick && c.top_material == light_brick && stage.doc.sky.is_none() {
+                    cube.texture = None;
+                    cube.surface = studio_render::Surface::StoneBricks;
+                    cube.color = [0.48,0.48,0.48,1.];
+                }
+                shade(&mut cube);
                 cubes.push(cube);
             }
         }
@@ -477,6 +510,7 @@ fn terrain_cubes(stage: &Stage, atlas: TextureId) -> Vec<Cube> {
             let v = 0.85 + 0.2 * hash01((b.pos[0] as u64).wrapping_mul(31).wrapping_add(b.pos[2] as u64));
             cube = cube.with_color([v, v, v, 1.0]);
         }
+        shade(&mut cube);
         cubes.push(cube);
     }
     box_cubes(stage, atlas, &mut cubes);
@@ -568,7 +602,21 @@ fn box_cubes(stage: &Stage, atlas: TextureId, cubes: &mut Vec<Cube>) {
     }
 }
 
+fn sunlight(stage: &Stage) -> LightEnv {
+    LightEnv::overworld(stage.doc.time_of_day.unwrap_or(LightEnv::NOON_TICKS), 0.5)
+}
+
+fn atmosphere(stage: &Stage) -> studio_render::Atmosphere {
+    let sky = sunlight(stage);
+    let mut atmosphere = studio_render::Atmosphere::new(sky.daylight(), stage.doc.base_y as f32, sky.time_of_day);
+    if stage.doc.clouds == Some(false) { atmosphere.cloud_y = None; }
+    atmosphere
+}
+
 pub fn environment(stage: &Stage) -> Environment {
+    if stage.doc.sky.is_none() {
+        return atmosphere(stage).environment(sunlight(stage).lightmap(0,15));
+    }
     let mut env = Environment::default();
     if let Some(s) = &stage.doc.sky {
         env.sky_zenith = s.zenith;
@@ -616,21 +664,33 @@ impl Prepared {
         camera.far = 260.0;
         frame.camera = camera;
         frame.environment = environment(&self.stage);
+        frame.atmosphere = self.stage.doc.sky.is_none().then(|| atmosphere(&self.stage));
         frame.cubes.extend_from_slice(gpu.terrain(&self.stage));
 
+        let paper = self.bursts.is_some();
         let mut parts: Vec<Part> = self.static_parts.clone();
         let mut anchors = HashMap::new();
         let mut presence = HashMap::new();
         let mut poses: Vec<(usize, studio_model::Pose)> = Vec::new();
+        let mut outlines = Vec::new();
         let cx = Ctx { ix: &self.ix, vis: &self.vis };
         for a in 0..self.ix.actors().len() {
-            let Some(d) = self.drive(a, t) else { continue };
+            let Some(mut d) = self.drive(a, t) else { continue };
+            let glow = paper.then(||self.ix.sample(a,t)).flatten()
+                .filter(|s|s.present && s.alive && opts.fp_actor!=Some(a))
+                .and_then(|s|crate::paper_scene::glow(&self.ix,&self.ix.actors()[a],&s,t));
             if let Some(m) = &self.models[a] {
-                let mf = m.frame(&cx, a, t, &d, opts.fp_actor == Some(a), &|tt| self.drive(a, tt));
+                let mf = if let Some(track) = m.paper.as_ref().filter(|_|paper) {
+                    track.present(m,t,&mut d,opts.fp_actor==Some(a))
+                } else { m.frame(&cx, a, t, &d, opts.fp_actor == Some(a), &|tt| self.drive(a, tt)) };
                 let id = self.ix.actors()[a].id.clone();
                 anchors.insert(id.clone(), mf.anchors);
                 presence.insert(id, mf.presence);
                 parts.extend(mf.parts);
+                if let Some(rgb) = glow {
+                    outlines.push((a,rgb,crate::paper_scene::outline_transforms(cam,d.pos,gpu.r.size().1,false)));
+                    outlines.push((a,[0.055,0.04,0.065],crate::paper_scene::outline_transforms(cam,d.pos,gpu.r.size().1,true)));
+                }
                 poses.push((a, mf.pose));
                 continue;
             }
@@ -639,7 +699,43 @@ impl Prepared {
             anchors.insert(id.clone(), built.anchors);
             presence.insert(id, built.presence);
             let fp = opts.fp_actor == Some(a);
-            parts.extend(built.parts.into_iter().filter(|p| !(fp && p.owner_hidden_fp)));
+            if paper {
+                if let Some(mut s) = self.ix.sample(a, t).filter(|s| !fp && s.present && s.gone_age.is_none()) {
+                    crate::paper_scene::move_display(&self.ix,a,t,&mut s);
+                    if let Some(an)=anchors.get_mut(&self.ix.actors()[a].id) {
+                        an.overhead=crate::paper_scene::plate_position(&self.ix.actors()[a],&s);
+                    }
+                    let start = frame.cubes.len();
+                    crate::paper_scene::blocks(frame, &self.ix.actors()[a], &s, t);
+                    if let Some(body)=frame.cubes.get_mut(start) {
+                        if crate::paper_scene::glass_body(&self.ix.actors()[a]) {
+                            if gpu.glass.is_none(){
+                                gpu.glass=gpu.r.create_texture_from_image(&crate::paper_scene::stained_glass()).ok();
+                            }
+                            body.surface=studio_render::Surface::Atlas;
+                            body.blend=BlendMode::Alpha;
+                            body.texture=gpu.glass;
+                            body.color=if gpu.glass.is_some(){[1.;4]}else{[0.5,0.3,0.67,0.24]};
+                            if let Some(rgb)=glow {
+                                let edges=crate::paper_scene::glass_border(body,cam.eye,rgb);
+                                frame.cubes.extend(edges);
+                            }
+                        } else if let Some(rgb)=glow {
+                            let stop = frame.cubes.len();
+                            for transform in crate::paper_scene::outline_transforms(cam,s.pos,gpu.r.size().1,false) {
+                                for i in start..stop {
+                                    let original = &frame.cubes[i];
+                                    let copy = Cube::new(original.from,original.to).with_transform(transform*original.transform)
+                                        .with_color([rgb[0],rgb[1],rgb[2],1.]).with_emissive(1.);
+                                    frame.cubes.push(copy);
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                parts.extend(built.parts.into_iter().filter(|p| !(fp && p.owner_hidden_fp)));
+            }
         }
 
         let fwd = math::norm(math::sub(cam.target, cam.eye));
@@ -656,7 +752,22 @@ impl Prepared {
             particles: opts.particles,
             visuals: &self.vis,
         };
-        self.fx.render(&ctx, fxo);
+        if let Some(bursts) = &self.bursts {
+            self.delivery.draw(t, sunlight(&self.stage), opts.particles, &mut gpu.r, &mut gpu.delivery, frame, ext, &mut gpu.notes);
+            if opts.particles {
+                bursts.draw(t, &mut gpu.r, &mut gpu.sprites, frame);
+                if gpu.dust.is_empty() {
+                    for sprite in studio_render::dust_sprites(false) {
+                        if let Ok(id) = gpu.r.create_texture_from_image(&sprite) { gpu.dust.push(id); }
+                    }
+                }
+                if gpu.dust.len() == 8 {
+                    crate::paper_scene::particles(&self.ix, t, &gpu.dust, frame);
+                }
+            }
+        } else {
+            self.fx.render(&ctx, fxo);
+        }
         parts.extend(fxo.parts.iter().copied());
 
         // 模型基元（.bbmodel，经 studio-model 采样）。
@@ -666,11 +777,26 @@ impl Prepared {
         for cd in fxo.choreo.clone() {
             self.draw_choreo(gpu, &cd, frame);
         }
-        self.draw_actor_models(gpu, &poses, ext);
+        self.draw_actor_models(gpu, &poses, ext, &outlines);
 
-        // 头顶血条与阵营标记（不做深度测试，总在最上层）。
+        // Paper 名牌位于世界空间，受场景深度遮挡。影视 HUD 仍置顶。
         let mut overlay = Bucket::default();
-        if opts.hp_bars {
+        if paper {
+            for (a, def) in self.ix.actors().iter().enumerate() {
+                if opts.fp_actor == Some(a) { continue; }
+                let (Some(an), Some(s)) = (anchors.get(&def.id), self.ix.sample(a, t)) else {continue;};
+                if s.present && s.alive && s.gone_age.is_none() {
+                    match gpu.plates.plate(&mut gpu.r,&self.ix,a,&s,t,an.overhead,right,up) {
+                        Ok((mesh,texture)) => if let Some(id)=gpu.dyn_mesh(&mesh){
+                            let material=ExtMaterial::alpha().with_depth(true,false)
+                                .sorted_by_depth(true).with_phase(DrawPhase::AfterTransparent);
+                            ext.draws.push(ExtDraw::new(id,Mat4::IDENTITY,material).with_texture(texture).with_order(100));
+                        },
+                        Err(e)=>gpu.notes.push(e.to_string()),
+                    }
+                }
+            }
+        } else if opts.hp_bars {
             for a in 0..self.ix.actors().len() {
                 if opts.fp_actor == Some(a) {
                     continue;
@@ -793,13 +919,23 @@ impl Prepared {
 
     /// 模型演员几何：同资产、同贴图、同混合的批次跨实例合并成一个动态网格（批次颜色写进顶点色）；
     /// 半透明批次按实例分开，保留深度排序。
-    fn draw_actor_models(&self, gpu: &mut Gpu, poses: &[(usize, studio_model::Pose)], ext: &mut ExtFrame) {
-        type Key = (String, Option<usize>, u8, bool, usize);
+    fn draw_actor_models(&self, gpu: &mut Gpu, poses: &[(usize, studio_model::Pose)], ext: &mut ExtFrame, outlines:&[(usize,V3,[Mat4;4])]) {
+        type Key = (String, Option<usize>, u8, bool, usize, bool);
+        let light = sunlight(&self.stage);
         let mut merged: BTreeMap<Key, ExtMeshData> = BTreeMap::new();
         let mut tris = 0usize;
         for (a, pose) in poses {
             let Some(m) = &self.models[*a] else { continue };
             gpu.actor_textures(&m.asset);
+            let paper = m.paper.is_some();
+            // 展示实体按脚下的位置采光。遮顶位置从四侧借天空光，部件发光不抹去方向明暗。
+            let sky = if paper {
+                let p = pose.root.transform_point([0.; 3]);
+                let cover = |x,z| self.stage.ground_y(p[0]+x,p[2]+z) > p[1]+0.1;
+                if cover(0.,0.) {
+                    14 - [(1.,0.),(-1.,0.),(0.,1.),(0.,-1.)].into_iter().filter(|&(x,z)| cover(x,z)).count() as u8
+                } else { 15 }
+            } else { 15 };
             let geo = pose.geometry(&m.asset.model);
             for b in &geo.batches {
                 let blend = match b.material.blend {
@@ -807,33 +943,52 @@ impl Prepared {
                     studio_model::Blend::Additive => 2,
                     _ => 0,
                 };
-                let inst = if blend == 1 { *a } else { usize::MAX };
-                let mesh = merged.entry((m.asset.key.clone(), b.material.texture, blend, b.material.fullbright, inst)).or_default();
+                let inst = if blend == 1 || outlines.iter().any(|(i,_,_)| i==a) { *a } else { usize::MAX };
+                let mesh = merged.entry((m.asset.key.clone(), b.material.texture, blend, b.material.fullbright, inst, paper)).or_default();
                 let base = mesh.vertex_count() as u32;
+                let lm = if b.material.fullbright { light.lightmap(15,15) } else { light.lightmap(0,sky) };
                 for v in &b.vertices {
-                    mesh.push_vertex(v.position, v.uv, b.color);
+                    let mut color = b.color;
+                    if paper {
+                        let k = entity_shade(v.normal);
+                        for c in 0..3 { color[c] *= lm[c] * k; }
+                    }
+                    mesh.push_vertex(v.position, v.uv, color);
                 }
                 mesh.indices.extend(b.indices.iter().map(|i| i + base));
                 tris += b.indices.len() / 3;
             }
         }
         let mut draws = 0;
-        for ((key, tex, blend, fullbright, _), mesh) in merged {
+        for ((key, tex, blend, fullbright, inst, paper), mesh) in merged {
             let Some(id) = gpu.dyn_mesh(&mesh) else { continue };
             let mut mat = match blend {
                 2 => ExtMaterial::additive().with_phase(DrawPhase::AfterTransparent),
                 1 => ExtMaterial::alpha().sorted_by_depth(true).with_phase(DrawPhase::AfterTransparent),
                 _ => ExtMaterial::opaque(),
             };
-            if fullbright {
+            if paper && blend == 1 {
+                mat = mat.with_depth(true,true).with_alpha_cutoff(0.1).with_coverage_filter();
+            }
+            if paper || fullbright {
                 mat = mat.with_shading(Shading::Unlit);
             }
             let mut d = ExtDraw::new(id, Mat4::IDENTITY, mat);
             if let Some(t) = tex.and_then(|i| gpu.actor_tex.get(&key).and_then(|v| v.get(i).copied().flatten())) {
                 d = d.with_texture(t);
             }
+            let texture=d.texture;
             ext.draws.push(d);
             draws += 1;
+            for (_,rgb,transforms) in outlines.iter().filter(|(i,_,_)|*i==inst) {
+                for &transform in transforms {
+                    let mut border=ExtDraw::new(id,transform,ExtMaterial::opaque().with_shading(Shading::Silhouette))
+                        .with_color([rgb[0],rgb[1],rgb[2],1.]);
+                    border.texture=texture;
+                    ext.draws.push(border);
+                    draws+=1;
+                }
+            }
         }
         let st = &mut gpu.actor_stats;
         st.last_instances = poses.len();

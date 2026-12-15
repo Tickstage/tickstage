@@ -863,9 +863,19 @@ dependencies = [
  "serde_json",
  "sha2",
  "studio-choreography",
+ "studio-item-fx",
  "studio-model",
  "studio-render",
  "studio-spatial-fx",
+]
+
+[[package]]
+name = "studio-item-fx"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

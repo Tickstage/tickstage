@@ -91,6 +91,15 @@ class EvidenceTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             ev.compare(self.game, self.offline, out)
 
+    def test_platform_is_not_the_flat_acceptance_world(self):
+        path = self.offline / "report.json"
+        report = ev.read(path)
+        for stage, ground in (("platform", "tickstage"), (ev.STAGE, "none")):
+            report["lighting"].update(stage=stage, groundTexture=ground)
+            ev.write(path, report)
+            with self.assertRaisesRegex(ValueError, "stage flat"):
+                ev.profile(self.offline)
+
     def test_no_subprocess_or_runtime_for_offline_cli(self):
         for argv in [["check", "--bundle", self.bundle, "--offline", self.offline],
                      ["verify", "--evidence", self.game, "--bundle", self.bundle],

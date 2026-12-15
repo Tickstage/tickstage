@@ -80,7 +80,7 @@ impl ItemFxBridge {
                 Ok(*gid)
             }
             None => {
-                let gid = r.create_texture(asset.width, asset.height, &asset.rgba(frame))?;
+                let gid = r.create_mipped_texture(asset.width, asset.height, &asset.rgba(frame))?;
                 self.textures.insert(id, (gid, frame));
                 Ok(gid)
             }
@@ -94,6 +94,17 @@ impl ItemFxBridge {
         lib: &fx::AssetLibrary,
         frame: &fx::FrameData,
         ext: &mut gpu::ExtFrame,
+    ) -> gpu::Result<()> {
+        self.append_with_light(r,lib,frame,ext,None)
+    }
+
+    pub fn append_with_light(
+        &mut self,
+        r:&mut gpu::Renderer,
+        lib:&fx::AssetLibrary,
+        frame:&fx::FrameData,
+        ext:&mut gpu::ExtFrame,
+        light:Option<&dyn Fn(u8,u8)->[f32;3]>,
     ) -> gpu::Result<()> {
         let cull = match self.cull {
             ItemCull::Back => gpu::CullMode::Back,
@@ -110,21 +121,24 @@ impl ItemFxBridge {
                             .sorted_by_depth(true)
                             .with_phase(self.translucent_phase),
                     };
-                    let shading = if d.shade {
+                    let shading = if light.is_some() { gpu::Shading::Entity } else if d.shade {
                         gpu::Shading::Lit
                     } else {
                         gpu::Shading::Unlit
                     };
-                    let k = d.light_factor;
+                    let k = light.map_or([d.light_factor;3], |lookup|lookup(d.block_light,d.sky_light));
                     // 原版 light_emission 只抬高光照等级（已计入 light_factor），不关闭方向明暗。
-                    let material = base.with_cull(cull).with_shading(shading);
+                    let mut material = base.with_cull(cull).with_shading(shading);
+                    if light.is_some() && d.material == fx::Material::Translucent {
+                        material = material.with_depth(true,true).with_alpha_cutoff(0.1).with_coverage_filter();
+                    }
                     let transform = self.world * gpu::Mat4::from_cols(layer.model_to_world.cols);
                     ext.draws.push(
                         gpu::ExtDraw::new(mesh, transform, material)
                             .with_color([
-                                d.color[0] * k,
-                                d.color[1] * k,
-                                d.color[2] * k,
+                                d.color[0] * k[0],
+                                d.color[1] * k[1],
+                                d.color[2] * k[2],
                                 d.color[3],
                             ])
                             .with_texture(texture)

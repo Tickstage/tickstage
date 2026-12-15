@@ -12,6 +12,7 @@
 pub mod anim;
 pub mod diag;
 pub mod geometry;
+pub mod light;
 pub mod math;
 pub mod model;
 pub mod molang;

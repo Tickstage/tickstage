@@ -217,3 +217,20 @@ test('formatScene 输出可被 JSON.parse 还原且以换行结尾', () => {
   assert.deepEqual(JSON.parse(text), s);
   assert.ok(text.endsWith('}\n'));
 });
+
+test('方块光和晴天参数可通过脚本往返，越界输入保留错误路径', () => {
+  const b = new SceneBuilder('unit.world', 1, 40, new Rng(1));
+  const scene = minimal();
+  b.camera(scene.camera);
+  b.environment({ ...scene.environment, timeOfDay: 18000, gamma: 0.5, groundHalfExtent: 0, clouds: false, groundMaterial: 'stone_bricks' });
+  b.box([-1, 0, -1], [1, 1, 1], [1, 1, 1], { lightEmission: 15 });
+  const doc = b.toScene();
+  assert.equal(doc.blocks[0].lightEmission, 15);
+  assert.equal(doc.environment.clouds, false);
+  assert.equal(doc.environment.groundHalfExtent, 0);
+  assert.equal(doc.environment.timeOfDay, 18000);
+  assert.equal(doc.environment.groundMaterial, 'stone_bricks');
+  assert.ok(validateScene(doc).ok);
+  doc.blocks[0].lightEmission = 16;
+  assert.ok(validateScene(doc).errors.some(e => e.path === 'blocks[0].lightEmission'));
+});

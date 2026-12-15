@@ -270,6 +270,11 @@ export class SceneBuilder {
   environment(e: Environment): this {
     this.env = { sky: this.col(e.sky), ground: this.col(e.ground) };
     if (e.groundY !== undefined) this.env.groundY = e.groundY;
+    if (e.timeOfDay !== undefined) this.env.timeOfDay = e.timeOfDay;
+    if (e.gamma !== undefined) this.env.gamma = e.gamma;
+    if (e.clouds !== undefined) this.env.clouds = e.clouds;
+    if (e.groundMaterial !== undefined) this.env.groundMaterial = e.groundMaterial;
+    if (e.groundHalfExtent !== undefined) this.env.groundHalfExtent = e.groundHalfExtent;
     return this;
   }
 
@@ -277,13 +282,14 @@ export class SceneBuilder {
     const out: Block = { position: [...b.position], size: [...b.size], color: this.col(b.color) };
     if (b.id !== undefined) out.id = b.id;
     if (b.collide !== undefined) out.collide = b.collide;
+    if (b.lightEmission !== undefined) out.lightEmission = b.lightEmission;
     this.blocks.push(out);
     this.blockSources.push(callerSource());
     return this;
   }
 
   /** 以两个角点定义方块 */
-  box(min: Vec3, max: Vec3, color: RGB, extra: { id?: string; collide?: boolean } = {}): this {
+  box(min: Vec3, max: Vec3, color: RGB, extra: Pick<Block, 'id' | 'collide' | 'lightEmission'> = {}): this {
     return this.block({
       position: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2],
       size: [Math.abs(max[0] - min[0]), Math.abs(max[1] - min[1]), Math.abs(max[2] - min[2])],
@@ -526,7 +532,7 @@ export class SceneBuilder {
     if (cam.keyframes) {
       camera.keyframes = cam.keyframes.map((k) => ({ tick: r(k.tick), eye: r3(k.eye), target: r3(k.target), fov: r(k.fov), ...(k.ease ? { ease: k.ease } : {}) }));
     }
-    const environment: Environment = { sky: r3(env.sky), ground: r3(env.ground) };
+    const environment: Environment = { ...env, sky: r3(env.sky), ground: r3(env.ground) };
     if (env.groundY !== undefined) environment.groundY = r(env.groundY);
     const scene: Scene = {
       version: 1,

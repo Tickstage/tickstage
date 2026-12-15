@@ -31,9 +31,7 @@ pub fn original_sprites(kind: &str) -> Vec<Image> {
         | "portal"
         | "reverse_portal" => {
             let reverse = matches!(kind, "portal" | "reverse_portal");
-            draw(8, 16, &|i, x, y| {
-                grain(if reverse { 7 - i } else { i }, x, y)
-            })
+            studio_render::dust_sprites(reverse)
         }
         "end_rod" | "totem_of_undying" => draw(8, 16, &glint),
         "firework" => draw(8, 16, &|i, x, y| star(x, y, 7.5 - 0.875 * i as f32, 2.0)),
@@ -51,7 +49,7 @@ pub fn original_sprites(kind: &str) -> Vec<Image> {
         "flash" => draw(FLASH_LEVELS - 1, 32, &|i, x, y| {
             // 光晕有柔边。保留中心对称性，负半宽时旋转半圈不会改变外观。
             let v = (1.0 - (x * x + y * y) / 64.0).max(0.0);
-            let a = (255.0 * v.powi(3)).round() as u8;
+            let a = (255.0 * v * v * v.sqrt()).round() as u8;
             if f32::from(a) / 255.0 < (i + 1) as f32 / FLASH_LEVELS as f32 {
                 CLEAR
             } else {
@@ -62,6 +60,27 @@ pub fn original_sprites(kind: &str) -> Vec<Image> {
             draw(1, 16, &|_, x, y| flame(x, y, kind == "soul_fire_flame"))
         }
         "enchant" => draw(26, 16, &glyph),
+        "damage_indicator" | "heart" => draw(1, 12, &|_, x, y| {
+            let u = x.abs();
+            let lobes = (u - 3.2).hypot(y + 2.4);
+            if lobes > 3.7 && !(y >= -1. && u + y < 6.6) {
+                return CLEAR;
+            }
+            let light = if x < 0. && y < -2. && lobes < 1.6 {
+                1.3
+            } else if lobes > 2.7 && y < 0. || u + y > 5. {
+                0.43
+            } else {
+                1.
+            };
+            let rgb = if kind == "damage_indicator" {
+                [93., 31., 22.]
+            } else {
+                [236., 45., 60.]
+            };
+            let [r, g, b] = rgb.map(|c| (c * light) as u8);
+            [r, g, b, 255]
+        }),
         // 以下类型仅有通用运动模型，贴图也只按形态分组。
         "gust" | "small_gust" | "sonic_boom" | "entity_effect" => draw(8, 16, &|i, x, y| {
             let radius = 1.0 + i as f32 * 0.9;
@@ -114,26 +133,11 @@ pub(super) fn flash_frame(count: u32, alpha: f32) -> u32 {
     ((0.1 / alpha * FLASH_LEVELS as f32).round() as u32).clamp(1, count) - 1
 }
 
-// 按交错的粗网格在尘粒外缘留孔。各帧共用格点，消散时只收缩半径，不让亮点跳位。
-fn grain(i: usize, x: f32, y: f32) -> [u8; 4] {
-    let (u, v) = ((x + 8.0) as u32 / 2, (y + 8.0) as u32 / 2);
-    let r = x.hypot(y);
-    let occupied = r < 1.5 || (u + v) % 2 == 0 || (2 * u + v) % 5 == 0;
-    if occupied && r <= 8.0 - i as f32 {
-        WHITE
-    } else {
-        CLEAR
-    }
-}
-
-// 初始菱形亮斑，逐步收拢为带短光芒的星点，最后只留下中心。
+// 初生亮斑收为有棱角的星点，末帧留下方形余烬。
 fn glint(i: usize, x: f32, y: f32) -> [u8; 4] {
-    let d = match i {
-        0 | 1 => x.abs() + y.abs() - (6.0 - i as f32),
-        2 | 3 => x.hypot(y) - (5.25 - 0.5 * i as f32),
-        _ => return star(x, y, 7.5 - 0.875 * i as f32, 1.25),
-    };
-    if d <= 0.0 {
+    // 亮点逐渐收成紧凑的菱形，余辉不留细十字。
+    let radius = [6., 5., 4., 3., 3., 2., 2., 1.][i];
+    if x.abs() + y.abs() <= radius {
         WHITE
     } else {
         CLEAR
@@ -172,9 +176,9 @@ fn flame(x: f32, y: f32, soul: bool) -> [u8; 4] {
     }
     let center = (y * 0.55).sin() * (2.0 - y).max(0.0) * 0.24;
     let radius = if y < 1.0 {
-        (y + 8.0) * 0.56
+        (y + 8.0) * 0.64
     } else {
-        5.0 - 0.15 * (y - 1.0).powi(2)
+        5.7 - 0.14 * (y - 1.0).powi(2)
     };
     let depth = radius - (x - center).abs();
     if depth <= 0.0 {
@@ -200,4 +204,64 @@ fn glyph(i: usize, x: f32, y: f32) -> [u8; 4] {
     } else {
         CLEAR
     }
+}
+
+/// 解析一个完整的粒子序列。作者包始终优先，单帧缺失时由调用端显式决定回退策略。
+/// read_missing 只接收校验过的逻辑路径。常规场景使用空回调，不会查找本机文件。
+pub fn pack_sprites(
+    root: Option<&std::path::Path>,
+    kind: &str,
+    mut read_missing: impl FnMut(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<Vec<Image>, String> {
+    use studio_item_fx::ResourceLocation;
+    let root = root
+        .map(std::path::Path::canonicalize)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let mut read = |name: &str| -> Result<Option<Vec<u8>>, String> {
+        if let Some(root) = &root {
+            match root.join(name).canonicalize() {
+                Ok(path) => {
+                    if !path.starts_with(root)
+                        || !path.is_file()
+                        || path.metadata().map_err(|e| e.to_string())?.len()
+                            > studio_item_fx::pack::MAX_FILE_BYTES
+                    {
+                        return Err(format!("粒子资源无效或越界：{name}"));
+                    }
+                    return std::fs::read(path)
+                        .map(Some)
+                        .map_err(|e| format!("{name}: {e}"));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("{name}: {e}")),
+            }
+        }
+        read_missing(name)
+    };
+    let id = ResourceLocation::parse(kind)?;
+    let Some(def) = read(&format!(
+        "assets/{}/particles/{}.json",
+        id.namespace, id.path
+    ))?
+    else {
+        return Ok(Vec::new());
+    };
+    let def: serde_json::Value =
+        serde_json::from_slice(&def).map_err(|e| format!("particles/{kind}.json: {e}"))?;
+    let mut frames = Vec::new();
+    for name in def["textures"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str())
+    {
+        let id = ResourceLocation::parse(name)?;
+        let rel = format!("assets/{}/textures/particle/{}.png", id.namespace, id.path);
+        let Some(data) = read(&rel)? else {
+            return Ok(Vec::new());
+        };
+        frames.push(Image::read_png(&data[..]).map_err(|e| format!("{rel}: {e}"))?);
+    }
+    Ok(frames)
 }

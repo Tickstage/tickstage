@@ -153,6 +153,10 @@ pub enum Shading {
     Lit,
     /// 不受光照，颜色 = 纹理 × 顶点色 × 实例色。贴花、拖尾使用。
     Unlit,
+    /// 展示实体两盏方向光，天空/方块光由实例色提供。
+    Entity,
+    /// 仅用贴图的透明区裁剪外轮廓，颜色完全来自实例。
+    Silhouette,
 }
 
 /// 非不透明绘制相对旧帧半透明物体（Alpha 网格 / 方块、Alpha 粒子）的先后。不透明材质忽略此项。
@@ -189,6 +193,8 @@ pub struct ExtMaterial {
     /// Alpha 混合时丢弃低于此值的片元，不写颜色或深度。默认沿用 0.002。
     /// Opaque 仍使用固定的 0.1，Additive 不丢弃。
     pub alpha_cutoff: f32,
+    /// 对独立贴图按像素足迹采样透明边缘。图集和普通模型默认关闭。
+    pub filter_coverage: bool,
     pub cull: CullMode,
     /// false 时不做深度测试（总是通过）。
     pub depth_test: bool,
@@ -215,6 +221,7 @@ impl ExtMaterial {
         Self {
             blend: BlendMode::Opaque,
             alpha_cutoff: 0.002,
+            filter_coverage: false,
             cull: CullMode::None,
             depth_test: true,
             depth_write: true,
@@ -242,6 +249,11 @@ impl ExtMaterial {
             blend: BlendMode::Additive,
             ..Self::alpha()
         }
+    }
+
+    pub fn with_coverage_filter(mut self) -> Self {
+        self.filter_coverage = true;
+        self
     }
 
     pub fn with_alpha_cutoff(mut self, cutoff: f32) -> Self {

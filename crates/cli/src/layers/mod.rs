@@ -12,6 +12,10 @@ mod choreo;
 mod item_fx;
 mod model;
 mod spatial;
+mod vanilla;
+#[allow(dead_code)]
+#[path = "../../../../delivery/packer/src/vparticles.rs"]
+mod vparticles;
 
 // studio-render 官方接线参考（docs/render-fx.md §4），原样编译进 CLI，不复制维护。
 // 其中只供样例 / 演示用的辅助函数（ground_geometry、base_camera 等）在 CLI 中不调用。
@@ -36,7 +40,7 @@ use crate::input::{Env, Prepared};
 /// 场景中的分层字段。
 pub const KEY: &str = "x-layers";
 /// 已接通的轨道类型。
-pub const KINDS: &[&str] = &["item-fx", "model", "choreography", "spatial-fx"];
+pub const KINDS: &[&str] = &["item-fx", "model", "choreography", "spatial-fx", "vanilla-particles"];
 
 const COMMON_FIELDS: &[&str] = &[
     "kind",
@@ -547,6 +551,7 @@ fn build_layer(ctx: &mut Ctx, c: &Common, map: &Map<String, Value>) -> Option<Bo
     };
     match c.kind.as_str() {
         "item-fx" => item_fx::build(ctx, c, &f),
+        "vanilla-particles" => vanilla::build(ctx, c, &f),
         "model" => model::build(ctx, c, &f),
         "choreography" => choreo::build(ctx, c, &f),
         "spatial-fx" => spatial::build(ctx, c, &f),

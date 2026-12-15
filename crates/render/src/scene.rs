@@ -303,6 +303,9 @@ impl Face {
 /// 对应 bbmodel 的 cube 元素；尺寸可为 0（平面）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cube {
+    pub surface: crate::Surface,
+    /// 每面按两个切向轴的低高端排列，四个角各占两位。
+    pub occlusion: [u8; 6],
     pub from: Vec3,
     pub to: Vec3,
     /// 局部到世界的变换。
@@ -321,6 +324,8 @@ pub struct Cube {
 impl Cube {
     pub fn new(from: Vec3, to: Vec3) -> Self {
         Self {
+            surface: crate::Surface::Model,
+            occlusion: [0; 6],
             from,
             to,
             transform: Mat4::IDENTITY,
@@ -330,6 +335,11 @@ impl Cube {
             blend: BlendMode::Opaque,
             emissive: 0.0,
         }
+    }
+
+    pub fn with_surface(mut self, surface: crate::Surface) -> Self {
+        self.surface = surface;
+        self
     }
 
     /// 占据 `[x,x+1]×[y,y+1]×[z,z+1]` 的整格方块。
@@ -441,6 +451,8 @@ impl MeshInstance {
 /// 粒子混合方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
 pub enum ParticleBlend {
+    /// 对贴图与顶点色相乘后的 alpha 使用 0.1 阈值。
+    TranslucentCutout,
     #[default]
     Alpha,
     Additive,
@@ -488,6 +500,7 @@ impl Particle {
 /// 一帧的完整描述。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Frame {
+    pub atmosphere: Option<crate::Atmosphere>,
     pub camera: Camera,
     pub environment: Environment,
     pub cubes: Vec<Cube>,

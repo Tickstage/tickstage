@@ -31,6 +31,14 @@ pub struct StageDoc {
     pub seed: u64,
     #[serde(default)]
     pub sky: Option<Sky>,
+    /// 未指定天空美术时，用主世界晴天（默认正午）。显式 sky 始终保留。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_of_day: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clouds: Option<bool>,
+    /// 回放按 Paper 的展示体、名牌、预警和投射物绘制。未指定时沿用舞台原有的表现。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper: Option<bool>,
     pub features: Vec<Feature>,
 }
 
@@ -103,7 +111,7 @@ fn d_count() -> u32 {
 
 /// 材质表：程序化 16×16 贴图在图集中的格子 + 基色。只能在尾部追加（下标即图集格子，旧画面依赖它）。
 pub const MATERIALS: &[&str] = &[
-    "tile", "stone", "mossy", "grass", "dirt", "slate", "sand", "water", "crystal", "wood", "leaves", "gold", "dark_tile", "rune", "basalt", "stone_bricks",
+    "tile", "stone", "mossy", "grass", "dirt", "slate", "sand", "water", "crystal", "wood", "leaves", "gold", "dark_tile", "rune", "basalt", "stone_bricks", "deepslate_bricks",
 ];
 
 /// 回放地形材质（通常是 `minecraft:*` 方块 id）→ 图集材质。认不出返回 None（调用方给诊断后用 stone）。
@@ -381,10 +389,10 @@ impl Stage {
 
     /// GPU 静态几何的缓存键：舞台 id + 地形摘要。多个回放共用一个舞台但地形不同时不会串场。
     pub fn render_key(&self) -> String {
-        match self.terrain_key {
-            Some(k) => format!("{}#terrain:{k:016x}", self.doc.id),
-            None => self.doc.id.clone(),
-        }
+        let mut key = self.doc.id.clone();
+        if let Some(t) = self.doc.time_of_day { key.push_str(&format!("#sun:{t}")); }
+        if let Some(k) = self.terrain_key { key.push_str(&format!("#terrain:{k:016x}")); }
+        key
     }
 
     /// 把回放的地形盒体按真实坐标并进舞台。只增加盒体，不改高度图（贴花、落地高度、旧画面都不受影响）；
@@ -577,7 +585,7 @@ impl studio_spatial_fx::Ground for Stage {
 
 /// 程序化 16×16 方块贴图图集（8×2 格，128×32）。全部在代码里生成，不含任何外部资源。
 pub fn build_atlas() -> (u32, u32, Vec<u8>) {
-    let (w, h) = (16 * 8u32, 16 * 2u32);
+    let (w, h) = (16 * 8u32, 16 * MATERIALS.len().div_ceil(8) as u32);
     let mut px = vec![0u8; (w * h * 4) as usize];
     for (mi, name) in MATERIALS.iter().enumerate() {
         let ox = (mi as u32 % 8) * 16;
@@ -632,6 +640,11 @@ pub fn build_atlas() -> (u32, u32, Vec<u8>) {
                         let b = 0.24 + n * 0.05 + streak + if x % 5 == 0 { -0.04 } else { 0.0 };
                         [b * 0.98, b, b * 1.06]
                     }
+                    "deepslate_bricks" => {
+                        let joint = y % 8 == 7 || (x + (y / 8) * 8) % 16 == 15;
+                        let b = if joint { 0.14 } else { 0.24 + n * 0.07 + n2 * 0.05 };
+                        [b; 3]
+                    }
                     "stone_bricks" => {
                         let row = y / 4;
                         let off = if row % 2 == 0 { 0 } else { 4 };
@@ -654,8 +667,9 @@ pub fn build_atlas() -> (u32, u32, Vec<u8>) {
 
 pub fn atlas_uv(material: usize) -> [f32; 4] {
     let (cx, cy) = ((material % 8) as f32, (material / 8) as f32);
+    let h = 16. * MATERIALS.len().div_ceil(8) as f32;
     let e = 0.02;
-    [(cx * 16.0 + e) / 128.0, (cy * 16.0 + e) / 32.0, ((cx + 1.0) * 16.0 - e) / 128.0, ((cy + 1.0) * 16.0 - e) / 32.0]
+    [(cx * 16.0 + e) / 128.0, (cy * 16.0 + e) / h, ((cx + 1.0) * 16.0 - e) / 128.0, ((cy + 1.0) * 16.0 - e) / h]
 }
 
 pub fn to_value(doc: &StageDoc) -> Value {

@@ -22,6 +22,8 @@ mod math;
 mod renderer;
 mod scene;
 mod video;
+mod world;
+pub use world::{dust_sprites, masonry, Atmosphere, Surface};
 
 pub use error::{RenderError, Result};
 pub use ext::{

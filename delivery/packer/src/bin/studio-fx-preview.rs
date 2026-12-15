@@ -35,6 +35,7 @@ const USAGE: &str = "用法:
   --client-jar <jar|zip>     只读本机资源，只在内存按需解析。包内优先，缺少时尝试算法几何和自有粒子。
                              近似模型仍可预览，报告标记 faithfulModels=false。重放本机资源需再次提供。
   --no-video                 不写 MP4
+  --stage <platform|flat>    深色砖台（默认）或晴天无云的平坦石砖场地
   --no-ground                不画地面
   --layer <all|entities|particles>
                              诊断用：只画实体或只画粒子（默认 all）。用于把法阵/水晶本体与粒子的面积分开计
@@ -60,6 +61,7 @@ struct Opts {
     client_jar: Option<PathBuf>,
     video: bool,
     ground: bool,
+    flat: bool,
     layer: Layer,
     entity_states: bool,
 }
@@ -106,6 +108,7 @@ fn parse(raw: &[String]) -> Result<Opts, String> {
         client_jar: None,
         video: true,
         ground: true,
+        flat: false,
         layer: Layer::All,
         entity_states: false,
     };
@@ -145,6 +148,11 @@ fn parse(raw: &[String]) -> Result<Opts, String> {
             "--client-jar" => o.client_jar = Some(PathBuf::from(val()?)),
             "--no-video" => o.video = false,
             "--no-ground" => o.ground = false,
+            "--stage" => o.flat = match val()?.as_str() {
+                "platform" => false,
+                "flat" => true,
+                _ => return Err("--stage 只接受 platform 或 flat".into()),
+            },
             "--layer" => {
                 o.layer = match val()?.as_str() {
                     "all" => Layer::All,
@@ -198,34 +206,11 @@ impl ParticleSprites {
         let mut sprites = Self::default();
         for k in kinds {
             let mut local = false;
-            let mut read = |rel: &str| -> Result<Option<Vec<u8>>, String> {
-                fidelity::safe_entry_name(rel)?;
-                if let Some(root) = pack {
-                    match std::fs::read(root.join(rel)) {
-                        Ok(data) => return Ok(Some(data)),
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                        Err(e) => return Err(format!("{rel}: {e}")),
-                    }
-                }
-                let data = overlay.particle_file(rel)?;
+            let mut frames = vparticles::pack_sprites(pack,k,|rel| {
+                let data=overlay.particle_file(rel)?;
                 local |= data.is_some();
                 Ok(data)
-            };
-            let mut frames = Vec::new();
-            if let Some(def) = read(&format!("assets/minecraft/particles/{k}.json"))? {
-                let def: Value = serde_json::from_slice(&def).map_err(|e| format!("particles/{k}.json: {e}"))?;
-                for name in def["textures"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                    let id = fx::ResourceLocation::parse(name)?;
-                    let rel = format!("assets/{}/textures/particle/{}.png", id.namespace, id.path);
-                    if let Some(png) = read(&rel)? {
-                        frames.push(gpu::Image::read_png(&png[..]).map_err(|e| format!("{rel}: {e}"))?);
-                    } else {
-                        // 不把缺帧的序列伪装成完整的本机动画。
-                        frames.clear();
-                        break;
-                    }
-                }
-            }
+            })?;
             if frames.is_empty() {
                 frames = vparticles::original_sprites(k);
                 if frames.is_empty() {
@@ -257,6 +242,7 @@ impl ParticleSprites {
 /// 光照（方向明暗 × 光照贴图）逐帧算进顶点色。
 #[derive(Default)]
 struct GpuCache {
+    floor: Option<gpu::TextureId>,
     // 一帧内每个连续绘制批次独占一个槽。按峰值复用，不能按模型 ID 覆写仍待提交的顶点色。
     meshes: Vec<gpu::ExtMeshId>,
     scratch: gpu::ExtMeshData,
@@ -369,7 +355,7 @@ impl GpuCache {
                 Ok(*gid)
             }
             None => {
-                let gid = r.create_texture(asset.width, asset.height, &asset.rgba(frame))?;
+                let gid = r.create_mipped_texture(asset.width, asset.height, &asset.rgba(frame))?;
                 self.textures.insert(id, (gid, frame));
                 Ok(gid)
             }
@@ -388,6 +374,7 @@ impl GpuCache {
     }
 
     fn clear(&mut self, r: &mut gpu::Renderer) {
+        if let Some(id) = self.floor.take() { let _ = r.remove_texture(id); }
         for id in self.meshes.drain(..) {
             let _ = r.remove_ext_mesh(id);
         }
@@ -406,7 +393,7 @@ fn item_material(m: fx::Material, cull: bool) -> gpu::ExtMaterial {
     let cull = if cull { gpu::CullMode::Back } else { gpu::CullMode::None };
     match m {
         fx::Material::Cutout => gpu::ExtMaterial::opaque().with_cull(cull).with_shading(gpu::Shading::Unlit),
-        fx::Material::Translucent => gpu::ExtMaterial::alpha().with_cull(cull).with_depth(true, true).with_alpha_cutoff(0.1),
+        fx::Material::Translucent => gpu::ExtMaterial::alpha().with_cull(cull).with_depth(true, true).with_alpha_cutoff(0.1).with_coverage_filter(),
     }
 }
 
@@ -416,8 +403,7 @@ struct Scene<'a> {
     sim: &'a ParticleSim,
     sprites: &'a ParticleSprites,
     camera: gpu::Camera,
-    env: gpu::Environment,
-    ground: Vec<gpu::Cube>,
+    backdrop: Option<&'a Backdrop>,
     light: LightTable,
     cull: bool,
     layer: Layer,
@@ -434,8 +420,12 @@ struct FrameStats {
 /// `t = None`：只画环境与地面（同机位背景，供对照脚本做背景相减）。
 fn render_at(r: &mut gpu::Renderer, cache: &mut GpuCache, s: &Scene, t: Option<f64>) -> gpu::Result<(gpu::Image, FrameStats)> {
     let mut frame = gpu::Frame::new(s.camera);
-    frame.environment = s.env;
-    frame.cubes.extend(s.ground.iter().cloned());
+    if let Some(stage) = s.backdrop {
+        stage.draw(r, cache, &mut frame, &s.light)?;
+    } else {
+        // 独立材质测试的无环境底色。
+        frame.environment = gpu::Environment { sky_zenith: [0.; 3], sky_horizon: [0.; 3], sky_ground: [0.; 3], ..Default::default() };
+    }
     let mut ext = gpu::ExtFrame::new();
     let mut st = FrameStats::default();
     let Some(t) = t else { return Ok((r.render_ext(&frame, &ext)?, st)) };
@@ -466,47 +456,80 @@ fn render_at(r: &mut gpu::Renderer, cache: &mut GpuCache, s: &Scene, t: Option<f
             size: q.size,
             color: q.color,
             texture,
-            blend: gpu::ParticleBlend::Alpha,
+            blend: gpu::ParticleBlend::TranslucentCutout,
             ..Default::default()
         });
     }
     Ok((r.render_ext(&frame, &ext)?, st))
 }
 
-/// 简化环境（天空渐变、雾、地面颜色）。地面颜色是实拍石砖地面的平均色（夜间约 (20,20,38)/255），
-/// 只作背景；物品与粒子的光照走原版光照贴图（`mclight`）。
-fn environment(env_light: &LightEnv) -> (gpu::Environment, [f32; 4]) {
-    // 地面立方体仍用渲染器自带光照：顶面接近 1
-    let light = gpu::Light { direction: [0.2, 1.0, 0.35], color: [0.45; 3], ambient: [0.55; 3] };
-    let night = env_light.sky_factor < 0.62;
-    if night {
-        let horizon = [0.045, 0.045, 0.08];
-        let env = gpu::Environment {
-            sky_zenith: [0.012, 0.012, 0.035],
-            sky_horizon: horizon,
-            sky_ground: horizon,
-            light,
-            fog: Some(gpu::Fog { color: horizon, start: 40.0, end: 120.0 }),
-            sun_size_deg: 0.0,
-            sun_color: [1.0; 3],
-        };
-        (env, [0.085, 0.085, 0.16, 1.0])
-    } else {
-        let env = gpu::Environment { light, ..Default::default() };
-        (env, [0.42, 0.42, 0.45, 1.0])
-    }
+/// 场地随交付物载入一次。纹理只保留在内存和当前 GPU 缓存里。
+struct Backdrop {
+    atmosphere: gpu::Atmosphere,
+    ground: bool,
+    flat: bool,
+    tile: Option<gpu::Image>,
+    source: &'static str,
 }
 
-fn ground_cubes(color: [f32; 4]) -> Vec<gpu::Cube> {
-    let mut v = Vec::new();
-    for x in -14..14 {
-        for z in -14..14 {
-            let k = if (x + z) % 2 == 0 { 1.0 } else { 0.88 };
-            let c = [color[0] * k, color[1] * k, color[2] * k, 1.0];
-            v.push(gpu::Cube::new([x as f32, -1.0, z as f32], [x as f32 + 1.0, 0.0, z as f32 + 1.0]).with_color(c));
+impl Backdrop {
+    fn load(root: &Path, overlay: &fidelity::Overlay, light: LightEnv, ground: bool, flat: bool) -> Result<Self, String> {
+        use fx::pack::{AssetFallback, AssetKind};
+        let mut atmosphere = gpu::Atmosphere::new(light.daylight(), 0., light.time_of_day);
+        if flat { atmosphere.cloud_y = None; }
+        let mut stage = Self { atmosphere, ground, flat, tile: None, source: if ground { "tickstage" } else { "none" } };
+        if ground {
+            let block = if flat { "stone_bricks" } else { "deepslate_bricks" };
+            let id = fx::ResourceLocation::parse(&format!("minecraft:block/{block}"))?;
+            let rel = format!("assets/minecraft/textures/block/{block}.png");
+            let (png, source) = match std::fs::read(root.join(&rel)) {
+                Ok(bytes) => (Some(bytes), "pack"),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    (overlay.read(AssetKind::Texture, &id).map_err(|e| e.to_string())?, fidelity::SOURCE_CLIENT_JAR)
+                }
+                Err(e) => return Err(format!("{rel}: {e}")),
+            };
+            if let Some(bytes) = png {
+                let tile = gpu::Image::read_png(&bytes[..]).map_err(|e| format!("{rel}: {e}"))?;
+                if tile.width != tile.height {
+                    return Err(format!("{rel}: 场地方块需要正方形贴图"));
+                }
+                stage.tile = Some(tile);
+                stage.source = source;
+            }
         }
+        Ok(stage)
     }
-    v
+
+    fn extent(&self) -> f32 {
+        if self.flat { 128. } else { 15.5 }
+    }
+
+    fn stone(&self) -> [f32; 3] {
+        if self.flat { [0.48; 3] } else { [0.26 + self.atmosphere.daylight * 0.018; 3] }
+    }
+
+    fn draw(&self, r: &mut gpu::Renderer, cache: &mut GpuCache, frame: &mut gpu::Frame, light: &LightTable) -> gpu::Result<()> {
+        frame.atmosphere = Some(self.atmosphere);
+        frame.environment = self.atmosphere.environment(light.get(0, 15));
+        if self.ground {
+            let mut floor = gpu::masonry(self.extent(), 0., self.stone());
+            if self.flat { floor.surface = gpu::Surface::StoneBricks; }
+            if let Some(tile) = &self.tile {
+                let texture = match cache.floor {
+                    Some(id) => id,
+                    None => {
+                        let id = r.create_mipped_texture(tile.width, tile.height, &tile.data)?;
+                        cache.floor = Some(id);
+                        id
+                    }
+                };
+                floor = floor.with_texture(texture).with_color([1.; 4]).with_surface(gpu::Surface::Tiled);
+            }
+            frame.cubes.push(floor);
+        }
+        Ok(())
+    }
 }
 
 /// 3×5 点阵数字与少量字母，用于条带上的 tick 标签。
@@ -688,9 +711,8 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, resources: &fidelity::O
     let mut tl = fx::Timeline::compile(&spec, &mut lib).map_err(|ds| ds.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("; "))?;
     let light_env = LightEnv::overworld(o.time_of_day, o.gamma);
     let light = light_env.table();
-    let (env, ground_color) = environment(&light_env);
-    // 预览本身不用 item-fx 的标量 light_factor（改用 block/sky 查原版光照贴图）；daylight 只写给 CLI 场景：
-    // 取使 item-fx 标量亮度等于露天光照贴图平均亮度的值（标量无法表现夜间蓝色调，见 meta.warnings）
+    let backdrop = Backdrop::load(&ob.pack_dir, &resources, light_env, o.ground && !o.layers_only, o.flat)?;
+    // 当前 CLI 按 timeOfDay 使用彩色光照贴图，另保留旧查看器兼容的标量。
     tl.daylight = cli_daylight(&light);
     let models: Vec<String> = eff.fxp["models"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
     let model_info = model_summary(&mut lib, &models);
@@ -770,7 +792,7 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, resources: &fidelity::O
         });
     }
     let fixed_notes = [
-        ("approximated", "lighting", "物品与粒子按原版 1.21.11 光照贴图（lightmap.fsh + 主世界天空光关键帧，方块光闪烁取均值）和实体两盏方向光着色；未设 brightness 的实体按露天位置（方块光 0、天空光 15）。夜间天空与地面为简化环境（无星空、云、方块纹理）"),
+        ("approximated", "lighting", "物品与粒子按原版 1.21.11 光照贴图（lightmap.fsh + 主世界天空光关键帧，方块光闪烁取均值）和实体两盏方向光着色；未设 brightness 的实体按露天位置（方块光 0、天空光 15）。晴空、云、星点和砖台按场景生成，未模拟天气与周围建筑"),
         ("approximated", "translucent_sort", "半透明物品按四边形中心到相机的距离从远到近绘制，alpha < 0.1 丢弃。镂空批次先写深度，交叉面和共面重叠仍可能有差异"),
         ("approximated", "particle_collision", "hasPhysics 粒子只与预览地面平面（y = 0）碰撞，不与其他方块碰撞；--no-ground 时不碰撞"),
         ("approximated", "particle_layer", "原版 OPAQUE 层粒子（dust、flame 等）按 alpha 混合绘制，贴图半透明像素与原版 cutout 略有差异"),
@@ -809,8 +831,7 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, resources: &fidelity::O
             sim: &sim,
             sprites: &sprites,
             camera,
-            env,
-            ground: if o.ground { ground_cubes(ground_color) } else { Vec::new() },
+            backdrop: Some(&backdrop),
             light,
             cull: o.cull,
             layer: o.layer,
@@ -866,13 +887,15 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, resources: &fidelity::O
         "notes": notes,
     });
     write_json(&edir.join("layers.json"), &layers_doc)?;
-    let mut scene = cli_scene(eff, &layers, &tl, o, eye, target, jar_mode, &notes);
+    let mut scene = cli_scene(eff, &layers, &tl, o, eye, target, jar_mode, &notes, &backdrop, &sprites);
     scene["meta"]["replay"] = replay.clone();
     write_json(&edir.join("scene.cli.json"), &scene)?;
 
     let light_doc = json!({
         "model": "minecraft 1.21.11 lightmap.fsh + 实体两盏方向光（mclight）",
         "timeOfDay": light_env.time_of_day,
+        "groundTexture": backdrop.source,
+        "stage": if o.flat { "overworld-flat-stone-bricks-v1" } else { "platform" },
         "gamma": light_env.gamma,
         "skyLightColor": light_env.sky_light_color.map(|x| fidelity_num(x as f64)),
         "skyFactor": fidelity_num(light_env.sky_factor as f64),
@@ -932,38 +955,38 @@ fn cli_daylight(light: &LightTable) -> f32 {
     (lo + hi) * 0.5
 }
 
-/// studio CLI 场景（`crates/cli/src/layers`）。item-fx 轨道照常接线；CLI 没有的原版粒子轨道也写进 `x-layers`
-/// （kind `vanilla-particles`），CLI 加载时会报 `unrendered_layer`，不会被静默丢掉。全部降级说明写进 `meta.warnings`。
+/// CLI 场景共享光照和粒子事件；回退项写入 meta.warnings。
 #[allow(clippy::too_many_arguments)]
-fn cli_scene(eff: &fidelity::Effect, layers: &fidelity::Layers, tl: &fx::Timeline, o: &Opts, eye: [f32; 3], target: [f32; 3], jar_mode: &str, notes: &[Note]) -> Value {
-    let night = LightEnv::overworld(o.time_of_day, o.gamma).sky_factor < 0.62;
-    let (sky, ground) = if night { ([0.012, 0.012, 0.035], [0.085, 0.085, 0.16]) } else { ([0.36, 0.55, 0.95], [0.42, 0.42, 0.45]) };
+fn cli_scene(eff: &fidelity::Effect, layers: &fidelity::Layers, tl: &fx::Timeline, o: &Opts, eye: [f32; 3], target: [f32; 3], jar_mode: &str, notes: &[Note], backdrop: &Backdrop, sprites:&ParticleSprites) -> Value {
+    let sun = LightEnv::overworld(o.time_of_day, o.gamma);
+    let sky = gpu::Atmosphere::new(sun.daylight(), 0., sun.time_of_day).environment(sun.lightmap(0,15)).sky_zenith;
+    let ground = backdrop.stone();
     let mut warnings: Vec<Value> = notes
         .iter()
         .filter(|n| n.kind != "supplemented")
         .map(|n| json!({ "code": n.code, "kind": n.kind, "message": n.message }))
         .collect();
-    warnings.push(json!({
-        "code": "cli_scalar_light", "kind": "approximated",
-        "message": "CLI 的 item-fx 轨道用标量 daylight 计算物品亮度，没有原版夜间光照贴图的蓝色调；与 studio-fx-preview 的画面不同",
-    }));
-    if !layers.particles.is_empty() {
+    if !sprites.builtin.is_empty() || !sprites.external.is_empty() {
         warnings.push(json!({
-            "code": "cli_particles_not_wired", "kind": "not_rendered",
-            "message": format!("CLI 尚无原版粒子轨道：{} 个粒子事件（particles.json）在 CLI 出图中缺失；x-layers 中的 vanilla-particles 项会触发 unrendered_layer 警告", layers.particles.len()),
+            "code": "cli_builtin_particles", "kind": "approximated",
+            "message": "独立场景优先读取作者包内完整粒子帧，缺失时使用自有序列。本机补充资源不会写入场景",
         }));
     }
     if !layers.sounds.is_empty() {
         warnings.push(json!({ "code": "sounds_not_rendered", "kind": "not_rendered", "message": format!("{} 个声音事件不渲染（layers.json 列出）", layers.sounds.len()) }));
     }
     let mut x_layers = vec![json!({ "kind": "item-fx", "id": eff.id, "pack": "../pack", "timeline": "itemfx.timeline.json", "daylight": tl.daylight })];
+    if backdrop.source == "pack" {
+        x_layers[0]["groundTexture"] = json!(if o.flat {"minecraft:block/stone_bricks"} else {"minecraft:block/deepslate_bricks"});
+    }
     if !layers.particles.is_empty() {
         x_layers.push(json!({
             "kind": "vanilla-particles",
             "id": format!("{}-particles", eff.id),
             "events": "particles.json",
-            "note": format!("CLI 未接入原版粒子：{} 个事件只在 studio-fx-preview 中渲染（{jar_mode}）", layers.particles.len()),
+            "seed": o.particle_seed,
         }));
+        if !sprites.packaged.is_empty() { x_layers[1]["pack"]=json!("../pack"); }
     }
     json!({
         "version": 1,
@@ -971,7 +994,9 @@ fn cli_scene(eff: &fidelity::Effect, layers: &fidelity::Layers, tl: &fx::Timelin
         "seed": 1,
         "durationTicks": layers.duration,
         "camera": { "eye": eye, "target": target, "fov": o.fov },
-        "environment": { "sky": sky, "ground": ground },
+        "environment": { "sky": sky, "ground": ground, "timeOfDay": o.time_of_day, "gamma": o.gamma,
+                         "groundMaterial": if o.flat {"stone_bricks"} else {"deepslate_bricks"},
+                         "groundHalfExtent": if o.ground {backdrop.extent()} else {0.}, "clouds": !o.flat },
         "blocks": [],
         "emitters": [],
         "displays": [],
@@ -979,7 +1004,8 @@ fn cli_scene(eff: &fidelity::Effect, layers: &fidelity::Layers, tl: &fx::Timelin
         "meta": {
             "generatedBy": "studio-fx-preview（由交付目录生成）",
             "clientJar": jar_mode,
-            "notWired": { "vanillaParticles": "particles.json", "particleEvents": layers.particles.len(), "sounds": layers.sounds.len() },
+            "particleEvents": layers.particles.len(),
+            "notWired": { "sounds": layers.sounds.len() },
             "warnings": warnings,
         },
     })
@@ -1199,8 +1225,7 @@ mod cull_tests {
             let scene = Scene {
                 lib: &library, tl, sim: &ParticleSim::new(&[]), sprites: &ParticleSprites::default(),
                 camera: gpu::Camera::look_at([0., 0., 3.], [0.; 3], 50.),
-                env: gpu::Environment { sky_horizon: [0.; 3], sky_ground: [0.; 3], sky_zenith: [0.; 3], ..Default::default() },
-                ground: vec![], light, cull: true, layer: Layer::Entities,
+                backdrop: None, light, cull: true, layer: Layer::Entities,
             };
             let (image, stats) = render_at(&mut r, &mut cache, &scene, Some(0.)).unwrap();
             assert_eq!(stats.triangles, 10);
@@ -1302,6 +1327,30 @@ mod cull_tests {
 #[cfg(test)]
 mod layer_tests {
     use super::*;
+
+    #[test]
+    fn author_tile_precedes_the_builtin_world_and_is_read_once() {
+        let dir=test_dir("backdrop");
+        let blocks=dir.join("assets/minecraft/textures/block");
+        std::fs::create_dir_all(&blocks).unwrap();
+        let overlay=fidelity::Overlay::new(&Default::default()).unwrap();
+        let sun=LightEnv::overworld(6000,0.5);
+        let stage=Backdrop::load(&dir,&overlay,sun,true,false).unwrap();
+        assert_eq!(stage.source,"tickstage");
+        assert_eq!(stage.extent(),15.5);
+        assert!(stage.atmosphere.cloud_y.is_some());
+        let path=blocks.join("stone_bricks.png");
+        let pixels=[34,56,78,255];
+        std::fs::write(&path,fx::texture::encode_png(1,1,&pixels)).unwrap();
+        let tile=Backdrop::load(&dir,&overlay,sun,true,true).unwrap();
+        assert_eq!(tile.source,"pack");
+        assert!(tile.atmosphere.cloud_y.is_none());
+        assert!(overlay.records().is_empty());
+        std::fs::write(&path,b"invalid").unwrap();
+        assert_eq!(tile.tile.unwrap().data,pixels);
+        assert!(Backdrop::load(&dir,&overlay,sun,true,true).is_err());
+        assert!(Backdrop::load(&dir,&overlay,sun,false,true).unwrap().tile.is_none());
+    }
 
     fn args(extra: &[&str]) -> Vec<String> {
         ["bundle", "--out", "o"].iter().chain(extra).map(|s| s.to_string()).collect()

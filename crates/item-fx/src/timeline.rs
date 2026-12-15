@@ -390,6 +390,11 @@ impl Timeline {
 
     /// 采样任意时刻（纯函数，可乱序调用）。
     pub fn sample(&self, lib: &AssetLibrary, t: TickTime) -> FrameData {
+        self.sample_with_light(lib, t, |_| self.ambient)
+    }
+
+    /// 只对未指定 brightness 的展示体按实体位置取光。随后的元素发光等级仍可抬高方块光。
+    pub fn sample_with_light(&self, lib: &AssetLibrary, t: TickTime, at: impl Fn(Vec3) -> Brightness) -> FrameData {
         let mut entities = Vec::new();
         for e in &self.entities {
             if t.tick < e.spawn || e.end.is_some_and(|end| t.tick >= end) {
@@ -398,8 +403,8 @@ impl Timeline {
             let (_, item_id, item, ctx) = last_le(&e.models, t.tick, |m| m.0).unwrap();
             let tf = last_le(&e.tf, t.tick, |s| s.set).unwrap().at(t);
             let pose = last_le(&e.pose, t.tick, |s| s.set).unwrap().at(t);
-            let bright = last_le(&e.brightness, t.tick, |b| b.0).unwrap().1.unwrap_or(self.ambient);
             let pos: Vec3 = pose.pos.map(|v| v as f32);
+            let bright = last_le(&e.brightness, t.tick, |b| b.0).unwrap().1.unwrap_or_else(|| at(pos));
             // 原版 DisplayRenderer（FIXED）：rotationYXZ(-yaw, pitch, 0)。
             let orient = Quat::rotation_yxz(-pose.yaw.to_radians(), pose.pitch.to_radians(), 0.0);
             let entity_matrix = Mat4::translation(pos) * orient.to_mat4() * tf.matrix();

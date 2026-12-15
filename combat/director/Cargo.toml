@@ -18,6 +18,7 @@ name = "studio-director"
 path = "src/bin/studio-director.rs"
 
 [dependencies]
+studio-item-fx = { path = "../../crates/item-fx" }
 studio-render = { path = "../../crates/render" }
 studio-model = { path = "../../crates/model" }
 studio-spatial-fx = { path = "../../crates/spatial-fx" }

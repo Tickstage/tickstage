@@ -202,6 +202,7 @@ fn codec_name(c: VideoCodec) -> &'static str {
 fn blend_name(b: ParticleBlend) -> &'static str {
     match b {
         ParticleBlend::Alpha => "alpha",
+        ParticleBlend::TranslucentCutout => "cutout-alpha",
         ParticleBlend::Additive => "additive",
     }
 }

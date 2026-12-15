@@ -13,8 +13,7 @@ pub struct Target {
     sim: ParticleSim,
     sprites: ParticleSprites,
     light: LightTable,
-    env: gpu::Environment,
-    ground: Vec<gpu::Cube>,
+    backdrop: Backdrop,
     cache: GpuCache,
     camera: gpu::Camera,
     duration: f64,
@@ -89,8 +88,10 @@ impl Target {
         );
         let sprites = ParticleSprites::load_for_pack(Some(&ob.pack_dir), &overlay, &sim.kinds)
             .map_err(|_| "assets")?;
-        let light_env = LightEnv::overworld(LightEnv::NIGHT_TICKS, 0.5);
-        let (env, color) = environment(&light_env);
+        let time = req["timeOfDay"].as_u64().filter(|v| *v < 24000).map_or(LightEnv::NIGHT_TICKS, |v| v as u32);
+        let gamma = req["gamma"].as_f64().unwrap_or(0.5).clamp(0.,1.) as f32;
+        let light_env = LightEnv::overworld(time, gamma);
+        let backdrop = Backdrop::load(&ob.pack_dir, &overlay, light_env, true, req["stage"] == "flat").map_err(|_| "assets")?;
         let (eye, target) = auto_camera(&timeline, &lib, 70., (1280, 720));
         let mut camera = gpu::Camera::look_at(eye, target, 70.);
         camera.far = 200.;
@@ -111,9 +112,8 @@ impl Target {
                 timeline,
                 sim,
                 sprites,
-                env,
+                backdrop,
                 light: light_env.table(),
-                ground: ground_cubes(color),
                 cache: GpuCache::default(),
                 camera,
                 duration,
@@ -159,14 +159,12 @@ impl Target {
             sim: &self.sim,
             sprites: &self.sprites,
             camera,
-            env: self.env,
-            ground: std::mem::take(&mut self.ground),
+            backdrop: Some(&self.backdrop),
             light: self.light,
             cull: true,
             layer: Layer::All,
         };
         let result = render_at(r, &mut self.cache, &scene, Some(tick));
-        self.ground = scene.ground;
         let (img, stats) = result?;
         Ok((
             json!({

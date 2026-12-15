@@ -30,7 +30,7 @@ Tickstage — 场景 / TS 脚本 / SDK 作品 → studio-core 仿真 → studio-
   无论来源都由 studio-core 强制校验。
   也可以给作品目录（out/lib/<id>，写成路径）或便携包目录：先校验便携包再用其中的 scene.json，
   带依赖却没有便携包时报 portable_missing，不回退到原始路径。
-  场景可带 x-layers 分层轨道（model / item-fx / spatial-fx / choreography），资源路径相对场景文件，
+  场景可带 x-layers 分层轨道（model / item-fx / vanilla-particles / spatial-fx / choreography），资源路径相对场景文件，
   见 docs/scene-layers.md；未接通或不渲染的特性一律写进 warnings，--strict 拒绝。
 
 命令:

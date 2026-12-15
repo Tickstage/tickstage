@@ -17,7 +17,7 @@ use super::{check_span, limit, report_base, unrendered, Common, Ctx, Fields, Not
 use crate::adapter::FrameLayer;
 use crate::diag::Notice;
 
-const FIELDS: &[&str] = &["pack", "timeline", "daylight", "cull"];
+const FIELDS: &[&str] = &["pack", "timeline", "daylight", "cull", "groundTexture"];
 const FIDELITY_BACK: &[&str] = &[
     "扩展网格：背面剔除（逆时针为正面，负缩放按里朝外，与原版一致）",
     SORT_NOTE,
@@ -35,7 +35,11 @@ const ITEM_ORDER: i32 = 0;
 pub struct ItemFxLayer {
     c: Common,
     lib: fx::AssetLibrary,
+    tile: Option<studio_render::Image>,
+    tile_texture: Option<studio_render::TextureId>,
     timeline: fx::Timeline,
+    light: Option<studio_model::light::LightTable>,
+    columns: crate::lighting::Columns,
     acknowledged: Vec<String>,
     pending: Option<fx::FrameData>,
     bridge: ItemFxBridge,
@@ -78,6 +82,32 @@ pub fn build(ctx: &mut Ctx, c: &Common, f: &Fields) -> Option<Box<dyn FrameLayer
             return None;
         }
     };
+    let mut tile = None;
+    if let Some(id) = f
+        .str(ctx, "groundTexture", false)
+        .filter(|_| ctx.scene.environment.ground_half_extent != Some(0.))
+    {
+        let read = || -> Result<studio_render::Image, String> {
+            let location = fx::ResourceLocation::parse(&id)?;
+            let bytes = lib
+                .pack()
+                .read(fx::pack::AssetKind::Texture, &location)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("未找到场地贴图 {id}"))?;
+            let image = studio_render::Image::read_png(&bytes[..]).map_err(|e| e.to_string())?;
+            if image.width != image.height {
+                return Err("场地方块需要正方形贴图".into());
+            }
+            Ok(image)
+        };
+        match read() {
+            Ok(image) => tile = Some(image),
+            Err(e) => {
+                ctx.error("layer_resource_invalid", &f.at("groundTexture"), e);
+                return None;
+            }
+        }
+    }
     let spec = match fx::Timeline::load_spec(&tl_path) {
         Ok(s) => s,
         Err(d) => {
@@ -145,8 +175,14 @@ pub fn build(ctx: &mut Ctx, c: &Common, f: &Fields) -> Option<Box<dyn FrameLayer
     bridge.translucent_phase = DrawPhase::Interleaved;
     Some(Box::new(ItemFxLayer {
         c: c.clone(),
+        tile,
+        tile_texture: None,
         lib,
         timeline,
+        columns: crate::lighting::Columns::new(ctx.scene),
+        light: (ctx.scene.environment.time_of_day.is_some()
+            || ctx.scene.blocks.iter().any(|b| b.light_emission.is_some()))
+        .then(|| crate::lighting::sun(ctx.scene).table()),
         acknowledged,
         pending: None,
         bridge,
@@ -169,10 +205,12 @@ impl FrameLayer for ItemFxLayer {
         frame: &CoreFrame,
         _out: &mut RenderFrame,
     ) -> Result<(), String> {
-        self.pending = self
-            .c
-            .local_tick(frame.tick)
-            .map(|t| self.timeline.sample(&self.lib, fx::TickTime::from_ticks(t)));
+        self.pending = self.c.local_tick(frame.tick).map(|t| {
+            self.timeline
+                .sample_with_light(&self.lib, fx::TickTime::from_ticks(t), |p| {
+                    self.columns.at(self.bridge.world.transform_point(p))
+                })
+        });
         Ok(())
     }
 
@@ -183,12 +221,27 @@ impl FrameLayer for ItemFxLayer {
     fn upload_ext(
         &mut self,
         r: &mut Renderer,
-        _out: &mut RenderFrame,
+        out: &mut RenderFrame,
         ext: &mut ExtFrame,
     ) -> Result<(), String> {
         let Some(data) = self.pending.take() else {
             return Ok(());
         };
+        if let (Some(img), Some(floor)) = (&self.tile, out.cubes.first_mut()) {
+            let handle = match self.tile_texture {
+                Some(t) => t,
+                None => {
+                    let id = r
+                        .create_mipped_texture(img.width, img.height, &img.data)
+                        .map_err(|e| e.to_string())?;
+                    self.tile_texture = Some(id);
+                    id
+                }
+            };
+            floor.surface = studio_render::Surface::Tiled;
+            floor.texture = Some(handle);
+            floor.color = [1.; 4];
+        }
         let mut draws = 0;
         for e in &data.entities {
             for layer in &e.layers {
@@ -199,9 +252,13 @@ impl FrameLayer for ItemFxLayer {
                 draws += layer.draws.len();
             }
         }
-        self.bridge
-            .append(r, &self.lib, &data, ext)
-            .map_err(|e| e.to_string())?;
+        if let Some(table) = &self.light {
+            self.bridge
+                .append_with_light(r, &self.lib, &data, ext, Some(&|b, s| table.get(b, s)))
+        } else {
+            self.bridge.append(r, &self.lib, &data, ext)
+        }
+        .map_err(|e| e.to_string())?;
         if !data.entities.is_empty() {
             self.frames_active += 1;
         }
@@ -215,17 +272,21 @@ impl FrameLayer for ItemFxLayer {
             ItemCull::Back => CullMode::Back,
             ItemCull::None => CullMode::None,
         };
-        vec![
-            ExtMaterial::opaque().with_cull(cull),
-            ExtMaterial::alpha()
-                .sorted_by_depth(true)
-                .with_phase(DrawPhase::Interleaved)
-                .with_cull(cull),
-        ]
+        let mut trans = ExtMaterial::alpha()
+            .sorted_by_depth(true)
+            .with_phase(DrawPhase::Interleaved)
+            .with_cull(cull);
+        if self.light.is_some() {
+            trans = trans.with_depth(true, true).with_alpha_cutoff(0.1);
+        }
+        vec![ExtMaterial::opaque().with_cull(cull), trans]
     }
 
     fn release(&mut self, r: &mut Renderer) {
         self.pending = None;
+        if let Some(texture) = self.tile_texture.take() {
+            let _ = r.remove_texture(texture);
+        }
         if self.bridge.clear(r).is_err() {
             // 句柄已不在渲染器里（渲染器被替换）：缓存作废，之后按需重新上传。
             let b = &self.bridge;

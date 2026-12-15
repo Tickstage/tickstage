@@ -118,6 +118,10 @@ pub trait FrameLayer {
     fn prepare(&mut self, _renderer: &mut Renderer) -> Result<(), String> {
         Ok(())
     }
+    /// 纯粒子轨跟随场景级粒子开关。
+    fn particles_only(&self) -> bool {
+        false
+    }
     /// 每帧在基础映射之后调用，向 `out` 追加 cubes / meshes / particles，也可修改相机。
     fn contribute(
         &mut self,
@@ -166,6 +170,9 @@ pub struct SceneFrames {
     sim: Simulation,
     opts: AdaptOptions,
     environment: Environment,
+    atmosphere: studio_render::Atmosphere,
+    extent: Option<f32>,
+    surface: studio_render::Surface,
     blocks: Vec<Cube>,
     ground: [f32; 4],
     ground_y: f32,
@@ -180,9 +187,31 @@ fn rgb(c: [f64; 3]) -> [f32; 3] {
     c.map(|v| v.clamp(0.0, 1.0) as f32)
 }
 
-/// 场景天空色 → 渲染器三段渐变 + 雾。天顶取场景 sky，地平线略提亮，雾与地平线同色，太阳关闭。
+fn atmosphere_for(scene: &Scene) -> studio_render::Atmosphere {
+    let sun = crate::lighting::sun(scene);
+    let day = if scene.environment.time_of_day.is_some() {
+        sun.daylight()
+    } else {
+        (scene.environment.sky[1] as f32 * 1.8).clamp(0., 1.)
+    };
+    let mut sky =
+        studio_render::Atmosphere::new(day, scene.environment.ground_y as f32, sun.time_of_day);
+    if scene.environment.clouds == Some(false) {
+        sky.cloud_y = None;
+    }
+    sky
+}
+
+/// 保留作者的天空颜色。指定天时才启用主世界的天空光和距离雾。
+
 pub fn environment_for(scene: &Scene, far: f32) -> Environment {
     let sky = rgb(scene.environment.sky);
+    if scene.environment.time_of_day.is_some() {
+        let mut env =
+            atmosphere_for(scene).environment(crate::lighting::sun(scene).lightmap(0, 15));
+        env.sky_zenith = sky;
+        return env;
+    }
     let horizon = sky.map(|c| c + (1.0 - c) * 0.15);
     Environment {
         sky_zenith: sky,
@@ -224,19 +253,39 @@ impl SceneFrames {
     pub fn new(scene: Scene, opts: AdaptOptions) -> Self {
         let far = far_plane(&scene);
         let environment = environment_for(&scene, far);
+        let columns = crate::lighting::Columns::new(&scene);
+        let table = crate::lighting::sun(&scene).table();
+        let open = table.get(0, 15);
         let blocks = scene
             .blocks
             .iter()
             .map(|b| {
-                let c = rgb(b.color);
-                Cube::centered(b.position.to_f32(), b.size.to_f32())
-                    .with_color([c[0], c[1], c[2], 1.0])
+                let mut c = rgb(b.color);
+                let mut cube = Cube::centered(b.position.to_f32(), b.size.to_f32())
+                    .with_surface(studio_render::Surface::Stone);
+                let mut pos = b.position.to_f32();
+                pos[1] = cube.to[1] + 0.01;
+                let levels = columns.at(pos);
+                let lm = table.get(levels.block.max(b.light_emission.unwrap_or(0)), levels.sky);
+                for k in 0..3 {
+                    c[k] *= lm[k] / open[k];
+                }
+                cube.bake_occlusion(|p| columns.solid(p));
+                cube.with_color([c[0], c[1], c[2], 1.])
             })
             .collect();
         let g = rgb(scene.environment.ground);
         Self {
             ground: [g[0], g[1], g[2], 1.0],
             ground_y: scene.environment.ground_y as f32,
+            extent: scene.environment.ground_half_extent.map(|x| x as f32),
+            surface: match scene.environment.ground_material.as_deref() {
+                Some("stone_bricks") => studio_render::Surface::StoneBricks,
+                Some("solid") => studio_render::Surface::Model,
+                Some("stone") => studio_render::Surface::Stone,
+                _ => studio_render::Surface::Bricks,
+            },
+            atmosphere: atmosphere_for(&scene),
             sim: Simulation::new(scene),
             opts,
             environment,
@@ -271,7 +320,7 @@ impl SceneFrames {
 
     /// 背景几何（地面 + 方块）在 `RenderFrame::cubes` 开头占的个数；之后的都是效果。
     pub fn backdrop_cubes(&self) -> usize {
-        1 + self.blocks.len()
+        usize::from(self.extent != Some(0.)) + self.blocks.len()
     }
 
     /// 旧接口：只适用于渲染时调用 `Renderer::render(out)` 的纯旧层用法。
@@ -329,6 +378,9 @@ impl SceneFrames {
         let mut contributors: Vec<String> = Vec::new();
         let mut producers: Vec<String> = Vec::new();
         for l in &mut self.layers {
+            if !self.opts.particles && l.particles_only() {
+                continue;
+            }
             layer_ov.draws.clear();
             layer_ov.overlay = ScreenOverlay::NONE;
             std::mem::swap(&mut layer_ov.draws, &mut self.ext.draws);
@@ -475,14 +527,25 @@ impl SceneFrames {
         out.camera = camera;
         out.environment = self.environment;
 
-        // 无限地面：以相机为中心、半径 far 的大板，顶面在 groundY - GROUND_SINK。
-        let top = self.ground_y - GROUND_SINK;
-        let (cx, cz) = (camera.position[0], camera.position[2]);
-        let r = self.far;
-        out.cubes.push(
-            Cube::new([cx - r, top - r.min(64.0), cz - r], [cx + r, top, cz + r])
-                .with_color(self.ground),
-        );
+        out.atmosphere = (self.environment.sky_zenith != [0.; 3]).then_some(self.atmosphere);
+        if let Some(r) = self.extent {
+            if r > 0. {
+                let mut floor = studio_render::masonry(r, self.ground_y, [1.; 3]);
+                floor.color = self.ground;
+                floor.surface = self.surface;
+                out.cubes.push(floor);
+            }
+        } else {
+            // 整格跟随，避免平移镜头时纹理在地面上滑动。
+            let top = self.ground_y - GROUND_SINK;
+            let (cx, cz) = (camera.position[0].floor(), camera.position[2].floor());
+            let r = self.far.ceil() + 1.;
+            out.cubes.push(
+                Cube::new([cx - r, top - r.min(64.), cz - r], [cx + r, top, cz + r])
+                    .with_surface(self.surface)
+                    .with_color(self.ground),
+            );
+        }
         out.cubes.extend_from_slice(&self.blocks);
 
         for d in &core.displays {
@@ -521,6 +584,9 @@ impl SceneFrames {
 
         let scene = self.sim.scene();
         for l in &mut self.layers {
+            if !self.opts.particles && l.particles_only() {
+                continue;
+            }
             l.contribute(scene, core, out)
                 .map_err(|message| AdaptError::Layer {
                     layer: l.name().to_string(),

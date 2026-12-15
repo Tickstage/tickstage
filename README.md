@@ -53,6 +53,17 @@ Open a data project at a particular variant, camera and tick, or start from a co
 
 Open a delivery directory or its `manifest.json` to preview the resource pack with its playback instructions. Use `./desktop/run.sh <bundle> --effect <id> --tick 22` to jump to a particular effect and tick. Desktop previews are silent. Use [studio-audio](audio) to audition sounds offline.
 
+<details>
+<summary>Match the offline preview to an in-game scene</summary>
+
+In the scene JSON, set `environment.timeOfDay` to enable Overworld lighting and distance fog. Use 6000 for noon or 18000 for midnight. The `sky` color still controls the zenith. Set `clouds` to `false` to hide clouds and choose `stone_bricks`, `deepslate_bricks`, `stone` or `solid` for `groundMaterial`. Individual blocks accept `lightEmission` from 0 to 15.
+
+For combat replays, set `"paper": true` in the stage JSON to preview Paper-style nameplates, telegraphs and projectiles. Set it to `false` to keep cinematic effects. If the server maps abilities to custom effects, put its `fx-map.json` and the output of `studio-fx-preview --layers-only` in `effects/` under `paperPreview.directory`. Without the map, the preview shows only the built-in combat effects.
+
+These settings affect the preview only. Match camera position, field of view and time when comparing against gameplay. Particle placement and overlapping transparent surfaces can still differ.
+
+</details>
+
 ### Build a Mac app
 
 After the desktop setup above, fetch the director and packer dependencies once while online. The last command builds offline and prints the path to a new `Tickstage.app`.

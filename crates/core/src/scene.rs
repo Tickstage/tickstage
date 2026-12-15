@@ -86,6 +86,17 @@ pub struct Environment {
     pub sky: Color,
     pub ground: Color,
     pub ground_y: f64,
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub time_of_day: Option<u32>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub clouds: Option<bool>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub gamma: Option<f64>,
+    /// 仅用于取景，省略时保持无限地面，0 隐藏地面。碰撞平面独立。
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub ground_half_extent: Option<f64>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub ground_material: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -96,6 +107,8 @@ pub struct Block {
     pub size: Vec3,
     pub color: Color,
     pub collide: bool,
+    #[serde(rename="lightEmission", skip_serializing_if="Option::is_none")]
+    pub light_emission: Option<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -842,8 +855,19 @@ impl Cx {
             .req(&mut o, "ground")
             .and_then(|v| self.color(v, "environment.ground"));
         let ground_y = self.opt_num(&mut o, "groundY", COORD, 0.0);
+        let clouds = o.get("clouds").and_then(|v| self.boolean(v,"environment.clouds"));
+        let ground_material = o.get("groundMaterial").and_then(|v| {
+            match self.string(v, "environment.groundMaterial")? {
+                name @ ("stone_bricks" | "deepslate_bricks" | "stone" | "solid") => Some(name.to_owned()),
+                _ => {self.err(IssueCode::InvalidValue, "environment.groundMaterial", "expected stone_bricks, deepslate_bricks, stone or solid"); None}
+            }
+        });
+        let time_of_day = o.get("timeOfDay").and_then(|v| self.int(v,"environment.timeOfDay",0,24000)).map(|v|v as u32);
+        let gamma = o.get("gamma").and_then(|v| self.num(v, "environment.gamma", closed(0.,1.)));
+        let ground_half_extent = o.get("groundHalfExtent").and_then(|v| self.num(v, "environment.groundHalfExtent", closed(0.,4096.)));
         self.finish(o);
         Some(Environment {
+            time_of_day, clouds, gamma, ground_half_extent, ground_material,
             sky: sky?,
             ground: ground?,
             ground_y,
@@ -866,8 +890,10 @@ impl Cx {
             None => Some(None),
         };
         let collide = self.opt_bool(&mut o, "collide", true);
+        let light_emission = o.get("lightEmission").and_then(|v|self.int(v,&o.at("lightEmission"),0,15)).map(|v|v as u8);
         self.finish(o);
         Some(Block {
+            light_emission,
             id: id?,
             position: position?,
             size: size?,

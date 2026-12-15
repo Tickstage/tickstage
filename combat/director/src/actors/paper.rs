@@ -106,6 +106,8 @@ struct Rig {
     source: Source,
     parts: Vec<RigPart>,
     rest: Vec<[f32; 12]>,
+    #[serde(default, rename="restHeight")]
+    rest_height: Option<f32>,
     clips: BTreeMap<String, Clip>,
     #[serde(default)]
     actions: BTreeMap<String, String>,
@@ -277,6 +279,8 @@ pub struct Sample {
     until: f64,
     pos: [f64; 3],
     yaw: f32,
+    start_pos: math::V3,
+    start_yaw: f32,
 }
 
 #[derive(Debug)]
@@ -341,7 +345,10 @@ impl Track {
                 }
             }
             let until = frames.get(i + 1).map_or_else(|| removed.map_or(f64::INFINITY, |r| r.max(f.tick) + 1.0), |next| next.tick);
-            keys.push(Sample { tick, action: action.to_owned(), start, frame, sample_tick, hidden, until, pos, yaw });
+            // 新一次移动从上一次已显示的位置开始，原始下发值仍供同步探针核对。
+            let (start_pos,start_yaw)=prev.filter(|p|!p.hidden)
+                .map_or((pos.map(|x|x as f32),yaw), |p|p.location(f.tick));
+            keys.push(Sample { start_pos,start_yaw,tick, action: action.to_owned(), start, frame, sample_tick, hidden, until, pos, yaw });
         }
         Ok(Self { bound: Arc::clone(bound), keys })
     }
@@ -380,6 +387,37 @@ impl Track {
     }
 
     pub(crate) fn frame(&self, m: &ActorModel, t: f64, d: &Drive, fp: bool) -> ModelFrame {
+        self.evaluate(m,t,d,fp,false)
+    }
+
+    pub(crate) fn present(&self,m:&ActorModel,t:f64,d:&mut Drive,fp:bool)->ModelFrame {
+        let interpolate=self.bound.sampling==Sampling::Sent;
+        if interpolate {
+            if let Some(s)=self.at(t){ (d.pos,d.yaw)=s.location(t); }
+        }
+        let mut mf=self.evaluate(m,t,d,fp,interpolate);
+        if let Some(h)=self.bound.rig.rest_height {
+            mf.anchors.overhead=math::add(d.pos,[0.,h+0.4,0.]);
+        }
+        mf
+    }
+
+    fn local(&self,s:&Sample,i:usize)-> Mat4 {
+        let rig=&self.bound.rig;
+        let rows=match rig.clip(&s.action).filter(|_|s.frame>=0){
+            Some(c)=>{
+                let track=&c.tracks[i];
+                let start=if track.len()==12 {0} else {s.frame as usize * 12};
+                &track[start..start+12]
+            }
+            None=>&rig.rest[i][..],
+        };
+        let mut local=Mat4::IDENTITY;
+        for(j,x) in rows.iter().enumerate(){local.cols[j%4][j/4]=*x;}
+        local
+    }
+
+    fn evaluate(&self, m: &ActorModel, t: f64, d: &Drive, fp: bool, interpolate:bool) -> ModelFrame {
         let s = self.at(t).expect("同步演员仅在 drive 存在时绘制");
         let rig = &self.bound.rig;
         let clip = rig.clip(&s.action).filter(|_| s.frame >= 0);
@@ -411,18 +449,14 @@ impl Track {
             texture.blend = 0.0;
         }
         let world = Mat4::translation(d.pos) * Mat4::rotation_y(d.yaw);
-        for (i, p) in self.bound.binding.parts.iter().enumerate() {
-            let rows = match clip {
-                Some(c) => {
-                    let track = &c.tracks[i];
-                    let start = if track.len() == 12 { 0 } else { s.frame as usize * 12 };
-                    &track[start..start + 12]
-                }
-                None => &rig.rest[i][..],
-            };
-            let mut local = Mat4::IDENTITY;
-            for (j, x) in rows.iter().enumerate() {
-                local.cols[j % 4][j / 4] = *x;
+        let fraction=((t-s.sample_tick as f64) as f32/self.bound.step as f32).clamp(0.,1.);
+        let from=if interpolate && fraction<1. {
+            self.at(s.sample_tick as f64 - 1.).filter(|a|!a.hidden && a.until==s.sample_tick as f64)
+        } else {None};
+        for (i,p) in self.bound.binding.parts.iter().enumerate() {
+            let mut local=self.local(s,i);
+            if let Some(previous)=from {
+                local=blend_part(self.local(previous,i),local,fraction);
             }
             let entity = world * local;
             for offset in &p.offsets {
@@ -442,5 +476,67 @@ impl Track {
             layers,
             base: if clip.is_some() { format!("action:{}", s.action) } else { "rest".into() },
         }
+    }
+}
+
+impl Sample {
+    fn location(&self,t:f64)->(math::V3,f32) {
+        let f=((t-self.tick as f64)*0.5).clamp(0.,1.) as f32;
+        (math::lerp(self.start_pos,self.pos.map(|p|p as f32),f),math::lerp_yaw(self.start_yaw,self.yaw,f))
+    }
+}
+
+// 骨架交接中的刚体部件按最短弧插值，避免旋转时直接混合矩阵造成的缩短。
+// 退化或镜像变换保留端点和矩阵插值，避免分解引入 NaN。
+fn blend_part(from:Mat4,to:Mat4,t:f32)->Mat4 {
+    use studio_item_fx::{Transformation,Quat};
+    if t<=0. || from==to {return from;}
+    if t>=1. {return to;}
+    let split=|matrix:Mat4| {
+        let c=matrix.cols;
+        let axes=[0,1,2].map(|i|[c[i][0],c[i][1],c[i][2]]);
+        let scale=axes.map(|v|math::dot(v,v).sqrt());
+        let [x,y,z]=axes.map(math::norm);
+        if math::dot(math::cross(x,y),z)<0.999 {return None;}
+        // 取四元数最大分量所在的列。180° 时反对称项同时为零，
+        // 仍须从对称项取出另外两轴的符号，避免左右肢体在中间帧翻面。
+        let trace = x[0] + y[1] + z[2];
+        let rotation = Quat(if trace > 0. {
+            [y[2]-z[1],z[0]-x[2],x[1]-y[0],1.+trace]
+        } else if x[0]>=y[1] && x[0]>=z[2] {
+            [1.+x[0]-y[1]-z[2],y[0]+x[1],z[0]+x[2],y[2]-z[1]]
+        } else if y[1]>=z[2] {
+            [y[0]+x[1],1.+y[1]-x[0]-z[2],z[1]+y[2],z[0]-x[2]]
+        } else {
+            [z[0]+x[2],z[1]+y[2],1.+z[2]-x[0]-y[1],x[1]-y[0]]
+        }).normalized();
+        Some(Transformation{translation:[c[3][0],c[3][1],c[3][2]],left_rotation:rotation,scale,right_rotation:Quat::IDENTITY})
+    };
+    if let (Some(a),Some(b))=(split(from),split(to)){
+        Mat4{cols:a.interpolate(&b,t).matrix().cols}
+    }else{
+        Mat4{cols:std::array::from_fn(|i|std::array::from_fn(|j|math::lerpf(from.cols[i][j],to.cols[i][j],t)))}
+    }
+}
+
+#[cfg(test)]
+mod presentation_tests {
+    use super::*;
+    #[test]
+    fn half_turn_about_mixed_axes_does_not_flip_a_bone() {
+        let turn = |z:f32| Mat4::rotation_z(z)*Mat4::scale([-1.,1.,-1.]);
+        let expected=turn(60.).transform_point([1.,0.,0.]);
+        let actual=blend_part(turn(50.),turn(70.),0.5).transform_point([1.,0.,0.]);
+        assert!(math::dist(expected,actual)<1e-5);
+    }
+
+    #[test]
+    fn turn_keeps_rigid_bones_and_wraps_at_the_short_arc() {
+        let a=Mat4::rotation_y(170.);
+        let b=Mat4::rotation_y(-170.);
+        let half=blend_part(a,b,0.5).transform_point([0.,0.,1.]);
+        assert!(math::dist(half,[0.,0.,-1.])<1e-5);
+        assert_eq!(blend_part(a,b,0.),a);
+        assert_eq!(blend_part(a,b,1.),b);
     }
 }

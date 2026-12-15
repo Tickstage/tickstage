@@ -32,6 +32,13 @@ export interface Environment {
   ground: RGB;
   /** 扩展：无限地面平面高度，默认 0，参与粒子碰撞 */
   groundY?: number;
+  /** 晴天时间与显示亮度。未指定时间时保留作者的环境配色。 */
+  timeOfDay?: number;
+  gamma?: number;
+  clouds?: boolean;
+  groundMaterial?: 'stone' | 'stone_bricks' | 'deepslate_bricks' | 'solid';
+  /** 预览地面半宽。0 隐藏，不改变碰撞平面。 */
+  groundHalfExtent?: number;
 }
 
 export interface Block {
@@ -41,6 +48,8 @@ export interface Block {
   color: RGB;
   id?: string;
   collide?: boolean;
+  /** 方块发光等级，0 到 15。 */
+  lightEmission?: number;
 }
 
 export interface MotionKey {

@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import socket
+import sys
 import subprocess
 import tempfile
 import time
@@ -87,6 +88,10 @@ class Acceptance:
         self.account = "Ts" + self.id[:12]
         root = HERE.parents[1] / "out"
         root.mkdir(exist_ok=True)
+        # Keep each private runtime alongside its evidence inside ignored out/.
+        parent = args.out.resolve().parent
+        if parent.is_relative_to(root.resolve()):
+            root = parent
         self.work = Path(tempfile.mkdtemp(prefix="final-" + self.id[:12] + "-", dir=root))
         self.server = self.work / "run" / self.server_name
         home = self.work / "pilot"
@@ -123,7 +128,9 @@ class Acceptance:
                                          "jvmArgs": ["-Xmx1200m", "-XX:ActiveProcessorCount=3"]}},
         })
         info = self.mct("info")
-        require(Path(info["projectRootDir"]).resolve() == self.work and info["activeProfile"] == "final",
+        require(Path(info["projectRootDir"]).resolve() == self.work
+                and Path(info["globalStateDir"]).resolve() == self.work / "pilot" / "state"
+                and info["activeProfile"] == {"servers": [self.server_name], "clients": [self.client_name]},
                 "MC Pilot 隔离工程不匹配")
         self.server.mkdir()
         port = free_port()
@@ -162,9 +169,22 @@ class Acceptance:
         shutil.copyfile(self.args.client_cache / "mod" / MOD, self.cache / "mod" / MOD)
         self.mct("server", "status", self.server_name)
         require(not self.mct("client", "list")["clients"], "隔离客户端目录非空")
+        # MC Pilot accepts logical window dimensions. Probe still validates the
+        # native attachment size exactly, and never rescales game frames.
+        scale = 1
+        if sys.platform == "darwin":
+            scale = int(self.run("/usr/bin/osascript", "-l", "JavaScript", "-e",
+                                 'ObjC.import("AppKit"); $.NSScreen.mainScreen.backingScaleFactor').strip())
+        require(scale >= 1 and all(n % scale == 0 for n in self.view["size"]),
+                "机位像素尺寸不适用于当前显示器的缩放比例")
+        runtime["windowScale"] = scale
+        ws_port = free_port()
+        while ws_port == port:
+            ws_port = free_port()
+        runtime.update(serverPort=port, clientPort=ws_port)
         created = self.mct("client", "create", self.client_name, "--version", MC, "--loader", "fabric",
-                           "--mute", "--account", self.account, "--java", self.java,
-                           "--width", self.view["size"][0], "--height", self.view["size"][1])
+                           "--mute", "--account", self.account, "--java", self.java, "--ws-port", ws_port,
+                           "--width", self.view["size"][0] // scale, "--height", self.view["size"][1] // scale)
         require(Path(created["modsDir"]).resolve() == self.game / "mods"
                 and Path(created["runtimeRootDir"]).resolve() == self.client_runtime
                 and created["runtimeVersionId"] == VERSION, "客户端不在指定隔离目录或加载器版本不符")
@@ -176,7 +196,7 @@ class Acceptance:
         require(sha(pack) == self.view["packSha256"], "安装的资源包与离线渲染不一致")
         (self.game / "options.txt").write_text(
             'resourcePacks:["vanilla","file/tickstage.zip"]\nrenderDistance:6\nsimulationDistance:5\n'
-            'enableVsync:false\nmaxFps:60\npauseOnLostFocus:false\nfullscreen:false\n')
+            'enableVsync:false\nmaxFps:120\npauseOnLostFocus:false\nfullscreen:false\n')
         ticks = [f["tick"] for f in self.view["frames"]]
         shot = {**self.view, "runId": self.id, "account": self.account,
                 "packSha1": self.doc["bundle"]["packSha1"], "ticks": ticks, "lastTick": int(ticks[-1])}

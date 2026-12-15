@@ -11,11 +11,12 @@
 //! 碰撞：竖直速度被挡住即 `stoppedByCollision`，此后不再移动；落地时水平速度每 tick ×0.7。
 //! 不做其他方块碰撞。
 
+#[path = "vparticles/sprites.rs"]
 mod sprites;
 
-pub use sprites::original_sprites;
+pub use sprites::{original_sprites, pack_sprites};
 
-use crate::mclight::LightTable;
+use studio_model::light::LightTable;
 use serde_json::Value;
 
 /// 确定性随机数（SplitMix64）。
@@ -493,6 +494,13 @@ pub fn spawn_event(ev: &Value, seed: u64, opts: &SimOptions) -> Vec<Track> {
                 jitter = Some(pj);
                 Body { friction: 0.96, physics: false, ..Body::new(p, v2, (8.0 / (r.f() * 0.8 + 0.2)) as u32 + 4, q) }
             }
+            "damage_indicator" | "heart" => {
+                let healing=kind=="heart";
+                let mut velocity=base_velocity([0.;3],&mut r).map(|v|v*0.11);
+                velocity[1]+=if healing {0.1}else{0.17};
+                Body { gravity: if healing {0.}else{0.65}, friction:0.86, physics:false,
+                    ..Body::new(p, velocity, if healing {16}else{12},base_quad(&mut r)*1.35) }
+            }
             "snowflake" => {
                 // SnowflakeParticle：不经基础速度归一化；gravity 0.225、friction 1，tick 后再 ×(0.95, 0.9, 0.95)
                 let v2 = v.map(|speed| speed + f64::from((r.f() as f32 * 2.0 - 1.0) * 0.05));
@@ -575,15 +583,20 @@ impl ParticleSim {
     /// `t` 时刻的粒子采样（含零尺寸，未量化顶点色）。颜色 = 粒子色 × 光照贴图(方块光按光照模式, 天空光 `sky`)；
     /// `sprite_count(kind)` 给出该类型贴图数（0 = 无贴图，画纯色并乘 `fallback_tint`）。
     pub fn quads(&self, t: f64, light: &LightTable, sky: u8, sprite_count: impl Fn(&str) -> u32) -> Vec<Quad> {
-        self.sample(t, light, sky, sprite_count, false)
+        self.sample(t, light, |_| (0, sky), sprite_count, false)
     }
 
     /// 送往渲染器的四边形。先量化顶点 RGBA，再乘光照贴图，保留亮度计算顺序。
     pub fn render_quads(&self, t: f64, light: &LightTable, sky: u8, sprite_count: impl Fn(&str) -> u32) -> Vec<Quad> {
-        self.sample(t, light, sky, sprite_count, true)
+        self.sample(t, light, |_| (0, sky), sprite_count, true)
     }
 
-    fn sample(&self, t: f64, light: &LightTable, sky: u8, sprite_count: impl Fn(&str) -> u32, packed: bool) -> Vec<Quad> {
+    /// 草稿按粒子实际位置查询场景中的天空光及方块光。
+    pub fn render_in_world(&self, t:f64, light:&LightTable, at:impl Fn([f32;3])->(u8,u8), sprite_count:impl Fn(&str)->u32) -> Vec<Quad> {
+        self.sample(t,light,at,sprite_count,true)
+    }
+
+    fn sample(&self, t: f64, light: &LightTable, at: impl Fn([f32;3])->(u8,u8), sprite_count: impl Fn(&str) -> u32, packed: bool) -> Vec<Quad> {
         let mut out = Vec::new();
         for (tr, &kid) in self.tracks.iter().zip(&self.kind_ids) {
             let age = t - tr.spawn + initial_age(&tr.kind);
@@ -608,7 +621,8 @@ impl ParticleSim {
             if packed {
                 c = c.map(|x| (x.clamp(0.0, 1.0) * 255.0).floor() / 255.0);
             }
-            let (block, sky) = tr.light.levels(0, sky, age, tr.lifetime as f64);
+            let (world, sky) = at(p);
+            let (block, sky) = tr.light.levels(world, sky, age, tr.lifetime as f64);
             let lm = light.get(block, sky);
             let n = sprite_count(&tr.kind);
             for k in 0..3 {
@@ -634,7 +648,7 @@ impl ParticleSim {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mclight::LightEnv;
+    use studio_model::light::LightEnv;
     use serde_json::json;
 
     fn white() -> LightTable {

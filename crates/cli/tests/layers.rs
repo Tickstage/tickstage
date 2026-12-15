@@ -124,11 +124,62 @@ fn samples_load_strict_clean_and_trace_dependencies() {
         assert_ne!(l.inputs_sha256, p.sha256, "inputsSha256 合成了依赖");
     }
     let l = load(&example("ensemble")).unwrap();
-    let kinds: Vec<String> = l
+    let mut kinds: Vec<String> = l
         .layers
         .iter()
         .map(|x| x.report()["kind"].as_str().unwrap().to_string())
         .collect();
+    // 交付事件轨道独立于原创的 ensemble，避免改变原作。
+    let d = tmp("delivery-particles");
+    let input = d.join("particles.json");
+    std::fs::write(
+        &input,
+        json!({
+            "format":"studio-fx-vanilla-particles","formatVersion":1,
+            "events":[{"particle":"minecraft:snowflake","position":[0,1,0],"tick":0}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let path = scene_with(
+        &d,
+        "snow.json",
+        40,
+        json!([
+            {"kind":"vanilla-particles","id":"snow","events":"particles.json"}
+        ]),
+    );
+    let particles = load(&path).unwrap();
+    assert_eq!(particles.deps.len(), 1);
+    assert_eq!(particles.deps[0].role, "events");
+    assert_eq!(particles.layers[0].report()["kind"], "vanilla-particles");
+    for bad in [
+        json!({"particle":"minecraft:minecraft:snowflake"}),
+        json!({"count":-1}),
+        json!({"spread":[0,1]}),
+    ] {
+        let mut event = json!({"particle":"snowflake","position":[0,1,0],"tick":0});
+        event
+            .as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
+        std::fs::write(
+            &input,
+            json!({"format":"studio-fx-vanilla-particles","formatVersion":1,"events":[event]})
+                .to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            load(&path).err().unwrap().first_code(),
+            "layer_resource_invalid"
+        );
+    }
+    kinds.push(
+        particles.layers[0].report()["kind"]
+            .as_str()
+            .unwrap()
+            .into(),
+    );
     for k in layers::KINDS {
         assert!(kinds.iter().any(|x| x == k), "ensemble 含 {k} 轨道");
     }
@@ -616,4 +667,58 @@ fn dependency_changes_are_new_versions_and_batches_do_not_leak() {
         rb["stats"]["cover"]["sha256"]
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn vanilla_track_prefers_the_declared_author_sequence() {
+    let dir = tmp("particle-source");
+    let pack = dir.join("assets-pack");
+    let definitions = pack.join("assets/minecraft/particles");
+    let textures = pack.join("assets/test/textures/particle");
+    std::fs::create_dir_all(&definitions).unwrap();
+    std::fs::create_dir_all(&textures).unwrap();
+    std::fs::write(
+        definitions.join("dust.json"),
+        r#"{"textures":["test:ink"]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        textures.join("ink.png"),
+        studio_item_fx::texture::encode_png(1, 1, &[45, 70, 95, 255]),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("events.json"),
+        json!({
+            "format":"studio-fx-vanilla-particles","formatVersion":1,
+            "events":[{"particle":"dust","tick":0,"position":[0,1,0]}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let path = scene_with(
+        &dir,
+        "author.json",
+        30,
+        json!([
+            {"kind":"vanilla-particles","id":"p","pack":"assets-pack","events":"events.json"}
+        ]),
+    );
+    let scene = load(&path).unwrap();
+    assert_eq!(scene.deps.len(), 2);
+    assert!(scene.layers[0].particles_only());
+    let report = scene.layers[0].report();
+    assert!(
+        report.to_string().contains("\"packagedKinds\":1"),
+        "{report}"
+    );
+    std::fs::write(
+        definitions.join("dust.json"),
+        r#"{"textures":["test:../ink"]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        load(&path).err().unwrap().first_code(),
+        "layer_resource_invalid"
+    );
 }
