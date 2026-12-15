@@ -43,11 +43,15 @@ function assertStream(proj: string, runId: string, ws: string): any[] {
   return evs;
 }
 
-/** failingTicks 形如 'T76,T78-79,T81-83'，判断某 tick 是否落在其中。 */
-const inTicks = (s: string, t: number) => s.split(',').some((r) => {
-  const [a, b = a] = r.replace(/T/g, '').split('-').map(Number);
-  return t >= a && t <= b;
-});
+/** 把 failingTicks（形如 'T76,T78-79,T81-83'）展开成 tick 列表；格式不对直接抛错。 */
+function expandTicks(s: string): number[] {
+  assert.match(s, /^T\d+(-\d+)?(,T\d+(-\d+)?)*$/, `failingTicks 格式不对：${JSON.stringify(s)}`);
+  return s.split(',').flatMap((r) => {
+    const [a, b = a] = r.slice(1).split('-').map(Number);
+    assert.ok(a <= b, `区间倒置：${r}`);
+    return Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  });
+}
 
 const tk = (variant: string, tick: number, coverage: number, border = 0) => ({ tick, variant, coverage, border, occlusion: 0, clipped: 0, contrast: coverage ? 0.3 : 0, centerOffset: 0, subjectPixels: 0.1 });
 
@@ -102,6 +106,14 @@ describe('真实后端：spore-bloom 采样达标 ≠ 整段达标', { skip: !ca
   let c018Sheet: string;
   const LIMIT = 0.03;
   let worst: { variant: string; tick: number; value: number };
+  let defaultValue: number;
+  /** 从复核落盘的逐 tick 度量独立筛出 border 超限的 tick，不经过工具自己的区间格式化。 */
+  const overLimit = (review: string, variant: string): number[] => {
+    const rec = JSON.parse(readFileSync(path.join(proj, 'out/iterations', runId, 'reviews', review, 'review.json'), 'utf8'));
+    const ticks: any[] = rec.ticks[variant];
+    assert.ok(ticks?.length, `review.json 里有 ${variant} 的逐 tick 度量`);
+    return ticks.filter((t) => t.border > LIMIT).map((t) => t.tick).sort((a, b) => a - b);
+  };
 
   test('内置搜索采样 0 分；结果、事件与 next 明确只覆盖采样帧', () => {
     must(tool(ws, 'create_project', { dir: 'sb', example: 'spore-bloom' }));
@@ -110,6 +122,8 @@ describe('真实后端：spore-bloom 采样达标 ≠ 整段达标', { skip: !ca
     const a = must(tool(ws, 'iterate_auto', { project: 'sb', runId, maxSteps: 40 }));
     assert.equal(a.stoppedBy, 'goal_met');
     assert.equal(a.best.candidate, 'c018');
+    assert.equal(a.bestObservation.score, 0, '采样帧上 0 分');
+    assert.deepEqual(a.bestObservation.violations, []);
     assert.deepEqual(a.bestObservation.params, { 'bloom.count': 10, 'bloom.size': 0.3816, 'bloom.speed': 0.24, 'drift.count': 6 });
     assert.equal(a.verification.kind, 'sampled');
     assert.deepEqual(a.verification.variants, ['default']);
@@ -135,10 +149,12 @@ describe('真实后端：spore-bloom 采样达标 ≠ 整段达标', { skip: !ca
     assert.equal(d.verified.default.wholeSegment, true);
     assert.equal(d.verified.night.wholeSegment, false);
     assert.equal(d.verified.night.ticks, 'T0-18');
+    assert.equal(d.failedFrames.length, 1, 'night 只扫了 T0-18，没有超限');
     const f0 = d.failedFrames[0];
     assert.deepEqual([f0.variant, f0.tick, f0.metric, f0.limit], ['default', 83, 'border.peak', LIMIT], '已扫完的 default 在 T83 出框');
     assert.ok(f0.value > LIMIT, `default T83 border.peak=${f0.value} 超过上限`);
-    assert.ok(inTicks(f0.failingTicks, 83), f0.failingTicks);
+    assert.deepEqual(expandTicks(f0.failingTicks), overLimit('r001', 'default'), 'failingTicks 与逐 tick 度量一致');
+    defaultValue = f0.value;
     assert.equal(d.diagnostics[0].code, 'review_failed');
     assert.ok(d.next.some((x: string) => /"review":"r001"/.test(x) && /82 帧/.test(x)), '给出续扫入口');
   });
@@ -148,15 +164,16 @@ describe('真实后端：spore-bloom 采样达标 ≠ 整段达标', { skip: !ca
     assert.equal(d.verdict, 'failed');
     assert.equal(d.stoppedBy, 'complete');
     assert.deepEqual(d.frames, { done: 202, total: 202, remaining: 0 });
-    const top = d.failedFrames[0];
-    assert.deepEqual([top.variant, top.tick, top.metric, top.limit], ['night', 83, 'border.peak', LIMIT]);
-    assert.ok(top.value > LIMIT, `night T83 border.peak=${top.value} 超过上限`);
-    assert.ok(inTicks(top.failingTicks, 83), top.failingTicks);
-    assert.ok(d.failedFrames.every((f: any) => f.value <= top.value), '最差帧排在最前');
+    assert.deepEqual(d.failedFrames.map((f: any) => [f.variant, f.tick, f.metric, f.limit]), [['night', 83, 'border.peak', LIMIT], ['default', 83, 'border.peak', LIMIT]], '失败记录按严重程度：night 在前，default 在后');
+    const [top, dflt] = d.failedFrames;
+    assert.ok(dflt.value > LIMIT, `default T83 border.peak=${dflt.value} 超过上限`);
+    assert.ok(top.value > dflt.value, `night ${top.value} 比 default ${dflt.value} 更差`);
+    assert.equal(dflt.value, defaultValue, '续扫不改 default 已有的结论');
+    for (const f of d.failedFrames) assert.deepEqual(expandTicks(f.failingTicks), overLimit('r001', f.variant), `${f.variant} 的 failingTicks 与逐 tick 度量一致`);
     worst = { variant: top.variant, tick: top.tick, value: top.value };
     assert.deepEqual(d.failed, ['border.peak']);
     assert.deepEqual(d.passed.sort(), ['active.ratio', 'clipped.peak', 'contrast.mean', 'coverage.peak', 'occlusion.peak']);
-    assert.ok(d.claim.includes(`night T83 border.peak=${top.value}`), d.claim);
+    assert.ok(d.claim.includes(`最差 night T83 border.peak=${top.value} 超上限 ${LIMIT}；`), d.claim);
     assert.ok(readFileSync(path.join(proj, d.evidence.sheet)).subarray(1, 4).toString() === 'PNG');
     assert.ok(d.evidence.frames.some((f: any) => f.variant === 'night' && f.tick === 83 && existsSync(path.join(proj, f.mask))));
     assert.deepEqual(d.nextSampling.addedVariants, ['night']);
