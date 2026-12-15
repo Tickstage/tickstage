@@ -131,10 +131,19 @@ def open_pack(path: str) -> Layer:
 class Library:
     """layers 低→高优先级（第 0 层通常是原版）。合并规则同原版：逐层追加，`replace: true` 先清空。"""
 
-    def __init__(self, layers):
+    def __init__(self, layers, fallback=None):
         self.layers = list(layers)
         self.events = {}  # "ns:path" -> {"entries": [...], "layers": [labels]}
         self.load_diags = []
+        self.fallback = fallback
+        self._merge_layers()
+        if fallback is not None:
+            # 回退只填补空缺：任何真实层定义过的键（哪怕条目全缺失）都不碰，避免合成变体混进真实条目的加权选音
+            for key, ents in fallback.registrations():
+                if key not in self.events:
+                    self.events[key] = {"entries": ents, "layers": [fallback.label]}
+
+    def _merge_layers(self):
         for layer in self.layers:
             for ns in layer.namespaces():
                 rel = f"{ns}/sounds.json"
@@ -177,6 +186,12 @@ class Library:
     def find_file(self, name: str):
         """`ns:path` → assets/ns/sounds/path.ogg，从最高层往下找。返回 (layer, rel, bytes)。"""
         ns, path = split_id(name)
+        fb = self.fallback
+        if fb is not None and ns == fb.file_ns:
+            # 合成文件只由回退层提供，资源包不能冒名顶替（否则会被标成合成来源）
+            rel = fb.file_rel(path)
+            b = fb.read(rel)
+            return (fb if b is not None else None), rel, b
         rel = f"{ns}/sounds/{path}.ogg"
         for layer in reversed(self.layers):
             b = layer.read(rel)

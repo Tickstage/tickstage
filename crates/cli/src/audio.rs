@@ -161,6 +161,8 @@ pub struct AudioSpec {
     pub vanilla: bool,
     /// 配置 + 音源包摘要 + 是否用原版；作品版本冲突按它判断。
     pub inputs_sha256: String,
+    /// 配置来自登记了“重放需本机原版”的便携包：不许 studio-audio 用内置合成音顶替原版声音。
+    pub requires_vanilla: bool,
 }
 
 struct Errs(Vec<Value>);
@@ -692,7 +694,26 @@ pub fn load(path: &Path, vanilla: bool) -> Result<AudioSpec, Failure> {
     let bytes = std::fs::read(&abs)
         .map_err(|e| Failure::io("audio", &format!("读取 {}", abs.display()), e))?;
     let base = abs.parent().map(Path::to_path_buf).unwrap_or_default();
-    from_bytes(bytes, abs, base, vanilla)
+    let requires_vanilla = package_requires_vanilla(&base);
+    let mut spec = from_bytes(bytes, abs, base, vanilla)?;
+    spec.requires_vanilla = requires_vanilla;
+    Ok(spec)
+}
+
+/// 配置旁的 `portable.json` 是否登记了重放需要本机原版。宁严勿宽：有 `audio` 块但 `audio.vanilla`
+/// 不是“未使用”（含缺失），或 `replay.render` 含 `--audio-vanilla`，都算需要。
+fn package_requires_vanilla(dir: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(dir.join(crate::portable::MANIFEST)) else {
+        return false;
+    };
+    let Ok(m) = serde_json::from_slice::<Value>(&bytes) else {
+        return false;
+    };
+    let note = m["audio"].is_object() && m["audio"]["vanilla"].as_str() != Some("未使用");
+    let flag = m["replay"]["render"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|x| x == "--audio-vanilla"));
+    note || flag
 }
 
 /// 同 [`load`]，配置字节与音源包解析基准分开给出（旧作品目录里的 `audio.json` 副本按原配置目录解析）。
@@ -779,6 +800,7 @@ pub fn from_bytes(
         packs,
         vanilla,
         inputs_sha256: sha256_hex(digest.as_bytes()),
+        requires_vanilla: false,
     })
 }
 
@@ -1749,6 +1771,9 @@ fn common_args(spec: &AudioSpec) -> Vec<String> {
         c.default_ns.clone(),
         "--allow-outside".into(),
     ];
+    if spec.requires_vanilla {
+        a.push("--no-builtin-synth".into());
+    }
     if !c.volumes.is_empty() {
         a.push("--volume".into());
         a.push(
@@ -1845,6 +1870,14 @@ fn tool_failure(rep: &Value, what: &str) -> Failure {
     f
 }
 
+fn vanilla_hint(f: Failure, spec: &AudioSpec) -> Failure {
+    if spec.requires_vanilla && !spec.vanilla {
+        f.hint("便携包登记了重放需要本机原版声音：加 --audio-vanilla 并设置 STUDIO_AUDIO_ASSETS_ROOT/INDEX，或用 --no-audio 只重放画面（此类包不用内置合成音代替）")
+    } else {
+        f
+    }
+}
+
 /// 只做解析、选音、解码与时长核对，不写文件（`validate --audio`）。
 pub fn check(p: &Prepared, spec: &AudioSpec, ex: &Extracted, env: &Env) -> Result<Value, Failure> {
     let dir = std::env::temp_dir().join(format!(
@@ -1872,7 +1905,7 @@ pub fn check(p: &Prepared, spec: &AudioSpec, ex: &Extracted, env: &Env) -> Resul
     let _ = std::fs::remove_dir_all(&dir);
     let (rep, code) = run?;
     if code != 0 {
-        return Err(tool_failure(&rep, "音效检查失败"));
+        return Err(vanilla_hint(tool_failure(&rep, "音效检查失败"), spec));
     }
     Ok(rep)
 }
@@ -1910,7 +1943,7 @@ pub fn mix(
     ]);
     let (rep, code) = run_tool(tool_command(env, spec)?, dir, &args)?;
     if code != 0 || rep["ok"] != json!(true) {
-        return Err(tool_failure(&rep, "混音失败"));
+        return Err(vanilla_hint(tool_failure(&rep, "混音失败"), spec));
     }
     if rep["verify"]["videoCopy"]["ok"] != json!(true) {
         return Err(Failure::new(
@@ -2105,6 +2138,45 @@ mod tests {
     fn integral_ticks_serialize_as_integers() {
         assert_eq!(tick_json(20.0).to_string(), "20");
         assert_eq!(tick_json(12.5).to_string(), "12.5");
+    }
+
+    #[test]
+    fn vanilla_marked_packages_are_detected_fail_closed() {
+        let root =
+            std::env::temp_dir().join(format!("studio-audio-pkgmark-{}", std::process::id()));
+        let case = |name: &str, manifest: Option<Value>| {
+            let d = root.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            if let Some(m) = manifest {
+                std::fs::write(d.join(crate::portable::MANIFEST), m.to_string()).unwrap();
+            }
+            package_requires_vanilla(&d)
+        };
+        let plain = json!(["render", "scene.json", "--audio", "audio.json"]);
+        assert!(!case("none", None));
+        assert!(!case(
+            "unused",
+            Some(json!({"audio": {"vanilla": "未使用"}, "replay": {"render": plain}}))
+        ));
+        assert!(!case(
+            "no-audio",
+            Some(json!({"replay": {"render": plain}}))
+        ));
+        assert!(case(
+            "note",
+            Some(
+                json!({"audio": {"vanilla": "本机原版仅用于渲染时试听，不在包内；重放需 --audio-vanilla 与本机 assets"}})
+            )
+        ));
+        assert!(case(
+            "missing-note",
+            Some(json!({"audio": {}, "replay": {"render": plain}}))
+        ));
+        assert!(case(
+            "flag-only",
+            Some(json!({"replay": {"render": ["render", "scene.json", "--audio-vanilla"]}}))
+        ));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

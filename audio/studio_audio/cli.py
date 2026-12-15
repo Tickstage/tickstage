@@ -81,6 +81,8 @@ def build_parser():
         p.add_argument("--allow-missing", action="store_true", help="缺资源降为警告（事件或条目照原版丢弃，并在报告中列出）")
         p.add_argument("--allow-outside", action="store_true", help="完全落在视频外的事件降为警告")
         p.add_argument("--allow-silent", action="store_true", help="允许没有任何可听事件的静音成品（默认报 nothing_audible）")
+        p.add_argument("--no-builtin-synth", action="store_true",
+                       help="关闭内置合成试听回退（tickstage 对登记了需本机原版的便携包自动使用；默认开启）")
         if name == "mix":
             p.add_argument("--out", required=True, help="输出目录")
             p.add_argument("--name", default="mix", help="输出文件名前缀（<name>.wav/.mp4/.report.json）")
@@ -173,7 +175,7 @@ def _main(argv=None):
         out_dir=getattr(a, "out", None), name=getattr(a, "name", "mix"), existing_audio=getattr(a, "existing_audio", "error"),
         bitrate=getattr(a, "bitrate", "192k"), replace=getattr(a, "replace", False),
         max_lag_ms=getattr(a, "max_lag_ms", 0.5), min_snr_db=getattr(a, "min_snr_db", 10.0),
-        no_listener=a.no_listener, allow_silent=a.allow_silent,
+        no_listener=a.no_listener, allow_silent=a.allow_silent, builtin_synth=not a.no_builtin_synth,
     )
     report, code = mix.run(o)
     emit(report)

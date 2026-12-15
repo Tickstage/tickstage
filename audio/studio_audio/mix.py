@@ -8,7 +8,7 @@ import shutil
 import tempfile
 from array import array
 
-from . import TICK_RATE, VERSION, dsp, inputs, media
+from . import TICK_RATE, VERSION, builtin, dsp, inputs, media
 from .resources import IntegrityError, Library, VanillaIndex, diag, open_pack
 
 PITCH_RANGE = (0.5, 2.0)        # 原版 SoundEngine 对音高的钳制（凭记忆，未对照客户端源码）
@@ -62,6 +62,7 @@ class Options:
         self.dry_run = kw.get("dry_run", False)
         self.no_listener = kw.get("no_listener", False)
         self.allow_silent = kw.get("allow_silent", False)
+        self.builtin_synth = kw.get("builtin_synth", True)
 
 
 class Listener:
@@ -152,7 +153,10 @@ def run(o: Options):
             layers.append(open_pack(p))
     except (FileNotFoundError, inputs.InputError) as e:
         return fail([diag("error", "resource_not_found", "", str(e))], []), 1
-    lib = Library(layers)
+    # 内置合成只在没有显式本机原版时作为回退；给了原版就完全不用，保持原版试听的来源隔离
+    vanilla = any(l.origin == "vanilla" for l in layers)
+    fallback = builtin.BuiltinSynth() if o.builtin_synth and not vanilla else None
+    lib = Library(layers, fallback)
     for d in lib.load_diags:
         add(d)
 
@@ -202,6 +206,13 @@ def run(o: Options):
         r = render_event(e, rec, o, lib, cache, occurrences, rate, add)
         if r is not None:
             rendered.append((e, rec, r))
+
+    synth_used = [r for r in records if (r.get("selected") or {}).get("synthetic")]
+    if synth_used:
+        keys = sorted({r["sound"] for r in synth_used})
+        add(diag("warning", "builtin_synth_preview", "",
+                 f"{len(synth_used)} 个事件（{', '.join(keys)}）没有任何资源层定义，用内置原创合成音试听；"
+                 "资源键不变，这不是原版声音。要听真实声音请用 --pack 提供资源包，或显式给出本机 assets"))
 
     if total is None:
         ends = [r[2]["start"] + len(r[2]["chans"][0]) for r in rendered]
@@ -284,6 +295,15 @@ def run(o: Options):
         "mix": {"frames": total, "seconds": rnd(total / rate), "limiter": lim},
         "approximations": APPROXIMATIONS,
     }
+    if not o.builtin_synth:
+        report["params"]["builtinSynth"] = "off"
+    if synth_used:  # 只在真的用到时出现，未用内置合成的报告与以前一致
+        report["tool"]["builtinSynth"] = builtin.LABEL
+        report["resources"].append({"layer": builtin.LABEL, "origin": builtin.ORIGIN, "synthetic": True})
+        report["builtinSynth"] = {"catalog": builtin.CATALOG_ID, "version": builtin.CATALOG_VERSION, "label": builtin.LABEL,
+                                  "events": [r["id"] for r in synth_used], "keys": sorted({r["sound"] for r in synth_used}),
+                                  "resourceKeysUnchanged": True, "note": builtin.NOTE}
+        report["approximations"] = APPROXIMATIONS + [builtin.APPROXIMATION]
 
     if errors or o.dry_run:
         report["errors"], report["warnings"] = errors, warnings
@@ -338,6 +358,17 @@ def run(o: Options):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def unknown_message(key, lib):
+    msg = f"声音事件 `{key}` 在任何资源层的 sounds.json 里都没有"
+    if lib.fallback is None:
+        return msg
+    msg += f"，内置合成试听目录（{len(builtin.CATALOG)} 个常用键）也没有收录，不会用别的声音代替。"
+    hint = builtin.suggest(key)
+    if hint:
+        msg += f"目录里最接近的是 `{hint}`（仅供参考：若不是误拼，它也可能是有效但未收录的事件）。"
+    return msg + "要用这个声音请用 --pack 提供资源包，或显式给出本机 assets（--assets-root/--asset-index）"
+
+
 def fail(errors, warnings):
     return {"format": "studio-audio-report", "formatVersion": 1, "ok": False, "errors": errors, "warnings": warnings}
 
@@ -380,11 +411,14 @@ def render_event(e, rec, o, lib, cache, occurrences, rate, add):
     rec["seed"] = seed
     if err:
         code, what = err
-        msg = {"unknown_sound_event": f"声音事件 `{what}` 在任何资源层的 sounds.json 里都没有",
+        msg = {"unknown_sound_event": unknown_message(what, lib),
                "empty_sound_event": f"声音事件 `{what}` 没有可选条目（或全部缺失）",
                "sound_event_cycle": f"type:event 引用成环：{what}"}[code]
         sev = "warning" if (o.allow_missing and code != "sound_event_cycle") else "error"
-        add(diag(sev, code, ptr, msg, event=e["id"]))
+        extra = {}
+        if code == "unknown_sound_event" and lib.fallback is not None and builtin.suggest(what):
+            extra["suggestion"] = builtin.suggest(what)
+        add(diag(sev, code, ptr, msg, event=e["id"], **extra))
         rec["status"] = "omitted" if sev == "warning" else "error"
         return None
     ent = chain[-1]
@@ -393,6 +427,10 @@ def render_event(e, rec, o, lib, cache, occurrences, rate, add):
                        "entryVolume": ent["volume"], "entryPitch": ent["pitch"],
                        "attenuationDistance": ent["attenuation_distance"], "stream": ent["stream"],
                        "declaredIn": ent["declaredIn"], "file": layer.ref(rel), "sha1": hashlib.sha1(data).hexdigest()}
+    if layer is lib.fallback:
+        _, sns, spath, _ = rel.split("/")
+        rec["selected"]["synthetic"] = {"label": builtin.LABEL, "recipe": rec["selected"]["file"]["recipe"],
+                                        "resourceKey": key, "synthKey": f"{sns}:{spath}", "note": builtin.NOTE}
     ck = (layer.label, rel)
     if ck not in cache:
         try:
