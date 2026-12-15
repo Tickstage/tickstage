@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 试听同步回归：比较页两路在“有声一路换时钟”时的实际显示帧对齐。用 ffmpeg 合成不同片长、帧率、带正弦音轨的夹具，
-// 在系统 Chrome 里用 requestVideoFrameCallback 记录两路每次呈现的帧，取两路呈现时刻的并集，
+// 在 Playwright Chromium 里用 requestVideoFrameCallback 记录两路每次呈现的帧，取两路呈现时刻的并集，
 // 每个时刻比较两路“当前在屏”的帧号：取各帧中点（时间戳 + 半帧，各按自己的帧率），换算到较粗的帧格；同帧率时就是帧号差。不装音频探针，不改页面计时。
 // 场景：静音/试听 A/试听 B/再静音 反复切换（切换后 1 秒内算瞬态，之后算持续）、20 秒以上持续有声、
 // 0.5×/0.25×/0.1× 慢放带声、循环回绕、不同帧率、暂停与逐帧。
@@ -19,7 +19,7 @@ const WEB = path.resolve(here, '..');
 const argv = process.argv.slice(2);
 const ri = argv.indexOf('--rounds');
 const ROUNDS = ri >= 0 ? Number(argv.splice(ri, 2)[1]) : 4;
-// --headed：有头 Chrome（真实显示刷新与音频设备路径）；页面音量压到 3%，仍非零，不改变有声一路的计时方式。
+// --headed：有头 Chromium（真实显示刷新与音频设备路径）；页面音量压到 3%，仍非零，不改变有声一路的计时方式。
 const hi = argv.indexOf('--headed');
 const HEADED = hi >= 0;
 if (HEADED) argv.splice(hi, 1);
@@ -48,7 +48,7 @@ const { chromium } = await import('playwright-core');
 // 划分瞬态，而看偏差持续了多久：任何时刻帧差 ≤ max；帧差 ≥ 1 的连续时长 ≤ run1Ms；帧差 ≥ 2 的连续时长 ≤ run2Ms。
 // 另记切换后 1 秒内外的最大帧差（transient / steady）和持续段平均时钟差，仅供参考。
 const SETTLE_MS = 1000;
-// max 取 3：有头 Chrome 实测出现过“上一阶段晚到的阶跃还没追平就又切换”叠成 3 帧（约 0.12 秒，0.33 秒内回到 1 帧以内）。
+// max 取 3：此前有头 Chrome 实测出现过“上一阶段晚到的阶跃还没追平就又切换”叠成 3 帧（约 0.12 秒，0.33 秒内回到 1 帧以内）。
 const LIMITS = { max: 3, run1Ms: 1500, run2Ms: 500 };
 
 function makeWork(id, { seconds, fps, tone }) {
@@ -90,7 +90,7 @@ const server = await new Promise((resolve, reject) => {
 });
 const compareUrl = (a, b) => `${server.url}#/c/${encodeURIComponent(`0:${a}`)}/${encodeURIComponent(`0:${b}`)}`;
 
-const browser = await chromium.launch({ channel: 'chrome', headless: !HEADED });
+const browser = await chromium.launch({ headless: !HEADED });
 const chromeVersion = browser.version();
 const results = [];
 const measurements = {};
@@ -205,7 +205,7 @@ const assertPhases = (phases, label, lim = LIMITS) => {
 // 只有 30 fps 是同步目标（现有作品全是 30 fps）。另两组按实测界定：
 // 25 fps 在 60 Hz 合成下每帧停 2 或 3 次刷新，两路节奏各自错开，有声时改动前后都实测到 2–3 帧；
 // 24/60 帧率不同，帧格本身就错开，页面不做在屏帧追赶（走改动前的 currentTime 阈值路径，代码与改动前相同），
-// 有头 Chrome 实测出现过 3 帧（75 ms），只核对 ≥2 帧不持续。run1Ms 为 null 表示不限。
+// 此前有头 Chrome 实测出现过 3 帧（75 ms），只核对 ≥2 帧不持续。run1Ms 为 null 表示不限。
 const PAIR_LIMITS = { 'a24/b60': { max: 3, run1Ms: null, run2Ms: 500 }, 'a25/b25': { max: 3, run1Ms: null, run2Ms: 1000 } };
 
 try {

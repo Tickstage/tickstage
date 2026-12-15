@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// 浏览器端到端自测：生成夹具 → 启动查看器 → 用系统 Chrome（Playwright）跑交互、视频同步和手机布局，并截图。
+// 浏览器端到端自测：生成夹具 → 启动查看器 → 用 Playwright Chromium跑交互、视频同步和手机布局，并截图。
 // 用法：node studio/web/test/e2e.mjs [截图目录] [--real <真实渲染目录>]
-// 需要 ffmpeg、zip、Google Chrome，以及本地 devDependency playwright-core（先在 studio/web 下 npm ci）。--real 只读地对真实目录额外截图（real-*.png）。
+// 需要 ffmpeg、zip、playwright-core 及配套 Chromium（在 web 下执行 npm ci 和 npx playwright-core install chromium）。--real 只读地对真实目录额外截图（real-*.png）。
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -65,7 +65,7 @@ function start(args) {
 
 const main = await start(['renders', 'other']);
 const empty = await start(['empty', 'does-not-exist']);
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch();
 const results = [];
 const check = async (name, fn) => {
   try {
@@ -91,7 +91,7 @@ try {
   await page.goto(main.url);
   await page.waitForSelector('.card');
 
-  await check('H.264 可解码（系统 Chrome）', async () => {
+  await check('H.264 可解码（Playwright Chromium）', async () => {
     const can = await page.evaluate(() => document.createElement('video').canPlayType('video/mp4; codecs="avc1.640028"'));
     assert.ok(can, '浏览器不支持 H.264');
   });

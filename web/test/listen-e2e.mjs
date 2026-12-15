@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 试听回归：带真实音轨的浏览器交互测试。用 ffmpeg 合成可辨认的正弦音（A 440 Hz 6 秒、B 880 Hz 4 秒）、
-// 无声旧作品和加载失败的作品，另把原创作品目录与本机原版样例原地只读起服务；在系统 Chrome 里接 AnalyserNode，
+// 无声旧作品和加载失败的作品，另把原创作品目录与本机原版样例原地只读起服务；在 Playwright Chromium 里接 AnalyserNode，
 // 按实际输出的音频信号核对：默认静音、开声、音量比例、A/B 切换只放一路且不动时钟、短版播完、离开清理、悬停静音、下载规则不变。
 // 用法：node studio/web/test/listen-e2e.mjs <新的输出目录> [--original <原创作品目录>] [--vanilla <本机原版样例目录>]
 // 输出目录必须不存在或为空：夹具、截图、summary.json 都写在里面，脚本不删除任何文件。
@@ -94,7 +94,7 @@ const K = {
 const detailUrl = (k) => `${server.url}#/v/${encodeURIComponent(k)}`;
 const compareUrl = (a, b) => `${server.url}#/c/${encodeURIComponent(a)}/${encodeURIComponent(b)}`;
 
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch();
 const chromeVersion = browser.version();
 const results = [];
 const measurements = {};
