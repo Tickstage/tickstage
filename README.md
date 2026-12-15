@@ -4,7 +4,7 @@
 
 Author Minecraft Java Edition effects in code, simulate combat encounters, and turn replays into films. Tickstage runs scenes and encounters at 20 ticks per second. Preview them locally or bring them to a Paper 1.21.11 server.
 
-[Quick start](#quick-start) · [Author effects](#author-effects) · [Replay combat](#replay-combat) · [Full build](#full-build) · [MCP](#mcp)
+[Quick start](#quick-start) · [Desktop editor](#desktop-editor) · [Author effects](#author-effects) · [Replay combat](#replay-combat) · [Full build](#full-build) · [MCP](#mcp)
 
 ## Quick start
 
@@ -19,6 +19,50 @@ cd tickstage
 ```
 
 Look for `"ok": true` and the scene ID `showcase-altar`. Open `out/showcase.png` for the midpoint frame, or browse `out/works/showcase-altar/` for the video, cover, filmstrip and render report. With Node.js 24 installed, run `node web/serve.mjs out/works` to browse and compare renders locally.
+
+## Desktop editor
+
+The [desktop preview](desktop) pairs a MyGo window with the Rust renderer. It has been tested on Apple Silicon Macs. In addition to the quick start requirements, install Go 1.27.1, Node.js 24 and the macOS Command Line Tools. The launcher builds offline, so prepare dependencies once from the repository root with network access.
+
+```bash
+go -C desktop/app mod download
+cargo build --release --locked --manifest-path desktop/viewd/Cargo.toml --target-dir target
+npm ci --prefix agent
+node sdk/src/cli.ts build astral-lotus --out out/lotus-preview.json
+./desktop/run.sh out/lotus-preview.json
+```
+
+Omit the path to open the project picker. You can also pass a data project directory or a trusted TypeScript effect. Scripts execute locally. Check their source before opening them and try edits on a copy, since saving writes back to the source files.
+
+To try live updates, orbit the camera and select a part. Run this command in a second terminal from the repository root. The petals change to jade while the editor keeps your selection, camera and playhead in place.
+
+```bash
+node sdk/src/cli.ts build astral-lotus --variant jade --out out/lotus-preview.json
+```
+
+Combat replay and local packaging use the director and packer. After a [full build](#full-build), run `source out/local/env.sh` in the same terminal before launching the desktop app to make both tools available.
+
+The app opens in viewing mode with a viewport and playback bar. Choose 编辑 (Edit) to inspect objects, properties and animation curves, then 完成 (Done) to return. Returning to the same project from the home screen keeps unsaved edits in the current session. Save before quitting.
+
+Open a data project at a particular variant, camera and tick, or start from a combat replay. Set `TICKSTAGE_WINDOW=1000x720` to choose the initial window size.
+
+```bash
+./desktop/run.sh examples/agent/lantern-orbit --variant storm --shot orbit --tick 60
+./desktop/run.sh examples/combat/prism-choir.replay.json
+```
+
+Open a delivery directory or its `manifest.json` to preview the resource pack with its playback instructions. Use `./desktop/run.sh <bundle> --effect <id> --tick 22` to jump to a particular effect and tick. Desktop previews are silent. Use [studio-audio](audio) to audition sounds offline.
+
+<details>
+<summary>Optional local preview assets</summary>
+
+Basic previews run without installing or launching Minecraft. Tickstage ships no vanilla assets. It can generate particle sprites when textures are missing. Unresolved item textures appear in purple and black.
+
+If you have the rights to obtain the assets, select ⋯ → 准备游戏资源 (Prepare game assets) from the project picker or viewer. Confirm your rights to request the download size for 1.21.11, then confirm the download. Once prepared, the visual assets work offline. Project resources take priority. Keep the private cache local and exclude it from shared work.
+
+The [resource tool](local/resources) requires Python 3.10 or later. Run `python3 -B -m local.resources status` to check the cache offline. The desktop menu prepares visual assets only. The audio tool can synthesize selected events when sources are unavailable, labeled `builtin-synth` in reports. Use `--no-audio` for visuals alone when a portable work requires local vanilla audio.
+
+</details>
 
 ## Author effects
 
@@ -86,11 +130,50 @@ Add this server entry to your MCP client, replacing the paths with absolute path
 {"command": "/abs/path/tickstage/local/agent.sh", "args": ["/abs/path/tickstage/out/local", "mcp", "--root", "/abs/path/workspace"]}
 ```
 
+### Watch an agent edit a scene
+
+Open the same project in the desktop app and your external agent. For an MCP workspace at `out/ws` inside this repository, run these commands from the repository root.
+
+```bash
+local/agent.sh out/local cli create_project --root out/ws --dir glow --example lantern-orbit
+./desktop/run.sh out/ws/glow
+```
+
+Try this request in your agent.
+
+> Turn the lantern in glow ice blue and keep its motion. Save that change, then make the embers denser. Validate the scene and render tick 60.
+
+The viewport refreshes on saved changes. Orbit the camera or pause at a particular tick to see each revision from the same angle. Rapid writes may appear together. An unapplied candidate stays separate from the working scene.
+
+<details>
+<summary>Optional experiment · bounded parameter search</summary>
+
+Start with a fresh project name in the workspace above. The [spore bloom example](examples/agent/spore-bloom) sets numeric limits on particle coverage, clipping and occlusion. The local optimizer renders candidates and adjusts only the parameters listed in [the goal file](examples/agent/spore-bloom/goals/readable.json). It runs without an online model.
+
+```bash
+local/agent.sh out/local cli create_project --root out/ws --dir spores --example spore-bloom
+local/agent.sh out/local cli iterate_start --root out/ws --project spores --goal-file goals/readable.json --run-id first
+local/agent.sh out/local cli iterate_auto --root out/ws --project spores --run-id first --max-steps 24
+local/agent.sh out/local cli iterate_status --root out/ws --project spores --run-id first --since 0
+```
+
+Inspect the preview sheets in `out/ws/spores/out/iterations/first/`. A score of zero means the specified checks passed on the sampled frames. Inspect other frames and variants before applying a result. An external agent can propose edits with `iterate_step`, and `iterate_control` handles pause, resume and cancel. Only `iterate_apply` writes the chosen parameters back. Use `--candidate best` to apply or `--candidate baseline` to restore the original. Use the `review` action of `iterate_control` to check other variants and integer ticks between samples.
+
+</details>
+
 ## Status and contributing
 
 Tickstage 0.1 builds from source. Testing has focused on macOS with Apple Silicon and Metal. Offline previews approximate the game, so verify the result on a client before deployment. The legacy `./studio` command, internal package names and file format identifiers remain compatible. Game files, vanilla assets and local acceptance records are excluded.
 
 [Issues](https://github.com/kzheart/tickstage/issues) and pull requests are welcome. Include a minimal example, the command you ran and your environment. Run the relevant checks with `cargo test --workspace`, `npm test --prefix sdk` or `npm test --prefix web`. Use original assets for new examples.
+
+The [actor pack](combat/actor-pack) and [audio](audio) tests share a fixture. Generate it once with the first command below. If the fixture already exists, run just the two test commands.
+
+```bash
+local/agent.sh out/local run studio-fx build delivery/examples/rune_crystal/rune_crystal.fx.json --out delivery/dist/rune_crystal
+cargo test --manifest-path combat/actor-pack/Cargo.toml
+python3 -B -m unittest discover -s audio/tests
+```
 
 ## License
 

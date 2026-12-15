@@ -1,0 +1,22 @@
+[package]
+name = "tickstage-viewd"
+description = "Tickstage 桌面客户端的常驻渲染进程：复用 studio-cli 的场景求值与 studio-render，按客户端给的相机和 tick 回传 RGBA 帧。"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.87"
+publish = false
+
+# 独立 workspace，带交付渲染依赖。与根工作区可共享 target 缓存。
+[workspace]
+
+[dependencies]
+studio-cli = { path = "../../crates/cli" }
+studio-core = { path = "../../crates/core" }
+studio-render = { path = "../../crates/render" }
+studio-delivery = { path = "../../delivery/packer", features = ["preview"] }
+studio-item-fx = { path = "../../crates/item-fx" }
+serde_json = "1"
+
+[profile.release]
+debug = 1

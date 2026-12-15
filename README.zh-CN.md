@@ -4,7 +4,7 @@
 
 用代码制作 Minecraft Java 版特效，模拟战斗，把回放拍成影片。Tickstage 以每秒 20 tick 运行场景和战斗。你可以在本机预览，也可以把特效和战斗部署到 Paper 1.21.11 服务器。
 
-[快速上手](#快速上手) · [创作特效](#创作特效) · [战斗回放](#战斗回放) · [完整构建](#完整构建) · [MCP](#mcp)
+[快速上手](#快速上手) · [桌面编辑器](#桌面编辑器) · [创作特效](#创作特效) · [战斗回放](#战斗回放) · [完整构建](#完整构建) · [MCP](#mcp)
 
 ## 快速上手
 
@@ -19,6 +19,50 @@ cd tickstage
 ```
 
 校验成功时会返回 `"ok": true` 和场景 ID `showcase-altar`。打开 `out/showcase.png` 查看中间帧，或在 `out/works/showcase-altar/` 查看视频、封面、胶片条和渲染报告。安装 Node.js 24 后，运行 `node web/serve.mjs out/works` 即可在本机浏览和比较作品。
+
+## 桌面编辑器
+
+[桌面预览版](desktop) 使用 MyGo 和 Rust 渲染器。目前在 Apple Silicon Mac 上验证过。除快速上手的工具外，还需 Go 1.27.1、Node.js 24 和 macOS 命令行开发工具。启动脚本离线构建，首次运行前请在仓库根目录联网准备依赖。
+
+```bash
+go -C desktop/app mod download
+cargo build --release --locked --manifest-path desktop/viewd/Cargo.toml --target-dir target
+npm ci --prefix agent
+node sdk/src/cli.ts build astral-lotus --out out/lotus-preview.json
+./desktop/run.sh out/lotus-preview.json
+```
+
+不传路径时会打开项目页。也可传入数据项目目录或受信任的 TypeScript 效果脚本。脚本会在本机执行，请先检查来源。编辑器保存会写回源文件，建议先用副本试用。
+
+试试外部修改。转动镜头、选择一个部件，在另一终端从仓库根目录执行下面的命令。花瓣会切换到翡翠配色，当前选择、视角和播放位置保持不变。
+
+```bash
+node sdk/src/cli.ts build astral-lotus --variant jade --out out/lotus-preview.json
+```
+
+战斗回放和本地打包还需要导演和打包器。若已完成[完整构建](#完整构建)，在启动桌面端前运行 `source out/local/env.sh` 即可在同一终端使用它们。
+
+默认打开作品时，主视口和播放条占据窗口。点「编辑」可查看大纲、属性和动画曲线，点「完成」返回观看。先回项目页再返回同一作品，未保存的修改仍然保留在当前进程里。退出前请保存修改。
+
+可以直接定位到数据项目的变体、机位和时刻，或打开已有的战斗回放。用 `TICKSTAGE_WINDOW=1000x720` 可指定初始窗口尺寸。
+
+```bash
+./desktop/run.sh examples/agent/lantern-orbit --variant storm --shot orbit --tick 60
+./desktop/run.sh examples/combat/prism-choir.replay.json
+```
+
+打开交付目录或其中的 `manifest.json`，即可直接查看资源包和播放文件的实际组合。也可用 `./desktop/run.sh <交付目录> --effect <特效ID> --tick 22` 定位。桌面端只预览画面，游戏音效可用 [studio-audio](audio) 离线试听。
+
+<details>
+<summary>可选的本机预览资源</summary>
+
+基础预览不需要安装或启动 Minecraft。Tickstage 不附带原版资源。缺少贴图时，预览器可用程序生成的粒子图案，无法补齐的物品贴图会显示为紫黑色。
+
+有权获取相应资源的用户可从项目页或观看页选择「⋯ → 准备游戏资源」。先确认使用权，联网查询 1.21.11 的下载大小，再确认下载。首次准备完成后可断网使用。项目自己的资源优先，缓存只供本机预览，不随作品分发。
+
+[资源工具](local/resources) 需要 Python 3.10 或以上版本。运行 `python3 -B -m local.resources status` 可离线查看状态。桌面入口只准备视觉资源。音频工具在缺少音源时可为部分事件生成合成音，报告标为 `builtin-synth`。需要原版声音的便携作品可用 `--no-audio` 只看画面。
+
+</details>
 
 ## 创作特效
 
@@ -86,11 +130,50 @@ local/e2e.sh out/local out/e2e --no-film
 {"command": "/abs/path/tickstage/local/agent.sh", "args": ["/abs/path/tickstage/out/local", "mcp", "--root", "/abs/path/workspace"]}
 ```
 
+### 在桌面上看 AI 改作品
+
+让外部 AI 和桌面端打开同一个项目。假设 MCP 的工作区是仓库下的 `out/ws`，可以先在仓库根目录运行下面的命令。
+
+```bash
+local/agent.sh out/local cli create_project --root out/ws --dir glow --example lantern-orbit
+./desktop/run.sh out/ws/glow
+```
+
+在你常用的 AI 工具里说出想看到的效果。例如可以这样说。
+
+> 把 glow 里的灯笼改成冰蓝色，保留原来的运动。先保存这一步，再让余烬密一些。最后检查场景，渲染第 60 tick。
+
+每次保存一个完整改动，桌面端都会更新画面。你可以继续转动镜头或停在同一时刻观察。短时间内的连续写入可能合并显示。只在外部生成的候选不会自动写回作品。
+
+<details>
+<summary>可选实验 · 在限定范围内自动调参</summary>
+
+在上面的工作区使用一个新项目名。[孢子绽放示例](examples/agent/spore-bloom) 为粒子覆盖率、触边和主体遮挡设置了数值目标。本地优化器逐版渲染，只调整[目标文件](examples/agent/spore-bloom/goals/readable.json)允许的参数，无需连接在线模型。
+
+```bash
+local/agent.sh out/local cli create_project --root out/ws --dir spores --example spore-bloom
+local/agent.sh out/local cli iterate_start --root out/ws --project spores --goal-file goals/readable.json --run-id first
+local/agent.sh out/local cli iterate_auto --root out/ws --project spores --run-id first --max-steps 24
+local/agent.sh out/local cli iterate_status --root out/ws --project spores --run-id first --since 0
+```
+
+在 `out/ws/spores/out/iterations/first/` 查看各轮对照图。得分为零表示采样帧满足指定指标，采用前还需检查其他时刻和变体。外部 AI 可用 `iterate_step` 提议修改，用 `iterate_control` 暂停、恢复或取消。只有 `iterate_apply` 会写回所选参数，传 `--candidate best` 采用最佳候选，传 `--candidate baseline` 还原初始值。 如需扩大复核范围，请调用 `iterate_control` 的 `review` 操作，检查其他变体和采样点之间的整数 tick。
+
+</details>
+
 ## 项目状态与贡献
 
 当前为 0.1 源码版，主要在 Apple Silicon 上的 macOS 和 Metal 环境测试。离线预览近似游戏画面，不能代替客户端验收。旧命令 `./studio`、内部包名和文件格式标识保留兼容。仓库不包含游戏客户端、原版素材或本地验收记录。
 
 欢迎提交 [问题](https://github.com/kzheart/tickstage/issues) 和拉取请求。请附最小复现、执行命令和环境信息。按改动范围运行 `cargo test --workspace`、`npm test --prefix sdk` 或 `npm test --prefix web`。新增示例请使用原创素材。
+
+[角色包](combat/actor-pack)和[音频](audio)测试共用水晶交付样例。首次运行前先从源码生成一次。若已有该样例，直接运行下面两条测试命令即可。
+
+```bash
+local/agent.sh out/local run studio-fx build delivery/examples/rune_crystal/rune_crystal.fx.json --out delivery/dist/rune_crystal
+cargo test --manifest-path combat/actor-pack/Cargo.toml
+python3 -B -m unittest discover -s audio/tests
+```
 
 ## 许可证
 
