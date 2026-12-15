@@ -53,6 +53,20 @@ node sdk/src/cli.ts build astral-lotus --variant jade --out out/lotus-preview.js
 
 打开交付目录或其中的 `manifest.json`，即可直接查看资源包和播放文件的实际组合。也可用 `./desktop/run.sh <交付目录> --effect <特效ID> --tick 22` 定位。桌面端只预览画面，游戏音效可用 [studio-audio](audio) 离线试听。
 
+### 在 Mac 上双击启动
+
+完成上面的依赖准备后，首次打包前联网缓存导演和打包器的依赖。最后一条命令会离线构建应用，并打印新生成的 `Tickstage.app` 路径。
+
+```bash
+cargo fetch --locked --manifest-path combat/director/Cargo.toml
+cargo fetch --locked --manifest-path delivery/packer/Cargo.toml
+python3 -B desktop/macos/build.py
+```
+
+把应用移到方便的位置，双击即可启动。运行时需要本机有 Node.js 24+ 和 Python 3.9+，无需源码仓库、Go、Rust 或 Minecraft。应用使用本机临时签名，未经 Apple 公证。
+
+首次启动会把示例复制到 `~/Library/Application Support/Tickstage/Workspace`。外部 AI 工具可以直接编辑这里的作品，窗口会自动刷新。重新打包或移动应用会保留你的修改。
+
 <details>
 <summary>可选的本机预览资源</summary>
 

@@ -53,6 +53,20 @@ Open a data project at a particular variant, camera and tick, or start from a co
 
 Open a delivery directory or its `manifest.json` to preview the resource pack with its playback instructions. Use `./desktop/run.sh <bundle> --effect <id> --tick 22` to jump to a particular effect and tick. Desktop previews are silent. Use [studio-audio](audio) to audition sounds offline.
 
+### Build a Mac app
+
+After the desktop setup above, fetch the director and packer dependencies once while online. The last command builds offline and prints the path to a new `Tickstage.app`.
+
+```bash
+cargo fetch --locked --manifest-path combat/director/Cargo.toml
+cargo fetch --locked --manifest-path delivery/packer/Cargo.toml
+python3 -B desktop/macos/build.py
+```
+
+Move the app wherever you like and double-click it in Finder. It requires Node.js 24+ and Python 3.9+ at runtime. You can run it without the repository, Go, Rust or Minecraft. The build uses an ad hoc signature for local use and has no Apple notarization.
+
+On first launch, Tickstage copies the examples to `~/Library/Application Support/Tickstage/Workspace`. Point your external AI tool at that folder to see edits in the viewer as files change. Moving or rebuilding the app preserves your edits.
+
 <details>
 <summary>Optional local preview assets</summary>
 
