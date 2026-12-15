@@ -686,7 +686,15 @@ impl Prepared {
                 let id = self.ix.actors()[a].id.clone();
                 anchors.insert(id.clone(), mf.anchors);
                 presence.insert(id, mf.presence);
-                parts.extend(mf.parts);
+                // Ground contact shadows stay on the arena when an actor leaps.
+                let gap = d.pos[1] - self.stage.ground_y(d.pos[0], d.pos[2]);
+                parts.extend(mf.parts.into_iter().map(|mut part| {
+                    if gap > 0.0 && part.unit == crate::geom::Unit::Disc {
+                        part.m.cols[3][1] -= gap;
+                        part.color[3] /= 1.0 + gap * 0.45;
+                    }
+                    part
+                }));
                 if let Some(rgb) = glow {
                     outlines.push((a,rgb,crate::paper_scene::outline_transforms(cam,d.pos,gpu.r.size().1,false)));
                     outlines.push((a,[0.055,0.04,0.065],crate::paper_scene::outline_transforms(cam,d.pos,gpu.r.size().1,true)));

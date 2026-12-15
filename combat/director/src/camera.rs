@@ -1307,6 +1307,12 @@ impl CameraPath {
     }
 
     pub fn at(&self, t: f64) -> Cam {
+        // A keyed camera owns its exact trajectory, including sub-tick cuts.
+        if let Some(spec) = self.shot_at(t).and_then(|(_, s)| s.spec.as_ref()) {
+            if spec.mode == "keyframed" && !spec.track.is_empty() {
+                return keyed_camera(&spec.track, t);
+            }
+        }
         let x = ((t - self.t0) / GRID).max(0.0);
         let i = (x.floor() as usize).min(self.samples.len() - 1);
         // 硬切两侧不互相插值，否则切镜前后会出现两个机位之间的"中间画面"；切点之后直接取新镜头的首个样本。
@@ -1659,4 +1665,27 @@ pub fn first_person_view(w: &World, spec: &CameraSpec, t: f64) -> Option<FpView>
 /// 第一人称是否隐藏自己的头部：推开时视点在自己头后，头仍隐藏以免挡住视线；降级为过肩时不再隐藏（不会出现无头角色 + 准星）。
 pub fn fp_hides_self(w: &World, spec: &CameraSpec, t: f64) -> bool {
     spec.mode == "first_person" && first_person_view(w, spec, t).is_some_and(|f| !f.degraded)
+}
+
+
+fn keyed_camera(track: &[crate::shot::CameraKey], t: f64) -> Cam {
+    let i = track.partition_point(|k| k.tick <= t);
+    let a = &track[i.saturating_sub(1)];
+    let b = &track[i.min(track.len() - 1)];
+    let u = if a.tick == b.tick { 0. } else { ((t - a.tick) / (b.tick - a.tick)) as f32 };
+    Cam { eye: math::lerp(a.eye,b.eye,u), target: math::lerp(a.target,b.target,u), fov: math::lerpf(a.fov,b.fov,u) }
+}
+
+#[cfg(test)]
+mod camera_track_tests {
+    use super::*;
+    #[test]
+    fn absolute_ticks_hold_outside_keys() {
+        let doc = r#"{"format":"studio.director.shot","version":1,"camera":{"mode":"keyframed","track":[{"tick":2,"eye":[0,2,4],"target":[0,0,0],"fov":40},{"tick":4,"eye":[4,2,4],"target":[0,2,0],"fov":60}]}}"#;
+        let track = crate::shot::load_str(doc).unwrap().camera.track;
+        assert_eq!(keyed_camera(&track, 2.5).eye, [1.,2.,4.]);
+        assert_eq!(keyed_camera(&track, 0.).fov, 40.);
+        assert_eq!(keyed_camera(&track, 6.).target, [0.,2.,0.]);
+        assert!(crate::shot::load_str(&doc.replace("tick\":4", "tick\":2")).is_err());
+    }
 }

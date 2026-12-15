@@ -259,6 +259,10 @@ func (a *App) LoadReplay(path string) {
 					if a.cb.shot == "" || shotName(s) == "auto_full" {
 						a.cb.shot = s
 					}
+					// A replay's own shot list takes priority over bundled examples.
+					if shotName(s) == "auto_full" {
+						break
+					}
 				}
 			}
 			a.validateReplay()

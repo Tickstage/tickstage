@@ -110,7 +110,19 @@ pub struct Segment {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct CameraKey {
+    pub tick: f64,
+    pub eye: [f32; 3],
+    pub target: [f32; 3],
+    pub fov: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct CameraSpec {
+    /// Explicit world-space camera keys, at absolute replay ticks within this shot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub track: Vec<CameraKey>,
     /// auto | overview | follow | third_person | first_person | orbit | fixed
     #[serde(default = "d_mode")]
     pub mode: String,
@@ -149,6 +161,7 @@ fn d_mode() -> String {
 impl Default for CameraSpec {
     fn default() -> Self {
         CameraSpec {
+            track: Vec::new(),
             mode: "auto".into(),
             actor: None,
             distance: None,
@@ -167,7 +180,18 @@ impl Default for CameraSpec {
 }
 
 pub fn load_str(src: &str) -> Result<ShotDoc, String> {
-    serde_json::from_str(src).map_err(|e| format!("shot JSON 无效：{e}"))
+    let doc: ShotDoc = serde_json::from_str(src).map_err(|e| format!("shot JSON 无效：{e}"))?;
+    for cam in std::iter::once(&doc.camera).chain(doc.segments.iter().map(|s| &s.camera)) {
+        if cam.mode != "keyframed" { continue; }
+        if cam.track.is_empty() || cam.track.windows(2).any(|pair| pair[0].tick >= pair[1].tick) {
+            return Err("keyframed 机位需要按 tick 严格递增的 track".into());
+        }
+        if cam.track.iter().any(|k| !(1.0..179.0).contains(&k.fov) ||
+            k.eye == k.target || k.eye.iter().chain(&k.target).any(|v| !v.is_finite())) {
+            return Err("无效的机位关键帧".into());
+        }
+    }
+    Ok(doc)
 }
 
 /// 输出帧 → 回放 tick 的映射。纯函数，同一请求永远得到同一序列。
