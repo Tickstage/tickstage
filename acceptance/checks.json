@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "source": "v1.0 验收清单（A7、A9、A10、A11 推迟到第二阶段）",
+  "checks": [
+    { "id": "A1", "title": "回归", "owner": "U0", "coOwners": [], "live": false },
+    { "id": "A2", "title": "统一工程", "owner": "U1", "coOwners": [], "live": false },
+    { "id": "A3", "title": "真实战斗", "owner": "U2", "coOwners": [], "live": true },
+    { "id": "A4", "title": "模拟与实机一致", "owner": "U2", "coOwners": [], "live": true },
+    { "id": "A5", "title": "导出完整", "owner": "U3", "coOwners": ["U4"], "live": false },
+    { "id": "A6", "title": "MythicMobs", "owner": "U5", "coOwners": [], "live": true },
+    { "id": "A8", "title": "端到端", "owner": "U8", "coOwners": ["U7"], "live": true },
+    { "id": "A12", "title": "ModelEngine", "owner": "U14", "coOwners": [], "live": true },
+    { "id": "A13", "title": "EmberEngine", "owner": "U15", "coOwners": [], "live": false }
+  ]
+}

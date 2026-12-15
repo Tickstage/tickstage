@@ -47,3 +47,7 @@ web/test/evidence/
 !/README.md
 !/README.zh-CN.md
 /fixtures/core/preview/
+
+# Acceptance harness: its guide and specs are tracked; downloads and bench state are not.
+!/acceptance/**/*.md
+/acceptance/.cache/
