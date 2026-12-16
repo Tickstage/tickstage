@@ -18,6 +18,8 @@ Review:
   --model ID [--clip NAME] | --fx ID | --encounter ID [--event actor:skill:cast:1]
   --ticks 0,12,24,32  --views front,side,top  --seed 7  --size 640x360  --video
   --view NAME   named settings in views.json, overridden by CLI options
+  --views front,side,top,orbit    up to 240 stills in total; video uses the first view
+  Custom FX view: preview.shots.hero = { camera: { eye:[1,3,6], target:[0,1,0], fov:50 } }
   --against ID  compare generated files and requested views against a previous revision
 
 Delivery:

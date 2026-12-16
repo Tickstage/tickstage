@@ -36,6 +36,12 @@ kit/ 是随工程保留的 SDK，接口可从 kit/index.ts 查看。自定义函
 原始 bbmodel 放 assets/，在 models 中用 { id, bbmodel: 'name.bbmodel' } 引用。
 手写 MM 配置请放 native/，独立于自动交付目录，切勿混装未核对的同名配置。
 
+多机位预览用 --views front,side,top,orbit。自定义模型和特效镜头可以在 project({...}) 指定
+preview: { shots: { hero: { camera: { eye: [1,3,6], target: [0,1,0], fov: 50 } } } }。
+配合 --views hero。相机坐标用格。views.json 为常用参数起名，--view orbit 读取该文件，
+--views orbit 则是内置环绕相机。单次最多 240 张静帧，视频使用第一个视角。
+用 --against 加首版 revision 并指定相同镜头、时刻，读取 report 中的对照图与差异图。
+
 在本目录执行以下命令（stage 指向引擎仓库的 stage 可执行文件）。
 
     stage make src/main.ts

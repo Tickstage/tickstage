@@ -4,7 +4,7 @@
 
 Author Minecraft Java Edition effects in code, simulate combat encounters, and turn replays into films. Tickstage runs scenes and encounters at 20 ticks per second. Preview them locally or bring them to a Paper 1.21.11 server.
 
-[Quick start](#quick-start) · [Desktop editor](#desktop-editor) · [Author effects](#author-effects) · [Replay combat](#replay-combat) · [Full build](#full-build) · [MCP](#mcp)
+[Quick start](#quick-start) · [TypeScript](#create-in-typescript) · [Desktop editor](#desktop-editor) · [Author effects](#author-effects) · [Replay combat](#replay-combat) · [Full build](#full-build) · [MCP](#mcp)
 
 ## Quick start
 
@@ -100,6 +100,37 @@ node sdk/src/cli.ts build astral-lotus --out out/astral-lotus.json
 ```
 
 Start your own effect from the [minimal template](examples/effects/_template.ts). Effect scripts run with full Node.js permissions, so only execute code you trust. Run `./tickstage help` for commands and options.
+
+## Create in TypeScript
+
+Complete the [full build](#full-build) first. Run these commands at the repository root with a fresh directory for each workspace. Use `make` only with trusted code. It executes TypeScript under Node 24 with your local permissions. You can open a shared v1 data project with `./stage inspect <directory>` without installing its dependencies or running its code.
+
+```bash
+npm ci --prefix sdk
+./stage init out/first
+./stage make out/first/src/main.ts --repro --view orbit
+./stage inspect out/first --targets modelengine --emit
+
+./stage init out/stars
+cp examples/author/astrolabe/*.ts out/stars/src/
+cp examples/author/astrolabe/views.json out/stars/
+./stage make out/stars/src/main.ts --view folio
+./stage inspect out/stars --view film
+
+./stage init out/mist
+cp examples/author/mist/*.ts out/mist/src/
+./stage make out/mist/src/main.ts --repro --check
+./stage inspect out/mist --encounter harbour --event warden:return:cast:1 \
+  --ticks 0,12,23,24,30,32 --seed 7 --views front,side,top
+./stage inspect out/mist --targets studio-combat --emit
+```
+
+- **init** creates an editable entry point, views and a local SDK. Edit `src/main.ts` and import `project`, `model`, `tile` and `scene` from `#stage`. Use synchronous callbacks. Model space has 16 units per block, angles use degrees and time uses 20 ticks per second. Procedural animation uses right-handed deltas. Raw bbmodel files retain their original conventions.
+- **make** snapshots the project and renders a preview. Use `--check` to skip rendering or `--repro` to typecheck and compare two clean builds byte for byte. Only a successful request advances the latest revision. Share the returned `project` directory as data. Keep the source and `kit/` to revise it. Put existing models in `assets/` and reference them with `models: [{id: 'owl', bbmodel: 'owl.bbmodel'}]`.
+- **inspect** reads the latest snapshot or a specific `--revision`. Request `--against <previous ID>` for changed inputs and outputs. Choose matching views and ticks to get side-by-side images and heatmaps. An event uses `actor:skill:event:occurrence`, counting from 1. Ticks are offsets from that event in each revision. Video uses the first view. Follow the `report` path for per-frame evidence. Runs on external data projects go under `~/.tickstage/inspect/runs`.
+- **Delivery** checks the specified `--targets`. Add `--emit` to compile and verify. Review any blocked differences before accepting them. Keep native MM files under `native/{Mobs,Skills,DropTables,Items}/`. After rebuilding, `--native-mm --emit` copies and verifies their bytes only, optionally alongside `--targets modelengine`. Generated MM and native MM are mutually exclusive in a single request. No command starts a server or deploys content.
+
+See the [astrolabe](examples/author/astrolabe/main.ts) for procedural textures and motion, and [Mist Harbor](examples/author/mist/main.ts) for [shared timing](examples/author/mist/timing.ts) across character animation, effects and combat. Wrap an existing effect with `project({id: 'light', fx: {spark: scene(myEffect)}})`. Run `node --test acceptance/code/authoring.test.mjs` for the code-authoring checks.
 
 ## Projects
 

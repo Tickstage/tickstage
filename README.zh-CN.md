@@ -4,7 +4,7 @@
 
 用代码制作 Minecraft Java 版特效，模拟战斗，把回放拍成影片。Tickstage 以每秒 20 tick 运行场景和战斗。你可以在本机预览，也可以把特效和战斗部署到 Paper 1.21.11 服务器。
 
-[快速上手](#快速上手) · [桌面编辑器](#桌面编辑器) · [创作特效](#创作特效) · [战斗回放](#战斗回放) · [完整构建](#完整构建) · [MCP](#mcp)
+[快速上手](#快速上手) · [TypeScript](#用-typescript-创作) · [桌面编辑器](#桌面编辑器) · [创作特效](#创作特效) · [战斗回放](#战斗回放) · [完整构建](#完整构建) · [MCP](#mcp)
 
 ## 快速上手
 
@@ -100,6 +100,37 @@ node sdk/src/cli.ts build astral-lotus --out out/astral-lotus.json
 ```
 
 从 [最小模板](examples/effects/_template.ts) 开始写自己的特效。脚本拥有完整的 Node.js 权限，请只运行可信代码。运行 `./tickstage help` 查看命令和选项。
+
+## 用 TypeScript 创作
+
+先完成[完整构建](#完整构建)。从仓库根运行下面的命令，每个 `init` 使用新目录。Node 24 直接执行本地源码。只对自己信任的入口使用 `make`，它有当前用户的全部权限。查看别人发来的 v1 统一工程可直接用 `./stage inspect <目录>`，无需执行其代码或安装工程依赖。
+
+```bash
+npm ci --prefix sdk
+./stage init out/first
+./stage make out/first/src/main.ts --repro --view orbit
+./stage inspect out/first --targets modelengine --emit
+
+./stage init out/stars
+cp examples/author/astrolabe/*.ts out/stars/src/
+cp examples/author/astrolabe/views.json out/stars/
+./stage make out/stars/src/main.ts --view folio
+./stage inspect out/stars --view film
+
+./stage init out/mist
+cp examples/author/mist/*.ts out/mist/src/
+./stage make out/mist/src/main.ts --repro --check
+./stage inspect out/mist --encounter harbour --event warden:return:cast:1 \
+  --ticks 0,12,23,24,30,32 --seed 7 --views front,side,top
+./stage inspect out/mist --targets studio-combat --emit
+```
+
+- **init** 在空目录生成可改的入口、镜头和本地 SDK。直接编辑 `src/main.ts`，从 `#stage` 导入 `project`、`model`、`tile` 或 `scene`。用同步函数生成资产。模型每格 16 单位，旋转用度，时间每秒 20 tick。生成的动画通道使用右手增量，原始 bbmodel 保持其原有约定。
+- **make** 冻结数据并默认出图。`--check` 跳过画面，`--repro` 做类型检查和两次独立构建，逐文件核对输出。所有请求成功才切换最新版本。复制结果里的 `project` 目录即可分享纯数据。要改稿请修改源码，保留完整的 `kit/`，不要直接改快照。原有模型放进 `assets/`，用 `models: [{id: 'owl', bbmodel: 'owl.bbmodel'}]` 引用。
+- **inspect** 可对指定 `--revision` 重新出图。用 `--against <先前版本ID>` 查看输入和产物差异，加相同镜头和时间点可查看左右对照与差异图。事件格式为 `角色:技能:事件:序号`，序号从 1 开始，时间相对于各版自己的事件。视频使用第一个视角。JSON 的 `report` 指向逐帧证据。外部数据工程的输出保存在主目录下的 `.tickstage/inspect/runs`。
+- **交付** 用 `--targets` 预检，补 `--emit` 编译并复核。请逐条审阅被阻断的差异。手写 MM 的 Mobs、Skills、DropTables 和 Items 可放入 `native/` 下同名子目录，重新 make 后用 `--native-mm --emit` 原样复制，也可同时选 `--targets modelengine`。仅核对原生文件字节，不能与自动生成的 MM 在同一请求混用。三条命令均不会部署或开服。
+
+[十二曜机关](examples/author/astrolabe/main.ts)展示像素绘制、骨骼和运镜，[雾港守钟人](examples/author/mist/main.ts)展示模型、特效与战斗共用[时序参数](examples/author/mist/timing.ts)。已有场景可用 `project({id: 'light', fx: {spark: scene(myEffect)}})` 冻结为普通数据。用 `node --test acceptance/code/authoring.test.mjs` 独立复测代码创作流程。
 
 ## 统一工程
 
