@@ -73,9 +73,75 @@ class RewardMailboxTest {
         assertTrue(warnings.getFirst().contains("!broken.reward"));
     }
 
+    @Test void saveFailureKeepsValidRewardUntilPlayerDataIsDurable() throws Exception {
+        UUID id = UUID.randomUUID();
+        var box = new RewardMailbox(root, msg -> fail(msg));
+        class Player implements RewardMailbox.Recipient {
+            String receipt;
+            int xp;
+            boolean failing = true;
+            @Override public String receipts() { return receipt; }
+            @Override public void deposit(int amount, byte[] stacks) { xp += amount; }
+            @Override public void saveReceipts(String value) {
+                receipt = value; // Bukkit updates the in-memory PDC before saveData().
+                if (failing) throw new IllegalStateException("disk full");
+            }
+        }
+        // Same session: a receipt in memory alone does not prove the save succeeded.
+        var player = new Player();
+        box.enqueue(id, 12, new byte[]{42});
+        assertThrows(IllegalStateException.class, () -> box.claim(id, player));
+        assertThrows(IllegalStateException.class, () -> box.claim(id, player));
+        player.failing = false;
+        assertEquals(0, box.claim(id, player));
+        assertEquals(12, player.xp);
+        try (var files = Files.list(root.resolve(id.toString()))) {
+            assertEquals(0, files.count());
+        }
+        // Restart before save: both the deposit and receipt were lost from memory.
+        box.enqueue(id, 7, new byte[]{42});
+        assertThrows(IllegalStateException.class, () -> box.claim(id, new Player()));
+        var restored = new Player();
+        restored.failing = false;
+        var reopened = new RewardMailbox(root, msg -> fail(msg));
+        assertEquals(1, reopened.claim(id, restored));
+        assertEquals(0, reopened.claim(id, restored));
+        assertEquals(7, restored.xp);
+    }
+
+    @Test void rejectsDamagedItemBytesButRetriesReadErrors() throws Exception {
+        var warnings = new ArrayList<String>();
+        var box = new RewardMailbox(root, warnings::add);
+        UUID id = UUID.randomUUID();
+        box.enqueue(id, 9, new byte[]{42});
+        Path dir = root.resolve(id.toString());
+        Path damaged = dir.resolve("!invalid.reward");
+        Files.write(damaged, new byte[]{0, 0, 0, 1, 13});
+        var player = new RewardMailbox.Recipient() {
+            int given;
+            @Override public String receipts() { return null; }
+            @Override public void deposit(int xp, byte[] data) {
+                if (data[0] == 13) throw new RewardMailbox.InvalidReward("corrupt items");
+                given += xp;
+            }
+            @Override public void saveReceipts(String value) {}
+        };
+        Path unavailable = Files.createDirectory(dir.resolve("!!unreadable.reward"));
+        assertEquals(1, box.claim(id, player));
+        assertEquals(9, player.given);
+        assertTrue(Files.exists(dir.resolve("!invalid.reward.bad")));
+        assertTrue(Files.isDirectory(unavailable));
+        assertEquals(2, warnings.size());
+        Files.delete(unavailable);
+        Files.write(unavailable, new byte[]{0, 0, 0, 3, 42});
+        assertEquals(1, box.claim(id, player));
+        assertEquals(12, player.given);
+    }
+
     @Test void failedSyncNeverPublishesReward() throws Exception {
         UUID id = UUID.randomUUID();
         var box = new RewardMailbox(root, msg -> fail(msg));
+        Files.createDirectory(root.resolve(id.toString())); // Only mock the data file write.
         var channel = mock(FileChannel.class);
         when(channel.write(any(ByteBuffer.class))).thenAnswer(call -> {
             ByteBuffer data = call.getArgument(0);

@@ -85,7 +85,10 @@ final class BukkitRewards {
                 }
 
                 @Override public void deposit(int xp, byte[] stacks) {
-                    var overflow = player.getInventory().addItem(ItemStack.deserializeItemsFromBytes(stacks));
+                    ItemStack[] items;
+                    try { items = ItemStack.deserializeItemsFromBytes(stacks); }
+                    catch (RuntimeException e) { throw new RewardMailbox.InvalidReward(e); }
+                    var overflow = player.getInventory().addItem(items);
                     if (!overflow.isEmpty()) {
                         for (ItemStack rest : overflow.values()) player.getWorld().dropItem(player.getLocation(), rest);
                         player.sendMessage("背包已满，未装入的战利品已放在脚下。");

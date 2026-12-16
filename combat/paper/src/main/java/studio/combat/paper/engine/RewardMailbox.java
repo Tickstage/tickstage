@@ -20,6 +20,13 @@ public final class RewardMailbox {
         void saveReceipts(String receipts);
     }
 
+    /** Only decoding errors are safe to quarantine. No inventory change may precede this exception. */
+    public static final class InvalidReward extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        public InvalidReward(String message) { super(message); }
+        public InvalidReward(Throwable cause) { super(cause); }
+    }
+
     // 每条 UUID.reward 连同换行占 44 字节，整个字符串须能写入 NBT。
     private static final int RECEIPT_LIMIT = 1024;
     private final Path root;
@@ -40,7 +47,12 @@ public final class RewardMailbox {
     }
 
     public void enqueue(UUID id, int xp, byte[] stacks) throws IOException {
-        Path dir = Files.createDirectories(root.resolve(id.toString()));
+        Path dir = root.resolve(id.toString());
+        if (!Files.isDirectory(dir)) {
+            Files.createDirectories(dir);
+            syncDirectory(root.getParent());
+            syncDirectory(root);
+        }
         Path tmp = Files.createTempFile(dir, "award-", ".part");
         try {
             ByteBuffer data = ByteBuffer.allocate(4 + stacks.length).putInt(xp).put(stacks).flip();
@@ -49,8 +61,19 @@ public final class RewardMailbox {
                 file.force(true);
             }
             Files.move(tmp, dir.resolve(UUID.randomUUID() + ".reward"), StandardCopyOption.ATOMIC_MOVE);
+            syncDirectory(dir);
         } finally {
             Files.deleteIfExists(tmp);
+        }
+    }
+
+    private void syncDirectory(Path dir) {
+        if (dir == null) return;
+        try (FileChannel channel = FileChannel.open(dir, StandardOpenOption.READ)) {
+            channel.force(true);
+        } catch (IOException | UnsupportedOperationException e) {
+            // The move has already committed. Retrying enqueue would create a second award.
+            warn.accept("奖励目录无法同步，掉电时可能丢失改动 " + dir + " " + e);
         }
     }
 
@@ -67,24 +90,31 @@ public final class RewardMailbox {
             var pending = paths.filter(p -> p.getFileName().toString().endsWith(".reward")).sorted().toList();
             for (Path file : pending) {
                 String receipt = file.getFileName().toString();
-                try {
-                    if (!alreadyClaimed.contains(receipt)) {
+                boolean fresh = !alreadyClaimed.contains(receipt);
+                if (fresh) {
+                    try {
                         ByteBuffer payload = ByteBuffer.wrap(Files.readAllBytes(file));
+                        if (payload.remaining() < Integer.BYTES) throw new InvalidReward("缺少经验值");
                         int xp = payload.getInt();
                         byte[] stacks = new byte[payload.remaining()];
                         payload.get(stacks);
                         player.deposit(xp, stacks);
-                        receipts.add(receipt);
-                        while (receipts.size() > RECEIPT_LIMIT) receipts.removeFirst();
-                        player.saveReceipts(String.join("\n", receipts));
-                        delivered++;
+                    } catch (IOException e) {
+                        warn.accept("读取奖励失败，保留待重试 " + file + " " + e);
+                        continue;
+                    } catch (InvalidReward e) {
+                        warn.accept("奖励文件损坏 " + id + " " + receipt + " " + e);
+                        try { Files.move(file, file.resolveSibling(receipt + ".bad")); }
+                        catch (IOException ex) { warn.accept("隔离奖励失败 " + file + " " + ex); }
+                        continue;
                     }
-                    Files.delete(file);
-                } catch (IOException | RuntimeException e) {
-                    warn.accept("待发奖励处理失败 " + id + " " + receipt + " " + e);
-                    try { Files.move(file, file.resolveSibling(receipt + ".bad")); }
-                    catch (IOException ex) { warn.accept("隔离奖励失败 " + file + " " + ex); }
+                    receipts.add(receipt);
+                    while (receipts.size() > RECEIPT_LIMIT) receipts.removeFirst();
                 }
+                // A failed save may leave an in-memory receipt. Retry that save without another deposit.
+                player.saveReceipts(String.join("\n", receipts));
+                Files.delete(file);
+                if (fresh) delivered++;
             }
         }
         return delivered;
