@@ -101,7 +101,8 @@ function renderMarkdown(report) {
     if (!r.steps?.length) continue;
     L.push('', `## ${r.id} 分步结果`, '', '| 步骤 | 结果 | 用时 | 统计 | 说明 |', '|---|---|---|---|---|');
     for (const s of r.steps) {
-      const c = s.counts ? Object.entries(s.counts).map(([k, v]) => `${k} ${v}`).join('，') : '';
+      const fmt = (o) => Object.entries(o).map(([k, v]) => (v && typeof v === 'object' ? `${k}（${fmt(v)}）` : `${k} ${v}`)).join('，');
+      const c = s.counts ? fmt(s.counts) : '';
       L.push(`| ${s.name} | ${STATUS_ZH[s.status] ?? s.status} | ${s.seconds ?? ''}s | ${c} | ${String(s.note ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`);
     }
     for (const s of r.steps) {
