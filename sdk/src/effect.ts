@@ -90,7 +90,7 @@ export interface BuildResult {
   warnings: SceneIssue[];
 }
 
-export function variantNames(effect: Effect): string[] {
+export function variantNames<P extends ParamSchema>(effect: Effect<P>): string[] {
   return ['default', ...Object.keys(effect.variants ?? {}).filter((v) => v !== 'default')];
 }
 
@@ -120,7 +120,7 @@ function withDeterminismGuard<T>(fn: () => T): T {
   }
 }
 
-export function buildEffect(effect: Effect, opts: BuildOptions = {}, file?: string): BuildResult {
+export function buildEffect<P extends ParamSchema>(effect: Effect<P>, opts: BuildOptions = {}, file?: string): BuildResult {
   const variant = opts.variant ?? 'default';
   const seed = opts.seed ?? effect.defaultSeed ?? 1;
   const errors: SceneIssue[] = [];
@@ -159,7 +159,7 @@ export function buildEffect(effect: Effect, opts: BuildOptions = {}, file?: stri
     errors.push(...resolved.errors);
     return fail();
   }
-  const p = resolved.values as ParamValues<ParamSchema>;
+  const p = resolved.values as ParamValues<P>;
 
   let builder: SceneBuilder;
   let targets: Target[];
@@ -276,7 +276,7 @@ export function formatScene(scene: Scene): string {
   );
 }
 
-export function describeEffect(effect: Effect, file?: string): Record<string, unknown> {
+export function describeEffect<P extends ParamSchema>(effect: Effect<P>, file?: string): Record<string, unknown> {
   return {
     id: effect.id,
     title: effect.title,

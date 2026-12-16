@@ -227,7 +227,7 @@ test('星盘：各变体与极值通过 core；断点逐帧采样与 SDK 求值�
   for (const job of jobs) {
     const r = buildEffect(effect!, { seed: 3, ...job });
     assert.equal(r.ok, true, JSON.stringify(r.errors));
-    const core = coreValidate(r.json!, `astro-${r.manifest.sceneId}-${JSON.stringify(job.params ?? {}).length}`);
+    const core = coreValidate(r.json!, `astro-${r.manifest.sceneId}-${JSON.stringify("params" in job ? job.params : {}).length}`);
     assert.equal(core.ok, true, `${JSON.stringify(job)}: ${JSON.stringify(core.errors)}`);
   }
 

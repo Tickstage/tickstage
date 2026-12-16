@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Rng, deriveSeed, validateScene, SceneBuilder, defineEffect, buildEffect, param, formatScene, collapseIssues } from '../src/index.ts';
+import { Rng, deriveSeed, validateScene, SceneBuilder, defineEffect, buildEffect, describeEffect, variantNames, param, formatScene, collapseIssues } from '../src/index.ts';
 import type { Scene } from '../src/index.ts';
 
 const minimal = (): Scene => ({
@@ -139,6 +139,14 @@ const probe = defineEffect({
       s.burst({ start: i * 5, position: [rng.range(-3, 3), 1, 0], color: p.tint, count: p.on ? 5 : 1, speed: p.mode === 'a' ? 0.1 : 0.3 });
     }
   },
+});
+
+test('参数化效果可以直接传给描述、变体列表和构建入口', () => {
+  assert.deepEqual(variantNames(probe), ['default', 'many', 'blue']);
+  const description = describeEffect(probe);
+  assert.equal(description.id, probe.id);
+  assert.deepEqual(description.variants, { default: {}, many: { n: 9 }, blue: { tint: '#0044ff' } });
+  assert.equal(buildEffect(probe, { variant: 'many' }).manifest.params.n, 9);
 });
 
 test('同输入字节一致，种子/变体/参数改变输出', () => {

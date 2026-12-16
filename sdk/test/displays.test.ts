@@ -15,7 +15,7 @@ import {
   unwrapEuler,
   validateScene,
 } from '../src/index.ts';
-import type { Scene } from '../src/index.ts';
+import type { BuildResult, Scene } from '../src/index.ts';
 
 const base = (): Scene => ({
   version: 1,
@@ -225,7 +225,7 @@ test('示例 star-astrolabe：零发射器、全部变体与极值参数合法�
   assert.ok(effect);
   const jobs = [{}, { variant: 'nocturne' }, { variant: 'jade' }, { variant: 'swift' }, { params: { rings: 4, density: 1.2, speed: 2, tilt: 1.3 } }, { params: { rings: 2, density: 0.6, speed: 0.5, tilt: 0.4 } }];
   for (const job of jobs) {
-    const r = buildEffect(effect, job);
+    const r: BuildResult = buildEffect(effect, job);
     assert.equal(r.ok, true, `${JSON.stringify(job)}: ${JSON.stringify(r.errors)}`);
     assert.deepEqual(r.warnings, [], JSON.stringify(job));
     assert.equal(r.scene!.emitters.length, 0);
