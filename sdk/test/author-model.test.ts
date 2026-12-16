@@ -136,3 +136,19 @@ test('按盒子顺序绑定图集，挂点不占图集条目，seed 和 atlas �
   assert.deepEqual([t.source, t.width, t.height, t.uv_width, t.uv_height],
     [expected.source, expected.size, expected.size, expected.size, expected.size]);
 });
+
+test('box snapshots reused face options and their UV tuples', () => {
+  const arrow = tile('arrow', [8, 4], (x, y) => [x, y, 32, 255]);
+  const uv: [number, number, number, number] = [0, 0, 8, 4];
+  const face = { tile: arrow, uv, flipU: false };
+  const bb = read(model('pair', m => {
+    const b = m.bone('root', { origin });
+    b.box('left', { ...unit, faces: { south: face } });
+    face.flipU = true;
+    uv[2] = 6;
+    b.box('right', { ...unit, faces: { south: face } });
+  }));
+  const [a, b] = bb.elements.map((e: any) => e.faces.south.uv);
+  assert.equal(a[2] - a[0], 8);
+  assert.equal(b[2] - b[0], -6);
+});

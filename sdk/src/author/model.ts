@@ -186,7 +186,15 @@ export function model(id: string, draw: (m: ModelWriter) => void, opts: ModelOpt
         const origin = box.origin === undefined ? group.origin : vec(key + '/origin', box.origin);
         add(key, part, { type: 'cube', ...bounds(key, box), origin, rotation: rotation(key, box.rotation) });
         cubes.add(part);
-        boxes.push({ path: key, paint: box.paint, faces: box.faces });
+        // Capture per-call UV and transform state. The tile itself is immutable
+        // and shared intentionally so callbacks and deduplication keep identity.
+        const faces = box.faces;
+        if (faces !== undefined) checkObject(key + '/faces', faces);
+        const snapshot = faces && Object.fromEntries(Object.entries(faces).map(([side, face]) => {
+          if (!face || typeof face !== 'object' || !('tile' in face)) return [side, face];
+          return [side, { ...face, ...(Array.isArray(face.uv) && { uv: [...face.uv] }) }];
+        }));
+        boxes.push({ path: key, paint: box.paint, faces: snapshot });
         return writer;
       },
       locator(part, locator) {

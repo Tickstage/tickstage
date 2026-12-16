@@ -37,3 +37,10 @@ test('a scene cannot silently shadow a raw file or skip invalid parameters', () 
   assert.throws(() => project({ id: 'p', files: { 'fx/a.json': {} }, fx: { a: scene(spark) } }), { code: 'duplicate_file' });
   assert.throws(() => project({ id: 'p', fx: { a: scene(spark, { params: { points: 0 } }) } }), { code: 'invalid_scene' });
 });
+
+test('asynchronous emitters cannot yield a silently truncated scene', () => {
+  for (const build of [async () => {}, () => Promise.resolve()]) {
+    const fx = defineEffect({ id: 'late', title: 'late', params: {}, durationTicks: 10, build });
+    assert.throws(() => project({ id: 'p', fx: { a: scene(fx) } }), /must be synchronous/);
+  }
+});

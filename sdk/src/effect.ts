@@ -1,3 +1,4 @@
+import { isAsyncFunction } from 'node:util/types';
 import { createHash } from 'node:crypto';
 import { SceneBuilder } from './builder.ts';
 import type { PhaseInfo } from './builder.ts';
@@ -171,7 +172,14 @@ export function buildEffect<P extends ParamSchema>(effect: Effect<P>, opts: Buil
         throw new Error(`durationTicks 必须是正整数，得到 ${duration}`);
       }
       const b = new SceneBuilder(manifest.sceneId, seed, duration, new Rng(deriveSeed(seed, effect.id)));
-      effect.build(b, p, b.rng);
+      // TypeScript allows promise-returning functions in a void callback.
+      // Never finalize a scene when author code is still emitting its tracks.
+      if (isAsyncFunction(effect.build)) throw new Error('effect.build must be synchronous');
+      const result: unknown = effect.build(b, p, b.rng);
+      if (result && typeof (result as { then?: unknown }).then === 'function') {
+        Promise.resolve(result).catch(() => {});
+        throw new Error('effect.build must be synchronous');
+      }
       b.finalize();
       return b;
     });
