@@ -9,6 +9,8 @@
 - 写出 `ACCEPT_RESULT`，JSON：`{"status": "pass"|"fail", "reason": "...", "steps": [...], "evidence": {...}}`。`steps` 每项可含 `name`、`status`、`seconds`、`command`、`log`、`note`、`counts`、`details`，报告会渲染成表格。
 - 退出码：通过为 0，失败为非 0 且不等于 3（3 留给未实现）。退出码和 `status` 不一致时运行器判失败。
 - 中间产物、截图、日志只写 `ACCEPT_WORK`。
+- 超时：运行器对每个检查脚本有总时长上限 `ACCEPT_CHECK_TIMEOUT_MS`（默认 3 小时）。超时后对脚本的进程组先发 SIGTERM、10 秒后 SIGKILL，判失败，不采用脚本写出的结果。检查脚本若把子命令放进独立进程组，要自己处理 SIGTERM 并结束这些进程组（A1 的做法见 `acceptance/lib/steps.mjs` 的 `createRunner`）。
+- 结果里的路径写成相对仓库根的形式；运行器汇总报告前也会把仓库根替换成相对路径。可复用 `acceptance/lib/steps.mjs` 的 `relativize` 与 `displayCommand`。
 
 ## 规格里的命令
 

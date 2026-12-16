@@ -5,15 +5,25 @@
 //            ACCEPT_WORK（out/acceptance/<id>，运行前清空）、ACCEPT_RESULT（<work>/result.json）
 //   写出 ACCEPT_RESULT：{ status: "pass"|"fail"|"unimplemented", reason, steps?, evidence? }
 //   退出码：0 通过，3 未实现，其他为失败。退出码与 status 不一致时按失败处理。
+//   超时（ACCEPT_CHECK_TIMEOUT_MS，默认 3 小时）时先发 SIGTERM、10 秒后 SIGKILL，结果判失败，不读 result.json。
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, createWriteStream } from 'node:fs';
 import path from 'node:path';
+import { relativize } from './steps.mjs';
 
 const ACCEPT = path.resolve(import.meta.dirname, '..');
 const REPO = path.dirname(ACCEPT);
 const OUT = path.join(REPO, 'out', 'acceptance');
 const registry = JSON.parse(readFileSync(path.join(ACCEPT, 'checks.json'), 'utf8')).checks;
 const byId = new Map(registry.map((c) => [c.id, c]));
+const CHECK_TIMEOUT_MS = Number(process.env.ACCEPT_CHECK_TIMEOUT_MS ?? 3 * 60 * 60 * 1000);
+let current = null; // 正在运行的检查脚本，收到中断信号时连同其进程组一起结束
+for (const [sig, n] of [['SIGTERM', 15], ['SIGINT', 2], ['SIGHUP', 1]]) {
+  process.on(sig, () => {
+    if (current) try { process.kill(-current.pid, 'SIGTERM'); } catch {}
+    process.exit(128 + n);
+  });
+}
 
 const args = process.argv.slice(2);
 if (args.includes('-h') || args.includes('--help')) {
@@ -59,8 +69,20 @@ function runCheck(id) {
     const child = spawn(script, [], {
       cwd: REPO,
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
       env: { ...process.env, ACCEPT_ID: id, ACCEPT_REPO: REPO, ACCEPT_OUT: OUT, ACCEPT_WORK: work, ACCEPT_RESULT: resultPath },
     });
+    current = child;
+    let timedOut = false, settled = false;
+    const kill = (sig) => { try { process.kill(-child.pid, sig); } catch {} };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      log.write(`\n[acceptance] ${id} 超时（${Math.round(CHECK_TIMEOUT_MS / 1000)} 秒），终止检查脚本的进程组\n`);
+      kill('SIGTERM');
+      setTimeout(() => kill('SIGKILL'), 10_000).unref();
+      // 逃出进程组的子进程可能仍占着管道，宽限期后不再等待。
+      setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); finish(null); }, 20_000).unref();
+    }, CHECK_TIMEOUT_MS);
     for (const s of [child.stdout, child.stderr]) {
       s.on('data', (d) => {
         log.write(d);
@@ -68,8 +90,13 @@ function runCheck(id) {
       });
     }
     const finish = (code, err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      current = null;
       log.end();
       const seconds = Math.round((Date.now() - started) / 100) / 10;
+      if (timedOut) return resolve({ ...base, status: 'fail', timedOut: true, reason: `检查脚本超时（${Math.round(CHECK_TIMEOUT_MS / 1000)} 秒），已终止；不采用它写出的结果`, seconds });
       let res = null;
       try {
         res = JSON.parse(readFileSync(resultPath, 'utf8'));
@@ -122,7 +149,7 @@ for (const id of selected) {
   process.stderr.write(`[acceptance] ${id} ${byId.get(id).title} …\n`);
   const r = await runCheck(id);
   process.stderr.write(`[acceptance] ${id} ${STATUS_ZH[r.status]}（${r.seconds}s）${r.reason ? '：' + r.reason : ''}\n`);
-  results.push(r);
+  results.push(relativize(r, REPO));
 }
 const summary = { pass: 0, fail: 0, unimplemented: 0 };
 for (const r of results) summary[r.status]++;

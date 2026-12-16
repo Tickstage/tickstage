@@ -16,7 +16,7 @@ ACCEPT_VERBOSE=1 acceptance/run.sh A1   # 同时把检查输出打到终端
 - 每项结果是"通过"、"失败"或"未实现"。未实现也算失败，原因里写明归属单元。
 - 规格：`acceptance/specs/<编号>.md`，写清命令、输入、预期输出与归属。脚本协议见 `acceptance/specs/README.md`。归属表在 `acceptance/checks.json`。
 
-A1（回归）已实现：工程清单一致性检查、本地构建、测试用样例（水晶交付包与角色包）、4 个 Cargo 工程的测试与 1 个只编译的 Cargo 工程、5 个 Maven 工程、agent 测试，以及 prism-choir 摘要 `cef5ebfe7646514d`。前置条件同 README「完整构建」一节（Rust、Node.js 24、JDK 21、Maven 3.9、FFmpeg，首次联网准备依赖）。全量约需 10 分钟。
+A1（回归）已实现：判定逻辑自测、工程清单一致性检查、本地构建、测试用样例（水晶交付包与角色包）、4 个 Cargo 工程的测试与 1 个只编译的 Cargo 工程、5 个 Maven 工程、agent 测试，以及 prism-choir 摘要 `cef5ebfe7646514d`。前置条件同 README「完整构建」一节（Rust、Node.js 24、JDK 21、Maven 3.9、FFmpeg，首次联网准备依赖）。全量约需 10 分钟。
 
 ## 实机测试台
 
