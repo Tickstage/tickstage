@@ -11,10 +11,23 @@ sys.path.insert(0, str(REPO / "acceptance/lib"))
 
 from live_assert import check_outcomes, compare, health, residue, rewards, validate_inputs
 from live_project import preview_bundle, change_damage, load, make_project, save, sha
-from live_visual import measure
+from live_visual import bone_snapshot, measure
 
 
 class ProjectTest(unittest.TestCase):
+    def test_one_display_query_can_cross_a_second(self):
+        def row(at, n, instance="effect"):
+            return f'[{at}] [Server thread/INFO]: "studiofxplayer:instance": "{instance}", UUID: [I; 0, 0, 0, {n}]'
+        rows = [row("23:43:28" if n < 2 else "23:43:29", n) for n in range(20)]
+        self.assertEqual(bone_snapshot(rows + [row("23:43:29", 21, "other")], "effect"),
+                         (23 * 3600 + 43 * 60 + 28, rows))
+        midnight = [row("23:59:59", 1), row("00:00:00", 2)]
+        self.assertEqual(bone_snapshot(midnight, "effect"), (86399, midnight))
+        for bad in ([], [row("00:00:00", 1, "other")], rows + [rows[-1]],
+                    rows + [row("23:43:28", 21)], rows + [row("23:43:30", 21)]):
+            with self.assertRaises(ValueError):
+                bone_snapshot(bad, "effect")
+
     def test_outcome_cross_check(self):
         original = dict(winner="party", reason="victory", durationTicks=154, digest="123")
         check_outcomes(original, original, original)

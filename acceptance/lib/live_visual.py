@@ -24,6 +24,19 @@ def combat_clock(check, name=None):
     return second(row), int(re.search(r" tick (\d+) world", row)[1]) - 1
 
 
+def bone_snapshot(lines, instance):
+    # One synchronous server command enumerates all displays. Logging the NBT
+    # can cross a wall-clock second even though the game has not advanced.
+    group = [line for line in lines if f'"studiofxplayer:instance": "{instance}"' in line]
+    require(group, "未采到指定播放实例的骨骼快照")
+    start = second(group[0])
+    elapsed = [(second(line) - start) % 86400 for line in group]
+    require(elapsed == sorted(elapsed) and elapsed[-1] <= 1, "单次骨骼查询的日志时序异常")
+    ids = [re.search(r"\bUUID: \[I; ([^\]]+)\]", line) for line in group]
+    require(all(ids) and len({m[1] for m in ids}) == len(group), "骨骼快照缺少实体标识或重复")
+    return start, group
+
+
 def capture(check, trigger):
     target = min(32, check.info["duration"] - 6)
     require(target >= 12, "动画时长不足以采集两组独立的实机骨骼快照")
@@ -61,10 +74,8 @@ def capture(check, trigger):
     for n, frame in enumerate((target - 7, target - 3)):
         wait_for(frame)
         lines = check.server("execute as @e[tag=studiofx.display] run data get entity @s", f"bones-{n}")
-        group = [line for line in lines if f'"studiofxplayer:instance": "{instance}"' in line]
-        require(group and len(set(map(second, group))) == 1, "没有采到同一个播放实例的骨骼快照")
+        snapshots.append(bone_snapshot(lines, instance))
         check.evidence(f"bones-{n}", check.out / f"bones-{n}.json")
-        snapshots.append((second(group[0]), group))
     wait_for(target - 0.45)
     path = check.shot("skill")
     end, last_tick = combat_clock(check, "clock-end")
