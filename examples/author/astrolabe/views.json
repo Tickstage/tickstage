@@ -1,0 +1,5 @@
+{
+  "proof":{"fx":"tide","ticks":[0,18,39,57,82,102,134,159],"views":["hero","oblique","side","top"],"size":"800x800"},
+  "folio":{"fx":"tide","ticks":[0,39,82,134],"views":["hero","oblique","side","top"],"size":"960x960"},
+  "film":{"fx":"tide","ticks":[0,18,39,57,82,102,134,159],"views":["voyage"],"size":"960x960","video":true}
+}
