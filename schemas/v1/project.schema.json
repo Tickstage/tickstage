@@ -535,11 +535,6 @@
             }
           }
         },
-        "encounter": {
-          "type": "string",
-          "pattern": "^(?!\\.{1,2}(?:/|$))[^/\\\\:\\u0000]+(?:/(?!\\.{1,2}(?:/|$))[^/\\\\:\\u0000]+)*$",
-          "description": "过渡字段，供 agent 读取和编辑完整 studio.encounter v1。U7 移除，届时 agent 改为直接编辑 combat.* 拆分文件"
-        },
         "inputs": {
           "type": "array",
           "items": {

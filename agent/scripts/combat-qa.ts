@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { backendEnv } from '../test/helpers.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
@@ -25,7 +26,7 @@ mkdirSync(path.join(QA, 'calls'), { recursive: true });
 mkdirSync(path.join(QA, 'work'), { recursive: true });
 
 const client = new Client({ name: 'combat-qa', version: '0' });
-const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(STUDIO, 'agent/src/mcp.ts'), '--root', path.join(QA, 'work')], cwd: STUDIO, stderr: 'pipe' });
+const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(STUDIO, 'agent/src/mcp.ts'), '--root', path.join(QA, 'work')], cwd: STUDIO, env: backendEnv(), stderr: 'pipe' });
 const t0 = Date.now();
 await client.connect(transport);
 const listed = await client.listTools();
@@ -60,10 +61,10 @@ function check(name: string, pass: boolean, evidence: unknown) {
 
 const P = 'prism';
 const names = listed.tools.map((t) => t.name);
-check('握手：tools/list 28 项，原 15 项在前且顺序不变', names.length === 28 && names[0] === 'capabilities' && names[14] === 'verify_package' && names[15] === 'encounter_capabilities', { count: names.length, first: names[0], last15: names[14] });
+check('握手：工具名唯一，保留原有顺序和统一工程入口', new Set(names).size === names.length && names.includes('project_apply') && names[0] === 'capabilities' && names[14] === 'verify_package' && names[15] === 'encounter_capabilities', { count: names.length, first: names[0], last15: names[14] });
 
 const caps = await call('encounter_capabilities', {});
-check('真实后端可用：core、bridge、director；studio-ai 只探测不接线', caps.backends.core.available && caps.backends.bridge.available && caps.backends.director.available && caps.policies['studio-ai'].available === false, { core: caps.backends.core.sha256, bridge: caps.backends.bridge.sha256, director: caps.backends.director.sha256, coreStale: caps.backends.core.stale, bridgeStale: caps.backends.bridge.stale, studioAi: { present: caps.backends.studioAi.present, commands: Object.keys(caps.backends.studioAi.help?.commands ?? {}) } });
+check('真实后端可用，StudioAi 策略与后端探测结果一致', caps.backends.core.available && caps.backends.bridge.available && caps.backends.director.available && caps.policies['studio-ai'].available === caps.backends.studioAi.available && (!caps.backends.studioAi.available || caps.backends.studioAi.commands.includes('run')), { core: caps.backends.core.sha256, bridge: caps.backends.bridge.sha256, director: caps.backends.director.sha256, coreStale: caps.backends.core.stale, bridgeStale: caps.backends.bridge.stale, studioAi: { present: caps.backends.studioAi.present, commands: caps.backends.studioAi.commands } });
 await call('encounter_schema', {});
 await call('encounter_schema', { topic: 'overrides' });
 const ex = await call('encounter_examples', {});
@@ -140,14 +141,12 @@ const nodec = await call('encounter_query', { project: P, run: b1.runId, source:
 check('导演出片可计划（render dryRun，不调 GPU）', rr.status === 'planned' && rr.deps?.ok === true && rr.takes?.[0]?.frames > 0, { frames: rr.takes?.[0]?.frames, seconds: rr.takes?.[0]?.seconds, deps: rr.deps?.files?.map((f: any) => f.path) });
 check('未支持能力一律 unavailable，不伪造', [sai, big16, ck, nodec].every((x) => x.status === 'unavailable'), { studioAi: sai.diagnostics?.[0]?.message, bridgeSweep: big16.errors?.[0]?.message, checkpoint: ck.errors?.[0]?.message, builtinDecisions: nodec.errors?.[0]?.message });
 
-await call('encounter_write', { project: P, path: 'encounter.json', ops: [{ op: 'set', pointer: '/abilities/@facet_cleave/effects/0/warnTiks', value: 20 }] });
-const bad = await call('encounter_validate', { project: P });
+const bad = await call('encounter_write', { project: P, path: 'combat/skills/core.json', ops: [{ op: 'set', pointer: '/@facet_cleave/effects/0/warnTiks', value: 20 }] });
 const uf = bad.diagnostics?.find((d: any) => d.code === 'unknown_field');
-await call('encounter_write', { project: P, path: 'encounter.json', ops: [{ op: 'remove', pointer: '/abilities/@facet_cleave/effects/0/warnTiks' }] });
 const fixed = await call('encounter_validate', { project: P });
 const badSim = await call('encounter_simulate', { project: P, seed: -1 } as any);
 const badRun = await call('encounter_query', { project: P, run: 'nope@0000000000' });
-check('坏输入：拼写错误定位到文件:行:列并给建议，修复后恢复 valid；参数/引用错误为 usage', bad.status === 'invalid' && uf?.source?.file === 'encounter.json' && fixed.status === 'valid' && badSim.status === 'usage' && badRun.status === 'usage', { diag: uf && { file: uf.source.file, line: uf.source.line, column: uf.source.column, path: uf.path, hint: uf.hint }, badSeed: badSim.errors?.[0], badRun: badRun.errors?.[0]?.code });
+check('坏输入：拼写错误定位到文件:行:列并给建议，拒绝写入且工程仍 valid；参数/引用错误为 usage', bad.status === 'invalid' && bad.written === false && uf?.source?.file === 'combat/skills/core.json' && fixed.status === 'valid' && badSim.status === 'usage' && badRun.status === 'usage', { diag: uf && { file: uf.source.file, line: uf.source.line, column: uf.source.column, path: uf.path, hint: uf.hint }, badSeed: badSim.errors?.[0], badRun: badRun.errors?.[0]?.code });
 const listing = await call('encounter_replay', { project: P });
 check('run 与批测列表', listing.total >= 8, { total: listing.total, sweeps: listing.sweeps });
 

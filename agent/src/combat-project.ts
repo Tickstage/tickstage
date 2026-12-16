@@ -1,17 +1,14 @@
-/**
- * 战斗项目（tickstage.project.json）：一份 studio.encounter v1 + 外挂输入 + 变体覆盖 + 决策档案 + 导演配置。
- * 负责：清单校验、把「遭遇 + 变体 set + 外挂 inputs」物化成一份内容寻址的遭遇文件（core 与 BridgeMain 吃同一份）、
- * 把后端报的 $.path 映射回 源文件:行:列、记录写入修订。
- * 覆盖语法与 combat/core 的 Overrides 一致（key、[n]、[id=x]），在 TS 里应用，所以调用方字符串不会进入后端 argv。
- */
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+/** 战斗工具与编译器共用 tickstage-project 的物化结果。TS 仅负责缓存、源码定位和修订。 */
+import { native, toolchain } from './backend.ts';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import Ajv from 'ajv';
 import { runtimeRefs } from './combat-runtime-config.ts';
 import { JsonSyntaxError, joinPointer, locate, parseWithPositions } from './jsonpos.ts';
 import type { Pos } from './jsonpos.ts';
 import { MANIFEST, PROJECT_SCHEMA, type Workspace } from './project.ts';
-import { EXIT, ToolError, ensureDir, isFile, isInside, readJson, realish, rel, sha256, stableStringify, writeAtomic } from './util.ts';
+import { EXIT, ToolError, ensureDir, nearest, isFile, isInside, readJson, realish, rel, sha256, stableStringify, writeAtomic } from './util.ts';
 
 export const COMBAT_MANIFEST = MANIFEST;
 export const COMBAT_STATE = '.studio-agent/encounter';
@@ -33,6 +30,9 @@ export interface CombatManifest {
   id: string;
   title: string;
   encounter: string;
+  encounterId: string;
+  encounterPointer: string;
+  combat: Record<string, string[]>;
   inputs?: string[];
   policies: Record<string, Policy>;
   variants?: Record<string, { set?: Record<string, unknown>; inputs?: string[]; note?: string }>;
@@ -59,6 +59,8 @@ interface Loaded { rel: string; abs: string; text: string; sha256: string; value
 export class CombatProject {
   root: string;
   manifest!: CombatManifest;
+  registry = new Map<string, { file: string; pointer: string; value: any }>();
+  private hashes?: Record<string, string>;
   private files = new Map<string, Loaded>();
 
   private constructor(root: string) {
@@ -82,7 +84,7 @@ export class CombatProject {
     return new CombatProject(root);
   }
 
-  static open(dir: string, ws: Workspace): CombatProject {
+  static open(dir: string, ws: Workspace, encounter?: string): CombatProject {
     const p = CombatProject.openRaw(dir, ws);
     const m = p.loadJson(COMBAT_MANIFEST);
     if (!validateManifest(m.value)) {
@@ -95,12 +97,24 @@ export class CombatProject {
       throw new ToolError('manifest_invalid', `${COMBAT_MANIFEST} 不符合 schema（encounter_schema {"topic":"project"}）`, EXIT.INVALID, { diagnostics: diags });
     }
     const doc = m.value as any;
-    const preview = doc.preview;
-    if (!preview?.encounter || !preview.policies) throw new ToolError('manifest_invalid', '战斗工具需要 preview.encounter 和 preview.policies', EXIT.INVALID);
+    const preview = doc.preview ?? {};
+    for (const [kind, files] of Object.entries<string[]>(doc.combat ?? {})) {
+      for (const file of files) {
+        const value = p.loadJson(file).value;
+        const list = Array.isArray(value) ? value : [value];
+        list.forEach((v: any, i) => p.registry.set(`${kind}/${v?.id}`, { file, pointer: Array.isArray(value) ? `/${i}` : '', value: v }));
+      }
+    }
+    const selected = encounter ? p.registry.get('encounters/' + encounter) :
+      [...p.registry].find(([key]) => key.startsWith('encounters/'))?.[1];
+    if (!selected?.value?.id) throw new ToolError('unknown_encounter', '请指定 combat.encounters 中的遭遇 id', EXIT.USAGE);
+    const policies = Object.keys(preview.policies ?? {}).length ? preview.policies : { builtin: { kind: 'builtin' } };
     p.manifest = {
       format: doc.format, version: doc.version, id: doc.id, title: doc.title ?? doc.id,
-      encounter: preview.encounter, inputs: preview.inputs, policies: preview.policies,
-      variants: preview.encounterVariants, director: preview.director, defaults: preview.defaults,
+      combat: doc.combat, encounter: selected.file, encounterId: selected.value.id, encounterPointer: selected.pointer,
+      inputs: preview.inputs, policies, variants: preview.encounterVariants, director: preview.director,
+      defaults: { seed: selected.value.seed, ...preview.defaults,
+        variant: preview.encounterVariants?.[preview.defaults?.variant] ? preview.defaults.variant : 'base' },
     };
     return p;
   }
@@ -158,7 +172,12 @@ export class CombatProject {
   /** 全部源文件的哈希表（清单引用到的 + 清单本身），用作「源版本」。 */
   sourceFiles(): string[] {
     const m = this.manifest;
-    const s = new Set<string>([COMBAT_MANIFEST, m.encounter, ...(m.inputs ?? [])]);
+    const s = new Set<string>([COMBAT_MANIFEST, ...Object.values(m.combat).flat(), ...(m.inputs ?? [])]);
+    const doc = this.loadJson(COMBAT_MANIFEST).value as any;
+    for (const spec of [...Object.values<any>(doc.models ?? {}), ...Object.values<any>(doc.fx ?? {})]) {
+      for (const key of ['bbmodel', 'materialTracks', 'source', 'base', 'script']) if (spec[key]) s.add(spec[key]);
+      for (const name of [...(spec.deps ?? []), ...(spec.include ?? [])]) s.add(name);
+    }
     for (const v of Object.values(m.variants ?? {})) (v.inputs ?? []).forEach((f) => s.add(f));
     for (const p of Object.values(m.policies)) if (p.kind === 'utility') [...Object.values(p.profiles), ...Object.values(p.teams ?? {})].forEach((f) => s.add(f));
     for (const p of Object.values(m.policies)) if (p.kind === 'studio-ai' && p.config) this.runtimeFiles(p.config).forEach((f) => s.add(f));
@@ -178,6 +197,9 @@ export class CombatProject {
   }
 
   sourcesSha(): { sha256: string; files: Record<string, string | null> } {
+    // 使用工程加载器的全量输入哈希（包括嵌套素材和二进制贴图）。坏稿仍可读写并记录能找到的源文件。
+    if (!this.hashes && toolchain().project.available) this.hashes = native('project', ['describe', this.root]).inputHashes;
+    if (this.hashes) return { sha256: sha256(stableStringify(this.hashes)), files: this.hashes };
     const files: Record<string, string | null> = {};
     for (const f of this.sourceFiles()) {
       try {
@@ -187,6 +209,13 @@ export class CombatProject {
       }
     }
     return { sha256: sha256(stableStringify(files)), files };
+  }
+
+  predictionScope() {
+    const live = this.registry.get('encounters/' + this.manifest.encounterId)!.value.live;
+    const parity = (live?.damageMode ?? 'core') === 'core';
+    return { target: 'studio-combat', mode: parity ? 'authoritative_parity' : 'no_parity_guarantee',
+      a4ParityGuaranteed: parity, activeApproximations: [], requires: 'same_recorded_inputs_and_core', inGameVerified: false };
   }
 
   revisionCount(): number {
@@ -317,54 +346,68 @@ export interface Materialized {
   diagnostics: Diag[];
 }
 
-/**
- * 把 遭遇 + 外挂输入 + 变体 set 物化成一份文件（内容寻址，写在 .studio-agent/encounter/materialized/）。
- * 有覆盖或输入文件错误时返回 diagnostics 且不写文件。
- */
+export function projectDiagnostics(p: CombatProject, errors: any[]): Diag[] {
+  return errors.map((d) => {
+    const source = { file: d.file, pointer: d.pointer, ...d.source };
+    if (source.file) {
+      try {
+        const loc = locate(p.loadJson(source.file).positions!, source.pointer ?? '');
+        source.line = loc.pos?.line;
+        source.column = loc.pos?.column;
+      } catch (e) {
+        if (e instanceof ToolError && e.code === 'json_syntax') return (e.details.diagnostics as Diag[])[0];
+      }
+    }
+    let hint = d.hint;
+    if (d.code === 'unknown_field' && source.pointer) {
+      const unknown = source.pointer.split('/').at(-1);
+      const sibling = source.pointer.slice(0, source.pointer.lastIndexOf('/'));
+      const keys = [...p.loadJson(source.file).positions!.keys()].filter((k) => k.slice(0, k.lastIndexOf('/')) === sibling).map((k) => k.split('/').at(-1)!).filter((k) => k !== unknown);
+      const match = nearest(unknown, keys);
+      if (match) hint = '是否指 ' + match + '？';
+    }
+    return { severity: 'error', stage: 'project', ...d, hint, source };
+  });
+}
+
 export function materialize(p: CombatProject, variant: string): Materialized {
   const m = p.manifest;
-  const enc = p.loadJson(m.encounter);
-  const tree = structuredClone(enc.value) as any;
-  const diagnostics: Diag[] = [];
-  const v = m.variants?.[variant] ?? {};
-  const inputFiles = [...(m.inputs ?? []), ...(v.inputs ?? [])];
-  const baseInputs = Array.isArray(tree?.inputs) ? tree.inputs.length : 0;
-  const inputRanges: Materialized['inputRanges'] = [];
-  for (const f of inputFiles) {
-    let lf: Loaded;
-    try {
-      lf = p.loadJson(f);
-    } catch (e) {
-      if (e instanceof ToolError) {
-        diagnostics.push(...(((e.details.diagnostics as Diag[]) ?? [{ code: e.code, severity: 'error', stage: 'inputs', message: e.message, source: { file: f, pointer: '' } }])));
-        continue;
-      }
-      throw e;
-    }
-    if (!Array.isArray(lf.value)) {
-      diagnostics.push({ code: 'bad_inputs_file', severity: 'error', stage: 'inputs', message: `${f} 必须是 Input 数组（与 core --inputs 相同）`, source: { file: f, pointer: '', line: 1, column: 1 } });
-      continue;
-    }
-    if (tree && typeof tree === 'object' && !Array.isArray(tree.inputs)) tree.inputs = [];
-    const from = tree.inputs.length;
-    tree.inputs.push(...structuredClone(lf.value as unknown[]));
-    inputRanges.push({ from, to: tree.inputs.length, file: f });
-  }
+  const selected = p.registry.get('encounters/' + m.encounterId)!;
+  const v = m.variants?.[variant];
+  const baseInputs = selected.value.inputs?.length ?? 0;
   const sets: Materialized['sets'] = [];
-  for (const [k, val] of Object.entries(v.set ?? {})) {
-    const manifestPointer = joinPointer(['preview', 'encounterVariants', variant, 'set', k]);
-    try {
-      sets.push({ pointer: applyOverride(tree, k, structuredClone(val)), path: k, manifestPointer });
-    } catch (e) {
-      const loc = locate(p.loadJson(COMBAT_MANIFEST).positions!, manifestPointer);
-      diagnostics.push({ code: 'bad_override', severity: 'error', stage: 'materialize', message: (e as Error).message, hint: '路径语法 key.key[n].key 或 [id=x]，与 core --set 相同；路径必须已存在（只能改值，不能新建字段）', source: { file: COMBAT_MANIFEST, pointer: manifestPointer, line: loc.pos?.line, column: loc.pos?.column, via: `variant ${variant}` } });
+  const inputRanges: Materialized['inputRanges'] = [];
+  const tmp = p.stateDir('materialized', randomUUID() + '.tmp');
+  const sources = [...new Set([COMBAT_MANIFEST, ...Object.values(m.combat).flat(), ...(m.inputs ?? []), ...(v?.inputs ?? [])])];
+  try {
+    const result = native('project', ['materialize', p.root, '--encounter', m.encounterId, ...(v ? ['--variant', variant] : []), '--out', tmp]);
+    if (!result.ok) return { variant, file: '', sha256: '', encounter: selected.value, sets, inputRanges, baseInputs, sources, diagnostics: projectDiagnostics(p, result.errors) };
+    const text = readFileSync(tmp, 'utf8');
+    const tree = JSON.parse(text);
+    let from = baseInputs;
+    for (const file of [...(m.inputs ?? []), ...(v?.inputs ?? [])]) {
+      const to = from + (p.loadJson(file).value as any[]).length;
+      inputRanges.push({ from, to, file });
+      from = to;
     }
+    for (const k of Object.keys(v?.set ?? {})) {
+      // Resolve selectors for diagnostics only. Never reapply a patch after Rust lowered FX references.
+      const segs = splitPath(k.trim().replace(/^\$\./, ''));
+      let at = tree;
+      const ptr = segs.map((s) => {
+        const key = s.startsWith('[') ? indexOf(at, s, k) : s;
+        at = at[key];
+        return key;
+      });
+      sets.push({ pointer: joinPointer(ptr), path: k, manifestPointer: joinPointer(['preview', 'encounterVariants', variant, 'set', k]) });
+    }
+    const sha = sha256(text);
+    const file = p.stateDir('materialized', sha.slice(0, 16) + '.encounter.json');
+    if (!existsSync(file) || sha256(readFileSync(file)) !== sha) writeAtomic(file, text);
+    return { variant, file, sha256: sha, encounter: tree, sets, inputRanges, baseInputs, sources, diagnostics: [] };
+  } finally {
+    rmSync(tmp, { force: true });
   }
-  const text = JSON.stringify(tree, null, 1) + '\n';
-  const sha = sha256(text);
-  const file = p.stateDir('materialized', `${sha.slice(0, 16)}.encounter.json`);
-  if (!diagnostics.length && !existsSync(file)) writeAtomic(file, text);
-  return { variant, file, sha256: sha, encounter: tree, sets, inputRanges, baseInputs, sources: [m.encounter, ...inputFiles, ...(v.set && Object.keys(v.set).length ? [COMBAT_MANIFEST] : [])], diagnostics };
 }
 
 /** 把后端报的路径映射回源文件位置：外挂输入 → 输入文件；被覆盖的字段 → 清单里的 set；其余 → 遭遇文件。 */
@@ -391,8 +434,26 @@ export function mapToSource(p: CombatProject, mat: Materialized, backendPath: st
     const loc = locate(p.loadJson(COMBAT_MANIFEST).positions!, s.manifestPointer);
     return { file: COMBAT_MANIFEST, pointer: s.manifestPointer, line: loc.pos?.line, column: loc.pos?.column, via: `variant set ${s.path}` };
   }
-  const loc = locate(p.loadJson(p.manifest.encounter).positions!, ptr);
-  return { file: p.manifest.encounter, pointer: loc.pointer, line: loc.pos?.line, column: loc.pos?.column, via: loc.missing ? 'nearest' : 'encounter' };
+  const m = p.manifest;
+  let file = m.encounter;
+  let pointer = m.encounterPointer + ptr;
+  const match = /^\/(abilities|statuses|templates|actors)\/(\d+)(.*)$/.exec(ptr);
+  if (match) {
+    const [, key, i, tail] = match;
+    const raw = p.registry.get('encounters/' + m.encounterId)!.value[key]?.[i];
+    const ref = mat.encounter[key]?.[i];
+    const table = key === 'abilities' ? 'skills' : key === 'statuses' ? key : 'mobs';
+    const def = p.registry.get(table + '/' + (raw?.mobRef ?? ref?.id));
+    const field = tail.split('/')[1];
+    if (raw?.overrides && Object.hasOwn(raw.overrides, field)) {
+      pointer = m.encounterPointer + '/' + key + '/' + i + '/overrides' + tail;
+    } else if (def && (!raw || typeof raw === 'string' || (raw.mobRef && !Object.hasOwn(raw, field)))) {
+      file = def.file;
+      pointer = def.pointer + tail;
+    }
+  }
+  const loc = locate(p.loadJson(file).positions!, pointer);
+  return { file, pointer: loc.pointer, line: loc.pos?.line, column: loc.pos?.column, via: loc.missing ? 'nearest' : 'combat' };
 }
 
 /** core 诊断 → 统一形状并映射源位置。 */

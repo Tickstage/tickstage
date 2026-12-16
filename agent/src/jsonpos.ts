@@ -92,7 +92,7 @@ export function parseWithPositions(text: string): Parsed {
         if (text[i] !== ':') fail('键后应为 :');
         adv();
         const child = ptr + '/' + escapePointer(k);
-        obj[k] = val(child);
+        Object.defineProperty(obj, k, { value: val(child), writable: true, enumerable: true, configurable: true });
         // 字段定位到键所在位置更直观
         positions.set(child, keyPos);
         ws();

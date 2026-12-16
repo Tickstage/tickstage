@@ -2,9 +2,9 @@
   "format": "studio.combat.ai.runtime",
   "version": 1,
   "id": "prism-choir-party-warden-first",
-  "description": "Paper 插件示例：小队四人用 warden-first 档案、小队召唤物 lumen_sprite 用 AI；Boss 与其召唤物明确交给 core 内置策略（避开全 AI 时 Boss hp<30% 狂暴的差异）。所有引用都在本目录内，整个目录可原样放进 plugins/StudioCombat/ai/。",
+  "description": "Paper 插件示例：小队四人用 warden-first 档案、小队召唤物 lumen_sprite 用 AI；Boss 与其召唤物明确交给 core 内置策略（避开全 AI 时 Boss hp<30% 狂暴的差异）。encounter.path 指向工程遭遇定义，运行时由 agent 暂存为完整遭遇。",
   "encounter": {
-    "path": "prism-choir.encounter.json",
+    "path": "../../combat/encounters/prism-choir.json",
     "id": "prism-choir"
   },
   "seed": 11,

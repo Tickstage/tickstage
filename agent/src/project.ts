@@ -2,7 +2,9 @@
  * 作品项目：清单 tickstage.project.json + 数据文件（默认）或可信 TS 脚本。
  * 负责：加载与校验清单、把「内容 + 变体 + 机位」合成 v1 场景、维护合成后 pointer → 源文件字段的映射。
  */
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { native } from './backend.ts';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import Ajv from 'ajv';
 import type { ErrorObject } from 'ajv';
@@ -18,17 +20,26 @@ export const EXPORT_TARGET = 'minecraft-java-1.21.11+paper';
 // 和 tickstage-project 共用一份规范，桌面运行包也包含此文件。
 export const PROJECT_SCHEMA = JSON.parse(readFileSync(new URL('../../schemas/v1/project.schema.json', import.meta.url), 'utf8'));
 
-/** 现有单特效工具只消费一个 scene 或 script 及其预览配置。 */
-export function effectManifest(doc: any): Manifest | undefined {
-  const ids = Object.keys(doc?.fx ?? {}).filter(id => ['scene', 'script'].includes(doc.fx[id]?.kind));
-  const preview = doc?.preview;
-  if (ids.length !== 1 || !preview?.fxVariants || !preview.shots || !preview.outputs) return;
-  const source = doc.fx[ids[0]];
+/** 有多个可渲染条目时明确指定 fx，保留原有单 scene/script 工程的默认入口。 */
+export function effectManifest(doc: any, fx?: string): Manifest | undefined {
+  const ids = Object.keys(doc?.fx ?? {}).filter(id => ['scene', 'script', 'model'].includes(doc.fx[id]?.kind));
+  const scenes = ids.filter(id => doc.fx[id].kind !== 'model');
+  const id = fx ?? (ids.length === 1 ? ids[0] : scenes.length === 1 ? scenes[0] : undefined);
+  if (!id || !ids.includes(id)) return;
+  const preview = doc.preview ?? {};
+  const source = doc.fx[id];
   const target = doc.targets?.vanillaFx;
+  const variants = source.kind !== 'model' && Object.keys(preview.fxVariants ?? {}).length ? preview.fxVariants : { base: {} };
+  const shots = Object.keys(preview.shots ?? {}).length ? preview.shots : { source: 'source' };
+  const outputs = Object.keys(preview.outputs ?? {}).length ? preview.outputs : { preview: { size: '640x360', fps: 20 } };
+  const defaults = { ...preview.defaults };
+  if (!Object.hasOwn(variants, defaults.variant) && (source.kind === 'model' || preview.encounterVariants?.[defaults.variant])) delete defaults.variant;
+  if (!Object.hasOwn(shots, defaults.shot) && preview.director?.shots?.[defaults.shot]) delete defaults.shot;
   return {
     format: doc.format, version: doc.version, id: doc.id, title: doc.title ?? doc.id, note: doc.description,
-    fxId: ids[0], source: { ...source, kind: source.kind === 'scene' ? 'data' : 'ts' },
-    variants: preview.fxVariants, shots: preview.shots, outputs: preview.outputs, defaults: preview.defaults,
+    fxId: id, isolated: ids.length > 1 || source.kind === 'model',
+    source: source.kind === 'model' ? { kind: 'data', base: MANIFEST, model: source } : { ...source, kind: source.kind === 'scene' ? 'data' : 'ts' },
+    variants, shots, outputs, defaults,
     export: target && target.enabled !== false ? { target: EXPORT_TARGET, namespace: doc.namespace, accept: target.accept } : undefined,
   };
 }
@@ -40,10 +51,11 @@ export interface Manifest {
   format: string;
   version: number;
   fxId: string;
+  isolated?: boolean;
   id: string;
   title: string;
   note?: string;
-  source: { kind: 'data'; base: string; include?: string[] } | { kind: 'ts'; script: string; deps?: string[] };
+  source: { kind: 'data'; base: string; model?: any; include?: string[] } | { kind: 'ts'; script: string; deps?: string[] };
   variants: Record<string, Variant>;
   shots: Record<string, string | { camera: Record<string, unknown> }>;
   outputs: Record<string, Output>;
@@ -127,7 +139,7 @@ export class Project {
     return new Project(root, ws);
   }
 
-  static open(dir: string, ws: Workspace): Project {
+  static open(dir: string, ws: Workspace, fx?: string): Project {
     const root = realish(dir);
     if (!ws.roots.some((r) => isInside(root, r))) {
       throw new ToolError('outside_workspace', `项目目录 ${dir} 不在允许的工作区内（${ws.roots.join(', ')}）`, EXIT.USAGE, { hint: '启动 CLI/MCP 时用 --root 指定工作区' });
@@ -136,7 +148,7 @@ export class Project {
       throw new ToolError('not_a_project', `${dir} 下没有 ${MANIFEST}`, EXIT.USAGE, { hint: '先用 create_project 创建，或传入正确的 project 目录' });
     }
     const p = new Project(root, ws);
-    p.loadManifest();
+    p.loadManifest(fx);
     return p;
   }
 
@@ -205,15 +217,17 @@ export class Project {
     return out;
   }
 
-  private loadManifest(): void {
+  private loadManifest(fx?: string): void {
     const f = this.load(MANIFEST);
     if (f.syntax) throw new ToolError('manifest_invalid', `${MANIFEST} 不是合法 JSON`, EXIT.INVALID, { errors: [f.syntax] });
     if (!validateManifest(f.value)) {
       const errors = (validateManifest.errors ?? []).map((e) => this.ajvIssue(e));
       throw new ToolError('manifest_invalid', `${MANIFEST} 不符合项目 schema（schema 工具 topic=project 可查看）`, EXIT.INVALID, { errors });
     }
-    const m = effectManifest(f.value);
-    if (!m) throw new ToolError('manifest_invalid', '单特效工具需要一项 scene 或 script 和 preview.fxVariants、shots、outputs', EXIT.INVALID);
+    const m = effectManifest(f.value, fx);
+    if (!m) throw new ToolError('unknown_fx', '用 fx 指定要处理的 scene、script 或 model id；source/vanilla 请用 project_compile', EXIT.USAGE, {
+      fx: Object.fromEntries(Object.entries<any>((f.value as any).fx ?? {}).map(([id, spec]) => [id, spec.kind])),
+    });
     this.manifest = m;
     const errs: Issue[] = [];
     const d = m.defaults ?? {};
@@ -269,17 +283,19 @@ export class Project {
     }
     if (req.length === 1 && req[0] === '*') return names;
     for (const r of req) {
-      if (!(r in table)) throw new ToolError('unknown_reference', `${kind} "${r}" 不存在，可选：${names.join(', ')}`, EXIT.USAGE);
+      if (!Object.hasOwn(table, r)) throw new ToolError('unknown_reference', `${kind} "${r}" 不存在，可选：${names.join(', ')}`, EXIT.USAGE);
     }
     return req;
   }
+
+  reopen(): Project { return Project.open(this.root, this.ws, this.manifest.fxId); }
 
   stateDir(...p: string[]): string {
     return path.join(this.root, STATE_DIR, ...p);
   }
 
   outDir(...p: string[]): string {
-    return path.join(this.root, OUT_DIR, ...p);
+    return path.join(this.root, OUT_DIR, ...(this.manifest?.isolated ? ['fx', this.manifest.fxId] : []), ...p);
   }
 
   /** 项目内源文件清单（不含产物目录），用于 status / 只读浏览。 */
@@ -421,11 +437,25 @@ export function compileData(p: Project, variantName: string): Content {
   const map = new SourceMap();
   const issues: Issue[] = [];
   const inputs: { file: string; sha256: string }[] = [];
-  const scene: Record<string, any> = { version: 1, id: `${m.id}.${variantName}` };
+  const scene: Record<string, any> = { version: 1, id: `${m.isolated ? m.fxId : m.id}.${variantName}` };
   let camera: Record<string, unknown> | undefined;
   for (const k of ARRAY_KEYS) scene[k] = [];
 
   const sceneDir = p.stateDir('scenes');
+  if (m.source.model) {
+    const tmp = p.stateDir('tmp', randomUUID() + '.json');
+    try {
+      const r = native('project', ['materialize', p.root, '--fx', m.fxId, '--out', tmp]);
+      if (!r.ok) throw new ToolError('invalid_project', '特效物化失败', EXIT.INVALID, { diagnostics: r.errors });
+      const { camera: cam, ...result } = JSON.parse(readFileSync(tmp, 'utf8'));
+      result['x-layers'] = rewriteLayerRefs(p, result['x-layers'], p.root, sceneDir, MANIFEST, '/fx/' + m.fxId, issues);
+      map.add('', MANIFEST, '/fx/' + m.fxId, 'model');
+      for (const file of [MANIFEST, m.source.model.bbmodel, m.source.model.materialTracks, m.source.model.director?.events].filter(Boolean)) {
+        inputs.push({ file, sha256: p.load(file).sha256 });
+      }
+      return { scene: result, camera: cam, map, issues, inputs };
+    } finally { rmSync(tmp, { force: true }); }
+  }
   const loadFragment = (file: string, via: string, isBase: boolean, viaPtr: string) => {
     let f: LoadedFile;
     try {

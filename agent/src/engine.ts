@@ -79,7 +79,7 @@ export function content(run: Run, variant: string): ContentResult {
   const vdef = m.variants[variant];
   if (m.source.kind === 'data') {
     const c = compileData(p, variant);
-    const key = keyOf({ stage: 'content', source: m.source, variant: vdef, id: m.id, name: variant, inputs: c.inputs });
+    const key = keyOf({ stage: 'content', fx: m.fxId, source: m.source, variant: vdef, id: m.id, name: variant, inputs: c.inputs });
     const diags = fromIssues(c.issues, run.diag('compose', { map: c.map, scene: c.scene, variant }));
     const errs = diags.filter((d) => d.severity === 'error');
     const stored = p.stateDir('content', `${key}.json`);
@@ -130,7 +130,7 @@ function contentTs(run: Run, variant: string, t0: number, cacheOnly = false): Co
     deps.push({ file: d, sha256: isDir(abs) ? `dir:${dirHash(abs, cacheOnly)}` : isFile(abs) ? fileSha256(abs) : 'missing' });
   }
   const tc = be.toolchain();
-  const key = keyOf({ stage: 'content', kind: 'ts', id: m.id, name: variant, variant: { seed: vdef.seed, params: vdef.params, sdkVariant: vdef.sdkVariant, durationTicks: vdef.durationTicks }, deps, sdk: tc.sdk.sha256, node: tc.node.sha256 });
+  const key = keyOf({ stage: 'content', fx: m.fxId, kind: 'ts', id: m.id, name: variant, variant: { seed: vdef.seed, params: vdef.params, sdkVariant: vdef.sdkVariant, durationTicks: vdef.durationTicks }, deps, sdk: tc.sdk.sha256, node: tc.node.sha256 });
   const stored = p.stateDir('content', `${key}.json`);
   if (cacheOnly) p.resolve(run.rel(stored));
   let built = tryReadJson<{ scene: Record<string, any>; sdkWarnings: any[] }>(stored);
@@ -140,7 +140,7 @@ function contentTs(run: Run, variant: string, t0: number, cacheOnly = false): Co
     if (cacheOnly) throw new ToolError('stale_export', '当前 TS 输入没有对应缓存，请重新 export', EXIT.INVALID);
     const tmp = p.stateDir('tmp', `ts-${process.pid}-${Date.now()}.json`);
     ensureDir(path.dirname(tmp));
-    const args = ['build', script, '--id', `${m.id}.${variant}`, '--out', tmp];
+    const args = ['build', script, '--id', `${m.isolated ? m.fxId : m.id}.${variant}`, '--out', tmp];
     if (vdef.seed !== undefined) args.push('--seed', String(vdef.seed));
     if (vdef.sdkVariant) args.push('--variant', vdef.sdkVariant);
     if (vdef.params) args.push('--params-json', JSON.stringify(vdef.params));
@@ -936,7 +936,7 @@ function bindScene(run: Run, rec: BindingScene, current?: string[]): PackageBind
   const dir = p.outDir('packages');
   const names = current ?? (isDir(dir) ? readdirSync(dir).filter((n) => !n.includes('.damaged-') && isDir(path.join(dir, n))).sort() : []);
   const cands = names
-    .map((n) => ({ n, rel: `out/packages/${n}`, root: path.join(dir, n), d: tryReadJson<any>(path.join(dir, n, 'delivery.json')) }))
+    .map((n) => ({ n, rel: rel(p.root, p.outDir('packages', n)), root: path.join(dir, n), d: tryReadJson<any>(path.join(dir, n, 'delivery.json')) }))
     .filter((c) => c.n.startsWith(`${rec.variant}@`) || c.d?.variant === rec.variant);
   const basis: Record<string, unknown> = { version: rec.versionId, variant: rec.variant };
   if (!cands.length) return binding('not_exported', `没有变体 ${rec.variant} 的交付包`, basis);

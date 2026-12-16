@@ -115,9 +115,24 @@ combat/core/combat simulate out/prism.json --seed 7 --summary-only
 
 Use `validate <dir> --strict` to fail on warnings. Diagnostics include a source file and JSON Pointer. Add `--variant short-warn` to select a variant. The CLI writes the native encounter to `--out` and returns metadata and effect bindings on stdout. It never runs scripts.
 
-**Temporary field** `preview.encounter` points to the complete `studio.encounter` v1 file edited by the combat agent. U7 will remove this field and switch the agent to editing split `combat.*` files directly. Until then, compilation and materialization use the split definitions. Agent edits do not sync automatically. Run `cargo test --offline -p tickstage-project` after changing examples to check field-by-field agreement.
+### Author a boss from an empty workspace
 
-**Temporary limit** The effect agent tools only open projects whose `fx` has exactly one entry of kind `scene` or `script`. Entries of other kinds such as `vanilla` are not counted. The project also needs `preview.fxVariants`, `preview.shots` and `preview.outputs`. U7 will remove this limit.
+After the [full build](#full-build), use the same tools in the CLI and stdio MCP. Start with the self-contained guide. Its `create` and `apply` objects are complete tool arguments.
+
+```bash
+mkdir -p out/ws
+local/agent.sh out/local cli project_schema --root out/ws --trace --topic guide
+local/agent.sh out/local cli project_create --root out/ws --trace --dir duel --id duel
+local/agent.sh out/local cli help project_apply
+```
+
+1. Pass the guide's `apply` object to `project_apply` or design your own. The CLI accepts `--json` and `--input`. For original models, supply bones, colored cubes and keyframes in `models` (16 units per block, 20 ticks per second). The tool generates a textured `models/<id>.bbmodel`. Mark a separate effect model `effectOnly: true`, register it as `fx.<id>` with `kind: "model"` and a `play` clip, then set a skill's `fx.release` to that ID.
+2. Supply `combat.skills`, `mobs` (including phases and brain), `drops`, `statuses` and `encounters` as needed. Definitions replace the entry with the same ID in its original file. Use `edits` for JSON Pointer changes. A candidate must pass project and combat checks before any source changes. Use `dryRun: true` to inspect it first. The lower-level file tools still allow drafts outside registered combat definitions.
+3. Run `project_validate`, then `encounter_simulate` and `encounter_query`. Choose a release tick and use `encounter_direct` with `run`, `mode: "still"`, `tick` and `camera`. MCP returns PNGs. New projects include a stage, a shot and automatic model bindings. Event previews use the first play clip and basic anchors. Check complex timing, bone anchors and yaw in the delivery. Pass `fx` to `render` to preview an individual scene, trusted script or animated model.
+4. Pass `seeds: [7,8,9]` and a team to `project_balance`. After a revision, pass the old report ID as `against` for paired differences. Use `encounter_diff` on a pair of run IDs. Check `predictionScope` before interpreting the results. Only identical inputs in StudioCombat core damage mode support parity. MythicMobs results estimate structure and pacing.
+5. Use `project_compile` with `mode: "capabilities"`, then `mode: "check"` and `targets: ["studio-combat"]`. Review each downgrade. Only pass an `accept` entry with an explicit reason if you agree. Mode `compile` writes a fresh directory under `out/deliveries/` and verifies it. Use `mode: "verify"` and the returned `delivery` to check it again. No server is started.
+
+Optional `--trace` on both CLI and MCP records tool names, full arguments and result IDs in the first workspace root's `tickstage.calls.jsonl`. Keep that file private. To repeat the CLI/MCP integration test and keep its workspace, run `source out/local/env.sh && KEEP_TEST_WS=1 node --test agent/test/project-authoring.test.ts`.
 
 ## Replay combat
 

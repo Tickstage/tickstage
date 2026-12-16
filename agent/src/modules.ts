@@ -2,7 +2,7 @@
  * 能力模块登记。已接通的分层轨道由后端动态探测（不读源码猜）；combat/director 按各自真实后端探测，
  * 并写明仍未接线的适配点。工具层不会为它们伪造结果。
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as be from './backend.ts';
 import { aiRuntime, combatToolchain, probeDirector } from './combat-backend.ts';
@@ -35,13 +35,13 @@ export const PENDING: ModuleAdapter[] = [
     adapterPoint: 'studio.encounter 已经由 encounter_* 工具（agent/src/combat-tools.ts、combat-runtime.ts）接到 combat/core、bridge-core 的 BridgeMain（utility）与 StudioAi 运行时（studio-ai，后端由 STUDIO_COMBAT_AI_RUNTIME 指定）；特效项目（tickstage.project.json）的场景合成里仍没有战斗轨道，接入时在合成阶段把回放编成 x-layers 轨道',
     probe: () => safeProbe(() => {
       const tc = combatToolchain();
-      const available = tc.java.available && tc.core.available;
+      const available = tc.java.available && tc.core.available && be.toolchain().project.available;
       const sai = aiRuntime();
       return {
         available,
         reason: available
           ? `经 encounter_* 工具使用真实 combat/core（studio.encounter v1 → studio.replay v1）；策略 builtin、utility${tc.bridge.available ? '' : '（bridge jar 缺失，不可用）'}、studio-ai（${sai.available ? `可用，${sai.source === 'env' ? 'STUDIO_COMBAT_AI_RUNTIME' : '共享 bridge jar'}` : `不可用：${sai.reason}`}）；不进入特效项目的渲染与导出`
-          : `combat/core 后端不可用：${!tc.java.available ? `java 缺失（${tc.java.hint}）` : `${tc.core.path} 不存在（${tc.core.hint}）`}`,
+          : !be.toolchain().project.available ? '缺少 tickstage-project，使用 local/build.sh --out DIR 构建' : `combat/core 后端不可用：${!tc.java.available ? `java 缺失（${tc.java.hint}）` : `${tc.core.path} 不存在（${tc.core.hint}）`}`,
         detail: {
           tools: 'encounter_capabilities', coreJar: tc.core.sha256?.slice(0, 16), coreJarStale: tc.core.stale, bridgeJar: tc.bridge.sha256?.slice(0, 16), externalPolicy: tc.java.available && tc.bridge.available,
           studioAi: { available: sai.available, source: sai.source, sha256: sai.sha256?.slice(0, 16), reason: sai.available ? undefined : sai.reason },
@@ -67,11 +67,9 @@ export const PENDING: ModuleAdapter[] = [
 
 let layerProbe: { key: string; value: ReturnType<typeof probeLayerKindsUncached> } | undefined;
 
-function probeLayerKindsUncached(): { available: boolean; kinds: string[]; reason?: string } {
+function probeLayerKindsUncached(dir: string): { available: boolean; kinds: string[]; reason?: string } {
   const tc = be.toolchain();
   if (!tc.studio.available) return { available: false, kinds: [], reason: `studio 二进制缺失（${be.BUILD_HINTS.studio}）` };
-  const dir = path.join(be.STUDIO_ROOT, 'agent', '.cache');
-  mkdirSync(dir, { recursive: true });
   const f = path.join(dir, 'probe-layers.json');
   writeFileSync(f, JSON.stringify({
     version: 1, id: 'probe', seed: 1, durationTicks: 20,
@@ -88,8 +86,8 @@ function probeLayerKindsUncached(): { available: boolean; kinds: string[]; reaso
   return { available: kinds.length > 0, kinds };
 }
 
-export function probeLayerKinds(): { available: boolean; kinds: string[]; reason?: string } {
+export function probeLayerKinds(dir: string): { available: boolean; kinds: string[]; reason?: string } {
   const key = be.toolchain().studio.sha256 ?? 'none';
-  if (layerProbe?.key !== key) layerProbe = { key, value: probeLayerKindsUncached() };
+  if (layerProbe?.key !== key) layerProbe = { key, value: probeLayerKindsUncached(dir) };
   return layerProbe.value;
 }

@@ -39,12 +39,12 @@ before(() => {
 const OLD_15 = ['capabilities', 'schema', 'examples', 'create_project', 'read_file', 'write_file', 'patch_json', 'validate', 'render', 'versions', 'report', 'compare', 'select', 'export', 'verify_package'];
 
 describe('工具表', () => {
-  test('原有 15 个工具的名称与顺序不变，战斗工具追加在后，总数精确', () => {
+  test('原有 15 个工具的名称与顺序不变，战斗工具追加在后，名称唯一', () => {
     assert.deepEqual(TOOLS.slice(0, 15).map((t) => t.name), OLD_15);
-    assert.equal(TOOLS.length, 15 + COMBAT_TOOLS.length + ITERATE_TOOLS.length);
-    assert.equal(COMBAT_TOOLS.length, 13);
+    assert.equal(new Set(TOOLS.map((t) => t.name)).size, TOOLS.length);
+    assert.ok(TOOLS.some((t) => t.name === 'project_create'));
     assert.deepEqual(TOOLS.slice(15, 15 + COMBAT_TOOLS.length).map((t) => t.name), COMBAT_TOOLS.map((t) => t.name));
-    assert.deepEqual(TOOLS.slice(15 + COMBAT_TOOLS.length).map((t) => t.name), ITERATE_TOOLS.map((t) => t.name));
+    assert.deepEqual(TOOLS.slice(15 + COMBAT_TOOLS.length, 15 + COMBAT_TOOLS.length + ITERATE_TOOLS.length).map((t) => t.name), ITERATE_TOOLS.map((t) => t.name));
     assert.ok(COMBAT_TOOLS.every((t) => t.name.startsWith('encounter_') && t.description.length > 30));
     assert.ok(!TOOLS.some((t) => /shell|exec|deploy|upload/.test(t.name)));
   });
@@ -90,7 +90,7 @@ describe('自描述', () => {
     assert.ok(JSON.stringify(enc).includes('warnTicks'), 'encounter schema 来自 core');
     const ex = tool(ws, 'encounter_examples').data.examples.map((e: any) => e.name);
     assert.ok(ex.includes('prism-choir') && ex.includes('bramble-gate'));
-    assert.ok(tool(ws, 'encounter_examples', { name: 'prism-choir' }).data.files['encounter.json']);
+    assert.ok(tool(ws, 'encounter_examples', { name: 'prism-choir' }).data.files['combat/skills/core.json']);
   });
 });
 
@@ -168,7 +168,7 @@ describe('覆盖语法与 core 一致', () => {
     for (const [variant, extra] of [['short-warn', ['--set', 'abilities[id=facet_cleave].effects[0].warnTicks=18']], ['mixed', ['--inputs', path.join(proj, 'inputs/mixed.json')]]] as const) {
       const ours = P('encounter_simulate', { variant, seed: 5 });
       assert.equal(ours.exitCode, 0, JSON.stringify(ours.data));
-      const r = spawnSync(ctc.java.path, ['-jar', combatPaths().coreJar, 'simulate', path.join(proj, 'encounter.json'), '--seed', '5', '--summary-only', ...extra], { encoding: 'utf8' });
+      const r = spawnSync(ctc.java.path, ['-jar', combatPaths().coreJar, 'simulate', path.join(AGENT, '../examples/combat/prism-choir.encounter.json'), '--seed', '5', '--summary-only', ...extra], { encoding: 'utf8' });
       assert.equal(JSON.parse(r.stdout).outcome.digest, ours.data.outcome.digest, variant);
     }
   });
@@ -191,22 +191,26 @@ describe('校验与坏输入', () => {
 
   test('坏输入：拼写、语法、覆盖、输入文件、档案挂错角色、档案内容、未知 run/种子、越界写入', { skip: skipBridge }, () => {
     const P = create('bad');
-    // 字段拼写：core 的 unknown_field 映射回 encounter.json 的行列并带建议
-    let r = P('encounter_write', { path: 'encounter.json', ops: [{ op: 'set', pointer: '/abilities/@facet_cleave/effects/0/warnTiks', value: 20 }] });
-    assert.equal(r.data.status, 'written');
-    assert.equal(r.data.revision, 2);
+    // 字段拼写：core 的 unknown_field 映射回 combat/skills/core.json 的行列并带建议
+    let r = P('encounter_write', { path: 'combat/skills/core.json', ops: [{ op: 'set', pointer: '/@facet_cleave/effects/0/warnTiks', value: 20 }] });
+    assert.equal(r.data.status, 'invalid');
+    assert.equal(r.data.written, false);
     let v = P('encounter_validate');
-    assert.equal(v.exitCode, 1);
-    const uf = v.data.diagnostics.find((d: any) => d.code === 'unknown_field');
-    assert.equal(uf.source.file, 'encounter.json');
+    assert.equal(v.exitCode, 0);
+    assert.equal(v.data.versions.revision, 1);
+    const uf = r.data.diagnostics.find((d: any) => d.code === 'unknown_field');
+    assert.equal(uf.source.file, 'combat/skills/core.json');
     assert.ok(uf.source.line > 1);
     assert.match(uf.hint, /warnTicks/);
     // 外部策略也先过 core validate：BridgeMain 只会打印散文错误，这里要拿到带行列的诊断而非 backend_error
+    const skills = path.join(ws, 'bad/combat/skills/core.json');
+    const original = readFileSync(skills, 'utf8');
+    writeFileSync(skills, original.replace('"warnTicks": 26', '"warnTiks": 26'));
     const us = P('encounter_simulate', { policy: 'utility' });
     assert.equal(us.data.status, 'invalid', JSON.stringify(us.data).slice(0, 400));
     assert.equal(us.data.diagnostics[0].code, 'unknown_field');
-    assert.equal(us.data.diagnostics[0].source.file, 'encounter.json');
-    assert.equal(P('encounter_write', { path: 'encounter.json', ops: [{ op: 'remove', pointer: '/abilities/@facet_cleave/effects/0/warnTiks' }] }).data.status, 'written');
+    assert.equal(us.data.diagnostics[0].source.file, 'combat/skills/core.json');
+    assert.equal(P('encounter_write', { path: 'combat/skills/core.json', content: original }).data.status, 'written');
     // JSON 语法错误：照写并警告，validate 给行列
     const good = readFileSync(path.join(ws, 'bad/inputs/mixed.json'), 'utf8');
     r = P('encounter_write', { path: 'inputs/mixed.json', content: good.replace('"tick": 200', '"tick": 200,,') });
@@ -216,7 +220,7 @@ describe('校验与坏输入', () => {
     assert.equal(js.source.file, 'inputs/mixed.json');
     assert.equal(js.source.line, 3);
     P('encounter_write', { path: 'inputs/mixed.json', content: '{"not":"array"}' });
-    assert.equal(P('encounter_validate', { variants: 'mixed' }).data.diagnostics[0].code, 'bad_inputs_file');
+    assert.equal(P('encounter_validate', { variants: 'mixed' }).data.diagnostics[0].code, 'wrong_type');
     P('encounter_write', { path: 'inputs/mixed.json', content: good });
     // 覆盖路径、档案挂错角色、studio-ai
     P('encounter_write', { path: 'tickstage.project.json', ops: [
@@ -230,6 +234,7 @@ describe('校验与坏输入', () => {
     const ua = v.data.diagnostics.find((d: any) => d.code === 'unknown_actor');
     assert.match(ua.hint, /warden/);
     assert.equal(ua.source.pointer, '/preview/policies/typo/profiles/wardn');
+    P('encounter_write', { path: 'tickstage.project.json', ops: [{ op: 'remove', pointer: '/preview/encounterVariants/oops' }] });
     const sim = P('encounter_simulate', { policy: 'typo' });
     assert.equal(sim.data.status, 'invalid');
     assert.equal(sim.data.diagnostics[0].code, 'unknown_actor');
@@ -245,7 +250,7 @@ describe('校验与坏输入', () => {
     assert.equal(ps.data.diagnostics.find((d: any) => d.code === 'profile_invalid').source.file, 'profiles/binder.json');
     // 原型链键一律拒绝，进程内的 Object.prototype 不受影响
     for (const pointer of ['/__proto__/polluted', '/actors/0/constructor/prototype/polluted']) {
-      const w = P('encounter_write', { path: 'encounter.json', ops: [{ op: 'set', pointer, value: 1 }] });
+      const w = P('encounter_write', { path: 'combat/skills/core.json', ops: [{ op: 'set', pointer, value: 1 }] });
       assert.notEqual(w.exitCode, 0, pointer);
     }
     P('encounter_write', { path: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/encounterVariants/proto', value: { set: { '__proto__.polluted': 1, 'constructor.prototype.polluted': 1 } } }] });
@@ -261,9 +266,9 @@ describe('校验与坏输入', () => {
     assert.equal(P('encounter_write', { path: 'out/encounter/x.json', content: '{}' }).data.errors[0].code, 'path_reserved');
     assert.equal(P('encounter_write', { path: '../escape.json', content: '{}' }).data.errors[0].code, 'path_outside_project');
     assert.equal(P('encounter_write', { path: 'run.sh', content: '' }).data.errors[0].code, 'write_denied');
-    const before = readFileSync(path.join(ws, 'bad/encounter.json'), 'utf8');
-    assert.equal(P('encounter_write', { path: 'encounter.json', ops: [{ op: 'set', pointer: '/arena/radius', value: 9 }, { op: 'remove', pointer: '/nope/x' }] }).data.errors[0].code, 'patch_failed');
-    assert.equal(readFileSync(path.join(ws, 'bad/encounter.json'), 'utf8'), before, '任一 op 失败文件不变');
+    const before = readFileSync(path.join(ws, 'bad/combat/encounters/prism-choir.json'), 'utf8');
+    assert.equal(P('encounter_write', { path: 'combat/encounters/prism-choir.json', ops: [{ op: 'set', pointer: '/arena/radius', value: 9 }, { op: 'remove', pointer: '/nope/x' }] }).data.errors[0].code, 'patch_failed');
+    assert.equal(readFileSync(path.join(ws, 'bad/combat/encounters/prism-choir.json'), 'utf8'), before, '任一 op 失败文件不变');
     assert.equal(tool(ws, 'encounter_create', { dir: 'bad' }).data.errors[0].code, 'dir_not_empty');
     assert.equal(tool(ws, 'encounter_create', { dir: '/' }).data.errors[0].code, 'outside_workspace');
     assert.equal(tool(ws, 'encounter_simulate', { project: 'bad', bogus: 1 }).data.errors[0].code, 'invalid_argument');
@@ -426,7 +431,7 @@ describe('模拟、批测、查询、diff、导演（真实后端）', () => {
     assert.notEqual(u2.data.runId, utilityRun);
     assert.equal(P('encounter_simulate', { seed: 7 }).data.cache, 'hit');
     // 改规则：两种策略都必须重算
-    P('encounter_write', { path: 'encounter.json', ops: [{ op: 'set', pointer: '/actors/@colossus/hp', value: 6800 }] });
+    P('encounter_write', { path: 'combat/mobs/core.json', ops: [{ op: 'set', pointer: '/@prism_colossus/hp', value: 6800 }] });
     assert.equal(P('encounter_simulate', { seed: 7 }).data.cache, 'miss');
     assert.equal(P('encounter_simulate', { policy: 'utility', seed: 11 }).data.cache, 'miss');
   });
@@ -475,11 +480,11 @@ describe('模拟、批测、查询、diff、导演（真实后端）', () => {
 });
 
 describe('stdio MCP', () => {
-  test('官方 SDK 客户端：工具表 28 项 + iterate_*，建项目 → 校验 → 单局 → 查询', { skip: skipCore }, async (t) => {
+  test('官方 SDK 客户端：工具表与注册表相同，建项目 → 校验 → 单局 → 查询', { skip: skipCore }, async (t) => {
     const dir = tmpWorkspace('enc-mcp-');
     const { client } = await openMcp(t, { root: dir, cwd: path.dirname(AGENT), name: 'combat-test' });
     const listed = await client.listTools();
-    assert.equal(listed.tools.length, 28 + ITERATE_TOOLS.length);
+    assert.deepEqual(listed.tools.map((t) => t.name), TOOLS.map((t) => t.name));
     assert.deepEqual(listed.tools.slice(0, 15).map((t) => t.name), OLD_15);
     const call = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })) as any;
     assert.equal((await call('encounter_create', { dir: 'p', example: 'bramble-gate' })).isError, false);

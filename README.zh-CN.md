@@ -115,9 +115,24 @@ combat/core/combat simulate out/prism.json --seed 7 --summary-only
 
 `validate <dir> --strict` 将警告视为失败，诊断含源文件和 JSON Pointer。`materialize` 可加 `--variant short-warn`。标准遭遇写入 `--out`，元数据和特效绑定写到标准输出。工程工具只读取脚本，不运行脚本。
 
-**过渡字段** `preview.encounter` 指向战斗 agent 读写的完整 `studio.encounter` v1 文件。U7 移除，届时 agent 改为直接编辑 combat.* 拆分文件。现阶段编译和工程物化使用拆分文件，agent 的编辑不会自动同步。修改示例时运行 `cargo test --offline -p tickstage-project`，逐字段核对两边的结果。
+### 从空工作区创作 Boss
 
-**过渡限制** 特效 agent 工具只打开 `fx` 里恰好有一项 `scene` 或 `script` 特效的工程，`vanilla` 等其他类型不计入，且工程需带 `preview.fxVariants`、`preview.shots` 和 `preview.outputs`。U7 移除。
+完成[完整构建](#完整构建)后，CLI 和 stdio MCP 使用同一组工具。先查看自带指南，返回的 `create` 和 `apply` 都是完整的工具参数。
+
+```bash
+mkdir -p out/ws
+local/agent.sh out/local cli project_schema --root out/ws --trace --topic guide
+local/agent.sh out/local cli project_create --root out/ws --trace --dir duel --id duel
+local/agent.sh out/local cli help project_apply
+```
+
+1. 把指南中的 `apply` 对象传给 `project_apply`，或自行设计。CLI 支持 `--json` 和 `--input`。在 `models` 中指定骨骼、带颜色的方块与动画关键帧，每格 16 单位，每秒 20 tick。工具会生成带内嵌贴图的 `models/<id>.bbmodel`。独立特效模型设为 `effectOnly: true`，再登记 `kind: "model"` 和 `play` 片段，技能用 `fx.release` 引用特效 ID。
+2. 按需填写 `combat` 的 `skills`、`mobs`（含阶段与决策规则）、`drops`、`statuses` 和 `encounters`。同 ID 的定义在原拆分文件中整条替换，局部改稿可用 `edits` 加 JSON Pointer。工程和战斗校验通过后才写入，`dryRun: true` 仅检查。底层文件工具仍可对已登记战斗定义之外的文件写入草稿。
+3. 调用 `project_validate`、`encounter_simulate` 和 `encounter_query`。从技能释放事件选 tick，向 `encounter_direct` 传入 `run`、`mode: "still"`、`tick` 和 `camera`，MCP 会返回 PNG。新工程自带舞台、镜头和自动模型绑定。事件预览使用首个播放片段和基础锚点，复杂时序、骨骼锚点和朝向需核对交付效果。要单看某个场景、可信脚本或动画模型，给 `render` 传 `fx`。
+4. 向 `project_balance` 传入 `seeds: [7,8,9]` 和队伍，改稿后把旧报告 ID 作为 `against` 传回，逐种子对比。用 `encounter_diff` 对比同种子的两份回放。先核对 `predictionScope`，只有 StudioCombat 的 core 伤害模式在相同输入下承诺一致性。MythicMobs 模拟只用于估计结构和节奏。
+5. 用 `project_compile` 的 `mode: "capabilities"` 查看已接入目标，再用 `mode: "check"` 和 `targets: ["studio-combat"]` 核对降级。仅对同意的项目填写具体理由并传入 `accept`。模式 `compile` 在 `out/deliveries/` 下新建目录并复核，可用 `mode: "verify"` 加返回的 `delivery` 再次检查。全程不启动服务器。
+
+CLI 和 MCP 都可选加 `--trace`。第一个工作区根目录的 `tickstage.calls.jsonl` 会记录工具名、完整参数和结果 ID，注意保护创作内容。运行 `source out/local/env.sh && KEEP_TEST_WS=1 node --test agent/test/project-authoring.test.ts` 可复跑联测并保留工作区。
 
 ## 战斗回放
 

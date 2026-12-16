@@ -965,7 +965,6 @@
     }
   },
   "preview": {
-    "encounter": "ai/party-warden-first/prism-choir.encounter.json",
     "policies": {
       "party-ai": {
         "kind": "studio-ai",

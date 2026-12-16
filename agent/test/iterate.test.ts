@@ -65,9 +65,9 @@ const OPERATOR_ACCEPT: Record<string, string> = {
 };
 
 describe('纯函数', () => {
-  test('工具追加在原有 28 个之后', () => {
-    assert.deepEqual(TOOLS.slice(-ITERATE_TOOLS.length).map((t) => t.name), ['iterate_start', 'iterate_step', 'iterate_auto', 'iterate_status', 'iterate_control', 'iterate_apply']);
-    assert.equal(TOOLS.length, 28 + ITERATE_TOOLS.length);
+  test('迭代工具保留原有顺序', () => {
+    assert.deepEqual(TOOLS.filter((t) => t.name.startsWith('iterate_')).map((t) => t.name), ['iterate_start', 'iterate_step', 'iterate_auto', 'iterate_status', 'iterate_control', 'iterate_apply']);
+    assert.ok(ITERATE_TOOLS.every((t) => TOOLS.includes(t)));
   });
 
   test('惩罚：上下限、权重、0 = 满足', () => {

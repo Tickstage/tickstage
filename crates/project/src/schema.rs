@@ -214,13 +214,11 @@ fn project(d: &mut Value) {
         obj(&["kind","profiles"],json!({"kind":{"const":"utility"},"profiles":registry(file()),"teams":registry(file()),"note":text()})),
         obj(&["kind"],json!({"kind":{"const":"studio-ai"},"config":file(),"note":text()}))
     ]});
-    let mut transitional = file();
-    transitional["description"]=json!("过渡字段，供 agent 读取和编辑完整 studio.encounter v1。U7 移除，届时 agent 改为直接编辑 combat.* 拆分文件");
     let preview = obj(
         &[],
         json!({
             "fxVariants":registry(variant),"shots":registry(json!({"oneOf":[file(),obj(&["camera"],json!({"camera":{"type":"object"},"note":text()}))]})),
-            "outputs":registry(output),"encounter":transitional,"inputs":array(file()),
+            "outputs":registry(output),"inputs":array(file()),
             "encounterVariants":registry(obj(&[],json!({"note":text(),"set":{"type":"object"},"inputs":array(file())}))),
             "policies":registry(policy),
             "director":optional(obj(&["visuals","stage","shots"],json!({"visuals":file(),"stage":file(),"shots":registry(file())}))),

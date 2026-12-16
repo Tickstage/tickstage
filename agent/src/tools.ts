@@ -2,7 +2,7 @@
  * 唯一的工具注册表：CLI 子命令与 MCP tools 都从这里生成（同名、同描述、同 JSON Schema、同 handler）。
  * 约束：不提供任意 shell；不部署、不外发；所有写入限定在工作区内的项目目录，产物只进 out/ 与 .studio-agent/。
  */
-import { cpSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import Ajv from 'ajv';
 import * as be from './backend.ts';
@@ -12,6 +12,10 @@ import { layerExportGuide } from './export-layers.ts';
 import type { Diagnostic } from './diagnose.ts';
 import * as eng from './engine.ts';
 import { splitPointer, joinPointer, parseWithPositions, JsonSyntaxError } from './jsonpos.ts';
+import { BALANCE_TOOL } from './project-balance.ts';
+import { COMPILE_TOOL } from './project-compile.ts';
+import { AUTHOR_TOOLS, editDefinition } from './author-project.ts';
+import { CombatUnavailable } from './combat-backend.ts';
 import { COMBAT_TOOLS } from './combat-tools.ts';
 import { ITERATE_TOOLS } from './iterate-tools.ts';
 import { PENDING, probeLayerKinds } from './modules.ts';
@@ -19,9 +23,9 @@ import { diffImages, readPng, writePng } from './png.ts';
 import { EXPORT_TARGET, MANIFEST, Project, effectManifest, resolveIdPointer } from './project.ts';
 import type { Workspace } from './project.ts';
 import { STATUS_VOCABULARY, topics } from './schema.ts';
-import { AGENT_VERSION, EXIT, ToolError, ensureDir, isDir, isFile, isInside, realish, rel, stableStringify, tryReadJson, writeAtomic, writeJson } from './util.ts';
+import { AGENT_VERSION, EXIT, ToolError, guardOutputs, ensureDir, isDir, isFile, isInside, realish, rel, stableStringify, tryReadJson, writeAtomic, writeJson } from './util.ts';
 
-export interface ToolEnv { ws: Workspace; cwd: string }
+export interface ToolEnv { ws: Workspace; cwd: string; traceFile?: string }
 
 export interface ToolOutput {
   data: Record<string, any>;
@@ -55,10 +59,10 @@ function exitFor(status: string | undefined, ok: boolean): number {
   return EXIT.INVALID;
 }
 
-function open(args: { project: string }, env: ToolEnv, raw = false): { p: Project; run: eng.Run } {
+function open(args: { project: string; fx?: string }, env: ToolEnv, raw = false): { p: Project; run: eng.Run } {
   if (typeof args.project !== 'string' || !args.project) throw new ToolError('usage', '需要 project');
   const dir = path.resolve(env.cwd, args.project);
-  const p = raw ? Project.openRaw(dir, env.ws) : Project.open(dir, env.ws);
+  const p = raw ? Project.openRaw(dir, env.ws) : Project.open(dir, env.ws, args.fx);
   return { p, run: new eng.Run(p, args.project) };
 }
 
@@ -105,11 +109,17 @@ function stagesSummary(run: eng.Run) {
 
 function capabilities(args: { probeGpu?: boolean }, env: ToolEnv): ToolOutput {
   const tc = be.toolchain();
-  const layers = probeLayerKinds();
+  ensureDir(env.cwd);
+  const dir = mkdtempSync(path.join(env.cwd, '.probe-'));
+  try {
+    return capabilityReport(args, env, tc, dir);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+function capabilityReport(args: { probeGpu?: boolean }, env: ToolEnv, tc: be.Toolchain, dir: string): ToolOutput {
+  const layers = probeLayerKinds(dir);
   let gpu: Record<string, unknown> = { status: 'unknown', note: '传 probeGpu:true 做一次 64×36 的真实渲染探测' };
   if (args.probeGpu && tc.studio.available) {
-    const dir = path.join(be.STUDIO_ROOT, 'agent', '.cache');
-    ensureDir(dir);
     const scene = path.join(dir, 'probe-gpu.json');
     writeAtomic(scene, JSON.stringify({ version: 1, id: 'probe-gpu', seed: 1, durationTicks: 4, camera: { eye: [0, 3, 6], target: [0, 0, 0], fov: 60 }, environment: { sky: [0.5, 0.6, 0.8], ground: [0.3, 0.3, 0.3] }, blocks: [{ position: [0, 0.5, 0], size: [1, 1, 1], color: [0.8, 0.2, 0.2] }], emitters: [] }));
     const r = be.studio(['png', scene, '--at', '0', '--size', '64x36', '--out', path.join(dir, 'probe-gpu.png')]);
@@ -132,6 +142,13 @@ function capabilities(args: { probeGpu?: boolean }, env: ToolEnv): ToolOutput {
     data: {
       ok: true,
       tool: { name: 'studio-agent', version: AGENT_VERSION, interfaces: ['cli: node agent/src/cli.ts <tool> --json {…}', 'mcp: node agent/src/mcp.ts（stdio）'] },
+      projectWorkflow: [
+        'project_schema topic=guide → project_create 在空目录创建统一工程（无需范例）',
+        'project_apply 一次提交原创 models、fx、combat 和 edits。read_file 看源文件，project_validate 校验全部拆分定义',
+        'encounter_simulate → encounter_query 按 release、phase 定位 tick → encounter_direct mode=still 返回镜头 PNG。render 选 fx 单独看模型动画',
+        'project_balance 指定 seeds → project_apply 调参 → project_balance against=旧 id，encounter_diff 比较同种子的 runId',
+        'project_compile mode=capabilities/check 查看目标与降级；明确同意后再 compile 并验证交付。不部署',
+      ],
       workflow: [
         'schema / examples：读格式与范例',
         'create_project：在空目录建一个可修改的原创项目（数据文件）',
@@ -145,6 +162,8 @@ function capabilities(args: { probeGpu?: boolean }, env: ToolEnv): ToolOutput {
         'iterate_*：目标 + 受约束参数表 → 真实出帧并量化（出框/覆盖/遮挡/过曝/对比/时间覆盖）→ 外部模型带理由修改（iterate_step）或内置有界搜索（iterate_auto）→ 保留最佳、可回退 → iterate_apply 写回并出版本，再 export / verify_package；事件流 out/iterations/<runId>/events.jsonl',
       ],
       backends: {
+        project: { available: tc.project.available, sha256: tc.project.sha256?.slice(0, 16), hint: tc.project.hint },
+        compiler: { available: tc.compiler.available, sha256: tc.compiler.sha256?.slice(0, 16), hint: tc.compiler.hint },
         studio: { available: tc.studio.available, sha256: tc.studio.sha256?.slice(0, 16), hint: tc.studio.available ? undefined : tc.studio.hint, role: 'core 校验 / 仿真统计 / GPU 离线渲染（PNG、MP4、作品目录）' },
         studioFx: { available: tc.studioFx.available, sha256: tc.studioFx.sha256?.slice(0, 16), hint: tc.studioFx.available ? undefined : tc.studioFx.hint, role: '导出：from-scene → build → verify' },
         sdk: { available: tc.sdk.available, role: '可信 TS 脚本构建（仅 ts 项目且目录已授信）' },
@@ -201,7 +220,10 @@ function schema(args: { topic?: string }): ToolOutput {
 
 function listExampleDirs(): string[] {
   if (!isDir(EXAMPLES_DIR)) return [];
-  return readdirSync(EXAMPLES_DIR).filter((n) => effectManifest(tryReadJson(path.join(EXAMPLES_DIR, n, MANIFEST)))).sort();
+  return readdirSync(EXAMPLES_DIR).filter((n) => {
+    const m = effectManifest(tryReadJson(path.join(EXAMPLES_DIR, n, MANIFEST)));
+    return m && !(m.source.kind === 'data' && m.source.model);
+  }).sort();
 }
 
 function walkFiles(dir: string): string[] {
@@ -434,7 +456,7 @@ function validateTool(args: { project: string; variants?: string | string[]; sho
   return {
     exitCode: ok ? EXIT.OK : EXIT.INVALID,
     data: {
-      ok, status: ok ? 'valid' : 'invalid', project: { id: p.manifest.id, title: p.manifest.title, kind: p.manifest.source.kind },
+      ok, status: ok ? 'valid' : 'invalid', project: { id: p.manifest.id, fx: p.manifest.fxId, title: p.manifest.title, kind: p.manifest.source.kind },
       targets: results, counts: summarize(ds), diagnostics: ds, stages: stagesSummary(run), exportPreflight,
       next: [...(ok ? [`render {"project":"${args.project}"}`] : fixes.length ? ['按 diagnostics[].fix 调用 patch_json，然后再 validate'] : ['按 diagnostics[].source 打开文件修改（read_file / write_file），然后再 validate']), ...preflightNext],
     },
@@ -499,6 +521,7 @@ function renderTool(args: { project: string; variants?: string | string[]; shots
   const ok = failed === 0;
   return {
     exitCode: ok ? EXIT.OK : EXIT.INVALID,
+    images: ok && mode === 'frames' && !args.dryRun ? items.flatMap((i: any) => (i.frames ?? []).map((f: any) => f.file)).slice(0, 6) : undefined,
     data: {
       ok, status: ok ? (args.dryRun ? 'planned' : 'preview') : 'invalid', mode, dryRun: !!args.dryRun,
       items, counts: summarize(ds), diagnostics: ds, stages: stagesSummary(run),
@@ -522,10 +545,10 @@ function versionsTool(args: { project: string }, env: ToolEnv): ToolOutput {
   // 只列出包与它 delivery.json 的自述，不复核、不与版本绑定：已验证与否看 report 的 packageBinding 或 verify_package
   const pk = isDir(p.outDir('packages')) ? readdirSync(p.outDir('packages')).filter((n) => !n.includes('.damaged-')).map((n) => {
     const d = tryReadJson<any>(p.outDir('packages', n, 'delivery.json'));
-    return { package: `out/packages/${n}`, ...pick(d, ['status', 'variant', 'formatVersion']), ...(d?.levels ? { selfReportedLevels: d.levels } : {}), checked: false };
+    return { package: rel(p.root, p.outDir('packages', n)), ...pick(d, ['status', 'variant', 'formatVersion']), ...(d?.levels ? { selfReportedLevels: d.levels } : {}), checked: false };
   }) : [];
-  const fr = isDir(p.outDir('frames')) ? readdirSync(p.outDir('frames')).map((n) => `out/frames/${n}`) : [];
-  const cl = isDir(p.outDir('clips')) ? readdirSync(p.outDir('clips')).map((n) => `out/clips/${n}`) : [];
+  const fr = isDir(p.outDir('frames')) ? readdirSync(p.outDir('frames')).map((n) => rel(p.root, p.outDir('frames', n))) : [];
+  const cl = isDir(p.outDir('clips')) ? readdirSync(p.outDir('clips')).map((n) => rel(p.root, p.outDir('clips', n))) : [];
   return { exitCode: EXIT.OK, data: { ok: true, selected: sel?.selected, versions: vs, packages: pk, frames: fr, clips: cl } };
 }
 
@@ -685,7 +708,7 @@ function selectTool(args: { project: string; version: string; note?: string }, e
   sel.selected = rec.versionId;
   sel.history.push({ versionId: rec.versionId, note: args.note ?? '' });
   writeJson(f, sel);
-  return { exitCode: EXIT.OK, data: { ok: true, selected: rec.versionId, variant: rec.variant, file: 'out/selection.json', next: [`export {"project":"${args.project}","version":"selected"}`] } };
+  return { exitCode: EXIT.OK, data: { ok: true, selected: rec.versionId, variant: rec.variant, file: rel(p.root, f), next: [`export {"project":"${args.project}","version":"selected"}`] } };
 }
 
 // ---------------- export ----------------
@@ -737,7 +760,7 @@ function verifyTool(args: { project: string; package: string }, env: ToolEnv): T
 
 // ---------------- 注册表 ----------------
 
-const P = { project: projectArg };
+const P = { project: projectArg, fx: { type: 'string', description: '要处理的 scene / script / model id，多特效工程请显式选择' } };
 
 export const TOOLS: ToolDef[] = [
   {
@@ -767,13 +790,13 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'read_file', title: '读项目文件', writes: 'none',
     description: '读取项目内一个源文件；不给 path 时列出全部源文件。只读，不能越出项目目录。',
-    inputSchema: { type: 'object', additionalProperties: false, required: ['project'], properties: { ...P, path: { type: 'string' } } },
+    inputSchema: { type: 'object', additionalProperties: false, required: ['project'], properties: { project: projectArg, path: { type: 'string' } } },
     handler: readFile,
   },
   {
     name: 'write_file', title: '写项目文件', writes: 'project',
-    description: '写入/新建项目内的 .json/.md/.txt 源文件（ts 只在宿主授信目录内允许）。不能写 out/ 与 .studio-agent/，不能越出项目。JSON 语法错误会原样写入并给出警告，便于随后 validate 定位。',
-    inputSchema: { type: 'object', additionalProperties: false, required: ['project', 'path', 'content'], properties: { ...P, path: { type: 'string' }, content: { type: 'string' } } },
+    description: '写入/新建项目内的 .json/.md/.txt 源文件（ts 只在宿主授信目录内允许）。不能写 out/ 与 .studio-agent/，不能越出项目。已登记的战斗定义先校验整份工程。其余 JSON 可按原样写草稿；成组修订用 project_apply。',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['project', 'path', 'content'], properties: { project: projectArg, path: { type: 'string' }, content: { type: 'string' } } },
     handler: writeFile,
   },
   {
@@ -781,7 +804,7 @@ export const TOOLS: ToolDef[] = [
     description: '对项目内一个 JSON 源文件做原子修改：ops 为 [{op:"set"|"remove"|"append", pointer, value}]，pointer 支持 @<id> 段。任一 op 失败则整个文件不变。validate 诊断里的 fix 可原样传入。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['project', 'file', 'ops'],
-      properties: { ...P, file: { type: 'string' }, ops: { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, required: ['op', 'pointer'], properties: { op: { enum: ['set', 'remove', 'append'] }, pointer: { type: 'string' }, value: {} } } } },
+      properties: { project: projectArg, file: { type: 'string' }, ops: { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, required: ['op', 'pointer'], properties: { op: { enum: ['set', 'remove', 'append'] }, pointer: { type: 'string' }, value: {} } } } },
     },
     handler: patchJson,
   },
@@ -840,6 +863,8 @@ export const TOOLS: ToolDef[] = [
   ...COMBAT_TOOLS,
   // 迭代（iterate_*）追加在战斗工具之后，前面工具的名称、顺序与行为不变
   ...ITERATE_TOOLS,
+  ...AUTHOR_TOOLS,
+  COMPILE_TOOL, BALANCE_TOOL,
 ];
 
 const ajv = new Ajv({ allErrors: true, strict: false });
@@ -861,13 +886,23 @@ function invoke(tools: ToolDef[], validators: Map<string, import('ajv').Validate
     return { exitCode: EXIT.USAGE, data: { ok: false, status: 'usage', errors: (v.errors ?? []).map((e) => ({ code: 'invalid_argument', pointer: e.instancePath || '/', message: `${e.instancePath || '参数'} ${e.message}${e.params && 'additionalProperty' in e.params ? `：${(e.params as any).additionalProperty}` : ''}` })), inputSchema: tool.inputSchema } };
   }
   try {
+    const project = (a as any).project;
+    if (typeof project === 'string' && tools === TOOLS) {
+      const root = realish(path.resolve(env.cwd, project));
+      if (!env.ws.roots.some((r) => isInside(root, r))) throw new ToolError('outside_workspace', '项目目录不在工作区内');
+      guardOutputs(root);
+      if (['write_file', 'encounter_write', 'patch_json'].includes(name)) {
+        const checked = editDefinition(a, env);
+        if (checked) return checked;
+      }
+    }
     return tool.handler(a, env);
   } catch (e) {
     if (e instanceof ToolError) {
       const status = e.code === 'script_untrusted' ? 'unavailable' : e.exitCode === EXIT.INVALID ? 'invalid' : e.exitCode === EXIT.USAGE ? 'usage' : 'error';
       return { exitCode: e.exitCode, data: { ok: false, status, errors: [{ code: e.code, message: e.message, ...e.details }] } };
     }
-    if (e instanceof be.BackendUnavailable) {
+    if (e instanceof be.BackendUnavailable || e instanceof CombatUnavailable) {
       return { exitCode: EXIT.RUNTIME, data: { ok: false, status: 'unavailable', errors: [{ code: 'unavailable', backend: e.backend, message: e.message }] } };
     }
     return { exitCode: EXIT.RUNTIME, data: { ok: false, status: 'error', errors: [{ code: 'internal_error', message: String((e as Error)?.stack ?? e).slice(0, 2000) }] } };

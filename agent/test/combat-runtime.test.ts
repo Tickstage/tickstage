@@ -1,9 +1,9 @@
 /**
- * studio-ai 运行时接入（policy kind "studio-ai"）：与 Paper 插件同一份 runtime 配置，经 StudioAi 由 core 结算。
+ * studio-ai 运行时接入（policy kind "studio-ai"）：复用 Paper 策略与拆分遭遇，经 StudioAi 由 core 结算。
  * 后端只从环境变量 STUDIO_COMBAT_AI_RUNTIME 取（含 StudioAi 的 jar 或 classes 目录）；未配置时相关用例带原因跳过。
  * 「旧 bridge jar 不被当成 runtime」「范例自包含」两组不依赖后端，无条件运行。
  * RUNTIME_QA_DIR：设置时工作区建在它下面（不删除），并把关键工具输出写进 <工作区>/evidence/ 作为证据。
- * STUDIO_PAPER_AI_EVIDENCE：Paper 导出的 <局>.ai 目录（只读），设置时核对范例与它逐字节相同。
+ * STUDIO_PAPER_AI_EVIDENCE：Paper 导出的 <局>.ai 目录（只读），设置时核对策略档案与它逐字节相同。
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -14,11 +14,11 @@ import { before, describe, test } from 'node:test';
 import { STUDIO_AI_ENTRY, aiRuntime, combatPaths, combatToolchain, probeDirector, zipHasEntry } from '../src/combat-backend.ts';
 import { DIRECT_VERSION, DIRECT_WORK_VERSION } from '../src/combat-direct.ts';
 import { runtimeRefs } from '../src/combat-runtime-config.ts';
-import { ITERATE_TOOLS } from '../src/iterate-tools.ts';
+import { TOOLS } from '../src/tools.ts';
 import { keyOf } from '../src/util.ts';
 import { AGENT, STUDIO, openMcp, tmpWorkspace, tool } from './helpers.ts';
 
-const ACCEPT = { seed: 11, durationTicks: 1714, digest: '741a7ee1b897edf8', winner: 'party', fingerprint: 'b95770bfb93e599d' };
+const ACCEPT = { seed: 11, durationTicks: 1714, digest: '741a7ee1b897edf8', winner: 'party', fingerprint: 'ff41660926b98e69' };
 const EXAMPLE = path.join(STUDIO, 'examples/projects/paper-party-ai');
 const PAPER_EXAMPLE = path.join(STUDIO, 'examples/combat-paper-ai/party-warden-first');
 const CONFIG = 'ai/party-warden-first/party-warden-first.runtime.json';
@@ -127,12 +127,18 @@ describe('后端身份（按内容判定，不看文件名）', () => {
 });
 
 describe('范例自包含（创建即得可运行档案，不依赖父目录）', () => {
-  test('ai/party-warden-first 与 Paper 范例逐字节相同，依赖全在项目内，encounter 与清单一致', () => {
+  test('ai/party-warden-first 档案与 Paper 范例逐字节相同，依赖全在项目内，encounter 与清单一致', () => {
     const rt = files(path.join(EXAMPLE, 'ai/party-warden-first'));
-    assert.deepEqual(rt, files(PAPER_EXAMPLE));
-    for (const f of rt) assert.equal(sha(path.join(EXAMPLE, 'ai/party-warden-first', f)), sha(path.join(PAPER_EXAMPLE, f)), f);
+    assert.deepEqual(rt, files(PAPER_EXAMPLE).filter((f) => !f.endsWith('.encounter.json')));
+    const portable = rt.filter((f) => !f.endsWith('.runtime.json'));
+    const config = (f: string) => {
+      const { encounter, description, ...rest } = JSON.parse(readFileSync(f, 'utf8'));
+      return { ...rest, encounter: { id: encounter.id } };
+    };
+    assert.deepEqual(config(path.join(EXAMPLE, CONFIG)), config(path.join(PAPER_EXAMPLE, path.basename(CONFIG))));
+    for (const f of portable) assert.equal(sha(path.join(EXAMPLE, 'ai/party-warden-first', f)), sha(path.join(PAPER_EXAMPLE, f)), f);
     const ev = process.env.STUDIO_PAPER_AI_EVIDENCE;
-    if (ev) for (const f of rt) assert.equal(sha(path.join(EXAMPLE, 'ai/party-warden-first', f)), sha(path.join(ev, f)), `与 Paper 导出 ${f} 相同`);
+    if (ev) for (const f of portable) assert.equal(sha(path.join(EXAMPLE, 'ai/party-warden-first', f)), sha(path.join(ev, f)), `与 Paper 导出 ${f} 相同`);
     const m = JSON.parse(readFileSync(path.join(EXAMPLE, 'tickstage.project.json'), 'utf8')).preview;
     assert.equal(m.policies['party-ai'].config, CONFIG);
     const refs = runtimeRefs(JSON.parse(readFileSync(path.join(EXAMPLE, CONFIG), 'utf8')), CONFIG);
@@ -142,7 +148,8 @@ describe('范例自包含（创建即得可运行档案，不依赖父目录）'
       assert.ok(!r.rel!.startsWith('..'), r.rel);
       assert.ok(existsSync(path.join(EXAMPLE, r.rel!)), r.rel);
     }
-    assert.equal(refs.find((r) => r.role === 'encounter')!.rel, m.encounter);
+    assert.equal(m.encounter, undefined);
+    assert.equal(refs.find((r) => r.role === 'encounter')!.rel, 'combat/encounters/prism-choir.json');
     // 导演配置与资产逐字节来自 prism-choir
     for (const f of ['director/visuals.json', 'director/stage.json', 'director/shots/auto.json', 'models/prism_ward.bbmodel', 'choreography/star_rite.json']) {
       assert.equal(sha(path.join(EXAMPLE, f)), sha(path.join(STUDIO, 'examples/projects/prism-choir', f)), f);
@@ -179,20 +186,22 @@ describe('静态检查（调后端之前拒绝，定位到 配置文件:行:列�
     }
     assert.equal(v.data.policies.legacy, 'unavailable');
     assert.equal(v.data.policies.abs, 'invalid');
+    assert.equal(P('encounter_simulate', { policy: 'escape' }).data.status, 'invalid');
+    // 统一工程每次物化前都检查全部依赖，先移除故意损坏的引用。
+    P('encounter_write', { path: 'tickstage.project.json', ops: ['abs', 'escape', 'missing', 'otherenc'].map((k) => ({ op: 'remove', pointer: '/preview/policies/' + k })) });
     // 旧占位写法：simulate 仍报 unavailable + policy_unavailable（与旧行为一致）
     const s = P('encounter_simulate', { policy: 'legacy' });
     assert.equal(s.exitCode, 3);
     assert.equal(s.data.diagnostics[0].code, 'policy_unavailable');
     assert.ok(s.data.diagnostics[0].detail.adapterPoint);
-    const e = P('encounter_simulate', { policy: 'escape' });
-    assert.equal(e.data.status, 'invalid');
+    assert.equal(P('encounter_simulate', { policy: 'escape' }).data.status, 'usage');
     // set 只用于 studio-ai
     assert.equal(P('encounter_simulate', { policy: 'builtin', set: ['mender.options.mend.weight=1'] }).data.errors[0].code, 'unsupported');
     assert.equal(P('encounter_simulate', { set: ['nonsense'] }).data.diagnostics[0].code, 'bad_set');
   });
 });
 
-describe('验收：与 Paper 同一份配置，core 结算', () => {
+describe('验收：复用 Paper 的角色策略，core 结算', () => {
   let P: ReturnType<typeof T>;
   let run11: any;
   before(() => {
@@ -213,6 +222,7 @@ describe('验收：与 Paper 同一份配置，core 结算', () => {
     assert.equal(s.data.outcome.digest, ACCEPT.digest);
     assert.equal(s.data.outcome.winner, ACCEPT.winner);
     assert.equal(s.data.runtime.fingerprint, ACCEPT.fingerprint);
+    assert.equal(s.data.runtime.encounter.materialized, true);
     assert.equal(s.data.runtime.encounter.substituted, false);
     assert.equal(s.data.runtime.backend.sha256, sha(rtFp.path).slice(0, 16));
     assert.equal(s.data.runtime.bindings.actors.colossus, 'core');
@@ -463,10 +473,10 @@ describe('CLI 与 stdio MCP', () => {
     assert.equal(j.runtime.fingerprint, ACCEPT.fingerprint);
   });
 
-  test('MCP：工具数不变；建范例 → 模拟 → 查账本 → whatif', { skip: skipRuntime }, async (t) => {
+  test('MCP 工具表与 CLI 一致，建范例 → 模拟 → 查账本 → whatif', { skip: skipRuntime }, async (t) => {
     const { client } = await openMcp(t, { root: ws, cwd: path.dirname(AGENT), name: 'runtime-test' });
     const listed = await client.listTools();
-    assert.equal(listed.tools.length, 28 + ITERATE_TOOLS.length);
+    assert.deepEqual(listed.tools.map((t) => t.name), TOOLS.map((t) => t.name));
     const sim = listed.tools.find((t) => t.name === 'encounter_simulate')!;
     assert.ok((sim.inputSchema as any).properties.set, 'simulate 有可选 set');
     const call = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })) as any;

@@ -14,7 +14,10 @@ export const STUDIO_ROOT = process.env.STUDIO_ROOT
   ? path.resolve(process.env.STUDIO_ROOT)
   : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
+const nativeDir = path.join(process.env.CARGO_TARGET_DIR ?? path.join(STUDIO_ROOT, 'target'), 'release');
 export const paths = {
+  project: process.env.TICKSTAGE_PROJECT_BIN ?? path.join(nativeDir, 'tickstage-project'),
+  compiler: process.env.TICKSTAGE_COMPILE_BIN ?? path.join(nativeDir, 'tickstage-compile'),
   studio: process.env.STUDIO_BIN ?? path.join(process.env.CARGO_TARGET_DIR ?? path.join(STUDIO_ROOT, 'target'), 'release/studio'),
   studioFx: process.env.STUDIO_FX_BIN ?? path.join(STUDIO_ROOT, 'delivery/packer/target/release/studio-fx'),
   sdkCli: path.join(STUDIO_ROOT, 'sdk/src/cli.ts'),
@@ -112,6 +115,8 @@ let fpCache: { key: string; value: Toolchain } | undefined;
 
 export interface Toolchain {
   agent: string;
+  project: Fingerprint;
+  compiler: Fingerprint;
   studio: Fingerprint;
   studioFx: Fingerprint;
   sdk: Fingerprint;
@@ -142,7 +147,7 @@ function ffmpegFp(): Fingerprint {
  * 工具链指纹按文件 mtime 记忆（同一进程内二进制被上游重编后会重新计算）。
  */
 export function toolchain(): Toolchain {
-  const stamp = [paths.studio, paths.studioFx, paths.sdkCli]
+  const stamp = [paths.studio, paths.studioFx, paths.sdkCli, paths.project, paths.compiler]
     .map((p) => {
       try {
         const s = statSync(p);
@@ -155,6 +160,8 @@ export function toolchain(): Toolchain {
   if (fpCache?.key === stamp) return fpCache.value;
   const value: Toolchain = {
     agent: AGENT_VERSION,
+    project: binFp(paths.project, 'local/build.sh --out DIR --parts project'),
+    compiler: binFp(paths.compiler, 'local/build.sh --out DIR --parts compiler'),
     studio: binFp(paths.studio, BUILD_HINTS.studio),
     studioFx: binFp(paths.studioFx, BUILD_HINTS.studioFx),
     sdk: sdkFp(),
@@ -195,4 +202,13 @@ export class BackendUnavailable extends Error {
     this.backend = backend;
     this.fp = fp;
   }
+}
+
+/** 统一工程与编译器仅接受本机构建目录中的固定入口，不触发构建。 */
+export function native(name: 'project' | 'compiler', args: string[], cwd?: string): any {
+  const fp = toolchain()[name];
+  if (!fp.available) throw new BackendUnavailable(name, fp);
+  const r = run(fp.path, args, { cwd, timeoutMs: 120000 });
+  if (!r.json || (!r.ok && r.json.ok !== false)) throw new Error(`${name} exited ${r.exitCode}: ${r.stderr.slice(-500)}`);
+  return r.json;
 }

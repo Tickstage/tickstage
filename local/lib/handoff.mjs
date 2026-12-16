@@ -14,7 +14,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, st
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const ALL_PARTS = ['studio', 'fx', 'preview', 'director', 'actor-pack', 'core', 'ai', 'bridge', 'fx-player', 'paper'];
+export const ALL_PARTS = ['studio', 'project', 'compiler', 'fx', 'preview', 'director', 'actor-pack', 'core', 'ai', 'bridge', 'fx-player', 'paper'];
 
 export const SNAPSHOT_ROOTS = [
   'Cargo.toml', 'Cargo.lock', 'crates',
@@ -27,6 +27,8 @@ export const SNAPSHOT_ROOTS = [
 /** 构建产物：part → 构建目录内的固定位置。 */
 export const ARTIFACTS = {
   studio: 'bin/studio',
+  project: 'bin/tickstage-project',
+  compiler: 'bin/tickstage-compile',
   fx: 'bin/studio-fx',
   preview: 'bin/studio-fx-preview',
   director: 'bin/studio-director',
@@ -109,7 +111,7 @@ const cmpVer = (a, b) => {
 
 function preflight(studio, partsArg) {
   const parts = new Set((partsArg ?? ALL_PARTS.join(',')).split(',').filter(Boolean));
-  const needRust = ['studio', 'fx', 'preview', 'director', 'actor-pack'].some((p) => parts.has(p));
+  const needRust = ['studio', 'project', 'compiler', 'fx', 'preview', 'director', 'actor-pack'].some((p) => parts.has(p));
   const needJava = ['core', 'ai', 'bridge', 'fx-player', 'paper'].some((p) => parts.has(p));
   const needPaperApi = parts.has('fx-player') || parts.has('paper');
   const checks = [];
@@ -219,7 +221,7 @@ function drift(outDir, studio) {
 
 // ---------------- STUDIO_ROOT 视图 ----------------
 
-const VIEW_LINKS = ['audio', 'combat', 'crates', 'delivery', 'docs', 'examples', 'fixtures', 'sdk', 'web', 'Cargo.toml', 'Cargo.lock'];
+const VIEW_LINKS = ['audio', 'schemas', 'combat', 'crates', 'delivery', 'docs', 'examples', 'fixtures', 'sdk', 'web', 'Cargo.toml', 'Cargo.lock'];
 const AGENT_LINKS = ['src', 'scripts', 'test', 'package.json', 'package-lock.json', 'node_modules'];
 
 function view(studio, outDir) {
@@ -342,7 +344,7 @@ function reconcile(outDir, studio) {
     const be = await import(${JSON.stringify(pathToFileURL(path.join(studio, 'agent/src/backend.ts')).href)});
     const cb = await import(${JSON.stringify(pathToFileURL(path.join(studio, 'agent/src/combat-backend.ts')).href)});
     const tc = be.toolchain(); const ct = cb.combatToolchain(); const ai = cb.aiRuntime();
-    process.stdout.write(JSON.stringify({ root: be.STUDIO_ROOT, studio: tc.studio, studioFx: tc.studioFx, ffmpeg: tc.ffmpeg, java: ct.java, core: ct.core, bridge: ct.bridge, director: ct.director, ai }));
+    process.stdout.write(JSON.stringify({ root: be.STUDIO_ROOT, studio: tc.studio, project: tc.project, compiler: tc.compiler, studioFx: tc.studioFx, ffmpeg: tc.ffmpeg, java: ct.java, core: ct.core, bridge: ct.bridge, director: ct.director, ai }));
   `], { encoding: 'utf8', env, cwd: outDir });
   let p;
   try {
@@ -351,6 +353,8 @@ function reconcile(outDir, studio) {
     out({ ok: false, error: 'agent 探测失败', stderr: probe.stderr.slice(-2000) }, 1);
   }
   row('studio', 'studio', p.studio, 'backend.toolchain().studio');
+  row('tickstage-project', 'project', p.project, 'backend.toolchain().project');
+  row('tickstage-compile', 'compiler', p.compiler, 'backend.toolchain().compiler');
   row('studio-fx', 'fx', p.studioFx, 'backend.toolchain().studioFx');
   row('combat core', 'core', p.core, 'combatToolchain().core');
   row('bridge-core', 'bridge', p.bridge, 'combatToolchain().bridge');
@@ -365,6 +369,8 @@ function reconcile(outDir, studio) {
     cliCross.push({ label, ok: want.startsWith(String(got).slice(0, 16)), got: String(got).slice(0, 16), want: want.slice(0, 16) });
   };
   cross('capabilities.backends.studio.sha256', tb.studio?.sha256, 'studio');
+  cross('capabilities.backends.project.sha256', tb.project?.sha256, 'project');
+  cross('capabilities.backends.compiler.sha256', tb.compiler?.sha256, 'compiler');
   cross('capabilities.backends.studioFx.sha256', tb.studioFx?.sha256, 'fx');
   cross('encounter_capabilities.backends.core.sha256', eb.core?.sha256, 'core');
   cross('encounter_capabilities.backends.bridge.sha256', eb.bridge?.sha256, 'bridge');

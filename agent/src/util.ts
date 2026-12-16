@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 /** 工具层自身版本：进入所有缓存键，算法变化时递增。 */
@@ -50,8 +50,8 @@ export function ensureDir(d: string): void {
 /** 原子写：先写临时文件再改名。 */
 export function writeAtomic(file: string, data: string | Buffer): void {
   ensureDir(path.dirname(file));
-  const tmp = `${file}.tmp-${process.pid}`;
-  writeFileSync(tmp, data);
+  const tmp = `${file}.tmp-${randomUUID()}`;
+  writeFileSync(tmp, data, { flag: 'wx' });
   renameSync(tmp, file);
 }
 
@@ -97,6 +97,9 @@ export function realish(p: string): string {
   let cur = abs;
   const rest: string[] = [];
   while (!existsSync(cur)) {
+    if (lstatSync(cur, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new ToolError('path_outside_project', '拒绝未解析的符号链接');
+    }
     rest.unshift(path.basename(cur));
     const up = path.dirname(cur);
     if (up === cur) break;
@@ -152,4 +155,19 @@ export function nearest(word: string, candidates: string[], maxDist = 3): string
 
 export function fmtTick(t: number): string {
   return String(Math.round(t * 1000) / 1000);
+}
+
+
+/** 后端会自行创建子目录和写文件，调用前拒绝产物树中已有的路径重定向。 */
+export function guardOutputs(root: string): void {
+  function visit(file: string) {
+    const st = lstatSync(file, { throwIfNoEntry: false });
+    if (!st) return;
+    if (st.isSymbolicLink() || (!st.isDirectory() && (!st.isFile() || st.nlink > 1))) {
+      throw new ToolError('unsafe_output', '产物目录含链接或特殊文件 ' + rel(root, file));
+    }
+    if (st.isDirectory()) for (const entry of readdirSync(file)) visit(path.join(file, entry));
+  }
+  visit(path.join(root, 'out'));
+  visit(path.join(root, '.studio-agent'));
 }

@@ -7,7 +7,7 @@
 #
 # --out    构建目录（必填）：必须不存在或为空。所有产物、日志、缓存只写这里。
 # 环境变量 STUDIO_LOCAL_M2：Maven 本地仓库（缺省 ~/.m2/repository），前置检查与 mvn -o 用同一个。
-# --parts  逗号分隔，默认全部：studio,fx,preview,director,actor-pack,core,ai,bridge,fx-player,paper
+# --parts  逗号分隔，默认全部：studio,project,compiler,fx,preview,director,actor-pack,core,ai,bridge,fx-player,paper
 #          paper 依赖 core 与 fx-player，会自动加上。未选的部件在 env.sh 里仍指向本目录内不存在的位置，
 #          agent 会如实报 unavailable，不会回退到共享 target 里的旧产物。
 #
@@ -22,7 +22,7 @@ STUDIO="$(dirname -- "$HERE")"
 LIB="$HERE/lib/handoff.mjs"
 export STUDIO_LOCAL_SOURCE="$STUDIO"
 
-ALL="studio,fx,preview,director,actor-pack,core,ai,bridge,fx-player,paper"
+ALL="studio,project,compiler,fx,preview,director,actor-pack,core,ai,bridge,fx-player,paper"
 OUT=""
 PARTS="$ALL"
 JOBS=""
@@ -98,6 +98,12 @@ CARGO=(cargo build --offline --locked --release)
 [[ -n "$JOBS" ]] && CARGO+=(-j "$JOBS")
 copy_bin() { cp "$CARGO_TARGET_DIR/release/$1" "$OUT/bin/$1"; }
 
+if has project; then
+  step "cargo tickstage-project" cargo-project "${CARGO[@]}" --manifest-path "$SRC/Cargo.toml" -p tickstage-project --bin tickstage-project && copy_bin tickstage-project || true
+fi
+if has compiler; then
+  step "cargo tickstage-compile" cargo-compiler "${CARGO[@]}" --manifest-path "$SRC/Cargo.toml" -p tickstage-compiler --bin tickstage-compile && copy_bin tickstage-compile || true
+fi
 if has studio; then
   step "cargo tickstage" cargo-studio "${CARGO[@]}" --manifest-path "$SRC/Cargo.toml" -p studio-cli --bin studio --bin tickstage \
     && copy_bin studio && copy_bin tickstage || true
@@ -158,6 +164,9 @@ cat > "$OUT/env.sh" <<EOF
 export STUDIO_LOCAL_BUILD=$(q "$OUT")
 export STUDIO_ROOT=$(q "$OUT/root")
 export STUDIO_BIN=$(q "$OUT/bin/studio")
+export TICKSTAGE_PROJECT_BIN=$(q "$OUT/bin/tickstage-project")
+export TICKSTAGE_COMPILE_BIN=$(q "$OUT/bin/tickstage-compile")
+export TICKSTAGE_SDK=$(q "$OUT/root/sdk")
 export TICKSTAGE_BIN=$(q "$OUT/bin/tickstage")
 export STUDIO_FX_BIN=$(q "$OUT/bin/studio-fx")
 export STUDIO_FX=$(q "$OUT/bin/studio-fx")

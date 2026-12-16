@@ -14,6 +14,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tracedCall } from './trace.ts';
 import { registry, toolEnv } from './tools.ts';
 import { EXIT } from './util.ts';
 
@@ -23,7 +24,7 @@ function usage({ tools: TOOLS }: typeof registry, hint: string): string {
   return [
     'studio-agent — AI 创作工具层（CLI 与 stdio MCP 共用同一工具表）',
     '',
-    `用法: node ${entry} <tool> [--json JSON | --input FILE | --key value …] [--root DIR] [--trust-scripts DIR]`,
+    `用法: node ${entry} <tool> [--json JSON | --input FILE | --key value …] [--root DIR] [--trace] [--trust-scripts DIR]`,
     `      node ${entry} tools | help <tool>`,
     '',
     '工具:',
@@ -73,11 +74,13 @@ function coerceScalar(schema: any, raw: string): unknown {
 
 export function main(argv: string[], table = registry, hint = '先运行 capabilities，再按其 workflow 走。'): number {
   const { tools: TOOLS, call: callTool } = table;
+  let trace = false;
   const roots: string[] = [];
   const trusted: string[] = [];
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--root') roots.push(argv[++i]);
+    if (argv[i] === '--trace') trace = true;
+    else if (argv[i] === '--root') roots.push(argv[++i]);
     else if (argv[i] === '--trust-scripts') trusted.push(argv[++i]);
     else rest.push(argv[i]);
   }
@@ -121,7 +124,7 @@ export function main(argv: string[], table = registry, hint = '先运行 capabil
     out({ ok: false, status: 'usage', errors: [{ code: 'usage', message: `参数解析失败：${(e as Error).message}` }] });
     return EXIT.USAGE;
   }
-  const r = callTool(cmd, input, toolEnv(process.cwd(), roots, trusted));
+  const r = tracedCall('cli', trace, callTool, cmd, input, toolEnv(process.cwd(), roots, trusted));
   out(r.data);
   return r.exitCode;
 }

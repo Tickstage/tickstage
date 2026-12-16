@@ -124,7 +124,6 @@ impl Reader {
     }
     fn preview(&mut self, p: &Value) -> Value {
         let at = Source::new(MANIFEST, "/preview");
-        self.asset(&p["encounter"], &at.child("encounter"));
         self.input_files(&p["inputs"], &at.child("inputs"));
         for (name, variant) in entries(&p["encounterVariants"]) {
             self.input_files(

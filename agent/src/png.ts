@@ -81,6 +81,10 @@ function chunk(type: string, data: Buffer): Buffer {
 }
 
 export function writePng(file: string, img: Image): void {
+  writeFileSync(file, encodePng(img));
+}
+
+export function encodePng(img: Image): Buffer {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(img.width, 0);
   ihdr.writeUInt32BE(img.height, 4);
@@ -91,7 +95,7 @@ export function writePng(file: string, img: Image): void {
     raw[y * (img.width * 4 + 1)] = 0;
     Buffer.from(img.rgba.buffer, img.rgba.byteOffset + y * img.width * 4, img.width * 4).copy(raw, y * (img.width * 4 + 1) + 1);
   }
-  writeFileSync(file, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
 export interface DiffStats {

@@ -268,7 +268,7 @@ export function currentReview(p: Project | undefined, state: RunState, candidate
   const list = (state.reviews ?? []).filter((r) => r.candidate === candidate);
   if (!list.length) return undefined;
   const c = cand(state, candidate);
-  const fresh = p ? Project.open(p.root, p.ws) : undefined;
+  const fresh = p ? p.reopen() : undefined;
   const marked = list.map((r) => {
     let stale = false;
     if (fresh && r.sources && c) {
@@ -788,7 +788,7 @@ export function nextCandidateId(state: RunState): string {
 
 /** 当前源文件与运行记录的不一致：有人在运行之外改了源文件。 */
 export function conflictFiles(ctx: Ctx): { file: string; expected?: string; actual?: string }[] {
-  const fresh = Project.open(ctx.p.root, ctx.p.ws);
+  const fresh = ctx.p.reopen();
   const cur = sourceShas(fresh, goalVariants(ctx.state.goal), ctx.state.goal.shot, ctx.state.goal.output);
   const out: { file: string; expected?: string; actual?: string }[] = [];
   for (const f of new Set([...Object.keys(cur), ...Object.keys(ctx.state.sources)])) {
@@ -1053,7 +1053,7 @@ export interface ApplyResult { files: { file: string; before: string; after: str
 export function writeCandidate(ctx: Ctx, c: Candidate): ApplyResult {
   const { state: st } = ctx;
   const g = st.goal;
-  const fresh = Project.open(ctx.p.root, ctx.p.ws);
+  const fresh = ctx.p.reopen();
   const run = new eng.Run(fresh, '.');
   const content = eng.content(run, g.variant);
   if (!content.ok || !content.scene || !content.map) throw new ToolError('content_invalid', '当前内容合成失败，不写回', EXIT.INVALID);
@@ -1096,13 +1096,13 @@ export function writeCandidate(ctx: Ctx, c: Candidate): ApplyResult {
     files.push({ file, before: before.slice(0, 12), after: after.slice(0, 12), mode });
   }
   // 写回后核对：重新合成，参数值必须与候选一致
-  const check = new eng.Run(Project.open(ctx.p.root, ctx.p.ws), '.');
+  const check = new eng.Run(ctx.p.reopen(), '.');
   const c2 = eng.content(check, g.variant);
   const verified = !!c2.ok && g.params.every((prm) => {
     const ptr = resolveIdPointer(c2.scene, prm.pointer);
     return typeof ptr === 'string' && getAt(c2.scene, ptr) === c.params[prm.name];
   });
-  st.sources = sourceShas(Project.open(ctx.p.root, ctx.p.ws), goalVariants(g), g.shot, g.output);
+  st.sources = sourceShas(ctx.p.reopen(), goalVariants(g), g.shot, g.output);
   return { files, diff, verified };
 }
 
@@ -1165,7 +1165,7 @@ export function evaluateBaseline(ctx: Ctx, kind: 'baseline' | 'rebase' | 'resamp
 }
 
 export function currentValues(ctx: Ctx): Record<string, number> {
-  const fresh = Project.open(ctx.p.root, ctx.p.ws);
+  const fresh = ctx.p.reopen();
   const c = eng.content(new eng.Run(fresh, '.'), ctx.state.goal.variant);
   if (!c.ok || !c.scene) throw new ToolError('content_invalid', '当前内容合成失败', EXIT.INVALID, { diagnostics: c.diagnostics.slice(0, 10) });
   const out: Record<string, number> = {};
@@ -1186,7 +1186,7 @@ export function adoptSources(ctx: Ctx, by: string): { candidate: Candidate; resu
     if (values[prm.name] < prm.min || values[prm.name] > prm.max) throw new ToolError('param_out_of_bounds', `当前源文件里 ${prm.name}=${values[prm.name]} 超出本次运行允许的范围 [${prm.min}, ${prm.max}]：不能采纳为基线（改回范围内，或 cancel 后用新参数表重开）`, EXIT.USAGE, { param: prm.name });
   }
   const prev = structuredClone({ sources: st.sources, epoch: st.epoch, originals: st.originals, written: st.written, applied: st.applied, terminal: st.terminal, opt: st.opt, status: st.status, baseline: st.baseline, best: st.best, pausedFrom: st.pausedFrom });
-  const fresh = Project.open(ctx.p.root, ctx.p.ws);
+  const fresh = ctx.p.reopen();
   st.sources = sourceShas(fresh, goalVariants(st.goal), st.goal.shot, st.goal.output);
   st.epoch += 1;
   // 新基线就是人改过的当前文件：回退以它为准，不再还原首次写回前的字节

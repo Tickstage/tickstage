@@ -12,10 +12,12 @@ import { fileURLToPath } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { tracedCall } from './trace.ts';
 import { registry, toolEnv } from './tools.ts';
-import { AGENT_VERSION } from './util.ts';
+import { AGENT_VERSION, realish, isInside } from './util.ts';
 
 const INSTRUCTIONS = [
+  '从零创作统一工程请先调 project_schema(topic=guide)，然后 project_create → project_apply → project_validate → encounter_simulate → encounter_query → encounter_direct(mode=still) → project_balance → 改稿 → project_balance(against) → project_compile。用 fx 参数选择单个特效。未确认的降级保留 blocked。',
   '面向 AI 的方块风特效创作工具。先调用 capabilities 了解可用后端、模块与目标限制，再按其 workflow 走：',
   'schema/examples → create_project → validate（诊断带文件:行、字段、tick、fix）→ patch_json 修正 → render（变体×机位×输出，按哈希只重跑变化部分）',
   '→ report/compare → select → export（能力检查 + 交付包）→ verify_package。',
@@ -26,10 +28,12 @@ const INSTRUCTIONS = [
 
 export function createServer(argv: string[] = process.argv.slice(2), table = registry, name = 'studio-agent', instructions = INSTRUCTIONS): Server {
   const { tools: TOOLS, call: callTool } = table;
+  let trace = false;
   const roots: string[] = [];
   const trusted: string[] = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--root') roots.push(argv[++i]);
+    if (argv[i] === '--trace') trace = true;
+    else if (argv[i] === '--root') roots.push(argv[++i]);
     else if (argv[i] === '--trust-scripts') trusted.push(argv[++i]);
   }
   const env = toolEnv(process.cwd(), roots, trusted);
@@ -47,13 +51,14 @@ export function createServer(argv: string[] = process.argv.slice(2), table = reg
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const r = callTool(req.params.name, req.params.arguments ?? {}, env);
+    const r = tracedCall('mcp', trace, callTool, req.params.name, req.params.arguments ?? {}, env);
     const content: any[] = [{ type: 'text', text: JSON.stringify(r.data, null, 2) }];
     const projectDir = typeof (req.params.arguments as any)?.project === 'string' ? path.resolve(cwd, (req.params.arguments as any).project) : undefined;
     for (const img of r.images ?? []) {
       if (!projectDir) break;
       const abs = path.resolve(projectDir, img);
       try {
+        if (!isInside(realish(abs), realish(projectDir)) || !env.ws.roots.some((root) => isInside(realish(abs), root))) continue;
         if (statSync(abs).size > 4 * 1024 * 1024) continue;
         content.push({ type: 'image', data: readFileSync(abs).toString('base64'), mimeType: 'image/png' });
       } catch {

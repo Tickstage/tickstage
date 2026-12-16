@@ -144,7 +144,7 @@ fn first_diff_reports_one_pointer() {
 }
 
 #[test]
-fn all_examples_and_transitional_agent_inputs_agree() {
+fn all_examples_validate_and_materialize_from_split_sources() {
     let mut names = vec![];
     let mut pinned = vec![];
     for dir in fs::read_dir(projects()).unwrap() {
@@ -157,13 +157,19 @@ fn all_examples_and_transitional_agent_inputs_agree() {
         names.push(ir.manifest.id.clone());
         let report = cli(&["validate", path.to_str().unwrap()], true);
         assert_eq!(report["ok"], true);
-        if let Some(file) = ir.manifest.fields["preview"]["encounter"].as_str() {
-            let input = doc(path.join(file));
-            let output = materialize_encounter(ir, input["id"].as_str().unwrap(), None).unwrap();
+        assert!(ir.manifest.fields["preview"].get("encounter").is_none());
+        if matches!(
+            ir.manifest.id.as_str(),
+            "prism-choir" | "paper-party-ai" | "bramble-gate"
+        ) {
+            let id = &ir.combat.encounters[0].id;
+            let file = format!("examples/combat/{id}.encounter.json");
+            let input = doc(repo().join(&file));
+            let output = materialize_encounter(ir, id, None).unwrap();
             if output.encounter != input {
                 let (at, a, b) = first_diff(&output.encounter, &input, String::new());
                 panic!(
-                    "{} preview.encounter drift at {at:?}: materialized {a}, {file} has {b}",
+                    "{}: materialized {a}, {file} has {b} at {at:?}",
                     ir.manifest.id
                 );
             }
@@ -472,7 +478,31 @@ fn every_manifest_path_is_reported_once() {
             checked.push(pointer);
         }
     }
-    assert!(checked.len() >= 70, "{checked:#?}");
+    // The three complete encounters formerly listed under preview are gone.
+    // Keep coverage for every remaining file and reject the old field itself.
+    assert!(checked.len() >= 69, "{checked:#?}");
+    assert!(!checked.iter().any(|p| p == "/preview/encounter"));
+}
+
+#[test]
+fn complete_agent_encounters_are_not_project_inputs() {
+    for name in ["bramble-gate", "prism-choir", "paper-party-ai"] {
+        let src = projects().join(name);
+        let p = temp("removed-preview");
+        write_project(&load_project(&src).unwrap().ir, &p).unwrap();
+        let mut root = doc(p.join(MANIFEST));
+        root["preview"]["encounter"] = json!("encounter.json");
+        put(p.join(MANIFEST), &root);
+        let report = validate_project(&p, false);
+        assert!(report
+            .errors
+            .iter()
+            .any(|e| e.code == "unknown_field" && e.source.pointer == "/preview/encounter"));
+        assert!(!src.join("encounter.json").exists());
+        assert!(!src
+            .join("ai/party-warden-first/prism-choir.encounter.json")
+            .exists());
+    }
 }
 
 #[test]

@@ -156,7 +156,6 @@
     ]
   },
   "preview": {
-    "encounter": "encounter.json",
     "policies": {
       "builtin": {
         "kind": "builtin"

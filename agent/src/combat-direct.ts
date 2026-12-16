@@ -1049,6 +1049,7 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
   const stale = tc.director.stale ? [{ code: 'director_stale', severity: 'warning', message: 'director 二进制比 combat/director/src 旧（并行开发中可能落后于源码）；出片用的是二进制，本工具不替它构建', hint: cb.COMBAT_BUILD_HINTS.director }] : [];
   return {
     exitCode: ok ? EXIT.OK : EXIT.RUNTIME,
+    images: ok && mode === 'still' ? views.flatMap((v) => v.image ? [v.image] : []) : undefined,
     data: {
       ok, status: ok ? 'directed' : 'error', ...common,
       cache: { hit: takes.filter((t) => cached.has(t.name)).length, rendered: fresh.size, ...(damaged.length ? { damaged: damaged.length } : {}) },

@@ -12,7 +12,7 @@ import * as rv from './iterate-review.ts';
 import { METRICS, PRESETS } from './iterate-metrics.ts';
 import { Project } from './project.ts';
 import type { ToolDef, ToolEnv, ToolOutput } from './tools.ts';
-import { EXIT, ToolError, isFile, sha256, tryReadJson, writeJson } from './util.ts';
+import { EXIT, ToolError, isFile, rel, sha256, tryReadJson, writeJson } from './util.ts';
 
 const timeSpec = { oneOf: [{ type: 'number' }, { type: 'string' }] };
 const OBJECTIVE = {
@@ -48,7 +48,7 @@ export const GOAL_SCHEMA = {
 };
 const validateGoal = new Ajv({ allErrors: true, strict: false }).compile(GOAL_SCHEMA);
 
-const P = { project: { type: 'string', description: '项目目录（必须在工作区内）' } };
+const P = { fx: { type: 'string', description: '多特效工程中的特效 id' }, project: { type: 'string', description: '项目目录（必须在工作区内）' } };
 const RUN = { runId: { type: 'string', description: 'iterate_start 返回的运行 id' } };
 const IMAGES = { images: { type: 'boolean', description: 'MCP 下附带联系表 PNG（上排成片帧，下排诊断图：橙=粒子，红=粒子盖住主体，品红=过曝，蓝线=3% 边带）' } };
 
@@ -56,9 +56,9 @@ function lockRun<T>(p: Project, runId: string, tool: string, projectArg: string,
   return it.withLock(p, runId, tool, fn, projectArg);
 }
 
-function openProject(args: { project: string }, env: ToolEnv): Project {
+function openProject(args: { project: string; fx?: string }, env: ToolEnv): Project {
   if (typeof args.project !== 'string' || !args.project) throw new ToolError('usage', '需要 project');
-  return Project.open(path.resolve(env.cwd, args.project), env.ws);
+  return Project.open(path.resolve(env.cwd, args.project), env.ws, args.fx);
 }
 
 function readCandidate(dir: string, id: string): any {
@@ -186,7 +186,7 @@ function iterateStart(args: { project: string; goal?: it.GoalInput; goalFile?: s
         params: paramTable(ctx.state),
         observation: observation(ctx.dir, ctx.state, candidate),
         metricsCatalog: METRICS,
-        events: `out/iterations/${runId}/events.jsonl`,
+        events: `${rel(p.root, p.outDir("iterations"))}/${runId}/events.jsonl`,
         next: ok ? nextFor(args.project, ctx.state, p) : ['先修复基线（validate），再重新 iterate_start'],
       },
     };
@@ -278,7 +278,7 @@ function iterateAuto(args: { project: string; runId: string; maxSteps?: number; 
         errors: conflict ? [{ code: 'source_conflict', message: '源文件在本次迭代之外被修改：自动迭代停止，不覆盖', files: it.conflictFiles(ctx) }] : undefined, ...summary(st, p), steps,
         bestObservation: observation(ctx.dir, st, best),
         params: paramTable(st),
-        events: { from: startSeq + 1, to: st.seq, file: `out/iterations/${st.runId}/events.jsonl` },
+        events: { from: startSeq + 1, to: st.seq, file: `${rel(p.root, p.outDir("iterations"))}/${st.runId}/events.jsonl` },
         note: '内置优化器是有界、确定性的坐标搜索（实测敏感度 + 线性预测），不是语言模型；每步之间读 control.json，可暂停/取消',
         next: stop ? nextFor(args.project, st, p) : [`iterate_auto {"project":"${args.project}","runId":"${st.runId}"}（继续）`, ...nextFor(args.project, st, p)],
       },
@@ -311,7 +311,7 @@ function iterateStatus(args: { project: string; runId?: string; since?: number; 
       candidates: state.candidates.map((x) => ({ id: x.id, step: x.step, epoch: x.epoch, parent: x.parent, actor: x.actor, kind: x.kind, status: x.status, decision: x.decision, score: x.score, sampling: x.sampling, comparable: x.sampling === it.currentSampling(state).id && x.epoch === state.epoch, sheet: x.sheet, change: Object.entries(x.params).filter(([k, v]) => it.cand(state, state.baseline)?.params[k] !== v).map(([k, v]) => `${k}=${v}`).join(' ') || '(基线值)' })),
       observation: observation(dir, state, c),
       params: paramTable(state),
-      events, eventsFile: `out/iterations/${state.runId}/events.jsonl`,
+      events, eventsFile: `${rel(p.root, p.outDir("iterations"))}/${state.runId}/events.jsonl`,
       next: nextFor(args.project, state, p),
     },
   };
@@ -368,8 +368,8 @@ function reviewOutput(args: ControlArgs, ctx: it.Ctx): ToolOutput {
       ],
       evidence: r.evidence, nextSampling: r.nextSampling, nextGoal: r.nextGoal,
       note: '复核分数与候选的采样得分属于不同采样集，不互相比较；复核不改候选/最佳/预算，不写回、不导出',
-      reviewFile: `out/iterations/${st.runId}/reviews/${r.rec.reviewId}/review.json`,
-      events: { to: r.seq, file: `out/iterations/${st.runId}/events.jsonl` },
+      reviewFile: `${rel(p.root, p.outDir("iterations"))}/${st.runId}/reviews/${r.rec.reviewId}/review.json`,
+      events: { to: r.seq, file: `${rel(p.root, p.outDir("iterations"))}/${st.runId}/events.jsonl` },
       ...summary(st, p),
       next,
     },
@@ -477,7 +477,7 @@ function iterateApply(args: { project: string; runId: string; candidate?: string
     let version: any;
     const diagnostics: any[] = [];
     if (args.render !== false) {
-      const fresh = Project.open(p.root, p.ws);
+      const fresh = p.reopen();
       const run = new eng.Run(fresh, args.project);
       const output = fresh.pick('output', args.output ?? st.goal.output)[0];
       const cc = eng.content(run, st.goal.variant);

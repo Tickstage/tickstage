@@ -323,7 +323,7 @@ function controlStop(ctx: it.Ctx): string | undefined {
 }
 
 function bindingKey(ctx: it.Ctx, rec: Pick<ReviewRecord, 'params' | 'variants'>): string {
-  return it.candidateSceneKey(Project.open(ctx.p.root, ctx.p.ws), ctx.state.goal, rec.params, rec.variants);
+  return it.candidateSceneKey(ctx.p.reopen(), ctx.state.goal, rec.params, rec.variants);
 }
 
 export function runReview(ctx: it.Ctx, args: ReviewArgs) {
@@ -544,7 +544,7 @@ export function resample(ctx: it.Ctx, args: ResampleArgs) {
   g.ticks = [...target.ticks];
   st.epoch += 1;
   st.sampling = it.samplingOf(g, st.epoch);
-  st.sources = it.sourceShas(Project.open(ctx.p.root, ctx.p.ws), variants, g.shot, g.output);
+  st.sources = it.sourceShas(ctx.p.reopen(), variants, g.shot, g.output);
   st.opt = { step: Object.fromEntries(g.params.map((x) => [x.name, x.step])), sens: {}, tried: [], noImprove: 0 };
   st.status = 'ready';
   st.terminal = undefined;

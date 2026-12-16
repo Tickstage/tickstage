@@ -7,7 +7,7 @@
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
-import { STUDIO_ROOT } from './backend.ts';
+import { STUDIO_ROOT, toolchain } from './backend.ts';
 import * as cb from './combat-backend.ts';
 import { COMBAT_MANIFEST, COMBAT_PROJECT_SCHEMA, CombatProject, FORBIDDEN_KEYS, coreDiag, materialize, readJsonSafe } from './combat-project.ts';
 import type { Diag, Materialized, Policy } from './combat-project.ts';
@@ -85,9 +85,9 @@ function counts(ds: Diag[]) {
   return { errors: ds.filter((d) => d.severity === 'error').length, warnings: ds.filter((d) => d.severity === 'warning').length };
 }
 
-function openP(args: { project: string }, env: ToolEnv): CombatProject {
+function openP(args: { project: string; encounter?: string }, env: ToolEnv): CombatProject {
   if (typeof args.project !== 'string' || !args.project) throw new ToolError('usage', '需要 project');
-  return CombatProject.open(path.resolve(env.cwd, args.project), env.ws);
+  return CombatProject.open(path.resolve(env.cwd, args.project), env.ws, args.encounter);
 }
 
 function relS(abs: string): string {
@@ -118,6 +118,7 @@ function parseSeeds(spec: unknown, fallback: number): number[] {
     if (m) {
       const lo = Number(m[1]);
       const hi = Number(m[2]);
+      if (!Number.isSafeInteger(hi) || !Number.isSafeInteger(lo)) throw new ToolError('bad_seeds', '种子超出安全整数范围');
       if (hi < lo) throw new ToolError('bad_seeds', `种子区间 ${part} 反了`);
       if (hi - lo > 100000) throw new ToolError('bad_seeds', `种子区间 ${part} 过大`);
       for (let s = lo; s <= hi; s++) out.push(s);
@@ -132,6 +133,7 @@ function parseSeeds(spec: unknown, fallback: number): number[] {
 
 export interface RunRecord {
   runId: string;
+  predictionScope: ReturnType<CombatProject['predictionScope']>;
   key: string;
   variant: string;
   policy: string;
@@ -210,7 +212,7 @@ function runsDir(p: CombatProject): string {
 }
 
 function loadRun(p: CombatProject, runId: string): { rec: RunRecord; dir: string } {
-  if (!/^[a-z0-9.@-]+$/i.test(runId)) throw new ToolError('unknown_run', `run id 不合法：${runId}`);
+  if (!/^[a-z0-9][a-z0-9._@-]*$/i.test(runId)) throw new ToolError('unknown_run', `run id 不合法：${runId}`);
   const dir = path.join(runsDir(p), runId);
   const rec = readJsonSafe(path.join(dir, 'run.json')) as RunRecord | undefined;
   if (!rec) throw new ToolError('unknown_run', `没有 run ${runId}（encounter_replay {} 列出已有 run）`);
@@ -254,7 +256,7 @@ export function runSimulation(p: CombatProject, variant: string, policyName: str
     if (pre.some((d) => d.severity === 'error')) return { cache: 'miss', diagnostics: pre, status: 'invalid' };
   }
   const key = keyOf({
-    stage: 'encounter-run', adapter: cb.COMBAT_ADAPTER_VERSION, materialized: mat.sha256, seed, policy: policyDescriptor(p, policyName, pol),
+    stage: 'encounter-run', scope: p.predictionScope(), adapter: cb.COMBAT_ADAPTER_VERSION, materialized: mat.sha256, seed, policy: policyDescriptor(p, policyName, pol),
     backend: tc[backend].sha256, java: tc.java.sha256, opts: { checkpointEvery: opts.checkpointEvery ?? 100, noExplain: !!opts.noExplain },
   });
   const runId = `${variant}.${policyName}.s${seed}@${key.slice(0, 10)}`;
@@ -303,9 +305,8 @@ export function runSimulation(p: CombatProject, variant: string, policyName: str
       : [tc.java.path, '-cp', relS(tc.bridge.path), 'studio.combat.ai.bridge.BridgeMain', 'run'];
     return [...head, ...a.map((x) => (x.startsWith(tmp) ? `<runDir>${x.slice(tmp.length)}` : x.startsWith('/') ? relS(x) : x)).map((x) => x.replace(/=\/.*$/, (m) => `=${relS(m.slice(1))}`))];
   };
-  const inputFiles = mat.inputRanges.map((x) => x.file);
   const record: RunRecord = {
-    runId, key, variant, policy: policyName, policyKind: pol.kind, seed,
+    runId, key, predictionScope: p.predictionScope(), variant, policy: policyName, policyKind: pol.kind, seed,
     createdAt: new Date().toISOString(),
     materialized: { file: rel(p.root, mat.file), sha256: mat.sha256 },
     sources: p.sourcesSha(),
@@ -325,9 +326,8 @@ export function runSimulation(p: CombatProject, variant: string, policyName: str
       argv: javaArgv(argv),
       jvmOpts: '工具实际调用还带 -Xmx768m -XX:+UseSerialGC -Xss4m（不影响结果）',
       materializedEncounter: rel(p.root, mat.file),
-      equivalentFromSources: pol.kind === 'builtin' && inputFiles.length <= 1
-        ? ['java', '-jar', relS(tc.core.path), 'simulate', `<project>/${p.manifest.encounter}`, '--seed', String(seed), ...mat.sets.flatMap((x) => ['--set', `${x.path}=${JSON.stringify(p.manifest.variants?.[variant]?.set?.[x.path])}`]), ...inputFiles.flatMap((f) => ['--inputs', `<project>/${f}`])]
-        : undefined,
+      equivalentFromSources: ['tickstage-project', 'materialize', '<project>', '--encounter', p.manifest.encounterId,
+        ...(p.manifest.variants?.[variant] ? ['--variant', variant] : []), '--out', `<project>/${rel(p.root, mat.file)}`],
       note: '物化文件 = 遭遇 + 外挂 inputs（按清单顺序追加）+ 变体 set（与 core --set 同语义）；按内容哈希命名，可直接交给后端重跑',
     },
     artifacts: {
@@ -353,7 +353,7 @@ function runView(p: CombatProject, rr: RunResult): Record<string, unknown> {
   const rec = rr.record!;
   const idx = readJsonSafe(path.join(rr.dir!, 'index.json')) as ReplayIndex | undefined;
   return {
-    runId: rec.runId,
+    runId: rec.runId, predictionScope: rec.predictionScope,
     cache: rr.cache,
     variant: rec.variant,
     policy: rec.policy,
@@ -399,6 +399,7 @@ function capabilities(_args: unknown, env: ToolEnv): ToolOutput {
       format: 'studio.encounter v1 → studio.replay v1',
       workflow: [
         'encounter_schema / encounter_examples：读格式与范例',
+        '从零创作先用 project_schema topic=guide、project_create 和 project_apply，多场遭遇用 encounter 指定 id',
         'encounter_create：在空目录复制范例项目（遭遇 + 档案 + 输入 + 导演配置）',
         'encounter_write：写文件或按 pointer 修改，每次写入记一条修订（.bbmodel 须过严格校验：严格 JSON、大小上限、贴图内嵌 PNG）',
         'encounter_validate：物化（变体 set + 外挂 inputs）→ core validate + 档案校验，错误定位到 源文件:行:列 / 后端 path / tick / actor',
@@ -410,6 +411,7 @@ function capabilities(_args: unknown, env: ToolEnv): ToolOutput {
         'encounter_direct：把同一回放交给 combat/director（validate / plan / still / render），换相机、慢放、区间、资产只重画不重算战斗；演员可绑定项目内 .bbmodel 模型（archetype=model，出片前后核对真的载入）；render 生成 web 作品目录，可选 sound 配原创合成音（只换声音不重画）',
       ],
       backends: {
+        project: { available: toolchain().project.available, sha256: toolchain().project.sha256?.slice(0, 16), hint: toolchain().project.hint },
         java: { available: javaOk, version: tc.java.version, hint: javaOk ? undefined : tc.java.hint },
         core: { ...fp(tc.core), role: 'combat/core：validate / schema / simulate / sweep / diff（studio.encounter → studio.replay）' },
         bridge: { ...fp(tc.bridge), role: 'combat/ai/bridge-core：BridgeMain run（combat-ai 档案驱动真实 core 规则）与 combat-ai 的 validate/explain/schema；不使用参考模拟器 ArenaSim', note: 'bridge jar 自带一份编译进去的 core 源码，可能与 core jar 不是同一次构建；两者哈希分别报告并分别进入缓存键' },
@@ -430,7 +432,7 @@ function capabilities(_args: unknown, env: ToolEnv): ToolOutput {
         { feature: 'director fixture', reason: '只生成导演夹具（手写轨迹，非战斗），不作为能力接入；encounter_direct 只接真实模拟回放' },
         { feature: '特效项目 shots 的 {"director": …} 形态', reason: '战斗回放只经 encounter_direct 交给 director；特效项目（tickstage.project.json）的场景合成里没有导演轨道' },
         { feature: '有声作品的便携包 / 声音重放', reason: '配音作品是 studio-combat-sound 的离线混音，不生成 studio-scene-audio 配置与便携包；report.audio.format=studio.combat.sound 如实区分' },
-        { feature: '导出安装包 / 游戏内实机验证', reason: 'render 产物是离线预览；作品目录如实标注未导出、未实机' },
+        { feature: '游戏内实机验证', reason: 'render 是离线预览；工程编译与检查降级使用 project_compile' },
         { feature: '部署 / 启动游戏或服务器', reason: '本工具不做' },
       ],
       limits: { ...COMBAT_LIMITS, director: DIRECT_LIMITS },
@@ -454,7 +456,7 @@ function capabilities(_args: unknown, env: ToolEnv): ToolOutput {
 }
 
 const TOPIC_DOCS: Record<string, () => unknown> = {
-  project: () => ({ schema: COMBAT_PROJECT_SCHEMA, file: COMBAT_MANIFEST, layout: { 'tickstage.project.json': '清单', 'encounter.json': 'studio.encounter v1', 'inputs/*.json': '外挂输入（Input 数组）', 'profiles/*.json': 'studio.combat.ai.profile', 'director/*.json': '导演 visuals/stage 与 shots', 'out/encounter/': '产物（工具写）', '.studio-agent/encounter/': '物化文件、校验缓存、修订记录（工具写）' } }),
+  project: () => ({ schema: COMBAT_PROJECT_SCHEMA, file: COMBAT_MANIFEST, layout: { 'tickstage.project.json': '清单', 'combat/': 'skills、mobs、statuses、drops 和 encounters 拆分定义，project_schema 查看格式', 'inputs/*.json': '外挂输入（Input 数组）', 'profiles/*.json': 'studio.combat.ai.profile', 'director/*.json': '导演 visuals/stage 与 shots', 'out/encounter/': '产物（工具写）', '.studio-agent/encounter/': '物化文件、校验缓存、修订记录（工具写）' } }),
   encounter: () => backendSchema('encounter'),
   replay: () => backendSchema('replay'),
   profile: () => backendSchema('profile'),
@@ -508,7 +510,7 @@ const TOPIC_DOCS: Record<string, () => unknown> = {
   statuses: () => ENCOUNTER_STATUSES,
   versions: () => ({
     returned: 'versions：adapter、java、coreJar 或 bridgeJar（sha256）、sources（全部源文件哈希的哈希）、materialized（物化遭遇哈希）、revision（修订序号）',
-    reproduce: 'reproduce.argv 为相对 studio/ 的固定命令；builtin 且最多一个输入文件时另给 equivalentFromSources（原遭遇 + --set + --inputs），两者 digest 相同（测试保证）',
+    reproduce: 'reproduce.argv 可对物化结果重跑；equivalentFromSources 可从拆分定义重新物化，studio-ai 提供对应的 agent 子命令',
   }),
 };
 
@@ -521,7 +523,7 @@ function schemaTool(args: { topic?: string }): ToolOutput {
 
 function exampleNames(): string[] {
   if (!isDir(COMBAT_EXAMPLES_DIR)) return [];
-  return readdirSync(COMBAT_EXAMPLES_DIR).filter((n) => readJsonSafe(path.join(COMBAT_EXAMPLES_DIR, n, COMBAT_MANIFEST))?.preview?.encounter).sort();
+  return readdirSync(COMBAT_EXAMPLES_DIR).filter((n) => readJsonSafe(path.join(COMBAT_EXAMPLES_DIR, n, COMBAT_MANIFEST))?.combat?.encounters?.length).sort();
 }
 
 function walk(dir: string): string[] {
@@ -557,7 +559,7 @@ function examplesTool(args: { name?: string; files?: boolean }): ToolOutput {
   const dir = path.join(COMBAT_EXAMPLES_DIR, args.name);
   const listing = walk(dir).map((f) => ({ path: f, bytes: statSync(path.join(dir, f)).size }));
   const files: Record<string, string> = {};
-  const want = args.files ? listing : listing.filter((f) => f.path === COMBAT_MANIFEST || f.path === 'encounter.json' || f.path.startsWith('inputs/'));
+  const want = args.files ? listing : listing.filter((f) => f.path === COMBAT_MANIFEST || f.path.startsWith('combat/') || f.path.startsWith('inputs/'));
   const omitted = want.filter((f) => !/\.(json|md|txt)$/i.test(f.path) || f.bytes > 128 * 1024).map((f) => f.path);
   for (const f of want) if (!omitted.includes(f.path)) files[f.path] = readFileSync(path.join(dir, f.path), 'utf8');
   return { exitCode: EXIT.OK, data: { ok: true, name: args.name, listing, files, omitted: omitted.length ? omitted : undefined, note: args.files ? (omitted.length ? '资产文件（模型等）不内联：大于 128KB 或不是 json/md/txt；encounter_create 会原样复制它们' : undefined) : '只返回清单、遭遇和输入；files:true 返回全部文本文件（档案与导演配置较大）' } };
@@ -606,7 +608,7 @@ function readTool(args: { project: string; path?: string }, env: ToolEnv): ToolO
 
 interface Op { op: 'set' | 'remove' | 'append'; pointer: string; value?: unknown }
 
-function applyOps(doc: any, ops: Op[]): { doc: any; changed: string[] } | { error: string; index: number } {
+export function applyOps(doc: any, ops: Op[]): { doc: any; changed: string[] } | { error: string; index: number } {
   const root = { v: structuredClone(doc) };
   const changed: string[] = [];
   for (let i = 0; i < ops.length; i++) {
@@ -751,7 +753,7 @@ function cachedProfileDiags(p: CombatProject, files: string[], tc: ReturnType<ty
   return ds;
 }
 
-function validateTool(args: { project: string; variants?: string | string[]; policies?: string | string[]; describe?: boolean }, env: ToolEnv): ToolOutput {
+export function validateTool(args: { project: string; encounter?: string; variants?: string | string[]; policies?: string | string[]; describe?: boolean }, env: ToolEnv): ToolOutput {
   const p = openP(args, env);
   const all = (x: string | string[] | undefined, names: string[], dflt: string) => (x === '*' ? names : x === undefined ? [dflt] : Array.isArray(x) ? x : [x]);
   const variantNames = ['base', ...Object.keys(p.manifest.variants ?? {}).filter((v) => v !== 'base')];
@@ -866,7 +868,7 @@ function sweepTool(args: { project: string; variant?: string; policy?: string; s
   if (pol.kind === 'builtin') {
     if (seeds.length > COMBAT_LIMITS.coreSweepMaxSeeds) throw new ToolError('too_many_seeds', `core 批测单次最多 ${COMBAT_LIMITS.coreSweepMaxSeeds} 个种子`);
     const threads = Math.max(1, Math.min(args.threads ?? 2, COMBAT_LIMITS.maxThreads));
-    const key = keyOf({ stage: 'encounter-sweep', adapter: cb.COMBAT_ADAPTER_VERSION, materialized: mat.sha256, seeds, expect: args.expect ?? null, policy: 'builtin', core: tc.core.sha256, java: tc.java.sha256 });
+    const key = keyOf({ stage: 'encounter-sweep', scope: p.predictionScope(), adapter: cb.COMBAT_ADAPTER_VERSION, materialized: mat.sha256, seeds, expect: args.expect ?? null, policy: 'builtin', core: tc.core.sha256, java: tc.java.sha256 });
     const sweepId = `${variant}.${policyName}@${key.slice(0, 10)}`;
     const file = path.join(sweepsDir, sweepId, 'sweep.json');
     let rec = readJsonSafe(file);
@@ -879,7 +881,7 @@ function sweepTool(args: { project: string; variant?: string; policy?: string; s
         return { exitCode: r.json?.errors?.length ? EXIT.INVALID : EXIT.RUNTIME, data: { ok: false, status: r.json?.errors?.length ? 'invalid' : 'error', diagnostics: ds } };
       }
       const { saved: _s, ...rest } = r.json;
-      rec = { sweepId, key, variant, policy: policyName, policyKind: 'builtin', seeds, threads, createdAt: new Date().toISOString(), materialized: { file: rel(p.root, mat.file), sha256: mat.sha256 }, versions: cb.versionStamp(tc, ['core']), sources: p.sourcesSha().sha256, revision: p.revisionCount(), wallMs: r.ms, reproduce: { cwd: 'studio/', argv: ['java', '-jar', relS(tc.core.path), ...argv.slice(0, 1), rel(STUDIO_ROOT, mat.file), ...argv.slice(2)] }, result: rest };
+      rec = { sweepId, key, predictionScope: p.predictionScope(), variant, policy: policyName, policyKind: 'builtin', seeds, threads, createdAt: new Date().toISOString(), materialized: { file: rel(p.root, mat.file), sha256: mat.sha256 }, versions: cb.versionStamp(tc, ['core']), sources: p.sourcesSha().sha256, revision: p.revisionCount(), wallMs: r.ms, reproduce: { cwd: 'studio/', argv: ['java', '-jar', relS(tc.core.path), ...argv.slice(0, 1), rel(STUDIO_ROOT, mat.file), ...argv.slice(2)] }, result: rest };
       writeJson(file, rec);
     }
     return sweepView(args.project, rec, cache);
@@ -907,8 +909,8 @@ function sweepTool(args: { project: string; variant?: string; policy?: string; s
   const d = per.map((x) => x.durationTicks).sort((a, b) => a - b);
   const q = (f: number) => d[Math.min(d.length - 1, Math.floor(f * d.length))];
   const rec = {
-    sweepId: `${variant}.${policyName}@${keyOf({ seeds, mat: mat.sha256, expect: args.expect ?? null, pol: policyDescriptor(p, policyName, pol), bridge: tc.bridge.sha256 }).slice(0, 10)}`,
-    variant, policy: policyName, policyKind: 'utility', seeds, threads: 1,
+    sweepId: `${variant}.${policyName}@${keyOf({ seeds, scope: p.predictionScope(), mat: mat.sha256, expect: args.expect ?? null, pol: policyDescriptor(p, policyName, pol), bridge: tc.bridge.sha256 }).slice(0, 10)}`,
+    predictionScope: p.predictionScope(), variant, policy: policyName, policyKind: 'utility', seeds, threads: 1,
     createdAt: new Date().toISOString(), versions: cb.versionStamp(tc, ['bridge']), sources: p.sourcesSha().sha256, revision: p.revisionCount(), wallMs: Date.now() - t0,
     result: {
       runs: per.length, winners, winRate: Object.fromEntries(Object.entries(winners).map(([k, v]) => [k, Math.round((v / per.length) * 1000) / 1000])), reasons,
@@ -930,7 +932,7 @@ function sweepView(project: string, rec: any, cache: string): ToolOutput {
   return {
     exitCode: EXIT.OK,
     data: {
-      ok: true, status: 'swept', sweepId: rec.sweepId, cache, variant: rec.variant, policy: rec.policy, policyKind: rec.policyKind,
+      ok: true, status: 'swept', predictionScope: rec.predictionScope, sweepId: rec.sweepId, cache, variant: rec.variant, policy: rec.policy, policyKind: rec.policyKind,
       runs: r.runs, winners: r.winners, winRate: r.winRate, reasons: r.reasons, finalPhaseReached: r.finalPhaseReached, durationTicks: r.durationTicks, cost: r.cost,
       expect: r.expect, failures: r.failures, failedSeeds: (r.failedSeeds ?? []).slice(0, 50), aggregateDigest: r.aggregateDigest ?? r.agentAggregateDigest,
       perSeedSample: per.slice(0, 10).map((x) => ({ seed: x.seed, winner: x.winner, reason: x.reason, durationTicks: x.durationTicks, digest: x.digest, failed: x.failed })),
@@ -952,7 +954,7 @@ function listRuns(p: CombatProject, limit: number, offset: number): ToolOutput {
   const sweeps = isDir(sdir) ? readdirSync(sdir).filter((n) => /@[0-9a-f]{10}$/.test(n)).sort() : [];
   const page = runs.slice(offset, offset + limit).map((id) => {
     const rec = readJsonSafe(path.join(dir, id, 'run.json')) as RunRecord | undefined;
-    return rec ? { runId: id, variant: rec.variant, policy: rec.policy, seed: rec.seed, winner: rec.outcome.winner, durationTicks: rec.outcome.durationTicks, digest: rec.outcome.digest, revision: rec.revision } : { runId: id, damaged: true };
+    return rec ? { runId: id, predictionScope: rec.predictionScope, variant: rec.variant, policy: rec.policy, seed: rec.seed, winner: rec.outcome.winner, durationTicks: rec.outcome.durationTicks, digest: rec.outcome.digest, revision: rec.revision } : { runId: id, damaged: true };
   });
   return { exitCode: EXIT.OK, data: { ok: true, status: 'queried', runs: page, total: runs.length, nextOffset: offset + limit < runs.length ? offset + limit : undefined, sweeps } };
 }
@@ -966,7 +968,7 @@ function replayTool(args: { project: string; run?: string; sweep?: string; seed?
     const { rec, dir } = loadRun(p, args.run);
     rr = { record: rec, dir, cache: 'hit', diagnostics: [], status: 'simulated' };
   } else {
-    if (!/^[a-z0-9.@-]+$/i.test(args.sweep!)) throw new ToolError('unknown_sweep', `sweep id 不合法：${args.sweep}`);
+    if (!/^[a-z0-9][a-z0-9._@-]*$/i.test(args.sweep!)) throw new ToolError('unknown_sweep', `sweep id 不合法：${args.sweep}`);
     const s = readJsonSafe(p.outDir('sweeps', args.sweep!, 'sweep.json'));
     if (!s) throw new ToolError('unknown_sweep', `没有 sweep ${args.sweep}`);
     if (args.seed === undefined) throw new ToolError('usage', '按批测取回需要 seed（可用 failedSeeds 里的值）');
@@ -1156,7 +1158,7 @@ function diffTool(args: { project: string; a: RunSel; b: RunSel; whatif?: boolea
   return {
     exitCode: EXIT.OK,
     data: {
-      ok: true, status: 'compared', cache,
+      ok: true, status: 'compared', predictionScope: { a: A.predictionScope, b: B.predictionScope }, cache,
       a: { runId: A.runId, variant: A.variant, policy: A.policy, seed: A.seed, digest: A.outcome.digest, durationTicks: A.outcome.durationTicks, winner: A.outcome.winner, cache: ra.cache },
       b: { runId: B.runId, variant: B.variant, policy: B.policy, seed: B.seed, digest: B.outcome.digest, durationTicks: B.outcome.durationTicks, winner: B.outcome.winner, cache: rb.cache },
       changed: {
@@ -1262,6 +1264,7 @@ function directTool(args: DirectArgs, env: ToolEnv): ToolOutput {
 
 // ---------------- 注册 ----------------
 
+const ENCOUNTER = { type: 'string', description: 'combat.encounters 中的 id；默认第一场' };
 const PROJECT = { type: 'string', description: '战斗项目目录（含 tickstage.project.json，必须在工作区内）' };
 const CAMERA_ARG = { type: 'object', additionalProperties: false, required: ['mode'], properties: { label: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,24}$' }, mode: { enum: [...CAMERA_MODES] }, actor: { type: 'string' }, distance: { type: 'number' }, height: { type: 'number' }, side: { type: 'number' }, fov: { type: 'number' }, orbitSpeed: { type: 'number' }, yaw: { type: 'number' }, eye: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 }, target: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 }, stiffness: { type: 'number' }, fpIntrusion: { enum: ['push', 'third_person', 'off'] }, keyMoments: { type: 'boolean' } } };
 const RUN_SEL = {
@@ -1304,7 +1307,7 @@ export const COMBAT_TOOLS: ToolDef[] = [
   },
   {
     name: 'encounter_write', title: '战斗：写入修订', writes: 'project',
-    description: '写战斗项目里的 .json/.md/.txt 源文件，以及受控的 .bbmodel 模型（严格 JSON、≤4MiB、贴图只认内嵌 PNG、不带外部路径；不合格拒写，不执行任何内容）：content 整体写入（JSON 语法错误照写并警告，便于 validate 定位行列），或 ops=[{op:set|remove|append, pointer, value}] 原子修改（pointer 支持 @<id> 段，任一 op 失败文件不变）。每次实际改动记一条修订（序号、前后哈希、全部源文件哈希）。不能写 out/ 与 .studio-agent/。',
+    description: '写战斗项目里的 .json/.md/.txt 源文件，以及受控的 .bbmodel 模型（严格 JSON、≤4MiB、贴图只认内嵌 PNG、不带外部路径；不合格拒写，不执行任何内容）：content 整体写入（已登记的 combat 定义先校验整份工程，其余 JSON 可写草稿），或 ops=[{op:set|remove|append, pointer, value}] 原子修改（pointer 支持 @<id> 段，任一 op 失败文件不变）。每次实际改动记一条修订（序号、前后哈希、全部源文件哈希）。不能写 out/ 与 .studio-agent/。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['project', 'path'],
       properties: { project: PROJECT, path: { type: 'string' }, content: { type: 'string' }, note: { type: 'string' }, ops: { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, required: ['op', 'pointer'], properties: { op: { enum: ['set', 'remove', 'append'] }, pointer: { type: 'string' }, value: {} } } } },
@@ -1314,25 +1317,25 @@ export const COMBAT_TOOLS: ToolDef[] = [
   {
     name: 'encounter_validate', title: '战斗：物化并校验', writes: 'outputs',
     description: '把 遭遇 + 外挂 inputs + 变体 set 物化成一份文件，交给 combat/core validate（一次列出全部错误）；外部策略另做档案 actor 检查与 combat-ai validate；studio-ai 策略核对配置依赖都在项目内、encounter 与清单一致，再经 StudioAi validate。诊断带 源文件:行:列、后端 path、tick、actor、hint。variants/policies 可为 "*"。describe:true 附 core describe 概览。',
-    inputSchema: { type: 'object', additionalProperties: false, required: ['project'], properties: { project: PROJECT, variants: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] }, policies: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] }, describe: { type: 'boolean' } } },
+    inputSchema: { type: 'object', additionalProperties: false, required: ['project'], properties: { project: PROJECT, encounter: ENCOUNTER, variants: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] }, policies: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] }, describe: { type: 'boolean' } } },
     handler: guard(validateTool),
   },
   {
     name: 'encounter_simulate', title: '战斗：单局模拟', writes: 'outputs',
     description: '跑一局真实战斗：policy 为 builtin 时走 combat/core simulate，为 utility 时走 bridge-core BridgeMain run（combat-ai 档案作为外部 DecisionPolicy），为 studio-ai 时走 StudioAi run（与 Paper 插件同一份 runtime 配置驱动小队/Boss 阶段/召唤物，core 结算，另出决策账本；可选 set）。输出标准 studio.replay，结果只返回胜负、digest、统计、性能、版本哈希、可重现命令与回放索引摘要。按（物化遭遇、种子、策略文件哈希、后端 jar 哈希）缓存，改规则或档案必然重算。',
-    inputSchema: { type: 'object', additionalProperties: false, required: ['project'], properties: { project: PROJECT, variant: { type: 'string' }, policy: { type: 'string' }, seed: { type: 'integer', minimum: 0 }, checkpointEvery: { type: 'integer', minimum: 1, maximum: 10000 }, noExplain: { type: 'boolean' }, set: SAI_SET } },
+    inputSchema: { type: 'object', additionalProperties: false, required: ['project'], properties: { project: PROJECT, encounter: ENCOUNTER, variant: { type: 'string' }, policy: { type: 'string' }, seed: { type: 'integer', minimum: 0 }, checkpointEvery: { type: 'integer', minimum: 1, maximum: 10000 }, noExplain: { type: 'boolean' }, set: SAI_SET } },
     handler: guard(simulateTool),
   },
   {
     name: 'encounter_sweep', title: '战斗：批测', writes: 'outputs',
     description: '多种子批测。builtin：core sweep（轻量、并行，线程数有上限，不录轨迹），返回胜率、结束原因、阶段、时长分位、单局成本、失败种子与 aggregateDigest。utility：逐局串行调用 BridgeMain（单次最多 16 局），每局进单局缓存。studio-ai：StudioAi 原生 sweep（并行、轻量），另带 AI 拒绝码/打断/陈旧感知统计与同种子 core 对照（baseline:"none" 关闭）。seeds 写 7、"1..50" 或 "1,5,9"；expect 指定应获胜的队伍。',
-    inputSchema: { type: 'object', additionalProperties: false, required: ['project'], properties: { project: PROJECT, variant: { type: 'string' }, policy: { type: 'string' }, seeds: { oneOf: [{ type: 'string' }, { type: 'integer' }, { type: 'array', items: { type: 'integer', minimum: 0 } }] }, expect: { type: 'string' }, threads: { type: 'integer', minimum: 1, maximum: 64 }, set: SAI_SET, baseline: { enum: ['core', 'none'], description: '只用于 studio-ai：同种子 core 内置策略对照，默认 core' } } },
+    inputSchema: { type: 'object', additionalProperties: false, required: ['project'], properties: { project: PROJECT, encounter: ENCOUNTER, variant: { type: 'string' }, policy: { type: 'string' }, seeds: { oneOf: [{ type: 'string' }, { type: 'integer' }, { type: 'array', items: { type: 'integer', minimum: 0 } }] }, expect: { type: 'string' }, threads: { type: 'integer', minimum: 1, maximum: 64 }, set: SAI_SET, baseline: { enum: ['core', 'none'], description: '只用于 studio-ai：同种子 core 内置策略对照，默认 core' } } },
     handler: guard(sweepTool),
   },
   {
     name: 'encounter_replay', title: '战斗：取回回放', writes: 'outputs',
     description: '无 run/sweep 时列出已有 run 与批测。给 run 返回该局的回放索引（路径、哈希、帧数、事件分类计数、按角色计数、原因计数、检查点、决策摘要）。给 sweep + seed 时按需重跑该种子并录制回放，核对与批测轻量运行的 digest 一致（不一致报 digest_mismatch）。回放全文不放进结果。',
-    inputSchema: { type: 'object', additionalProperties: false, required: ['project'], properties: { project: PROJECT, run: { type: 'string' }, sweep: { type: 'string' }, seed: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1 }, offset: { type: 'integer', minimum: 0 } } },
+    inputSchema: { type: 'object', additionalProperties: false, required: ['project'], properties: { project: PROJECT, encounter: ENCOUNTER, run: { type: 'string' }, sweep: { type: 'string' }, seed: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1 }, offset: { type: 'integer', minimum: 0 } } },
     handler: guard(replayTool),
   },
   {
@@ -1340,7 +1343,7 @@ export const COMBAT_TOOLS: ToolDef[] = [
     description: 'source=events（默认）/frames/decisions。按 actor、from/to tick、types、reason 过滤，分页（limit≤200、offset），结果受字节上限约束并给 nextOffset。只读取相关 tick 段的索引字节。decisions：utility 局是 BridgeMain 决策追踪，studio-ai 局是真实账本（计划/提交/core 判定/执行/效果/结局分开；types 按结局过滤，reason 匹配拒绝码如 invalid_target、诊断如 stale_perception、打断原因等）；explain:true 时附解释（utility：combat-ai explain；studio-ai：StudioAi explain --ledger 读该局账本并核对指纹，最多 5 条）。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['project', 'run'],
-      properties: { project: PROJECT, run: { type: 'string' }, source: { enum: ['events', 'frames', 'decisions'] }, actor: { type: 'string' }, from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 }, types: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' }, limit: { type: 'integer', minimum: 1 }, offset: { type: 'integer', minimum: 0 }, stride: { type: 'integer', minimum: 1 }, explain: { type: 'boolean' }, full: { type: 'boolean' } },
+      properties: { project: PROJECT, encounter: ENCOUNTER, run: { type: 'string' }, source: { enum: ['events', 'frames', 'decisions'] }, actor: { type: 'string' }, from: { type: 'integer', minimum: 0 }, to: { type: 'integer', minimum: 0 }, types: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' }, limit: { type: 'integer', minimum: 1 }, offset: { type: 'integer', minimum: 0 }, stride: { type: 'integer', minimum: 1 }, explain: { type: 'boolean' }, full: { type: 'boolean' } },
     },
     handler: guard(queryTool),
   },
@@ -1350,7 +1353,7 @@ export const COMBAT_TOOLS: ToolDef[] = [
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['project', 'a', 'b'],
       properties: {
-        project: PROJECT, a: RUN_SEL, b: RUN_SEL,
+        project: PROJECT, encounter: ENCOUNTER, a: RUN_SEL, b: RUN_SEL,
         whatif: { oneOf: [{ type: 'boolean' }, { type: 'object', additionalProperties: false, properties: { mode: { enum: ['rerun', 'observation'] }, actor: { type: 'string' }, tick: { type: 'integer', minimum: 0 }, max: { type: 'integer', minimum: 1, maximum: 20 } } }], description: '只用于 studio-ai 局' },
       },
     },
@@ -1362,7 +1365,7 @@ export const COMBAT_TOOLS: ToolDef[] = [
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['project', 'run'],
       properties: {
-        project: PROJECT, run: { type: 'string' }, shot: { type: 'string', description: '清单 director.shots 里的镜头名（出片请求的底）' },
+        project: PROJECT, encounter: ENCOUNTER, run: { type: 'string' }, shot: { type: 'string', description: '清单 director.shots 里的镜头名（出片请求的底）' },
         mode: { enum: ['validate', 'plan', 'still', 'render'] },
         dryRun: { type: 'boolean', description: 'still/render 只计划：核对依赖、合成请求、director plan 估帧数，不调 GPU' },
         outDir: { type: 'string', description: 'render：全部 take 成功后，把每个 take 的 web 作品目录复制到这个新目录（工作区内、必须不存在或为空；在项目内时只能在 out/encounter/gallery/ 下）' },

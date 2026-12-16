@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { backendEnv } from '../test/helpers.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
@@ -29,7 +30,7 @@ mkdirSync(path.join(QA, 'work'), { recursive: true });
 
 const RENDER_TIMEOUT_MS = 20 * 60 * 1000;
 const client = new Client({ name: 'director-qa', version: '0' });
-const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(STUDIO, 'agent/src/mcp.ts'), '--root', QA], cwd: STUDIO, stderr: 'pipe' });
+const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(STUDIO, 'agent/src/mcp.ts'), '--root', QA], cwd: STUDIO, env: backendEnv(), stderr: 'pipe' });
 const t0 = Date.now();
 await client.connect(transport);
 const listed = await client.listTools();
@@ -68,7 +69,7 @@ const takeBrief = (t: any) => t && ({
 
 const P = 'work/prism';
 const names = listed.tools.map((t) => t.name);
-check('握手：tools/list 28 项（出片接在 encounter_direct 里，没有新增工具）', names.length === 28 && names.includes('encounter_direct'), { count: names.length });
+check('握手：工具名唯一且支持统一工程和导演', new Set(names).size === names.length && names.includes('project_apply') && names.includes('encounter_direct'), { count: names.length });
 
 const caps = await call('encounter_capabilities', {});
 const dirProbe = caps.backends.director;

@@ -2,9 +2,9 @@
  * studio-ai 运行时适配（policy kind "studio-ai"）：combat-ai 档案挂在 combat/core 的 Simulation 上，core 是唯一结算源。
  * 与 Paper 插件 `ai:<名>` 用同一种 studio.combat.ai.runtime v1 配置；后端是含 StudioAi 的 classpath（身份见 combat-backend.ts aiRuntime）。
  *
- * - 配置与它引用的 encounter / 档案 / 协调器只从项目内读；按字节复制进内容寻址的暂存目录（.studio-agent/encounter/runtime/<键>/，
+ * - 配置与档案、协调器只从项目内读，按字节复制进内容寻址的暂存目录（.studio-agent/encounter/runtime/<键>/，
  *   保持项目内相对布局），后端只读这份副本，所以缓存键里的哈希就是后端实际读到的字节。
- * - 变体的 set / 外挂 inputs 作用于清单 encounter：有变化时暂存目录里的 encounter 换成物化后的那份（指纹随之变化并如实报告）。
+ * - 配置引用选中的 combat.encounters 文件，暂存时一律替换为物化结果（指纹随之变化并如实报告）。
  * - 单局 run --record full 写出 studio.replay（导演与查询共用）与 studio.combat.ai.ledger 账本；批测走原生 sweep；
  *   解释走 explain --ledger（读该局账本，核对指纹），差异走 whatif（core 逐 tick 同步结算，不用 ArenaSim）。
  */
@@ -134,14 +134,11 @@ export function checkRuntimeStatic(p: CombatProject, name: string, pol: SaiPolic
   if (!enc) {
     ds.push({ code: 'missing_encounter', severity: 'error', stage: 'policy', message: `${configRel} 没有 encounter`, source: configAt(p, configRel, '') });
   } else if (enc.rel && !ds.some((d) => d.source?.pointer === enc.pointer) && enc.rel !== p.manifest.encounter) {
-    const same = p.read(enc.rel).sha256 === p.read(p.manifest.encounter).sha256;
-    if (!same) {
-      ds.push({
-        code: 'runtime_encounter_mismatch', severity: 'error', stage: 'policy',
-        message: `配置的 encounter（${enc.rel}）与清单 encounter（${p.manifest.encounter}）内容不同；变体 set 与外挂 inputs 只作用于清单 encounter，两者必须是同一份`,
-        hint: `把清单 encounter 改成 "${enc.rel}"，或让配置引用清单那份`, source: configAt(p, configRel, enc.pointer),
-      });
-    }
+    ds.push({
+      code: 'runtime_encounter_mismatch', severity: 'error', stage: 'policy',
+      message: `配置引用 ${enc.rel}，选中的遭遇定义在 ${p.manifest.encounter}`,
+      hint: '配置应引用 combat.encounters 下选中的拆分文件', source: configAt(p, configRel, enc.pointer),
+    });
   }
   return { status: ds.some((d) => d.severity === 'error') ? 'invalid' : 'ok', diagnostics: ds, config: configRel, value, refs };
 }
@@ -157,7 +154,7 @@ export function stageBundle(p: CombatProject, chk: RuntimeCheck, mat: Materializ
   const files: Record<string, string> = {};
   for (const f of list) {
     let b: Buffer;
-    if (f === enc && substituted) {
+    if (f === enc) {
       b = readFileSync(mat.file);
       if (sha256(b) !== mat.sha256) throw new ToolError('runtime_changed_during_load', `物化 encounter ${rel(p.root, mat.file)} 与本次物化结果不一致（被并发改写？）`);
     } else {
@@ -462,7 +459,7 @@ export function runStudioAi(p: CombatProject, variant: string, policyName: strin
   const v = backendValidate(p, bundle, set, fp, chk.refs!);
   if (!v.ok) return { cache: 'miss', diagnostics: v.diagnostics, status: 'invalid' };
   const key = keyOf({
-    stage: 'encounter-run', adapter: cb.COMBAT_ADAPTER_VERSION, runtime: RUNTIME_ADAPTER_VERSION, config: bundle.configRel, files: bundle.files,
+    stage: 'encounter-run', scope: p.predictionScope(), adapter: cb.COMBAT_ADAPTER_VERSION, runtime: RUNTIME_ADAPTER_VERSION, config: bundle.configRel, files: bundle.files,
     seed, set: set ?? [], record: 'full', backend: fp.sha256, java: tc.java.sha256,
   });
   const runId = `${variant}.${policyName}.s${seed}@${key.slice(0, 10)}`;
@@ -503,7 +500,7 @@ export function runStudioAi(p: CombatProject, variant: string, policyName: strin
   if (li.fingerprint && (li.fingerprint as any).combined !== r.json.fingerprint?.combined) warnings.push({ code: 'fingerprint_mismatch', severity: 'error', stage: 'simulate', message: '账本指纹与本次运行指纹不一致' });
   const summaryFile = path.join(tmp, 'summary.json');
   const record: RunRecord = {
-    runId, key, variant, policy: policyName, policyKind: 'studio-ai', seed,
+    runId, key, predictionScope: p.predictionScope(), variant, policy: policyName, policyKind: 'studio-ai', seed,
     createdAt: new Date().toISOString(),
     materialized: { file: rel(p.root, mat.file), sha256: mat.sha256 },
     sources: p.sourcesSha(),
@@ -515,9 +512,9 @@ export function runStudioAi(p: CombatProject, variant: string, policyName: strin
       cwd: `<project>/${rel(p.root, bundle.dir)}`,
       argv: [...runtimeArgvView(fp), 'run', bundle.configRel, '--seed', String(seed), '--record', 'full', '--out', '<runDir>', ...setArgs(set)],
       runtime: { source: fp.source, sha256: fp.sha256 },
-      equivalentFromSources: bundle.substituted ? undefined : [...runtimeArgvView(fp), 'run', `<project>/${bundle.configRel}`, '--seed', String(seed), '--record', 'none', ...setArgs(set)],
-      paper: bundle.substituted || set?.length ? undefined : `与 Paper 插件 ai:<名> 同一份配置字节：插件导出 <局>.<场景>.s${seed}.ai/ 后，java -cp <插件 jar> ${cb.STUDIO_AI_MAIN} run <局>.<场景>.s${seed}.ai/${path.posix.basename(bundle.configRel)} --seed ${seed} --record none 的 outcome.digest 应为 ${o.digest}`,
-      note: '暂存目录是配置与依赖的逐字节副本（按内容哈希命名），后端只读这份；变体改动 encounter 时其中的 encounter 换成物化后的那份',
+      equivalentFromSources: ['studio-agent', 'encounter_simulate', '--project', '<project>', '--encounter', p.manifest.encounterId,
+        '--variant', variant, '--policy', policyName, '--seed', String(seed), ...(set?.length ? ['--set', JSON.stringify(set)] : [])],
+      note: '暂存目录按内容哈希命名；配置、档案和协调器逐字节复制，encounter 总由拆分定义物化',
     },
     artifacts: {
       replay: { file: 'replay.json', sha256: idx.replay.sha256, bytes: idx.replay.bytes, format: `${idx.replay.format} v${idx.replay.version}` },
@@ -529,7 +526,7 @@ export function runStudioAi(p: CombatProject, variant: string, policyName: strin
     warnings,
     runtime: scrub({
       config: bundle.configRel, staged: rel(p.root, bundle.dir), bundle: bundle.key.slice(0, 16), files: bundle.files,
-      encounter: { file: bundle.encounterRel, substituted: bundle.substituted, note: bundle.substituted ? `变体 ${variant} 改了 encounter（set/inputs），暂存目录里的 encounter 换成了物化后的那份，所以指纹与 Paper 用的原配置不同` : '暂存 encounter 与项目文件逐字节相同' },
+      encounter: { file: bundle.encounterRel, materialized: true, substituted: bundle.substituted, note: bundle.substituted ? `变体 ${variant} 改了 encounter（set/inputs），暂存目录里的 encounter 换成了物化后的那份，所以指纹与 Paper 用的原配置不同` : '暂存 encounter 由 combat.* 物化，未应用额外的 set 或 inputs' },
       set: set ?? [], fingerprint: r.json.fingerprint, bindings: compactBindings(r.json.bindings),
       backend: { source: fp.source, kind: fp.kind, sha256: fp.sha256, stale: fp.stale, commands: fp.commands },
       ai: r.json.ai?.total, notable: (r.json.notable ?? []).slice(0, 10),
@@ -591,7 +588,7 @@ export function sweepStudioAi(
   const v = backendValidate(p, bundle, o.set, fp, chk.refs!);
   if (!v.ok) return { diagnostics: v.diagnostics, status: 'invalid' };
   const baseline = o.baseline ?? 'core';
-  const key = keyOf({ stage: 'encounter-sweep', runtime: RUNTIME_ADAPTER_VERSION, config: bundle.configRel, files: bundle.files, seeds, expect: o.expect ?? null, set: o.set ?? [], baseline, backend: fp.sha256, java: tc.java.sha256 });
+  const key = keyOf({ stage: 'encounter-sweep', scope: p.predictionScope(), runtime: RUNTIME_ADAPTER_VERSION, config: bundle.configRel, files: bundle.files, seeds, expect: o.expect ?? null, set: o.set ?? [], baseline, backend: fp.sha256, java: tc.java.sha256 });
   const sweepId = `${variant}.${policyName}@${key.slice(0, 10)}`;
   const file = path.join(outDir, sweepId, 'sweep.json');
   const hit = readJsonSafe(file);
@@ -605,7 +602,7 @@ export function sweepStudioAi(
   const j = r.json;
   const per = j.perSeed.map((x: any) => ({ seed: x.seed, winner: x.winner, reason: x.reason, durationTicks: x.durationTicks, digest: x.digest, failed: !!x.failed, decisions: x.decisions, rejected: x.rejected, staleTargetRejections: x.staleTargetRejections, core: x.core }));
   const rec = {
-    sweepId, key, variant, policy: policyName, policyKind: 'studio-ai', seeds, threads: j.threads ?? o.threads, set: o.set ?? [],
+    sweepId, key, predictionScope: p.predictionScope(), variant, policy: policyName, policyKind: 'studio-ai', seeds, threads: j.threads ?? o.threads, set: o.set ?? [],
     createdAt: new Date().toISOString(), materialized: { file: rel(p.root, mat.file), sha256: mat.sha256 },
     versions: { adapter: cb.COMBAT_ADAPTER_VERSION, runtimeAdapter: RUNTIME_ADAPTER_VERSION, java: tc.java.version, aiRuntime: fp.sha256?.slice(0, 16), aiRuntimeSource: fp.source, fingerprint: j.fingerprint?.combined },
     sources: p.sourcesSha().sha256, revision: p.revisionCount(), wallMs: r.ms,
@@ -708,7 +705,7 @@ export function policyCapability(): Record<string, unknown> {
       encounter_diff: 'core diff 两份回放 + whatif（同种子、AI 层首个决策分歧与结算分歧的原因）',
       encounter_direct: '同一份 studio.replay 交给导演；换镜头不重算战斗',
     },
-    caching: '配置与全部依赖逐字节暂存（内容寻址）；run/sweep/validate/whatif 的键 = 暂存文件哈希 + 种子/种子集 + set + 后端实际 sha256 + java 版本 + 适配器版本',
+    caching: '按内容哈希暂存配置、物化遭遇和其余依赖；run/sweep/validate/whatif 的键 = 暂存文件哈希 + 种子/种子集 + set + 后端实际 sha256 + java 版本 + 适配器版本',
   };
 }
 

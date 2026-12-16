@@ -117,7 +117,10 @@ fn director_ai_and_encounter_copies_match_their_originals() {
     same_tree(
         "examples/combat-paper-ai/party-warden-first",
         &format!("{PROJECTS}/paper-party-ai/ai/party-warden-first"),
-        &[],
+        &[
+            "prism-choir.encounter.json",
+            "party-warden-first.runtime.json",
+        ],
     );
     same_tree(
         "examples/ai/core-bridge",
@@ -125,22 +128,14 @@ fn director_ai_and_encounter_copies_match_their_originals() {
         &[],
     );
     let p = |rel: &str| format!("{PROJECTS}/{rel}");
-    let groups: [(&str, Vec<String>); 9] = [
+    let groups: [(&str, Vec<String>); 8] = [
         (
             "examples/combat/prism-choir.encounter.json",
-            vec![
-                p("prism-choir/encounter.json"),
-                p("paper-party-ai/ai/party-warden-first/prism-choir.encounter.json"),
-                "examples/combat-paper-ai/party-warden-first/prism-choir.encounter.json".into(),
-            ],
+            vec!["examples/combat-paper-ai/party-warden-first/prism-choir.encounter.json".into()],
         ),
         (
             "examples/combat/prism-choir.mixed-inputs.json",
             vec![p("prism-choir/inputs/mixed.json")],
-        ),
-        (
-            "examples/combat/bramble-gate.encounter.json",
-            vec![p("bramble-gate/encounter.json")],
         ),
         (
             "examples/director/stage.prism_choir.json",

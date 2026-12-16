@@ -25,8 +25,8 @@ const WORK = path.resolve(workArg);
 const SEEDS = opt('--seeds', '7,11').split(',').map(Number);
 const FILM = argv.includes('--no-film') ? [] : opt('--film-seeds', '7,11').split(',').map(Number);
 const DO_FX = !argv.includes('--no-fx');
-// 范例 README 记录的 Paper 实机同条件结果（只作对照，不一致如实报告）
-const REFERENCE = { 11: { durationTicks: 1714, digest: '741a7ee1b897edf8', winner: 'party', fingerprint: 'b95770bfb93e599d' } };
+// 胜负、tick、摘要沿用 Paper 对照值。指纹使用当前拆分工程物化后的配置与输入字节。
+const REFERENCE = { 11: { durationTicks: 1714, digest: '741a7ee1b897edf8', winner: 'party', fingerprint: 'ff41660926b98e69' } };
 
 if (existsSync(WORK) && readdirSync(WORK).length) {
   console.error(`${WORK} 已存在且非空：端到端只写新目录`);
@@ -161,7 +161,7 @@ for (const seed of SEEDS) {
   const ref = REFERENCE[seed];
   if (ref) {
     const same = runs[seed].durationTicks === ref.durationTicks && runs[seed].digest === ref.digest && runs[seed].winner === ref.winner && (!runs[seed].fingerprint || runs[seed].fingerprint.startsWith(ref.fingerprint));
-    check(`seed ${seed} 与范例 README 记录的 Paper 实机值一致`, same, { got: { durationTicks: runs[seed].durationTicks, digest: runs[seed].digest, winner: runs[seed].winner, fingerprint: runs[seed].fingerprint }, reference: ref });
+    check(`seed ${seed} 战斗结果与 Paper 对照值一致且物化指纹匹配`, same, { got: { durationTicks: runs[seed].durationTicks, digest: runs[seed].digest, winner: runs[seed].winner, fingerprint: runs[seed].fingerprint }, reference: ref });
   }
 }
 summary.combat.runs = runs;
