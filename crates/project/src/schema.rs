@@ -30,7 +30,7 @@ impl SchemaTopic {
 
 pub(crate) const ID: &str = "^[a-z0-9][a-z0-9_.-]*$";
 pub(crate) const REASON: &str = "^[^<]";
-pub(crate) const FEATURE: &str = r"^[a-z_]+\.[a-z_]+$";
+pub(crate) const FEATURE: &str = r"^[a-z_]+\.[a-z_][a-z0-9_]*$";
 pub(crate) const NS: &str = "^[a-z0-9_]{2,32}$";
 pub(crate) const ANCHOR: &str = "^(actor|target|point|bone:.+)$";
 pub(crate) const PATH: &str =

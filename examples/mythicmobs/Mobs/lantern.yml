@@ -1,0 +1,22 @@
+LanternKeeper:
+  Type: HUSK
+  Display: 'Lantern Keeper'
+  Health: 240
+  Damage: 2
+  Faction: dusk
+  Options:
+    MovementSpeed: 0
+    Silent: true
+    KnockbackResistance: 1
+  BossBar:
+    Enabled: true
+    Title: "Lantern Keeper"
+    Range: 32
+    Color: YELLOW
+    Style: SOLID
+  Skills:
+    - skill{s=BeaconFlash} @target ~onTimer:60
+    - skill{s=NightChime} @target ~onTimer:80
+    - skill{s=LanternBloom} @self ~onTimer:100
+  Drops:
+    - LanternAsh

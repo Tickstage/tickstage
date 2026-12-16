@@ -30,9 +30,11 @@ fn matches_pattern(p: &str, s: &str) -> bool {
         ID => s.chars().next().is_some_and(lower) && s.chars().all(ident),
         schema::REASON => !s.is_empty() && !s.starts_with('<'),
         schema::FEATURE => s.split_once('.').is_some_and(|(a, b)| {
-            [a, b]
-                .iter()
-                .all(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
+            let letter = |c: char| c.is_ascii_lowercase() || c == '_';
+            !a.is_empty()
+                && a.chars().all(letter)
+                && b.starts_with(letter)
+                && b.chars().all(|c| letter(c) || c.is_ascii_digit())
         }),
         NS => (2..=32).contains(&s.len()) && s.chars().all(|c| lower(c) || c == '_'),
         KEY => s.split_once(':').is_some_and(|(a, b)| {

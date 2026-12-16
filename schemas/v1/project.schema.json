@@ -113,7 +113,7 @@
                 "properties": {
                   "feature": {
                     "type": "string",
-                    "pattern": "^[a-z_]+\\.[a-z_]+$"
+                    "pattern": "^[a-z_]+\\.[a-z_][a-z0-9_]*$"
                   },
                   "action": {
                     "type": "string",
@@ -178,7 +178,7 @@
                 "properties": {
                   "feature": {
                     "type": "string",
-                    "pattern": "^[a-z_]+\\.[a-z_]+$"
+                    "pattern": "^[a-z_]+\\.[a-z_][a-z0-9_]*$"
                   },
                   "action": {
                     "type": "string",
@@ -222,7 +222,7 @@
                 "properties": {
                   "feature": {
                     "type": "string",
-                    "pattern": "^[a-z_]+\\.[a-z_]+$"
+                    "pattern": "^[a-z_]+\\.[a-z_][a-z0-9_]*$"
                   },
                   "action": {
                     "type": "string",
@@ -284,7 +284,7 @@
                 "properties": {
                   "feature": {
                     "type": "string",
-                    "pattern": "^[a-z_]+\\.[a-z_]+$"
+                    "pattern": "^[a-z_]+\\.[a-z_][a-z0-9_]*$"
                   },
                   "action": {
                     "type": "string",
@@ -328,7 +328,7 @@
                 "properties": {
                   "feature": {
                     "type": "string",
-                    "pattern": "^[a-z_]+\\.[a-z_]+$"
+                    "pattern": "^[a-z_]+\\.[a-z_][a-z0-9_]*$"
                   },
                   "action": {
                     "type": "string",

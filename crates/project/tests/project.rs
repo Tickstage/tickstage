@@ -716,3 +716,25 @@ fn fx_anchor_uses_the_casters_model_and_binding_overrides() {
         .iter()
         .any(|d| d.code == "unknown_model_bone" && d.source.pointer == "/0/fx/release/at"));
 }
+
+#[test]
+fn acceptance_features_allow_digits_inside_the_name_only() {
+    let dir = temp("features");
+    let mut manifest = basic();
+    for (name, valid) in [
+        ("mm.area_3d_distance", true),
+        ("mm.range_3d", true),
+        ("mm.3d", false),
+        ("m2.range", false),
+        ("mm.a٣", false),
+        ("mm.", false),
+        ("a.b.c", false),
+        ("mm.UPPER", false),
+    ] {
+        manifest["targets"]["mythicMobs"]["accept"] = json!([{
+            "feature": name, "action":"approximate", "reason":"flat arena"
+        }]);
+        put(dir.join(MANIFEST), &manifest);
+        assert_eq!(validate_project(&dir, true).ok, valid, "{name}");
+    }
+}

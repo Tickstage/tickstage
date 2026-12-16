@@ -1,0 +1,21 @@
+BeaconFlash:
+  Cooldown: 3
+  Conditions:
+    - targetwithin{d=16} true
+  Skills:
+    - particles{p=flame;a=45;hs=0.5;vs=1;speed=0.03} @self
+    - delay 5
+    - damage{a=2}
+NightChime:
+  Cooldown: 4
+  TargetConditions:
+    - lineofsight true
+  Skills:
+    - sound{s=block.bell.use;v=1;p=1.1} @self
+    - particles{p=soul_fire_flame;a=60;hs=0.4;vs=1;speed=0.05} @self
+    - damage{a=3}
+LanternBloom:
+  Cooldown: 5
+  Skills:
+    - particles{p=happy_villager;a=30;hs=0.6;vs=1} @self
+    - heal{a=4} @self
