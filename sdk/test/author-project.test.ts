@@ -44,3 +44,22 @@ test('asynchronous emitters cannot yield a silently truncated scene', () => {
     assert.throws(() => project({ id: 'p', fx: { a: scene(fx) } }), /must be synchronous/);
   }
 });
+
+test('nested async phase, every and repeat callbacks cannot produce valid partial scenes', () => {
+  for (const which of ['phase', 'every', 'repeat']) {
+    const fx = defineEffect({
+      ...spark,
+      build(s, p, rng) {
+        spark.build(s, p, rng);
+        const more = async () => {
+          await Promise.resolve();
+          s.burst({ start: 2, duration: 1, count: 3, position: [0, 1, 0] });
+        };
+        if (which === 'phase') s.phase('rain', 0, 5, more);
+        if (which === 'every') s.phase('rain', 0, 5).every(2, more);
+        if (which === 'repeat') s.repeat(0, 1, 1, more);
+      },
+    });
+    assert.throws(() => project({ id: 'p', fx: { a: scene(fx) } }), /must be synchronous/);
+  }
+});

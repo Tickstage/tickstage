@@ -1,3 +1,4 @@
+import { synchronous } from '../synchronous.ts';
 import { TICKS_PER_SECOND } from '../types.ts';
 import type { Vec3 } from '../types.ts';
 import { LIMITS } from '../validate.ts';
@@ -81,7 +82,7 @@ export function makeClip(model: string, id: string, duration: number, options: {
       for (let tick = start; ; tick = Math.min(tick + step, end)) {
         let value: Vec3;
         try {
-          value = fn(tick, (tick - start) / (end - start));
+          value = synchronous('clip.sample', fn(tick, (tick - start) / (end - start)));
         } catch (cause) {
           invalid(`${track.path}/${tick}`, `采样失败：${String(cause)}`, cause);
         }

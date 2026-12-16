@@ -1,3 +1,4 @@
+import { synchronous } from './synchronous.ts';
 import { unwrapEuler } from './display.ts';
 import { clamp } from './math.ts';
 import { Rig, RigNode } from './rig.ts';
@@ -100,7 +101,7 @@ export class Phase implements PhaseInfo {
   /** 每隔 step tick 调用一次 fn(tick, i, frac) */
   every(step: number, fn: (tick: number, i: number, frac: number) => void): void {
     const n = Math.max(1, Math.ceil(this.length / step));
-    for (let i = 0; i < n; i++) fn(Math.round(this.start + i * step), i, n === 1 ? 0 : i / (n - 1));
+    for (let i = 0; i < n; i++) synchronous('phase.every', fn(Math.round(this.start + i * step), i, n === 1 ? 0 : i / (n - 1)));
   }
 }
 
@@ -170,7 +171,7 @@ export class DisplayTrack {
     for (let j = 0; j < n; j++) {
       const t = j / (n - 1);
       const tick = start + span * t;
-      const pose = fn(t);
+      const pose = synchronous('display.path', fn(t));
       const prev = this.keyframes.at(-1);
       if (prev && r(prev.tick) === r(tick)) {
         this.keyframes.pop();
@@ -356,7 +357,7 @@ export class SceneBuilder {
       });
     }
     this.phases.push({ name: ph.name, start: ph.start, end: ph.end });
-    fn?.(ph);
+    if (fn) synchronous('scene.phase', fn(ph));
     return ph;
   }
 
@@ -444,7 +445,7 @@ export class SceneBuilder {
     const fnKeys = (Object.keys(o) as (keyof AnimateOptions)[]).filter((k) => k !== 'position' && typeof o[k] === 'function');
     const segs = Math.max(1, Math.min(total, Math.round(o.segments ?? (fnKeys.length ? 4 : 1))));
     const keys = Math.max(2, Math.round(o.keys ?? 12));
-    const at = <T>(v: Val<T> | undefined, t: number): T | undefined => (typeof v === 'function' ? (v as (t: number) => T)(t) : v);
+    const at = <T>(v: Val<T> | undefined, t: number): T | undefined => (typeof v === 'function' ? synchronous('emitter', (v as (t: number) => T)(t)) : v);
     const pos = (t: number): Vec3 => at(o.position, t) ?? EMITTER_DEFAULTS.position;
     const moving = typeof o.position === 'function';
     const { start: _s, end: _e, position: _p, keys: _k, ease: _ea, segments: _sg, ...rest } = o;
@@ -476,7 +477,7 @@ export class SceneBuilder {
 
   /** 从 start 起每隔 interval tick 触发一次，共 times 次 */
   repeat(start: number, times: number, interval: number, fn: (tick: number, i: number, frac: number) => void): this {
-    for (let i = 0; i < times; i++) fn(Math.round(start + i * interval), i, times === 1 ? 0 : i / (times - 1));
+    for (let i = 0; i < times; i++) synchronous('scene.repeat', fn(Math.round(start + i * interval), i, times === 1 ? 0 : i / (times - 1)));
     return this;
   }
 

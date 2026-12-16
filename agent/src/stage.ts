@@ -86,6 +86,7 @@ async function main(argv: string[]) {
   const frozen = make ? undefined : openSource(root, values.revision);
   const opts = request(frozen?.entry ? path.resolve(frozen.dir, '../support') : root, values);
   requireStage(!values.check || !Object.keys(opts).length, 'usage', 'Do not combine --check with preview options');
+  requireStage(!values.against || make || frozen?.entry, 'data_only', '--against requires an author workspace');
   const previous = values.against ? revision(frozen?.root ?? root, values.against) : undefined;
   let built;
   if (make) {

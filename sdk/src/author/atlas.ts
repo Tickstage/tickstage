@@ -1,3 +1,4 @@
+import { synchronous } from '../synchronous.ts';
 import { createHash } from 'node:crypto';
 import { deriveSeed, Rng } from '../rng.ts';
 import { encode, pack, type Region } from './atlas-pack.ts';
@@ -85,7 +86,7 @@ function raster(t: Tile, path: string, seed: number): Buffer {
       const offset = (y * w + x) * 4;
       let value;
       try {
-        value = t.pixel(x, y, new Rng(deriveSeed(base, `${x},${y}`)));
+        value = synchronous('tile.pixel', t.pixel(x, y, new Rng(deriveSeed(base, `${x},${y}`))));
       } catch (cause) {
         fail('tile_pixel_failed', path, `贴图 ${t.id} 像素 (${x},${y}) 回调失败`, { id: t.id, x, y }, cause);
       }

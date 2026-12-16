@@ -1,3 +1,4 @@
+import { synchronous } from '../synchronous.ts';
 import { isAsyncFunction } from 'node:util/types';
 import type { Vec3 } from '../types.ts';
 import { buildAtlas } from './atlas.ts';
@@ -223,8 +224,7 @@ export function model(id: string, draw: (m: ModelWriter) => void, opts: ModelOpt
 
   if (typeof draw !== 'function' || isAsyncFunction(draw)) invalid(id, 'draw 必须是同步函数');
   try {
-    const result: unknown = draw({ bone, clip });
-    if (result instanceof Promise) invalid(id, 'draw 必须同步执行');
+    synchronous('model.draw', draw({ bone, clip }));
   } catch (cause) {
     if (cause instanceof Error && 'code' in cause && typeof cause.code === 'string') throw cause;
     invalid(id, `draw 失败：${String(cause)}`, cause);

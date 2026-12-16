@@ -1,3 +1,4 @@
+import { synchronous } from './synchronous.ts';
 import { isAsyncFunction } from 'node:util/types';
 import { createHash } from 'node:crypto';
 import { SceneBuilder } from './builder.ts';
@@ -175,11 +176,7 @@ export function buildEffect<P extends ParamSchema>(effect: Effect<P>, opts: Buil
       // TypeScript allows promise-returning functions in a void callback.
       // Never finalize a scene when author code is still emitting its tracks.
       if (isAsyncFunction(effect.build)) throw new Error('effect.build must be synchronous');
-      const result: unknown = effect.build(b, p, b.rng);
-      if (result && typeof (result as { then?: unknown }).then === 'function') {
-        Promise.resolve(result).catch(() => {});
-        throw new Error('effect.build must be synchronous');
-      }
+      synchronous('effect.build', effect.build(b, p, b.rng));
       b.finalize();
       return b;
     });

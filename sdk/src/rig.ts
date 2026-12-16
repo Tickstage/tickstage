@@ -1,3 +1,4 @@
+import { synchronous } from './synchronous.ts';
 // 层级节点（rig）：在 SDK 里直接表达父子变换、绕 pivot 开合、多层嵌套、挂点跟随与批量错峰。
 // 任意 tick 都按真实层级求世界位姿（worldAt），构建结束时自适应烘焙成 scene v1 的 displays 关键帧，
 // core 预览与 Paper 交付共用同一份 JSON，运行核心无需改动。约定见 docs/rig-authoring.md。
@@ -422,7 +423,7 @@ export class Rig {
 
   /** 内部：节点局部变换（已折算 pivot） */
   local(n: RigNode, tick: number): LocalEval {
-    const p = typeof n.pose === 'function' ? n.pose(tick) : n.pose;
+    const p = typeof n.pose === 'function' ? synchronous('rig.pose', n.pose(tick)) : n.pose;
     const bad = (what: string, v?: unknown) => new RigError('rig_invalid_pose', n, `节点 "${n.id}" 在 tick ${tick} 的 ${what} 非法${v === undefined ? '' : `: ${JSON.stringify(v)}`}`, tick);
     if (typeof p !== 'object' || p === null) throw bad('pose（应为对象）', p);
     const t = p.translation ?? [0, 0, 0];
