@@ -17,7 +17,8 @@ import java.util.function.Consumer;
 
 public final class ProjectRegistry<S> {
     public record Project(ScenarioSource source, LiveRules rules, FxMap fx, ActorPack actors) {}
-    public record Snapshot<S>(S settings, FxMap fallback, Map<String, ScenarioSource> scenarios, Map<String, Project> projects) {
+    public record Snapshot<S>(S settings, FxMap fallback, Map<String, ScenarioSource> scenarios, Map<String, Project> projects,
+                              Map<String, FxMap> projectEffects, List<String> problems) {
         public ScenarioSource resolve(String name) {
             ScenarioSource src = scenarios.get(name);
             if (src == null) throw new IllegalArgumentException("未知场景 " + name + "，可用：" + scenarios.keySet());
@@ -32,6 +33,7 @@ public final class ProjectRegistry<S> {
                        Runnable stopAll) throws IOException {
         List<String> errors = new ArrayList<>();
         Map<String, Project> projects = new LinkedHashMap<>();
+        Map<String, FxMap> effects = new LinkedHashMap<>();
         Map<String, ScenarioSource> sources = new LinkedHashMap<>();
         FxMap fallback = FxMap.parse(Files.readString(root.resolve(mapFile)), mapFile);
         errors.addAll(fallback.problems());
@@ -44,19 +46,48 @@ public final class ProjectRegistry<S> {
                 report(errors, name, e);
             }
         }
+        if (!errors.isEmpty()) throw new IllegalArgumentException(String.join("\n", errors));
+        List<String> problems = new ArrayList<>();
+        Set<String> failed = new HashSet<>();
         Path projectDir = root.resolve("projects");
         if (Files.exists(projectDir)) try (var dirs = Files.list(projectDir)) {
             for (Path dir : dirs.filter(Files::isDirectory).sorted().toList()) {
+                String id = dir.getFileName().toString();
+                Map<String, Project> staged = new LinkedHashMap<>();
+                List<String> local = new ArrayList<>();
                 try {
-                    readProject(dir, projects, sources, checkItem, errors);
+                    FxMap bindings = readProject(dir, staged, checkItem, local);
+                    for (String name : staged.keySet()) if (sources.containsKey(name)) local.add("场景重复 " + name);
+                    if (local.isEmpty()) effects.put(id, bindings);
                 } catch (IOException | RuntimeException e) {
-                    report(errors, dir.getFileName().toString(), e);
+                    report(local, id, e);
                 }
+                if (!local.isEmpty()) {
+                    failed.add(id);
+                    for (String error : local) problems.add(id + " 加载失败 " + error);
+                    continue;
+                }
+                projects.putAll(staged);
+                staged.forEach((name, project) -> sources.put(name, project.source()));
             }
         }
-        if (!errors.isEmpty()) throw new IllegalArgumentException(String.join("\n", errors));
-        Snapshot<S> next = new Snapshot<>(settings, fallback, Collections.unmodifiableMap(sources), Map.copyOf(projects));
-        stopAll.run();
+        if (current != null && !failed.isEmpty()) {
+            if (effects.isEmpty()) throw new IllegalArgumentException(String.join("\n", problems));
+            current.projectEffects().forEach((id, fx) -> {
+                if (failed.contains(id)) effects.put(id, fx);
+            });
+            current.projects().forEach((name, project) -> {
+                if (failed.contains(name.substring(0, name.indexOf(':')))) {
+                    projects.put(name, project);
+                    sources.put(name, project.source());
+                    problems.add(name + " 保留上次有效版本");
+                }
+            });
+        }
+        Snapshot<S> next = new Snapshot<>(settings, fallback, Collections.unmodifiableMap(sources),
+                Collections.unmodifiableMap(projects), Collections.unmodifiableMap(effects), List.copyOf(problems));
+        // 部分加载时，已有对局继续使用开局快照。
+        if (failed.isEmpty() || current == null) stopAll.run();
         ActorPack.clearCache();
         current = next;
     }
@@ -66,7 +97,7 @@ public final class ProjectRegistry<S> {
         else errors.add(name + " " + e.getMessage());
     }
 
-    private static void readProject(Path dir, Map<String, Project> projects, Map<String, ScenarioSource> sources,
+    private static FxMap readProject(Path dir, Map<String, Project> projects,
                                     Consumer<DropTable.Item> checkItem, List<String> errors) throws IOException {
         if (!dir.toRealPath().startsWith(dir.getParent().toRealPath())) throw new IOException("项目路径越界");
         BundleJson bundle = BundleJson.read(inside(dir, "project-bundle.json"));
@@ -104,12 +135,13 @@ public final class ProjectRegistry<S> {
                 validateFx(name, enc.source(), fx, errors);
                 LiveRules rules = LiveRules.parse(BundleJson.read(inside(dir, "encounters/" + id + ".meta.json")), enc);
                 for (DropTable table : rules.drops().values()) for (var entry : table.entries()) checkItem.accept(entry.item());
-                if (sources.putIfAbsent(name, src) != null) throw new IllegalArgumentException("场景重复");
-                projects.put(name, new Project(src, rules, fx, actors));
+                if (projects.putIfAbsent(name, new Project(src, rules, fx, actors)) != null)
+                    throw new IllegalArgumentException("场景重复");
             } catch (IOException | RuntimeException e) {
                 report(errors, name, e);
             }
         }
+        return fx;
     }
 
     private static void validateFx(String name, Object node, FxMap fx, List<String> errors) {

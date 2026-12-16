@@ -6,6 +6,8 @@ import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 import org.bukkit.GameMode;
+import org.bukkit.NamespacedKey;
+import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -20,7 +22,12 @@ import java.util.Objects;
 import java.util.UUID;
 
 final class BukkitPlayerPort implements LivePlayerPort {
-    private final Map<UUID, Double> originalMax = new HashMap<>();
+    private static final NamespacedKey LIVE_MAX = new NamespacedKey("studiocombat", "live_max_health");
+    private final BukkitRewards rewards;
+
+    BukkitPlayerPort(StudioCombatPlugin plugin) {
+        rewards = new BukkitRewards(plugin);
+    }
     private final Map<UUID, Double> applyingCoreDamage = new HashMap<>();
 
     private static AttributeInstance health(Player p) { return Objects.requireNonNull(p.getAttribute(Attribute.MAX_HEALTH)); }
@@ -35,9 +42,10 @@ final class BukkitPlayerPort implements LivePlayerPort {
     @Override public void bind(UUID id, double actorMax, LiveRules rules) {
         if (!rules.directHp() || !eligible(id)) return;
         AttributeInstance max = health(Objects.requireNonNull(Bukkit.getPlayer(id)));
-        originalMax.put(id, max.getBaseValue());
+        if (max.getModifier(LIVE_MAX) != null) max.removeModifier(LIVE_MAX);
         try {
-            max.setBaseValue(actorMax);
+            max.addTransientModifier(new AttributeModifier(LIVE_MAX, actorMax / max.getValue() - 1,
+                    AttributeModifier.Operation.MULTIPLY_SCALAR_1));
             if (Math.abs(max.getValue() - actorMax) > 1e-5)
                 throw new IllegalArgumentException("原版最大生命无法与角色同步，请使用 scaled 模式");
         } catch (RuntimeException e) {
@@ -48,11 +56,11 @@ final class BukkitPlayerPort implements LivePlayerPort {
 
     @Override public void restore(UUID id) {
         Player p = Bukkit.getPlayer(id);
-        Double base = originalMax.remove(id);
-        if (base == null || p == null) return;
+        if (p == null) return;
         AttributeInstance max = health(p);
+        if (max.getModifier(LIVE_MAX) == null) return;
         double fraction = p.getHealth() / max.getValue();
-        max.setBaseValue(base);
+        max.removeModifier(LIVE_MAX);
         if (!p.isDead()) p.setHealth(Math.clamp(fraction * max.getValue(), 0.001, max.getValue()));
     }
 
@@ -111,8 +119,10 @@ final class BukkitPlayerPort implements LivePlayerPort {
     }
 
     @Override public void reward(UUID id, DropTable.Reward reward, String world, double[] deathPoint) {
-        BukkitRewards.deliver(id, reward, world, deathPoint);
+        rewards.deliver(id, reward, world, deathPoint);
     }
+
+    void deliverPending(Player player) { rewards.claim(player); }
 
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
 

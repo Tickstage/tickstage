@@ -53,12 +53,13 @@ final class SessionManager {
 
     private final StudioCombatPlugin plugin;
     private final Map<String, Entry> sessions = new LinkedHashMap<>();
-    private final BukkitPlayerPort port = new BukkitPlayerPort();
+    private final BukkitPlayerPort port;
     private final ChunkTickets chunkTickets;
     final CoreCaps caps = CoreCaps.probe(Simulation.class);
 
     SessionManager(StudioCombatPlugin plugin) {
         this.plugin = plugin;
+        this.port = new BukkitPlayerPort(plugin);
         this.chunkTickets = new ChunkTickets(plugin);
     }
 
@@ -201,9 +202,11 @@ final class SessionManager {
         return null;
     }
 
-    void playerGone(UUID player, String reason) {
-        for (Entry e : sessions.values()) if (e.session.hasParticipant(player)) e.session.leave(player, reason);
+    void playerGone(UUID player) {
+        for (Entry e : sessions.values()) if (e.session.hasParticipant(player)) e.session.disconnect(player);
     }
+
+    void playerJoined(Player player) { port.deliverPending(player); }
 
     void lockDamage(org.bukkit.event.entity.EntityDamageEvent event) { port.lockDamage(event); }
 

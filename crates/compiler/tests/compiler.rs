@@ -423,6 +423,13 @@ fn prism_delivery_is_reproducible_and_uses_the_final_pack() {
     );
     // The verified report includes hashes and sizes for every payload file.
     assert!(report == build());
+    let path = dir.join(format!("{root}/encounters/prism-choir.meta.json"));
+    let original = fs::read(&path).unwrap();
+    let mut invalid = meta;
+    invalid["mobHitboxes"]["colossus"] = json!({"mode":"auto"});
+    fs::write(&path, serde_json::to_vec(&invalid).unwrap()).unwrap();
+    assert_eq!(verify(&dir).unwrap_err().code, "invalid_hitbox");
+    fs::write(path, original).unwrap();
     fs::write(dir.join("resourcepack.zip"), b"changed").unwrap();
     assert_eq!(verify(&dir).unwrap_err().code, "pack_hash_mismatch");
 }
@@ -593,4 +600,88 @@ fn playback_ids_distinguish_projects_even_with_identical_truncated_slugs() {
         assert!(file.ends_with(format!("{id}.fxp.json")));
         assert!(ids.insert(id.to_owned()));
     }
+}
+
+#[test]
+fn unsupported_live_metadata_needs_explicit_omission() {
+    let tmp = Temp::new();
+    let write = |file: &str, value: Value| {
+        fs::write(tmp.0.join(file), value.to_string()).unwrap();
+    };
+    write(
+        MANIFEST,
+        json!({"format":"tickstage.project","version":1,"id":"demo",
+        "packageVersion":"1.0.0","namespace":"demo","minecraft":"1.21.11",
+        "combat":{"encounters":["fight.json"],"mobs":["mob.json"],"skills":["skill.json"]}}),
+    );
+    write(
+        "fight.json",
+        json!({"id":"duel","seed":1,"maxTicks":100,
+        "arena":{"shape":"circle","center":[0,64,0],"radius":10},
+        "actors":[{"kind":"mob","id":"boss","mobRef":"giant","pos":[0,64,2]},
+                  {"kind":"player_slot","id":"hero","role":"hero","team":"friends","hp":100,"pos":[0,64,0]}]}),
+    );
+    write(
+        "mob.json",
+        json!({"id":"giant","defaultTeam":"foes","role":"boss","hp":100,"abilities":["jab"],
+        "hooks":{"onSpawn":[{"type":"heal","amount":1}],"onDeath":[{"type":"damage","amount":2}]}}),
+    );
+    write(
+        "skill.json",
+        json!({"id":"jab","target":"enemy","damageProfile":{"kind":"magic"},
+        "effects":[{"type":"damage","amount":2}]}),
+    );
+    let dir = tmp.0.to_str().unwrap();
+    let blocked = cli(&["check", dir, "--targets", "studio-combat"], false);
+    assert_eq!(blocked["code"], "capability_blocked", "{blocked}");
+    let occurrences = blocked["targets"]["studio-combat"]["occurrences"]
+        .as_array()
+        .unwrap();
+    for (path, feature) in [
+        ("/hooks/onSpawn/0", "studio.mob_hooks"),
+        ("/hooks/onDeath/0", "studio.mob_hooks"),
+        ("/damageProfile", "studio.damage_profile"),
+    ] {
+        assert!(
+            occurrences.iter().any(|t| t["pointer"] == path
+                && t["feature"] == feature
+                && t["level"] == "unsupported"
+                && t["decision"] == "blocked"),
+            "{occurrences:?}"
+        );
+    }
+    let out = tmp.0.join("dist");
+    let mut args = vec![
+        "compile",
+        dir,
+        "--targets",
+        "studio-combat",
+        "--out",
+        out.to_str().unwrap(),
+        "--accept",
+        "studio-combat:studio.mob_hooks:omit:skip lifecycle events",
+    ];
+    assert_eq!(cli(&args, false)["code"], "capability_blocked");
+    args.extend([
+        "--accept",
+        "studio-combat:studio.damage_profile:omit:use default mitigation",
+    ]);
+    let report = cli(&args, true);
+    assert!(report["targets"]["studio-combat"]["dispositions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["logical"].as_str().unwrap().contains("/hooks")
+            || d["assetKind"] == "damageProfile")
+        .all(|d| d["decision"] == "omitted"));
+    let meta: Value = serde_json::from_slice(
+        &fs::read(out.join(
+            "demo/studio-combat/plugins/StudioCombat/projects/demo/encounters/duel.meta.json",
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(meta["hooks"], json!({}));
+    assert_eq!(meta["damageProfiles"], json!({}));
+    verify(&out).unwrap();
 }

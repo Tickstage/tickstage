@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * 每局一个：把事件上的 fx id 按 {@link FxMap} 转给 {@link FxSink}，并负责限流、句柄登记与清理。
@@ -48,12 +49,12 @@ public final class FxRouter {
         }
     }
 
-    public void follow(Stage stage) {
+    public void follow(Stage stage, Function<String, FxSink.Pose> actorPose) {
         for (Iterator<Playing> it = handles.iterator(); it.hasNext();) {
             Playing p = it.next();
-            if (p.entry.bone() == null) continue;
+            if (p.actor == null || p.entry.bone() == null && !p.entry.followsActor()) continue;
             try {
-                FxSink.Pose pose = stage.bone(p.actor, p.entry.bone());
+                FxSink.Pose pose = p.entry.bone() == null ? actorPose.apply(p.actor) : stage.bone(p.actor, p.entry.bone());
                 if (pose != null) {
                     p.handle.move(pose.offset(p.entry.yOffset()));
                     continue;
@@ -93,11 +94,11 @@ public final class FxRouter {
             return false;
         }
         double[] at = switch (e.at()) {
-            case "actor" -> actorPos;
-            case "target" -> targetPos != null ? targetPos : actorPos;
+            case "actor" -> actorPos != null ? actorPos : eventPos;
+            case "target" -> targetPos != null ? targetPos : actorPos != null ? actorPos : eventPos;
             default -> eventPos != null ? eventPos : actorPos;
         };
-        FxSink.Pose pose = e.bone() != null ? (stage == null ? null : stage.bone(actor, e.bone()))
+        FxSink.Pose pose = e.bone() != null && actor != null ? (stage == null ? null : stage.bone(actor, e.bone()))
                 : at == null ? null : new FxSink.Pose(at[0], at[1], at[2], yaw);
         if (pose == null) { count("no_anchor", "anchor:" + fx, "找不到特效挂点 " + fx + " " + actor + " " + e.bone()); return false; }
         try {
@@ -120,6 +121,8 @@ public final class FxRouter {
         counters.merge(key, 1, Integer::sum);
         if (warnKey != null && warned.add(warnKey) && message != null) warn.accept(message);
     }
+
+    public FxMap bindings() { return map; }
 
     public int active() { return handles.size(); }
 

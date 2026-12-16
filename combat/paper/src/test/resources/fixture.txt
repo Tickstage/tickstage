@@ -20,9 +20,11 @@ Paper 1.21.11，Java 21。默认 `sandbox` 只运行模拟。管理员显式加 
 
 - 管理命令需要 `studiocombat.admin`，玩家命令需要 `studiocombat.play`。加入者须已在场内。省略槽位时按遭遇战中角色顺序选首个空位。没有玩家槽位时先加入再用 `/scb take <角色>`。
 - 默认 `damageMode=core` 与 `hpSyncMode=scaled`，真实血量按角色当前血量占比同步。`direct` 会临时调整最大生命，退出时按比例还原。原版属性无法表示该上限时拒绝接管。`vanilla_armor` 允许原版减伤，实际血量可能偏离模拟。
-- 左键优先尝试 `primaryAbility`。未指定普攻技能或技能处于冷却且允许原版攻击时，使用带冷却系数的攻击属性。每名玩家每 tick 最多接受一次代理命中。导出的 `*.inputs.json` 含实测位姿、施法、控制切换及 `external_damage`，可交给核心 CLI 的 `simulate --inputs`。
+- 左键优先使用以敌人为目标的 `primaryAbility`。允许原版攻击时，如果未设置普攻、普攻不以敌人为目标或该技能在冷却中，按原版攻击属性与冷却系数结算。友方和无目标技能仍可用 `/scb cast`。每名玩家每 tick 最多接受一次代理命中。导出的 `*.inputs.json` 含实测位姿、施法、控制切换及 `external_damage`，可交给核心 CLI 的 `simulate --inputs`。
+- 范围特效和提示默认使用事件坐标。指定 `at=actor` 且开启 `followYaw` 会跟随角色移动和转向。用 `/scb fx` 查看每个项目的绑定，用 `/scb fx <局>` 查看当局使用的映射。默认每局同时播放 32 个特效，每 tick 最多开始 8 个，可通过 `fx.maxActivePerSession` 和 `fx.maxPlaysPerTick` 调整。已有配置保持原值。
+- 背包奖励按 UUID 暂存到 `pending-rewards/`。已贡献伤害的玩家断线后仍可获得奖励，重连时按原抽取结果发放，领取凭据随玩家数据保存。地面掉落仍在死亡地点生成。
 - 骨骼挂点要求播放文件采用 `anchor.mode=caster`。挂点读取该帧发给 ItemDisplay 的烘焙部件中心和水平朝向，按部件名或 `bones` 别名查找。合并到同一部件的静态骨骼共享挂点。通过 `followYaw` 控制水平旋转，`yOffset` 使用世界高度偏移。相同角色的同名 `channel` 共享冷却。
-- `/scb reload [projects|fx|config]` 的三个入口均完整校验配置、独立场景和所有项目，成功后回收已有对局并整体替换。失败时旧快照和对局继续使用。播放文件改变后还需 `/studiofx reload`。
+- `/scb reload [projects|fx|config]` 的三个入口均完整校验配置、独立场景和所有项目，全部成功后回收已有对局并整体替换。单个项目失败时隔离该项目，有上次有效版本则保留，其他有效项目仍可加载，进行中的对局继续使用开局快照。全局配置、独立场景或全部项目校验失败时取消重载。播放文件改变后还需 `/studiofx reload`。
 - 最终帧保留期由 `session.lingerTicks` 控制。回收后 `/scb residue` 中实体、BossBar、特效、活动任务、票据及孤儿应全部为 0，`taskCancelled` 为 true。`/scb residue purge` 仅清理孤儿展示实体和碰撞代理。
 
 ## 测试夹具

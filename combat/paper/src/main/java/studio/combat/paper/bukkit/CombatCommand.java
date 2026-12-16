@@ -19,6 +19,7 @@ import studio.combat.paper.engine.AiBundle;
 import studio.combat.paper.engine.AiConfigs;
 import studio.combat.paper.engine.CombatSession;
 import studio.combat.paper.engine.Jobs;
+import studio.combat.paper.engine.FxMap;
 import studio.combat.paper.engine.ScenarioSource;
 import studio.combat.paper.engine.SessionExport;
 import studio.combat.sim.ActorView;
@@ -136,9 +137,15 @@ final class CombatCommand implements TabExecutor {
             }
             case "fx" -> {
                 say(s, "§6特效桥：§f" + FxSinks.create(plugin, plugin.settings().fxEnabled()).status());
-                say(s, "§6映射：§f" + plugin.fxMap().source() + "，" + plugin.fxMap().entries().size() + " 条" + (plugin.fxMap().problems().isEmpty() ? "" : "，问题 " + plugin.fxMap().problems()));
-                plugin.fxMap().entries().values().forEach(e -> say(s, "§7  " + e.fx() + " → " + e.effect() + " @" + e.at() + (e.on().isEmpty() ? "" : " on " + e.on())));
-                if (a.length > 0) dump(s, need(a[0]).fx().stats());
+                if (a.length > 0) {
+                    var session = need(a[0]);
+                    showFx(s, session.source().name(), session.fx().bindings());
+                    dump(s, session.fx().stats());
+                } else if (plugin.registry().projectEffects().isEmpty()) {
+                    showFx(s, "sandbox", plugin.fxMap());
+                } else {
+                    plugin.registry().projectEffects().forEach((id, fx) -> showFx(s, id, fx));
+                }
             }
             case "residue" -> dump(s, plugin.sessions().residue(a.length > 0 && a[0].equalsIgnoreCase("purge")));
             case "reload" -> {
@@ -151,12 +158,21 @@ final class CombatCommand implements TabExecutor {
                     for (String problem : String.valueOf(ex.getMessage()).split("\n")) say(s, "§c" + problem);
                     return;
                 }
-                say(s, "§a已回收进行中的局并重载配置、特效与 " + plugin.registry().projects().size() + " 个项目场景");
+                plugin.registry().problems().forEach(problem -> say(s, "§e" + problem));
+                if (plugin.registry().problems().isEmpty())
+                    say(s, "§a已回收进行中的局并重载配置、特效与 " + plugin.registry().projects().size() + " 个项目场景");
+                else say(s, "§e已更新有效项目，进行中的对局继续使用开局配置");
                 // AI 配置每次开局都重新读取，无需缓存；在途的后台作业只读自己的快照，不受重载影响
                 if (plugin.jobs().pending() > 0) say(s, "§7仍有 " + plugin.jobs().pending() + " 个后台作业在跑（只读各自的快照），完成后照常回执");
             }
             default -> {}
         }
+    }
+
+    private static void showFx(CommandSender sender, String name, FxMap map) {
+        say(sender, "§6" + name + " §f" + map.entries().size() + " 条映射");
+        map.entries().values().forEach(e -> say(sender, "§7  " + e.fx() + " → " + e.effect() + " @" + e.at()
+                + (e.bone() == null ? "" : ":" + e.bone()) + (e.on().isEmpty() ? "" : " on " + e.on())));
     }
 
     private static String arg(String[] a, int i, String usage) {

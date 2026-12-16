@@ -318,4 +318,133 @@ class LiveCombatTest {
             }
         }
     }
+    @Test void autoHitboxDefersToRuntimeGeometry() throws Exception {
+        install();
+        Path meta = project().resolve("encounters/duel.meta.json");
+        Files.writeString(meta, Files.readString(meta).replace("\"width\": 1.6, \"height\": 3.5", "\"mode\": \"auto\""));
+        reload("auto");
+        assertFalse(duel().rules().hitboxes().containsKey("prism"));
+        Files.writeString(meta, Files.readString(meta).replace("\"auto\"", "\"explicit\""));
+        assertThrows(IllegalArgumentException.class, () -> reload("invalid"));
+    }
+
+    @Test void brokenNeighborCannotDisableValidBundles() throws Exception {
+        Path broken = Files.createDirectories(root.resolve("projects/broken"));
+        Files.writeString(broken.resolve("project-bundle.json"), "{");
+        install();
+        assertEquals(Set.of("crystal:duel"), registry.current().projects().keySet());
+        assertNotNull(registry.current().resolve("prism-choir"));
+        reload("updated");
+        assertEquals("updated", registry.current().settings());
+    }
+
+    @Test void actorlessAreaAndCueUseTheirWorldPosition() throws Exception {
+        install();
+        Path fx = project().resolve("fx-bindings.json");
+        String id = "ts_studioactor_prism_choir_choir_hum_a993a84733777abf";
+        Files.writeString(fx, """
+                {"format":"tickstage.fx-bindings","version":1,"bindings":{
+                  "fx.prism_shatter":{"effectId":"%s","at":"actor","on":["area","cue"],"yOffset":0.25}
+                }}
+                """.formatted(id));
+        reload("cue");
+        var recorder = new Fakes.FakeSink(Set.of(id)) {
+            @Override public Handle play(FxMap.Entry entry, String world, Pose pose, String tag) throws PlayException {
+                poses.add(pose);
+                return super.play(entry, world, pose, tag);
+            }
+        };
+        var router = new FxRouter(recorder, duel().fx(), 32, 8, "test", m -> {});
+        for (String type : List.of("area", "cue"))
+            assertTrue(router.route("fx.prism_shatter", type, 0, "arena", null, null, new double[]{5, 64, 6}, 0));
+        assertEquals(2, poses.size());
+        assertEquals(new FxSink.Pose(5, 64.25, 6, 0), poses.getLast());
+        assertEquals(List.of(id + "@arena", id + "@arena"), recorder.plays);
+    }
+
+    @Test void followingActorMovesAndTurnsWithoutReplaying() throws Exception {
+        install();
+        Path fx = project().resolve("fx-bindings.json");
+        Files.writeString(fx, Files.readString(fx).replace("\"at\": \"bone\", \"bone\": \"halo\"", "\"at\": \"actor\""));
+        Path encounter = project().resolve("encounters/duel.encounter.json");
+        Files.writeString(encounter, Files.readString(encounter).replace("\"actor\": \"prism\"", "\"actor\": \"hero\"")
+                .replace("\"target\": \"hero\"","\"target\": \"prism\"").replace("[\"strike\", \"restore\"]","[\"strike\", \"restore\", \"pulse\"]"));
+        reload("follow");
+        var session = open();
+        session.tick();
+        session.tick();
+        port.poses.put(player, new PlayerPort.Pose("arena_world", 1, 64, 0, 90, 65.62, -1, 0, 0, false));
+        session.tick();
+        assertEquals(1, sink.handles.size());
+        assertEquals(new FxSink.Pose(1, 64.25, 0, 90), poses.getLast());
+        session.cleanup("done");
+        checkClosed(session);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ally", "none"})
+    void nonOffensivePrimaryUsesWeapon(String target) throws Exception {
+        install();
+        Path file = project().resolve("encounters/duel.encounter.json");
+        Files.writeString(file, Files.readString(file).replace("\"strike\", \"target\": \"enemy\"",
+                "\"strike\", \"target\": \"" + target + "\""));
+        reload("weapon");
+        var session = open();
+        assertTrue(session.attack(player, "prism", 4, 1));
+        session.tick();
+        assertEquals(10, session.simulation().actor("prism").hp());
+        assertTrue(session.recordedInputs().stream().anyMatch(row -> "external_damage".equals(((Map<?, ?>) row).get("kind"))));
+        session.cleanup("end");
+    }
+
+    @Test void disconnectBeforeKillingTickRetainsEarnedReward() throws Exception {
+        install();
+        var session = open();
+        assertTrue(session.attack(player, "prism", 9, 1));
+        session.tick();
+        assertTrue(session.attack(player, "prism", 9, 1));
+        port.poses.remove(player);
+        session.tick();
+        assertEquals("party", session.outcome().winner());
+        assertEquals(1, port.rewards.size());
+        session.cleanup("twice");
+        assertEquals(1, port.rewards.size());
+    }
+
+    @Test void defaultBudgetCanAbsorbEncounterBursts() {
+        assertTrue(SessionConfig.defaults().fxMaxActive() >= 32);
+        assertTrue(SessionConfig.defaults().fxMaxPerTick() >= 8);
+    }
+
+    @Test void mixedReloadKeepsLastGoodProjectAndDoesNotStopRunningMatches() throws Exception {
+        install();
+        String first = "ts_studioactor_prism_choir_prism_shatter_3355c011bad5a086";
+        String second = "ts_studioactor_paper_party_ai_prism_shatter_30f344a1d5545198";
+        Path fx = project().resolve("fx-bindings.json");
+        Files.writeString(fx, Files.readString(fx).replace("\"effectId\": \"prism_shatter\"", "\"effectId\": \"" + first + "\""));
+        Path other = project().resolveSibling("choir");
+        try (var files = Files.walk(project())) {
+            for (Path file : files.toList()) {
+                Path dst = other.resolve(project().relativize(file));
+                if (Files.isDirectory(file)) Files.createDirectories(dst);
+                else Files.writeString(dst, Files.readString(file).replace("\"projectId\": \"crystal\"", "\"projectId\": \"choir\"")
+                        .replace(first, second));
+            }
+        }
+        reload("both");
+        var original = duel();
+        var changed = other.resolve("encounters/duel.meta.json");
+        Files.writeString(changed, Files.readString(changed).replace("\"vanillaDamageScale\": 2", "\"vanillaDamageScale\": 4"));
+        Files.writeString(fx, "{");
+        reload("one broken");
+        assertEquals(2, stops.get());
+        assertSame(original, duel());
+        assertEquals(4, registry.current().projects().get("choir:duel").rules().damageScale());
+        var effects = registry.current().projectEffects();
+        assertEquals(first, effects.get("crystal").get("fx.prism_shatter").effect());
+        assertEquals(second, effects.get("choir").get("fx.prism_shatter").effect());
+        assertSame(duel().fx(), effects.get("crystal"));
+        assertSame(registry.current().projects().get("choir:duel").fx(), effects.get("choir"));
+        assertTrue(registry.current().problems().stream().anyMatch(p -> p.contains("crystal")));
+    }
 }

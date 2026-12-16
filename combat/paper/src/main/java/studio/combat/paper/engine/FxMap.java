@@ -25,6 +25,8 @@ public final class FxMap {
         public Entry(String fx, String effect, String at, List<String> on, int cooldownTicks, Integer timeoutTicks, double yOffset) {
             this(fx, effect, at, on, cooldownTicks, timeoutTicks, yOffset, null, null, null);
         }
+        public boolean followsActor() { return at.equals("actor") && Boolean.TRUE.equals(followYaw); }
+
         public boolean triggersOn(String eventType) { return on.isEmpty() || on.contains(eventType); }
     }
 
@@ -86,10 +88,12 @@ public final class FxMap {
         BundleJson entries = root.child("bindings");
         for (String key : entries.fields().keySet()) {
             BundleJson b = entries.child(key);
-            String at = b.choice("at", "actor", "actor", "target", "point", "pos", "bone");
+            List<String> events = b.strings("on");
+            String fallback = events.contains("area") || events.contains("cue") ? "point" : "actor";
+            String at = b.choice("at", fallback, "actor", "target", "point", "pos", "bone");
             String bone = at.equals("bone") ? b.text("bone") : b.string("bone", null);
             if (bone != null && !at.equals("bone")) throw b.bad("bone");
-            map.entries.put(key, new Entry(key, b.text("effectId"), at, b.strings("on"),
+            map.entries.put(key, new Entry(key, b.text("effectId"), at, events,
                     b.integer("cooldownTicks", 0, 0, Integer.MAX_VALUE),
                     b.get("timeoutTicks") == null ? null : b.integer("timeoutTicks", -1, 1, 72000),
                     b.number("yOffset", 0, -Double.MAX_VALUE, Double.MAX_VALUE),

@@ -11,6 +11,12 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import studio.combat.paper.engine.DropTable;
 
+import org.bukkit.persistence.PersistentDataType;
+import studio.combat.paper.engine.RewardMailbox;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 final class BukkitRewards {
@@ -41,27 +47,64 @@ final class BukkitRewards {
         return stack;
     }
 
-    static void deliver(UUID id, DropTable.Reward reward, String world, double[] point) {
-        Player p = Bukkit.getPlayer(id);
-        if (p == null || !p.isOnline()) return;
-        Location at = reward.ground() ? new Location(Bukkit.getWorld(world), point[0], point[1], point[2]) : p.getLocation();
-        boolean overflow = false;
+    private final StudioCombatPlugin plugin;
+    private final RewardMailbox mailbox;
+    private final NamespacedKey receipt;
+
+    BukkitRewards(StudioCombatPlugin plugin) {
+        this.plugin = plugin;
+        this.mailbox = new RewardMailbox(plugin.getDataFolder().toPath().resolve("pending-rewards"));
+        this.receipt = new NamespacedKey(plugin, "last_reward");
+    }
+
+    void deliver(UUID id, DropTable.Reward reward, String world, double[] point) {
+        List<ItemStack> stacks = new ArrayList<>();
         for (var rolled : reward.items()) {
             ItemStack stack = item(rolled.item());
-            for (int n = rolled.amount(); n > 0; ) {
-                ItemStack part = stack.asQuantity(Math.min(stack.getMaxStackSize(), n));
-                n -= part.getAmount();
-                if (reward.ground()) at.getWorld().dropItemNaturally(at, part);
-                else for (ItemStack rest : p.getInventory().addItem(part).values()) {
-                    at.getWorld().dropItem(at, rest);
-                    overflow = true;
-                }
-            }
+            for (int n = rolled.amount(); n > 0; n -= stack.getMaxStackSize())
+                stacks.add(stack.asQuantity(Math.min(stack.getMaxStackSize(), n)));
         }
-        if (overflow) p.sendMessage("背包已满，未装入的战利品已放在脚下。");
-        if (reward.xp() > 0) {
-            if (reward.ground()) at.getWorld().spawn(at, ExperienceOrb.class, orb -> orb.setExperience(reward.xp()));
-            else p.giveExp(reward.xp());
+        if (reward.ground() && Bukkit.getWorld(world) != null) {
+            Location at = new Location(Bukkit.getWorld(world), point[0], point[1], point[2]);
+            for (ItemStack part : stacks) at.getWorld().dropItemNaturally(at, part);
+            if (reward.xp() > 0) at.getWorld().spawn(at, ExperienceOrb.class, orb -> orb.setExperience(reward.xp()));
+            return;
+        }
+        try {
+            mailbox.enqueue(id, reward.xp(), ItemStack.serializeItemsAsBytes(stacks));
+        } catch (IOException e) {
+            throw new IllegalStateException("无法保存待发奖励 " + id, e);
+        }
+        Player player = Bukkit.getPlayer(id);
+        if (player != null && player.isOnline()) claim(player);
+        else plugin.getLogger().info("离线奖励已保存 " + id);
+    }
+
+    void claim(Player player) {
+        if (!player.isOnline()) return;
+        try {
+            int n = mailbox.claim(player.getUniqueId(), new RewardMailbox.Recipient() {
+                @Override public String lastReceipt() {
+                    return player.getPersistentDataContainer().get(receipt, PersistentDataType.STRING);
+                }
+
+                @Override public void deposit(int xp, byte[] stacks) {
+                    var overflow = player.getInventory().addItem(ItemStack.deserializeItemsFromBytes(stacks));
+                    if (!overflow.isEmpty()) {
+                        for (ItemStack rest : overflow.values()) player.getWorld().dropItem(player.getLocation(), rest);
+                        player.sendMessage("背包已满，未装入的战利品已放在脚下。");
+                    }
+                    if (xp > 0) player.giveExp(xp);
+                }
+
+                @Override public void saveReceipt(String value) {
+                    player.getPersistentDataContainer().set(receipt, PersistentDataType.STRING, value);
+                    player.saveData();
+                }
+            });
+            if (n > 0) plugin.getLogger().info("已发放 " + n + " 份奖励 " + player.getUniqueId());
+        } catch (IOException | RuntimeException e) {
+            plugin.warn("待发奖励领取失败 " + player.getUniqueId() + " " + e);
         }
     }
 }

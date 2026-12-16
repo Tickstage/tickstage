@@ -354,6 +354,11 @@ public final class CombatSession {
         return l;
     }
 
+    public void disconnect(UUID player) {
+        if (live != null && hasParticipant(player)) live.disconnect(player);
+        leave(player, "离线");
+    }
+
     /** 退出本局；正在接管的角色同时交还 AI。只返回一条说明，由调用方决定是否发给玩家（玩家离线时没有人可发）。 */
     public String leave(UUID u, String reason) {
         Participant p = participants.get(u);
@@ -493,7 +498,7 @@ public final class CombatSession {
     private void feedPlayers(int t) {
         for (Participant p : new ArrayList<>(participants.values())) {
             PlayerPort.Pose pose = port.pose(p.id);
-            if (pose == null) { leave(p.id, "离线"); continue; }
+            if (pose == null) { disconnect(p.id); continue; }
             if (p.actor == null) continue;
             if (!pose.world().equals(tf.world())) { untakeAndNotify(p.id, "离开了战斗世界"); continue; }
             if (pose.dead()) { untakeAndNotify(p.id, "玩家死亡"); continue; }

@@ -76,7 +76,12 @@ public final class Presenter implements CombatListener {
         last = List.copyOf(pending);
         pending.clear();
         actors(sim, tick);
-        fx.follow(stage);
+        fx.follow(stage, id -> {
+            ActorView actor = sim.actor(id);
+            if (actor == null || actor.removedTick() >= 0) return null;
+            double[] at = tf.toWorld(actor.pos());
+            return new FxSink.Pose(at[0], at[1], at[2], (float) actor.yaw());
+        });
         for (CombatEvent e : last) {
             if (!(e.data().get("fx") instanceof String id)) continue;
             ActorView a = e.actor() == null ? null : sim.actor(e.actor());

@@ -63,7 +63,9 @@ fn actor(
     }
     if let Some(model) = v["model"].as_str() {
         if let Some(spec) = ir.manifest.fields.get("models").and_then(|m| m.get(model)) {
-            if let Some(hitbox) = spec.get("hitbox") {
+            if let Some(hitbox) = spec.get("hitbox").filter(|h| {
+                h["mode"] == "explicit" && h["width"].is_number() && h["height"].is_number()
+            }) {
                 meta.mob_hitboxes.insert(id.clone(), hitbox.clone());
             }
             v["model"] = json!(ir.model_key(model));
@@ -237,7 +239,11 @@ impl FxBindings {
                 .cloned()
                 .unwrap_or(default)
         };
-        let anchor = get("at", json!("actor"));
+        let default_at = match slot {
+            "area" | "cue" => "point",
+            _ => "actor",
+        };
+        let anchor = get("at", json!(default_at));
         let bone = string(&anchor).strip_prefix("bone:");
         let effect = if spec["kind"] == "model" || spec["kind"] == "source" {
             id.strip_prefix("fx.").unwrap_or(id)

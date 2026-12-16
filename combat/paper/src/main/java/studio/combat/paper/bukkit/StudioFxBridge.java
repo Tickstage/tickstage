@@ -54,7 +54,7 @@ public final class StudioFxBridge implements FxSink {
 
     @Override
     public Handle play(FxMap.Entry entry, String world, Pose pose, String tag) throws PlayException {
-        return start(entry.effect(), world, pose, entry.timeoutTicks(), tag, entry.followYaw(), entry.bone() != null);
+        return start(entry.effect(), world, pose, entry.timeoutTicks(), tag, entry.followYaw(), entry.bone() != null || entry.followsActor());
     }
 
     @Override

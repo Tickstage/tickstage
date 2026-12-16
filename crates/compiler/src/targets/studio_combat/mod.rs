@@ -127,6 +127,12 @@ impl TargetBackend for StudioCombat {
         for (id, e) in &ctx.frontend.encounters {
             let mut encounter = e.encounter.clone();
             let mut meta = json!(e.meta);
+            if accepted.contains_key("studio.mob_hooks") {
+                meta["hooks"] = json!({});
+            }
+            if accepted.contains_key("studio.damage_profile") {
+                meta["damageProfiles"] = json!({});
+            }
             let mut remap = BTreeMap::new();
             for (key, b) in &e.fx_bindings.bindings {
                 let fx = key.split('#').next().unwrap();

@@ -18,6 +18,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import studio.combat.paper.engine.AiBundle;
@@ -81,6 +82,7 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
             else throw new IllegalStateException("plugin disabled");
         }, settings.jobsMaxPending());
         sessions = new SessionManager(this);
+        getServer().getOnlinePlayers().forEach(sessions::playerJoined);
         int orphans = purgeOrphans();
         if (orphans > 0) getLogger().info("启动时清理了 " + orphans + " 个遗留的 studio_combat 展示实体");
         CombatCommand cmd = new CombatCommand(this);
@@ -133,8 +135,8 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
                 Math.max(1, c.getInt("visual.drawEveryTicks", 2)),
                 Math.max(0.2, c.getDouble("visual.particleStep", 0.5)),
                 Math.max(0, c.getInt("visual.actionBarEvery", 5)),
-                Math.max(0, c.getInt("fx.maxActivePerSession", 8)),
-                Math.max(0, c.getInt("fx.maxPlaysPerTick", 2)));
+                Math.max(0, c.getInt("fx.maxActivePerSession", SessionConfig.DEFAULT_FX_ACTIVE)),
+                Math.max(0, c.getInt("fx.maxPlaysPerTick", SessionConfig.DEFAULT_FX_PER_TICK)));
         String ledger = c.getString("ai.ledger", "summary").toLowerCase(Locale.ROOT);
         if (!ledger.equals("summary") && !ledger.equals("none")) throw new IllegalArgumentException("ai.ledger 无效");
         Settings settings = new Settings(sc, Math.max(1, c.getInt("session.maxSessions", 4)), Math.max(1, c.getInt("session.keepClosed", 8)),
@@ -154,6 +156,7 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
         } catch (IOException ex) {
             throw new IllegalArgumentException(ex.getMessage(), ex);
         }
+        registry().problems().forEach(this::warn);
         if (jobs != null) jobs.maxPending(settings.jobsMaxPending());
         if (aiConfigs != null) aiNames = aiConfigs.names();
         if (sessions != null && getServer().getPluginManager().isPluginEnabled("StudioFxPlayer"))
@@ -231,7 +234,10 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
     }
 
     @EventHandler
-    public void onQuit(PlayerQuitEvent e) { sessions.playerGone(e.getPlayer().getUniqueId(), "下线"); }
+    public void onQuit(PlayerQuitEvent e) { sessions.playerGone(e.getPlayer().getUniqueId()); }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onJoin(PlayerJoinEvent e) { sessions.playerJoined(e.getPlayer()); }
 
     @EventHandler
     public void onDeath(PlayerDeathEvent e) { sessions.playerDied(e.getEntity().getUniqueId()); }

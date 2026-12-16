@@ -144,6 +144,16 @@ fn studio(files: &Files, report: &Value) -> Result<()> {
                 &format!("{p}.meta.json/{k}"),
             )?;
         }
+        for (actor, hitbox) in entries(&meta["mobHitboxes"]) {
+            require(
+                hitbox["mode"] != "auto"
+                    && ["width", "height"]
+                        .iter()
+                        .all(|k| hitbox[*k].as_f64().is_some_and(|v| v > 0.0)),
+                "invalid_hitbox",
+                &format!("{p}.meta.json/mobHitboxes/{actor}"),
+            )?;
+        }
         check_refs(&encounter, &bindings["bindings"])?;
         check_refs(&meta["hooks"], &bindings["bindings"])?;
     }

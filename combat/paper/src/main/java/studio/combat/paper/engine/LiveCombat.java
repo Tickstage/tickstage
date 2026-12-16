@@ -7,9 +7,11 @@ import studio.combat.sim.Input;
 import studio.combat.sim.Simulation;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -22,6 +24,8 @@ final class LiveCombat {
     private final LootLedger loot;
     private final Map<String, UUID> players = new LinkedHashMap<>();
     private final Map<String, Integer> displacedUntil = new HashMap<>();
+    private final Set<UUID> disconnected = new HashSet<>();
+    private final Map<String, UUID> pendingAttackers = new HashMap<>();
     private final Map<UUID, Integer> attacks = new HashMap<>();
     private final Consumer<String> log;
     private int skipped;
@@ -38,6 +42,7 @@ final class LiveCombat {
     void bind(ActorView actor, UUID id) {
         port.bind(id, actor.maxHp(), rules);
         players.put(actor.id(), id);
+        disconnected.remove(id);
         if (port.eligible(id)) port.syncHealth(id, actor.hp() * scale(id, actor));
     }
 
@@ -50,9 +55,15 @@ final class LiveCombat {
         }
     }
 
+    void disconnect(UUID id) {
+        disconnected.add(id);
+    }
+
     void close() {
         for (String actor : List.copyOf(players.keySet())) release(actor);
         attacks.clear();
+        disconnected.clear();
+        pendingAttackers.clear();
     }
 
     int skipped() { return skipped; }
@@ -73,20 +84,25 @@ final class LiveCombat {
                 || rules.slots().containsKey(target) || me.team().equals(victim.team())) return false;
         LiveRules.Slot slot = rules.slots().get(actor);
         String primary = slot == null ? null : slot.primaryAbility();
-        if (primary != null) {
+        if (primary != null && sim.encounter().abilities().get(primary).target().equals("enemy")) {
             Decision.Cast cast = new Decision.Cast(primary, target, null, alias + ":attack");
             var rejection = sim.check(actor, cast);
             if (rejection == null) {
                 sim.submit(Input.actor(sim.tick(), actor, cast));
-                attacks.put(id, sim.tick());
-                return true;
+                return recordAttack(actor, id);
             }
-            if (!rules.allowVanilla() || !rejection.code().equals("cooldown")) return false;
+            if (!rejection.code().equals("cooldown")) return false;
         }
+        if (!rules.allowVanilla()) return false;
         double amount = rules.attack(base, cooldown);
         if (!(amount > 0) || !Double.isFinite(amount)) return false;
         sim.submit(Input.externalDamage(sim.tick(), actor, target, amount, alias + ":melee"));
+        return recordAttack(actor, id);
+    }
+
+    private boolean recordAttack(String actor, UUID id) {
         attacks.put(id, sim.tick());
+        pendingAttackers.put(actor, id);
         return true;
     }
 
@@ -98,8 +114,9 @@ final class LiveCombat {
                     ActorView mob = sim.actor(e.actor());
                     DropTable table = mob == null ? null : rules.drops().get(mob.def().id());
                     if (table != null) {
-                        UUID killer = players.get(e.data().get("by"));
-                        loot.death(e.actor(), table, killer, joined).forEach((id, reward) ->
+                        Object by = e.data().get("by");
+                        UUID killer = pendingAttackers.getOrDefault(by, players.get(by));
+                        loot.death(e.actor(), table, killer, joined.or(disconnected::contains)).forEach((id, reward) ->
                                 port.reward(id, reward, transform.world(), transform.toWorld(e.pos())));
                     }
                 }
@@ -110,6 +127,7 @@ final class LiveCombat {
                 default -> {}
             }
         }
+        pendingAttackers.clear();
         for (String actor : List.copyOf(players.keySet())) {
             UUID id = players.get(actor);
             ActorView a = sim.actor(actor);
@@ -127,7 +145,7 @@ final class LiveCombat {
         ActorView target = sim.actor(e.target());
         if (target == null) return;
         double net = LiveRules.net(e);
-        UUID source = players.get(e.actor());
+        UUID source = pendingAttackers.getOrDefault(e.actor(), players.get(e.actor()));
         if (hit && source != null && rules.drops().containsKey(target.def().id())) loot.hit(e.target(), source, net);
         UUID id = players.get(e.target());
         if (id == null) return;

@@ -19,6 +19,16 @@ pub(super) static CAPABILITIES: LazyLock<Vec<FeatureSpec>> = LazyLock::new(|| {
         spec("studio.combat", Exact, "Native encounter and metadata"),
         spec("studio.fx", Exact, "Playback and bindings"),
         spec(
+            "studio.mob_hooks",
+            Unsupported,
+            "StudioCombat cannot execute onSpawn or onDeath effect trees",
+        ),
+        spec(
+            "studio.damage_profile",
+            Unsupported,
+            "StudioCombat applies mitigation at encounter level only",
+        ),
+        spec(
             "studio.layer_unexported",
             Unsupported,
             "Source explicitly contains an unexported layer",
@@ -331,10 +341,14 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
     for t in ctx.tracks {
         let mut fs = features.remove(&t.logical).unwrap_or_default();
         let feature = if t.logical.starts_with("/combat/") {
-            if combat_used(ctx, t) {
-                "studio.combat"
-            } else {
+            if !combat_used(ctx, t) {
                 "studio.preview"
+            } else if t.logical.split('/').skip(3).any(|key| key == "hooks") {
+                "studio.mob_hooks"
+            } else if t.asset_kind == "damageProfile" {
+                "studio.damage_profile"
+            } else {
+                "studio.combat"
             }
         } else if t.logical.starts_with("/models/") {
             let actor = prepared.actors.iter().find(|a| a.id == t.asset_id).unwrap();

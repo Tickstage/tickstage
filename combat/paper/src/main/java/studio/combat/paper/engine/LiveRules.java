@@ -34,9 +34,10 @@ public record LiveRules(boolean coreDamage, boolean directHp, boolean allowVanil
                         b.choice("color", "PURPLE", "PINK","BLUE","RED","GREEN","YELLOW","PURPLE","WHITE"),
                         b.choice("style", "SOLID", "SOLID","SEGMENTED_6","SEGMENTED_10","SEGMENTED_12","SEGMENTED_20"),
                         b.number("range", 48, Double.MIN_VALUE, Double.MAX_VALUE))),
-                definitions(meta, "mobHitboxes", encounter, b -> new Hitbox(
-                        b.number("width", Double.NaN, Double.MIN_NORMAL, Float.MAX_VALUE),
-                        b.number("height", Double.NaN, Double.MIN_NORMAL, Float.MAX_VALUE))));
+                definitions(meta, "mobHitboxes", encounter, b ->
+                        b.choice("mode", "explicit", "auto", "explicit").equals("auto") ? null : new Hitbox(
+                                b.number("width", Double.NaN, Double.MIN_NORMAL, Float.MAX_VALUE),
+                                b.number("height", Double.NaN, Double.MIN_NORMAL, Float.MAX_VALUE))));
     }
 
     private static <T> Map<String, T> definitions(BundleJson meta, String key, Encounter enc, Function<BundleJson, T> parse) {
@@ -44,7 +45,8 @@ public record LiveRules(boolean coreDamage, boolean directHp, boolean allowVanil
         Map<String, T> out = new LinkedHashMap<>();
         for (String id : defs.fields().keySet()) {
             if (enc.actor(id) == null && !enc.templates().containsKey(id)) throw defs.bad(id);
-            out.put(id, parse.apply(defs.child(id)));
+            T value = parse.apply(defs.child(id));
+            if (value != null) out.put(id, value);
         }
         return Map.copyOf(out);
     }

@@ -30,8 +30,8 @@ fx:
   enabled: true
   # 仅独立场景使用，项目读取自己的 fx-bindings.json。映射文件（相对插件数据目录），首次启动时写出默认文件
   mapFile: fx-map.json
-  maxActivePerSession: 8
-  maxPlaysPerTick: 2
+  maxActivePerSession: 32
+  maxPlaysPerTick: 8
 
 encounters:
   # 额外的 studio.encounter 文件（绝对路径或相对插件数据目录）。数据目录 encounters/*.json 会自动列出
