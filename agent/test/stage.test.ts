@@ -6,7 +6,13 @@ import { tmpdir } from 'node:os';
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { init } from '../src/stage-init.ts';
 import { author, openSource, runCopy } from '../src/stage-data.ts';
-import { publish, revision, tree } from '../src/revisions.ts';
+import { prepareRevision, revision, tree } from '../src/revisions.ts';
+
+function publish(...args: Parameters<typeof prepareRevision>) {
+  const candidate = prepareRevision(...args);
+  candidate.activate();
+  return candidate;
+}
 
 function fixture(t: { after: (fn: () => void) => void }) {
   const root = mkdtempSync(path.join(tmpdir(), 'stage test '));
@@ -115,4 +121,17 @@ test('inspecting the path printed by make leaves frozen data unchanged', t => {
   assert.equal(existsSync(path.join(result.dir, 'out')), false);
   assert.equal(readFileSync(path.join(copy.dir, 'tickstage.project.json'), 'utf8'), '{}');
   assert.equal(revision(root).id, result.id);
+});
+
+test('a failed delivery leaves latest unchanged and an older build cannot replace a newer revision', t => {
+  const { root, entry } = fixture(t);
+  const first = publish(entry, false, build).result;
+  writeFileSync(entry, 'v2');
+  const candidate = prepareRevision(entry, false, build);
+  assert.equal(revision(root).id, first.id);
+  assert.equal(revision(root, candidate.result.id).id, candidate.result.id);
+  writeFileSync(entry, 'v3');
+  const third = publish(entry, false, build).result;
+  assert.throws(() => candidate.activate(), { code: 'stale_source' });
+  assert.equal(revision(root).id, third.id);
 });

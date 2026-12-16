@@ -115,7 +115,7 @@ export function entryInfo(file: string) {
 }
 
 /** All partial writes stay in a temporary sibling. A failed build never replaces latest. */
-export function publish(file: string, repro: boolean, build: (entry: string, dest: string) => unknown) {
+export function prepareRevision(file: string, repro: boolean, build: (entry: string, dest: string) => unknown) {
   const { root, entry } = entryInfo(file);
   const inputs = tree(root, 'source');
   const base = revisions(root);
@@ -144,16 +144,21 @@ export function publish(file: string, repro: boolean, build: (entry: string, des
     const meta = { inputs, entry: path.relative(root, entry), outputs };
     const id = digest(meta);
     writeJson(path.join(next, 'revision.json'), meta);
-    const lock = path.join(base, '.publish');
-    try { mkdirSync(lock); } catch { throw new ToolError('publish_busy', 'Another build is publishing ' + root); }
-    try {
-      requireStage(latest(root) === previous && digest(tree(root, 'source')) === digest(inputs),
-        'stale_source', 'Inputs or latest revision changed during make. Run again.');
-      if (previous) revision(root, previous);
-      if (!existsSync(path.join(base, id))) renameSync(next, path.join(base, id));
-      const result = revision(root, id);
-      writeAtomic(path.join(base, 'latest'), id + '\n');
-      return { result, diagnostics };
-    } finally { rmSync(lock, { recursive: true }); }
+    // Lock only the two short filesystem transactions. A render may take
+    // minutes, so recheck source, predecessor and snapshot before activation.
+    function commit(activate: boolean) {
+      const lock = path.join(base, '.publish');
+      try { mkdirSync(lock); } catch { throw new ToolError('publish_busy', 'Another build is publishing ' + root); }
+      try {
+        requireStage(latest(root) === previous && digest(tree(root, 'source')) === digest(inputs),
+          'stale_source', 'Inputs or latest revision changed during make. Run again.');
+        if (previous) revision(root, previous);
+        if (!activate && !existsSync(path.join(base, id))) renameSync(next, path.join(base, id));
+        const result = revision(root, id);
+        if (activate) writeAtomic(path.join(base, 'latest'), id + '\n');
+        return result;
+      } finally { rmSync(lock, { recursive: true }); }
+    }
+    return { result: commit(false), diagnostics, activate: () => commit(true) };
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }

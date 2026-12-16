@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { homedir } from 'node:os';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { checkCompilerInputs } from './project-compile.ts';
@@ -79,12 +80,16 @@ export function openSource(root: string, id?: string): Revision {
     const outputs = tree(root, 'project');
     return { root, id: digest(outputs), dir: root, inputs: {}, entry: '', outputs };
   }
-  requireStage(existsSync(path.join(root, 'out/revisions/latest')), 'missing_revision', 'No snapshot. Run stage make <entry.ts> first.');
+  requireStage(id || existsSync(path.join(root, 'out/revisions/latest')), 'missing_revision', 'No snapshot. Run stage make <entry.ts> first.');
   return revision(root, id);
 }
 
 export function runCopy(source: Revision) {
-  const runs = directory(directory(source.root, 'out'), 'runs');
+  // Plain projects can be on read-only media. Never create a working
+  // directory inside data received from another author.
+  const base = source.entry ? directory(source.root, 'out')
+    : directory(directory(homedir(), '.tickstage'), 'inspect');
+  const runs = directory(base, 'runs');
   const folder = mkdtempSync(path.join(runs, 'run-'));
   const dir = directory(folder, 'project');
   const actual = tree(source.dir, 'project', dir);

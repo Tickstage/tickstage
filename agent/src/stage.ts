@@ -4,8 +4,8 @@ import path from 'node:path';
 import { realpathSync, lstatSync } from 'node:fs';
 import { init } from './stage-init.ts';
 import { author, checkTargets, checkTypes, openSource, runCopy, validate, validateCandidate } from './stage-data.ts';
-import { changes, entryInfo, publish, requireStage, revision } from './revisions.ts';
-import { preview } from './stage-preview.ts';
+import { changes, entryInfo, prepareRevision, requireStage, revision } from './revisions.ts';
+import { compareFrames, preview } from './stage-preview.ts';
 import { ToolError, readJson, writeJson } from './util.ts';
 import type { ReviewOptions } from './review/frames.ts';
 
@@ -91,7 +91,7 @@ async function main(argv: string[]) {
   if (make) {
     const { materialize } = await import('./author-data.ts');
     if (values.repro) checkTypes(root);
-    built = publish(input, !!values.repro, (entry, dir) => {
+    built = prepareRevision(input, !!values.repro, (entry, dir) => {
       const result = materialize(author(entry), dir, path.join(root, 'assets'));
       const validation = validateCandidate(dir);
       return { warnings: result.warnings, validation };
@@ -102,9 +102,9 @@ async function main(argv: string[]) {
   const report: Record<string, any> = {
     ok: true, revision: source.id, project: source.dir, files: Object.keys(source.outputs).length,
     report: path.join(folder, 'result.json'), validation: built?.diagnostics ?? validate(dir),
-    typecheck: values.repro ? 'passed' : 'not_run', rebuilt: !!values.repro,
+    activated: false, typecheck: values.repro ? 'passed' : 'not_run', rebuilt: !!values.repro,
   };
-  if (previous) report.diff = { against: previous.id, changes: changes(previous.outputs, source.outputs) };
+  if (previous) report.diff = { against: previous.id, changes: changes(previous.outputs, source.outputs), inputs: changes(previous.inputs, source.inputs) };
   try {
     if (!values.check && (make || Object.keys(opts).length)) {
       report.preview = await preview(source, opts, dir, folder);
@@ -112,6 +112,7 @@ async function main(argv: string[]) {
         const prior = runCopy(previous);
         validate(prior.dir);
         report.diff.preview = await preview(previous, opts, prior.dir, prior.folder);
+        report.diff.visual = compareFrames(report.diff.preview, report.preview, folder);
       }
     }
     if (values['native-mm']) {
@@ -122,6 +123,11 @@ async function main(argv: string[]) {
     if (values.targets) {
       report.delivery = checkTargets(dir, values.targets.split(','), !!values.emit, values.accept ?? []);
       report.ok = report.delivery.ok;
+    }
+    if (report.ok && built) {
+      writeJson(report.report, report);
+      built.activate();
+      report.activated = true;
     }
     return report;
   } catch (err: any) {
@@ -140,7 +146,25 @@ if (process.argv.length < 3 || process.argv.includes('--help')) {
 } else {
   try {
     const report = await main(process.argv.slice(2));
-    console.log(JSON.stringify(report, null, 2));
+    // Detailed per-frame measurements and absolute paths remain in the report.
+    const summarize = (r: Record<string, any>) => {
+      if (!r) return;
+      const { frames, evidence, ...summary } = r;
+      return { ...summary, count: frames.length, first: frames[0]?.path };
+    };
+    if ('report' in report) {
+      report.preview = summarize(report.preview);
+      if (report.diff?.preview) {
+        report.diff.preview = summarize(report.diff.preview);
+        const rows = report.diff.visual.samples;
+        const strongest = rows.reduce((a: any, b: any) =>
+          (a.changedRatio ?? -1) >= (b.changedRatio ?? -1) ? a : b);
+        report.diff.visual.samples = [strongest];
+        report.diff.visual.compared = rows.filter((r: any) => r.pair).length;
+        report.diff.visual.skipped = rows.length - report.diff.visual.compared;
+      }
+    }
+    console.log(JSON.stringify(report));
     if (!report.ok) process.exitCode = 1;
   } catch (err: any) {
     console.log(JSON.stringify({ ok: false, code: err.code ?? 'error', message: err.message, details: err.details }, null, 2));

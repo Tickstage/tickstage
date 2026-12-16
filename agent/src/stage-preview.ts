@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { readPng, diffImages, writePng } from './png.ts';
 import { paths } from './backend.ts';
 import { combatPaths } from './combat-backend.ts';
 import { directory, digest, requireStage } from './revisions.ts';
@@ -43,4 +44,32 @@ export async function preview(source: Revision, request: ReviewOptions, dir: str
   const hashes = mediaHashes(result, root);
   writeJson(file, { result, hashes });
   return { ...result, cached: false };
+}
+
+// Pair by view and event-relative tick. Do not present different cameras as
+// comparable image measurements, even if the subjects have the same ID.
+export function compareFrames(before: ReviewResult, after: ReviewResult, folder: string) {
+  const t0 = (r: ReviewResult) => typeof r.eventTick === 'number' ? r.eventTick : 0;
+  type Frame = ReviewResult['frames'][number];
+  const camera = (r: ReviewResult, f: Frame) =>
+    (r.evidence as {view: string; tick?: number; camera?: unknown}[]).find(
+      e => e.view === f.view && (e.tick === undefined || f.tick === e.tick))?.camera;
+  const pairs = after.frames.map(f => ({
+    after: f, before: before.frames.find(b => b.view === f.view && b.tick - t0(before) === f.tick - t0(after)),
+  }));
+  const samples = pairs.map((p, i) => {
+    const b = p.before, a = p.after;
+    const keys = { view: a.view, previousTick: b?.tick, tick: a.tick };
+    if (!b) return { ...keys, skipped: 'no_matching_tick' };
+    const c = camera(before, b);
+    if (!c || digest(c) !== digest(camera(after, a) ?? null)) return { ...keys, skipped: 'camera_changed' };
+    const left = readPng(b.path), right = readPng(a.path);
+    if (left.width !== right.width || left.height !== right.height) return { ...keys, skipped: 'size_changed' };
+    const { stats, heat, side } = diffImages(left, right);
+    const prefix = path.join(folder, 'compare-' + i);
+    writePng(prefix + '.png', side);
+    writePng(prefix + '-heat.png', heat);
+    return { ...keys, ...stats, pair: prefix + '.png', heat: prefix + '-heat.png' };
+  });
+  return { previousEventTick: before.eventTick, eventTick: after.eventTick, samples };
 }
