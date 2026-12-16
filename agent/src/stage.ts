@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import path from 'node:path';
 import { realpathSync, lstatSync } from 'node:fs';
+import { authorBudget, deliveryBudget } from './stage-budget.ts';
 import { init } from './stage-init.ts';
 import { author, checkTargets, checkTypes, openSource, runCopy, validate, validateCandidate } from './stage-data.ts';
 import { changes, entryInfo, prepareRevision, requireStage, revision } from './revisions.ts';
@@ -109,6 +110,7 @@ async function main(argv: string[]) {
   };
   if (previous) report.diff = { against: previous.id, changes: changes(previous.outputs, source.outputs), inputs: changes(previous.inputs, source.inputs) };
   try {
+    report.budget = authorBudget(dir);
     if (!values.check && (make || Object.keys(opts).length)) {
       report.preview = await preview(source, opts, dir, folder);
       if (previous) {
@@ -126,6 +128,11 @@ async function main(argv: string[]) {
     if (values.targets) {
       report.delivery = checkTargets(dir, values.targets.split(','), !!values.emit, values.accept ?? []);
       report.ok = report.delivery.ok;
+      if (report.ok && report.delivery.delivery) report.delivery.budget = deliveryBudget(report.delivery.delivery);
+      if (!report.ok) {
+        report.code = report.delivery.code ?? 'delivery_failed';
+        report.message = report.delivery.error?.message ?? 'Review the target reports before accepting a difference.';
+      }
     }
     if (report.ok && built) {
       writeJson(report.report, report);
@@ -156,6 +163,8 @@ if (process.argv.length < 3 || process.argv.includes('--help')) {
       return { ...summary, count: frames.length, first: frames[0]?.path };
     };
     if ('report' in report) {
+      if (report.budget) report.budget = report.budget.summary;
+      if (report.delivery?.budget) report.delivery.budget = report.delivery.budget.summary;
       report.preview = summarize(report.preview);
       if (report.diff?.preview) {
         report.diff.preview = summarize(report.diff.preview);

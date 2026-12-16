@@ -77,6 +77,10 @@ test('Mist Harbor retimes one skill and reuses all other combat definitions', t 
     '--views', 'front,side,top', '--seed', '7'];
   const b = stage(true, 'make', entry, '--repro', ...view, '--against', a.revision, '--targets', 'studio-combat', '--emit');
   assert.ok(b.delivery.verification.ok);
+  assert.equal(b.budget.bbmodels, 5);
+  assert.equal(b.delivery.budget.targets[0].mostPartsPerActor, 14);
+  assert.equal(b.delivery.budget.targets[0].mostDisplayEntitiesPerFx, 24);
+  assert.equal(b.delivery.budget.multiplayer, 'unknown');
   assert.deepEqual(b.diff.inputs.map(f => f.file), ['src/timing.ts']);
   assert.deepEqual(b.diff.changes.map(f => f.file), ['combat/skills/return.json','models/keeper.bbmodel','models/noon.bbmodel']);
   assert.equal(b.preview.count, 12);
