@@ -104,10 +104,15 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
         let mut features = vec![];
         let mut add = |f: &str| features.push(format!("mm.{f}"));
         if v.get("anim").is_some() {
-            if ctx.plan.model_hook == ModelHookStrategy::ModelEngine {
-                hooks::analyze(ctx, &combat, t, v, &mut add);
-            } else {
-                add("animation");
+            match ctx.plan.model_hook {
+                ModelHookStrategy::ModelEngine => hooks::analyze(ctx, &combat, t, v, &mut add),
+                ModelHookStrategy::EmberEngine => {
+                    if hooks::missing_ember_animation(ctx, t, v) {
+                        add("animation");
+                        a.warnings.push(json!({"code":"ember.unbound_animation","file":t.file,"pointer":t.pointer,"anim":v["anim"]}));
+                    }
+                }
+                ModelHookStrategy::VanillaBase => add("animation"),
             }
         }
         match t.asset_kind.as_str() {

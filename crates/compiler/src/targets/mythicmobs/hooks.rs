@@ -1,14 +1,21 @@
 //! Model hook boundary. Provider targets own asset ids and the Ember
 //! animation bridge. Never set Options.Invisible on the underlying entity.
 use super::*;
-pub(super) fn spawn(strategy: ModelHookStrategy, model: &str) -> Option<String> {
+pub(super) fn spawn(strategy: ModelHookStrategy, model: &str, scale: f64) -> Option<String> {
     match strategy {
         ModelHookStrategy::VanillaBase => None,
         ModelHookStrategy::ModelEngine => {
             Some(format!("model{{mid={model};i=true;h=true}} @self ~onSpawn"))
         }
         ModelHookStrategy::EmberEngine => {
-            Some(format!("embermodel{{mid={model};i=true}} @self ~onSpawn"))
+            let size = if scale == 1.0 {
+                String::new()
+            } else {
+                format!(";scale={scale}")
+            };
+            Some(format!(
+                "embermodel{{mid={model};i=true{size}}} @self ~onSpawn"
+            ))
         }
     }
 }
@@ -17,17 +24,92 @@ pub(super) fn animation(strategy: ModelHookStrategy, model: &str, slot: &str) ->
         ModelHookStrategy::ModelEngine if identifier(slot) => {
             Some(format!("state{{mid={model};s={slot};loop=ONCE}} @self"))
         }
+        ModelHookStrategy::EmberEngine if identifier(&key(slot)) => {
+            Some(format!("emberstate{{mid={model};s={slot}}} @self"))
+        }
         _ => None,
     }
+}
+
+// Use the same resolution in analysis and emission. In particular, never
+// generate a state just because a skill's symbolic cue looks like a clip name.
+pub(super) fn bound_animation(ctx: &CompileContext, model: &str, slot: &str) -> Option<String> {
+    let strategy = ctx.plan.model_hook;
+    if strategy != ModelHookStrategy::EmberEngine {
+        return animation(strategy, model, slot);
+    }
+    let asset = ctx.frontend.models.get(model)?;
+    let action = &ctx.project.manifest.fields["models"][model]["actions"][slot];
+    let clip = action
+        .as_str()
+        .or_else(|| action["anim"].as_str())
+        .unwrap_or(slot);
+    if !asset.animations.contains(clip) {
+        return None;
+    }
+    animation(strategy, model, clip)
+}
+
+pub(super) fn target_cue(ctx: &CompileContext, effect: &Value) -> bool {
+    ctx.plan.model_hook == ModelHookStrategy::EmberEngine
+        && effect["type"] == "cue"
+        && effect["on"] != "caster"
+}
+
+pub(super) fn missing_ember_animation(ctx: &CompileContext, t: &Track, node: &Value) -> bool {
+    // The model attached to a skill target is not statically known.
+    if target_cue(ctx, node) {
+        return true;
+    }
+    let anim = &node["anim"];
+    if entries(anim).any(|(k, _)| !matches!(k.as_str(), "cast" | "release" | "hit")) {
+        return true;
+    }
+    let mut found = false;
+    for mob in &ctx.project.combat.mobs {
+        if !ctx.frontend.mob_closure.mobs.contains(&mob.id) {
+            continue;
+        }
+        let applies = if t.logical.starts_with("/combat/mobs/") {
+            mob.id == t.asset_id
+        } else if t.logical.starts_with("/combat/skills/") {
+            mob.abilities.iter().flatten().any(|a| a == &t.asset_id)
+                || mob
+                    .phases
+                    .iter()
+                    .flatten()
+                    .any(|p| array(&p["abilities"]).any(|id| id == &t.asset_id))
+        } else {
+            MobClosure::collect(ctx.project, std::iter::once(mob.id.clone()))
+                .statuses
+                .contains(&t.asset_id)
+        };
+        if !applies {
+            continue;
+        }
+        found = true;
+        let Some(model) = &mob.model else {
+            return true;
+        };
+        if anim
+            .as_str()
+            .into_iter()
+            .chain(entries(anim).map(|(_, v)| string(v)))
+            .any(|slot| bound_animation(ctx, model, slot).is_none())
+        {
+            return true;
+        }
+    }
+    !found
 }
 
 #[test]
 fn providers_are_mutually_exclusive_and_vanilla_never_emits_hooks() {
     use ModelHookStrategy::*;
-    assert!(spawn(VanillaBase, "lantern").is_none());
+    assert!(spawn(VanillaBase, "lantern", 1.0).is_none());
     assert!(animation(VanillaBase, "lantern", "cast").is_none());
     assert_eq!(
-        spawn(ModelEngine, "lantern").unwrap(),
+        spawn(ModelEngine, "lantern", 1.0).unwrap(),
         "model{mid=lantern;i=true;h=true} @self ~onSpawn"
     );
     assert_eq!(
@@ -35,10 +117,14 @@ fn providers_are_mutually_exclusive_and_vanilla_never_emits_hooks() {
         "state{mid=lantern;s=cast;loop=ONCE} @self"
     );
     assert_eq!(
-        spawn(EmberEngine, "lantern").unwrap(),
+        spawn(EmberEngine, "lantern", 1.0).unwrap(),
         "embermodel{mid=lantern;i=true} @self ~onSpawn"
     );
-    assert!(animation(EmberEngine, "lantern", "cast").is_none());
+    assert_eq!(
+        animation(EmberEngine, "lantern", "cast").unwrap(),
+        "emberstate{mid=lantern;s=cast} @self"
+    );
+    assert!(animation(EmberEngine, "lantern", "cast;other=true").is_none());
 }
 
 // Resolve against the same prepared models as the blueprint backend. Include
@@ -103,7 +189,7 @@ pub(super) fn state(
     duration: u64,
 ) -> Option<String> {
     if ctx.plan.model_hook != ModelHookStrategy::ModelEngine {
-        return animation(ctx.plan.model_hook, model, anim.as_str()?);
+        return bound_animation(ctx, model, anim.as_str()?);
     }
     // A hit clip is opt-in: status ticks and plain damage must not gain
     // an animation just because the model happens to contain "hit".

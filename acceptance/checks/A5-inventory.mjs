@@ -190,6 +190,7 @@ export function inventory(root) {
         if (target === 'studio-combat') return true;
         if (target === 'vanilla-fx') return key.startsWith('/fx/');
         if (target === 'mythicmobs') return reachable.has(key.split('/').slice(0,4).join('/'));
+        if (target === 'ember' && key.startsWith('/fx/')) return project.fx[key.split('/')[2]]?.kind === 'model';
         return key.startsWith('/models/');
       }));
     }

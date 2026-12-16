@@ -233,7 +233,12 @@ impl Generator<'_> {
             let kind = string(&e["type"]);
             let at = if e["on"] == "caster" { " @self" } else { "" };
             if !matches!(kind, "area" | "projectile" | "interrupt" | "damage") {
-                out.extend(self.presentation(&e["fx"], &e["anim"], at));
+                let anim = if hooks::target_cue(self.ctx, e) {
+                    &Value::Null
+                } else {
+                    &e["anim"]
+                };
+                out.extend(self.presentation(&e["fx"], anim, at));
             }
             match kind {
                 "damage" | "heal" => {

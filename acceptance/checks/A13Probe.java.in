@@ -1,0 +1,52 @@
+// Test fixture compiled only inside an isolated, disposable Paper instance.
+import @API@.ActiveEmberModel;
+import @API@.AnimationSpec;
+import @API@.EmberEngineApi;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.entity.Villager;
+import org.bukkit.plugin.java.JavaPlugin;
+
+public final class A13Probe extends JavaPlugin {
+    private Villager actor;
+    private ActiveEmberModel model;
+
+    @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!(sender instanceof ConsoleCommandSender)) return true;
+        var api = Bukkit.getServicesManager().load(EmberEngineApi.class);
+        var player = Bukkit.getPlayerExact("EmberProbe");
+        if (api == null || player == null || !api.hasClient(player.getUniqueId())) return true;
+        switch (args[0]) {
+            case "attach" -> {
+                actor = player.getWorld().spawn(new Location(player.getWorld(), 0.5, -60, 4.5, 180, 0),
+                    Villager.class, v -> { v.setAI(false); v.setSilent(true); v.setPersistent(false); });
+                model = api.models().attach(actor.getUniqueId(), args[1]);
+                model.setHideBase(true);
+                getLogger().info("A13 attached " + model.modelId() + " bones=" + model.bones().size());
+            }
+            case "pose" -> model.bonePose(args[1]).ifPresent(p -> getLogger().info("A13 pose " + p));
+            case "play" -> {
+                model.playAnimation(AnimationSpec.of(args[1]).layer(8));
+                getLogger().info("A13 playing " + args[1]);
+            }
+            case "clear" -> {
+                remove();
+                getLogger().info("A13 cleared");
+            }
+            default -> throw new IllegalArgumentException();
+        }
+        return true;
+    }
+
+    private void remove() {
+        if (model != null) model.detach();
+        if (actor != null) actor.remove();
+        model = null;
+        actor = null;
+    }
+
+    @Override public void onDisable() { remove(); }
+}

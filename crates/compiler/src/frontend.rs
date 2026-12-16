@@ -410,7 +410,20 @@ impl SharedFrontend {
                 match target {
                     TargetId::StudioCombat => true,
                     TargetId::VanillaFx => path.starts_with("/fx/"),
-                    TargetId::ModelEngine | TargetId::Ember => path.starts_with("/models/"),
+                    TargetId::ModelEngine => path.starts_with("/models/"),
+                    TargetId::Ember => {
+                        // Only kind:model has a synthesized layer sourced directly
+                        // from the manifest. Scene layers have their own source files.
+                        path.starts_with("/models/")
+                            || path.starts_with("/fx/")
+                                && self.fx.get(&t.asset_id).is_some_and(|fx| {
+                                    fx.models.contains_key(&0)
+                                        && fx
+                                            .sources
+                                            .get("/x-layers/0")
+                                            .is_some_and(|s| s.file == MANIFEST)
+                                })
+                    }
                     TargetId::MythicMobs => {
                         let ids = match path.split('/').nth(2).unwrap_or_default() {
                             "mobs" => &c.mobs,

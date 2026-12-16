@@ -344,7 +344,11 @@ impl Generator<'_> {
         let speed = number(&m["moveSpeed"], 4.) / 20.;
         let mut lines = vec![];
         if let Some(model) = m["model"].as_str() {
-            if let Some(line) = hooks::spawn(self.ctx.plan.model_hook, model) {
+            let scale = number(
+                &self.ctx.project.manifest.fields["models"][model]["scale"],
+                1.,
+            );
+            if let Some(line) = hooks::spawn(self.ctx.plan.model_hook, model, scale) {
                 lines.push(line);
                 lines.extend(hooks::visibility(self.ctx, model));
             }
@@ -522,6 +526,15 @@ impl Generator<'_> {
             "Modules":{"ThreatTable":m["brain"]["focus"]=="threat"},"AIGoalSelectors":goals,"AITargetSelectors":["clear","players"],
             "Equipment":equipment,"BossBar":bar,"Skills":lines,"x-life":m["lifetimeTicks"],
             "Drops":m["drops"].as_str().map(|d|vec![format!("{}{}",prefix(self.ctx),key(d))])});
+        if self.ctx.plan.model_hook == ModelHookStrategy::EmberEngine
+            && m["model"].is_string()
+            && doc["Options"]["Invisible"] == true
+        {
+            return Err(CompileError::new(
+                "ember.invisible_base",
+                "use i=true on the model attachment",
+            ));
+        }
         Ok((doc, casts))
     }
 }

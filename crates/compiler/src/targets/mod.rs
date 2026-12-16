@@ -14,13 +14,3 @@ pub fn backend(target: TargetId) -> &'static dyn TargetBackend {
         TargetId::Ember => &ember::Ember,
     }
 }
-fn unavailable(backend: &dyn TargetBackend, ctx: &CompileContext) -> TargetAnalysis {
-    let mut analysis = TargetAnalysis::default();
-    analysis
-        .errors
-        .push(CompileError::new("not_implemented", backend.id().as_str()));
-    for t in ctx.tracks {
-        analysis.record(t, backend.capabilities()[0].id);
-    }
-    analysis
-}
