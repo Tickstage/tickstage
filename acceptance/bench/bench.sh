@@ -672,9 +672,11 @@ prepare_server() {
   log "插件：$(tr '\n' ' ' < "$HOME_DIR/plugins.txt")"
   # 每次 up 都重写这些键：只监听回环地址、离线模式、平坦世界、无怪物。
   local props="$SERVER_DIR/server.properties" kv k
+  # 世界从 Y=-64 开始，四层方块让脚下地面与测试场景的 Y=-60 对齐。
+  local flat='{"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}]}'
   touch "$props"
   for kv in "server-ip=127.0.0.1" "server-port=$port" "online-mode=false" "enable-rcon=false" "enable-query=false" \
-            "level-type=minecraft\\:flat" "generate-structures=false" "spawn-protection=0" "difficulty=peaceful" \
+            "level-type=minecraft\\:flat" "generator-settings=$flat" "generate-structures=false" "spawn-protection=0" "difficulty=peaceful" \
             "spawn-monsters=false" "view-distance=6" "simulation-distance=6" "motd=tickstage-bench" "enforce-secure-profile=false"; do
     k="${kv%%=*}"
     grep -v "^$k=" "$props" > "$props.tmp" || true
