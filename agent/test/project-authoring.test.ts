@@ -63,6 +63,10 @@ test('CLI + stdio MCP 从空目录创作、观察、对比改稿、显式确认�
     cameras: [{ mode: 'orbit', actor: 'boss', distance: 6 }, { mode: 'fixed', eye: [4, 66, -4], target: [0, 65, 1] }] });
   assert.equal(still.simulation.recomputed, false);
   assert.equal(still.images.length, 2);
+  assert.equal(still.reproduce.cwd, '<STUDIO_ROOT>');
+  assert.equal(still.reproduce.commands.length, 2);
+  assert.equal(new Set(still.reproduce.commands.map((argv: string[]) => argv.at(-1))).size, 2);
+  assert.ok(still.reproduce.commands.every((argv: string[]) => argv.at(-1)?.startsWith('<output>/')));
   assert.notEqual(still.images[0].data, still.images[1].data);
   for (const [i, take] of still.takes.entries()) {
     assert.equal(take.visibility.blank, false);
@@ -135,6 +139,7 @@ test('无效候选、跨文件引用与输出路径不会污染工程', { skip }
   assert.equal(apply({ dryRun: true, edits: [hp(170)] }).data.status, 'checked');
   for (const changes of [
     { edits: [hp(200), { path: 'combat/skills/glow.json', ops: [{ op: 'set', pointer: '/fx/release', value: 'absent' }] }] },
+    { edits: [{ path: 'director/stage.json', ops: [{ op: 'set', pointer: '/baseY', value: 'hot' }] }] },
     { edits: [hp(-1)] }, { edits: [hp(200), { path: 'combat/encounters/first_light.json', ops: [{ op: 'set', pointer: '/actors/0/pos', value: [99, 64, 0] }] }] },
     { fx: { radiance: { ...creation.fx.radiance, play: [{ animation: 'missing' }] } } },
     { models: [{ ...creation.models[0], bones: [{ name: 'oops', parent: 'missing', origin: [0, 0, 0] }] }] },
@@ -189,4 +194,34 @@ test('自描述指南可执行，可选多场遭遇、多特效与按 id 改已�
   assert.equal(revised.exitCode, 0, JSON.stringify(revised.data).slice(0, 800));
   assert.deepEqual(readJson(file), [{ ...old[0], hp: 7010 }, ...old.slice(1)]);
   assert.ok(!existsSync(path.join(ws, 'array/encounter.json')));
+});
+
+test('base 预览覆盖不能掩盖交付遭遇的场外出生点', { skip }, () => {
+  const ws = tmpWorkspace('preview-');
+  const root = path.join(ws, project);
+  const file = 'combat/encounters/first_light.json';
+  const base = { path: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/encounterVariants/base/set', value: { 'actors[id=scout].pos[0]': 0 } }] };
+  const invalid = { path: file, ops: [{ op: 'set', pointer: '/actors/0/pos/0', value: 22 }] };
+  const reject = (name: string, data: any) => {
+    const r = tool(ws, name, data);
+    assert.notEqual(r.exitCode, 0, name);
+    assert.ok(r.data.diagnostics?.some((d: any) => d.code === 'outside_arena'), JSON.stringify(r.data).slice(0, 900));
+  };
+  const create = { dir: project, id: project, ...creation };
+  reject('project_create', { ...create, edits: [base, invalid] });
+  assert.ok(!existsSync(root));
+  assert.equal(tool(ws, 'project_create', create).exitCode, 0);
+  assert.equal(tool(ws, 'project_apply', { project, edits: [base], strict: true }).exitCode, 0);
+  const before = dirHash(root);
+  reject('project_apply', { project, edits: [invalid], strict: true });
+  reject('encounter_write', { project, ...invalid });
+  assert.equal(dirHash(root), before);
+  const pathToFight = path.join(root, file);
+  const fight = readJson<any>(pathToFight);
+  fight.actors[0].pos[0] = 22;
+  writeFileSync(pathToFight, JSON.stringify(fight));
+  reject('project_validate', { project, strict: true });
+  reject('encounter_validate', { project, variants: '*' });
+  for (const mode of ['check', 'compile']) reject('project_compile', { project, mode, targets: ['studio-combat'] });
+  assert.ok(!existsSync(path.join(root, 'out/deliveries')));
 });

@@ -370,10 +370,10 @@ export function projectDiagnostics(p: CombatProject, errors: any[]): Diag[] {
   });
 }
 
-export function materialize(p: CombatProject, variant: string): Materialized {
+export function materialize(p: CombatProject, variant: string, applyVariant = true): Materialized {
   const m = p.manifest;
   const selected = p.registry.get('encounters/' + m.encounterId)!;
-  const v = m.variants?.[variant];
+  const v = applyVariant ? m.variants?.[variant] : undefined;
   const baseInputs = selected.value.inputs?.length ?? 0;
   const sets: Materialized['sets'] = [];
   const inputRanges: Materialized['inputRanges'] = [];

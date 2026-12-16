@@ -5,7 +5,7 @@
   "packageVersion": "1.0.0",
   "namespace": "studioactor",
   "title": "棱镜合唱：Paper 同款 AI 小队",
-  "description": "policy party-ai 用 studio-ai 运行时，配置 ai/party-warden-first/ 与 Paper 插件 ai:party-warden-first 逐字节相同（指纹 b95770bfb93e599d）：小队四人与小队召唤物 lumen_sprite 由档案决策，Boss colossus 与召唤物 shard_wisp 交给 core，core 唯一结算。builtin 是同遭遇全 core 对照。变体 short-warn 只改一处预警时长（暂存时替换 encounter，指纹随之变化）。",
+  "description": "policy party-ai 用 studio-ai 运行时，由 agent 将 ai/party-warden-first/ 和拆分的战斗定义物化为运行时配置：小队四人与小队召唤物 lumen_sprite 由档案决策，Boss colossus 与召唤物 shard_wisp 交给 core，core 唯一结算。builtin 是同遭遇全 core 对照。变体 short-warn 只改一处预警时长（暂存时替换 encounter，指纹随之变化）。",
   "minecraft": "1.21.11",
   "models": {
     "prism_colossus": {
@@ -969,7 +969,7 @@
       "party-ai": {
         "kind": "studio-ai",
         "config": "ai/party-warden-first/party-warden-first.runtime.json",
-        "note": "与 Paper 插件同一份 studio.combat.ai.runtime v1 配置；ai/party-warden-first/ 整个目录可原样放进 plugins/StudioCombat/ai/"
+        "note": "此配置引用拆分定义，运行前由 agent 暂存完整遭遇。直接复制源目录到 Paper 会缺少完整的遭遇文件。"
       },
       "builtin": {
         "kind": "builtin",

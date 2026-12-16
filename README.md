@@ -132,6 +132,8 @@ local/agent.sh out/local cli help project_apply
 4. Pass `seeds: [7,8,9]` and a team to `project_balance`. After a revision, pass the old report ID as `against` for paired differences. Use `encounter_diff` on a pair of run IDs. Check `predictionScope` before interpreting the results. Only identical inputs in StudioCombat core damage mode support parity. MythicMobs results estimate structure and pacing.
 5. Use `project_compile` with `mode: "capabilities"`, then `mode: "check"` and `targets: ["studio-combat"]`. Review each downgrade. Only pass an `accept` entry with an explicit reason if you agree. Mode `compile` writes a fresh directory under `out/deliveries/` and verifies it. Use `mode: "verify"` and the returned `delivery` to check it again. No server is started.
 
+Project validation checks the source encounter separately from preview overrides, including any named `base` variant. To reproduce director output, source `out/local/env.sh` and run each entry in `reproduce.commands` from `$STUDIO_ROOT` with `reproduce.binary`. Substitute the project, run and output directories for `<project>`, `<runDir>` and `<output>`. A one-off `accept` argument applies only to that build. Use `project_apply` to save reviewed decisions under the relevant target in the manifest.
+
 Optional `--trace` on both CLI and MCP records tool names, full arguments and result IDs in the first workspace root's `tickstage.calls.jsonl`. Keep that file private. To repeat the CLI/MCP integration test and keep its workspace, run `source out/local/env.sh && KEEP_TEST_WS=1 node --test agent/test/project-authoring.test.ts`.
 
 ## Replay combat

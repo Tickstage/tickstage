@@ -457,7 +457,7 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     assert.equal(crep.source.backend, 'combat/core simulate');
     assert.match(crep.source.replayKindNote, /combat\/core simulate（内置数据驱动策略）/);
     assert.equal(crep.source.runtime, undefined);
-    assert.equal(crep.source.reproduceCwd, 'studio/');
+    assert.equal(crep.source.reproduceCwd, '<STUDIO_ROOT>');
     evidence('work-report-builtin', crep.source);
   });
 });

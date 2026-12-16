@@ -322,7 +322,7 @@ export function runSimulation(p: CombatProject, variant: string, policyName: str
       note: '墙钟时间包含 JVM 启动，只作参考，不进入 digest 与缓存键',
     },
     reproduce: {
-      cwd: 'studio/',
+      cwd: '<STUDIO_ROOT>',
       argv: javaArgv(argv),
       jvmOpts: '工具实际调用还带 -Xmx768m -XX:+UseSerialGC -Xss4m（不影响结果）',
       materializedEncounter: rel(p.root, mat.file),
@@ -764,8 +764,13 @@ export function validateTool(args: { project: string; encounter?: string; varian
   const tc = cb.combatToolchain();
   const targets: any[] = [];
   const diagnostics: Diag[] = [];
-  for (const v of variants) {
-    const mat = materialize(p, v);
+  // A named "base" can itself patch the encounter. The compiler never applies that patch.
+  const base = p.manifest.variants?.base;
+  const checkSource = args.variants === '*' && (Object.keys(base?.set ?? {}).length > 0 || base?.inputs?.length);
+  const checks = variants.map(variant => ({ variant, applyVariant: true }));
+  if (checkSource) checks.push({ variant: '(source)', applyVariant: false });
+  for (const { variant: v, applyVariant } of checks) {
+    const mat = materialize(p, v, applyVariant);
     const policyChecks = () => {
       for (const pn of policies) diagnostics.push(...checkPolicy(p, pn, p.manifest.policies[pn], mat).map((d) => ({ variant: v, policy: pn, ...d })));
     };
@@ -881,7 +886,7 @@ function sweepTool(args: { project: string; variant?: string; policy?: string; s
         return { exitCode: r.json?.errors?.length ? EXIT.INVALID : EXIT.RUNTIME, data: { ok: false, status: r.json?.errors?.length ? 'invalid' : 'error', diagnostics: ds } };
       }
       const { saved: _s, ...rest } = r.json;
-      rec = { sweepId, key, predictionScope: p.predictionScope(), variant, policy: policyName, policyKind: 'builtin', seeds, threads, createdAt: new Date().toISOString(), materialized: { file: rel(p.root, mat.file), sha256: mat.sha256 }, versions: cb.versionStamp(tc, ['core']), sources: p.sourcesSha().sha256, revision: p.revisionCount(), wallMs: r.ms, reproduce: { cwd: 'studio/', argv: ['java', '-jar', relS(tc.core.path), ...argv.slice(0, 1), rel(STUDIO_ROOT, mat.file), ...argv.slice(2)] }, result: rest };
+      rec = { sweepId, key, predictionScope: p.predictionScope(), variant, policy: policyName, policyKind: 'builtin', seeds, threads, createdAt: new Date().toISOString(), materialized: { file: rel(p.root, mat.file), sha256: mat.sha256 }, versions: cb.versionStamp(tc, ['core']), sources: p.sourcesSha().sha256, revision: p.revisionCount(), wallMs: r.ms, reproduce: { cwd: '<STUDIO_ROOT>', argv: ['java', '-jar', relS(tc.core.path), ...argv.slice(0, 1), rel(STUDIO_ROOT, mat.file), ...argv.slice(2)] }, result: rest };
       writeJson(file, rec);
     }
     return sweepView(args.project, rec, cache);
@@ -1251,7 +1256,7 @@ function directTool(args: DirectArgs, env: ToolEnv): ToolOutput {
     data: {
       ok: true, status: 'directed', cache: first.cache, mode, shot: first.shot, take: first.take, run: rec.runId,
       simulation: { recomputed: false, runId: rec.runId, replaySha256: rec.artifacts.replay.sha256.slice(0, 16), note: '导演只读同一份回放；镜头改动只改变 director 缓存键，不触发战斗重算' },
-      summary: first.summary, output: first.output, reproduce: { cwd: 'studio/', argv: first.argv },
+      summary: first.summary, output: first.output, reproduce: { cwd: '<STUDIO_ROOT>', argv: first.argv },
       takes: results.length > 1 ? results.map((r) => ({ take: r.take, cache: r.cache, camera: r.camera, frames: r.summary.frames, shots: r.summary.shots, shotKinds: r.summary.shotKinds, output: r.output })) : undefined,
       deps: depsView(deps),
       actors,

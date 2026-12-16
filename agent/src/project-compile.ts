@@ -1,6 +1,7 @@
 /** 原生编译器负责能力判定、落盘与复核。这里仅限制调用边界并汇总长报告。 */
 import { mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { validateProject } from './author-project.ts';
 import { native } from './backend.ts';
 import { MANIFEST, Project } from './project.ts';
 import type { ToolDef, ToolEnv, ToolOutput } from './tools.ts';
@@ -34,6 +35,10 @@ function compile(args: any, env: ToolEnv): ToolOutput {
     return { exitCode: result.ok ? EXIT.OK : EXIT.INVALID, data: result };
   }
   checkCompilerInputs(p);
+  if (!args.targets || args.targets.includes('studio-combat')) {
+    const checked = validateProject(p.root, env);
+    if (!checked.data.ok) return checked;
+  }
   const argv = [mode, p.root];
   if (args.targets) argv.push('--targets', args.targets.join(','));
   else if (mode === 'compile') throw new ToolError('usage', 'compile 需指定 targets');

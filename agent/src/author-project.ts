@@ -244,7 +244,7 @@ function applyChanges(stage: string, args: any, create: boolean) {
   return { changed: [...changed], previewWarnings };
 }
 
-function validate(root: string, env: ToolEnv, strict = false): ToolOutput {
+export function validateProject(root: string, env: ToolEnv, strict = false): ToolOutput {
   const result = native('project', ['describe', root]);
   const p = CombatProject.openRaw(root, env.ws);
   if (!result.ok) return { exitCode: EXIT.INVALID, data: { ok: false, status: 'invalid', diagnostics: projectDiagnostics(p, result.errors), warnings: result.warnings } };
@@ -277,7 +277,7 @@ function author(args: any, env: ToolEnv, create: boolean): ToolOutput {
   try {
     const before = snapshot(root, stage);
     const { changed, previewWarnings } = applyChanges(stage, args, create);
-    const checked = validate(stage, env, args.strict);
+    const checked = validateProject(stage, env, args.strict);
     if (!checked.data.ok) return { ...checked, data: { ...checked.data, written: false } };
     const files = changed.filter((file) => fileSha256(sourcePath(stage, file)) !== before[file]);
     const data = { ...checked.data, project: rel(env.cwd, root) || '.', files, previewWarnings };
@@ -378,5 +378,5 @@ export const AUTHOR_TOOLS: ToolDef[] = [
   { name: 'project_validate', title: '校验统一工程', writes: 'outputs',
     description: '检查统一工程全部引用、模型、素材、场景和战斗定义，物化每个遭遇及其变体后用 core 校验，返回定义索引和定位。编译能力另用 project_compile。',
     inputSchema: inputSchema({ project: PROJECT, strict: { type: 'boolean' } }, ['project']),
-    handler: (args, env) => validate(Project.openRaw(path.resolve(env.cwd, args.project), env.ws).root, env, args.strict) },
+    handler: (args, env) => validateProject(Project.openRaw(path.resolve(env.cwd, args.project), env.ws).root, env, args.strict) },
 ];

@@ -132,6 +132,8 @@ local/agent.sh out/local cli help project_apply
 4. 向 `project_balance` 传入 `seeds: [7,8,9]` 和队伍，改稿后把旧报告 ID 作为 `against` 传回，逐种子对比。用 `encounter_diff` 对比同种子的两份回放。先核对 `predictionScope`，只有 StudioCombat 的 core 伤害模式在相同输入下承诺一致性。MythicMobs 模拟只用于估计结构和节奏。
 5. 用 `project_compile` 的 `mode: "capabilities"` 查看已接入目标，再用 `mode: "check"` 和 `targets: ["studio-combat"]` 核对降级。仅对同意的项目填写具体理由并传入 `accept`。模式 `compile` 在 `out/deliveries/` 下新建目录并复核，可用 `mode: "verify"` 加返回的 `delivery` 再次检查。全程不启动服务器。
 
+工程校验会单独检查未应用预览覆盖的遭遇，即使预览变体名为 `base`。复现导演输出时先执行 `source out/local/env.sh`，在 `$STUDIO_ROOT` 下用 `reproduce.binary` 逐条执行 `reproduce.commands`，将 `<project>`、`<runDir>`、`<output>` 分别换成工程、回放和输出目录。单次传入的 `accept` 只对当次构建生效。要复用已确认的选择，用 `project_apply` 将其写入清单中对应目标的确认列表。
+
 CLI 和 MCP 都可选加 `--trace`。第一个工作区根目录的 `tickstage.calls.jsonl` 会记录工具名、完整参数和结果 ID，注意保护创作内容。运行 `source out/local/env.sh && KEEP_TEST_WS=1 node --test agent/test/project-authoring.test.ts` 可复跑联测并保留工作区。
 
 ## 战斗回放

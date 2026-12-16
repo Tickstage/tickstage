@@ -161,7 +161,15 @@ export function directorDeps(p: CombatProject): DepReport {
   if (!d) return { ok: true, files: [], diagnostics: [], actors: [] };
   for (const f of [d.visuals, d.stage, ...Object.values(d.shots)]) {
     try {
-      p.loadJson(f);
+      const doc = p.loadJson(f);
+      if (f === d.stage) {
+        const stage = doc.value as any;
+        const i32 = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= -2147483648 && n <= 2147483647;
+        const invalid = ['baseY', 'floorDepth'].filter(k => stage?.[k] !== undefined && !i32(stage[k]));
+        if (!Array.isArray(stage?.bounds) || stage.bounds.length !== 4 || !stage.bounds.every(i32)) invalid.push('bounds');
+        for (const key of invalid) ds.push({ code: 'stage_type', severity: 'error', stage: 'director-deps',
+          message: key === 'bounds' ? 'bounds 应为四个 32 位整数' : key + ' 应为 32 位整数', source: { file: f, pointer: '/' + key } });
+      }
     } catch (e) {
       if (e instanceof ToolError) ds.push(...((e.details.diagnostics as Diag[]) ?? [{ code: e.code, severity: 'error', stage: 'director-deps', message: e.message, source: { file: f, pointer: '' } }]));
       else throw e;
@@ -866,6 +874,11 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
     versions,
     sound: soundSpec ? { requested: true, map: soundSpec.mapLabel, listener: soundSpec.listener, tool: soundProbe?.binary } : undefined,
   };
+  const commands = mode === 'render'
+    ? [['render', ...baseArgv, ...takes.flatMap(t => ['--shot', t.shotFile]), '--out', '<output>']]
+    : takes.map(t => ['still', ...baseArgv, '--shot', t.shotFile, '--tick', String(t.tick), '--out', `<output>/${t.name}.png`]);
+  const reproduce = { cwd: '<STUDIO_ROOT>', binary: rel(STUDIO_ROOT, tc.director.path),
+    argv: relArgv(commands[0], p, run), commands: commands.map(args => relArgv(args, p, run)) };
   if (args.dryRun) {
     const items = takes.map((t) => {
       const pl = plans.get(t.name) ?? (cached.has(t.name) ? undefined : planFrames(p, run, visAbs, stageAbs, t));
@@ -880,21 +893,19 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
         })() : { cache: 'pending', note: '画面未渲染：声音键依赖无声视频的哈希，出片后才确定' }) : undefined,
       };
     });
-    const argv = mode === 'render' ? ['render', ...baseArgv, ...takes.flatMap((t) => ['--shot', t.shotFile]), '--out', '<tmp>'] : ['still', ...baseArgv, '--shot', takes[0].shotFile, '--tick', String(takes[0].tick), '--out', '<png>'];
     return {
       exitCode: EXIT.OK,
-      data: { ok: true, status: 'planned', dryRun: true, ...common, actors: actorView(gate ?? verifyActors([], looks, [], 'visuals 绑定')), takes: items, wouldRender: misses.map((t) => t.name), reproduce: { cwd: 'studio/', binary: rel(STUDIO_ROOT, tc.director.path), argv: relArgv(argv, p, run) }, note: '只计划：没有调用 GPU，没有写出片产物（只写了合成后的镜头请求）', perf: { ms: Date.now() - t0 } },
+      data: { ok: true, status: 'planned', dryRun: true, ...common, actors: actorView(gate ?? verifyActors([], looks, [], 'visuals 绑定')), takes: items, wouldRender: misses.map((t) => t.name), reproduce, note: '只计划：没有调用 GPU，没有写出片产物（只写了合成后的镜头请求）', perf: { ms: Date.now() - t0 } },
     };
   }
   const errors: any[] = [];
   const fresh = new Map<string, any>();
   let renderMs = 0;
-  let reproduceArgv: string[] = [];
+
   if (misses.length && mode === 'render') {
     const tmp = p.outDir('director', run.runId, `.render-${process.pid}-${Date.now()}`);
     ensureDir(tmp);
     const argv = [...baseArgv, ...misses.flatMap((t) => ['--shot', t.shotFile]), '--out', tmp];
-    reproduceArgv = ['render', ...argv];
     const r = cb.director('render', argv, { timeoutMs: DIRECT_LIMITS.renderTimeoutMs });
     renderMs = r.ms;
     if (r.exitCode !== 0) {
@@ -922,7 +933,6 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
       ensureDir(tmpDir);
       const png = path.join(tmpDir, 'still.png');
       const argv = [...baseArgv, '--shot', t.shotFile, '--tick', String(t.tick), '--out', png];
-      reproduceArgv = ['still', ...argv];
       const r = cb.director('still', argv, { timeoutMs: DIRECT_LIMITS.renderTimeoutMs });
       renderMs += r.ms;
       if (r.exitCode !== 0 || !isFile(png)) {
@@ -1059,7 +1069,7 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
       warnings: stale.length ? stale : undefined,
       sound: soundSpec ? { ...common.sound, hit: [...sounds.values()].filter((x) => x.cache === 'hit').length, mixed: [...sounds.values()].filter((x) => x.cache === 'miss' || x.cache === 'damaged-remix').length, failed: [...sounds.values()].filter((x) => x.cache === 'failed').length } : undefined,
       perf: { ms: Date.now() - t0, directorMs: renderMs || undefined, soundMs: soundMs || undefined },
-      reproduce: reproduceArgv.length ? { cwd: 'studio/', binary: rel(STUDIO_ROOT, tc.director.path), argv: relArgv(reproduceArgv, p, run) } : undefined,
+      reproduce,
       notes: mode === 'render' ? [`离线渲染预览（studio-director + GPU），不是游戏内画面；没有导出安装包，没有实机验证；${soundSpec ? '声音由 studio-combat-sound 原创合成并经 studio-audio 混音核对（视频流原样复制）' : '无声（未请求 sound）'}`] : ['单帧离线渲染，不是游戏内画面'],
       next: mode === 'render' && ok && !publish ? [`encounter_direct {"project":"${args.project}","run":"${run.runId}","mode":"render", …同样参数…, "outDir":"<新目录>"}  # 发布 web 作品目录（命中缓存，不重画）`] : undefined,
     },
