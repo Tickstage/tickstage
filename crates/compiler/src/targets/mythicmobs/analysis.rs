@@ -48,6 +48,10 @@ pub(super) const FEATURES: &[FeatureSpec] = features! {
     "unknown":Unsupported,"Unrecognized track cannot be exported";
 };
 
+fn uses_hit_fallback(e: &Value) -> bool {
+    e["type"] == "damage" && e.get("fx").is_none() || array(&e["effects"]).any(uses_hit_fallback)
+}
+
 pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
     let mut a = TargetAnalysis::default();
     let combat = json!({"combat":ctx.project.combat});
@@ -252,6 +256,8 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
             "effect" => match string(&v["type"]) {
                 "damage" => {
                     if root["damageProfile"]["kind"] != "true"
+                        || root["damageProfile"]["ignoreShield"] == false
+                        || root["damageProfile"]["preventImmunity"] == false
                         || has_status("damageDealt")
                         || has_status("damageTaken")
                     {
@@ -298,7 +304,19 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
             },
             "fx_ref" => {
                 let spec = fx(ctx, v);
-                if spec["kind"] != "vanilla" {
+                let parent = t
+                    .logical
+                    .strip_suffix("/fx")
+                    .and_then(|p| combat.pointer(p));
+                if parent.is_some_and(|v| v["type"] == "interrupt") {
+                    // The omitted effect never fires, including any attached
+                    // presentation. Do not ask to approximate an absent FX.
+                    add("effect_interrupt");
+                } else if spec["kind"] != "vanilla"
+                    || t.logical.ends_with("/interrupt")
+                    || t.logical.ends_with("/charge")
+                    || t.logical.ends_with("/fx/hit") && !uses_hit_fallback(root)
+                {
                     add("fx");
                 } else if v.is_object()
                     || ["anchor", "timeoutTicks", "cooldownTicks", "channel"]
@@ -307,9 +325,6 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
                     || array(&spec["particles"]).any(|p| p["spread"][0] != p["spread"][2])
                 {
                     add("fx_binding");
-                }
-                if t.logical.ends_with("/interrupt") || t.logical.ends_with("/charge") {
-                    add("fx");
                 }
             }
             "drop" => {
@@ -345,6 +360,13 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
                 }
             }
             "status" | "ability_ref" | "hooks" => add("meta"),
+            "damageProfile" if v["kind"] == "true" && v["ignoreArmor"] == false => {
+                add("meta");
+                a.warnings.push(
+                    json!({"code":"true_damage_forces_ignore_armor","file":t.file,
+                    "pointer":format!("{}/ignoreArmor",t.pointer),"effective":true}),
+                );
+            }
             "damageProfile" | "bossBar" => (),
             _ => add("unknown"),
         }

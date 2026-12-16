@@ -158,16 +158,16 @@ impl Generator<'_> {
                 // Reserve before expanding: an aura may refresh itself.
                 self.skills.insert(sub.clone(), json!({}));
                 let phase = std::mem::take(&mut self.phase);
-                let mut tick = s["onTick"].clone();
-                if max > 1 {
-                    for t in tick.as_array_mut().unwrap() {
-                        if matches!(string(&t["type"]), "damage" | "heal") {
-                            t["amount"] =
-                                json!(format!("{}*<target.aura.{name}.stacks>", t["amount"]));
-                        }
-                    }
+                let mut body = self.effects(&s["onTick"], &s)?;
+                // Snapshot once per pulse, before any delayed or re-targeted
+                // descendant. A later pulse can see a different stack count.
+                if max > 1 && !body.is_empty() {
+                    let stacks = format!("<target.aura.{name}.stacks>");
+                    body.insert(
+                        0,
+                        format!("setvariable{{var=skill.ts_stacks;type=INTEGER;value={stacks}}}"),
+                    );
                 }
-                let body = self.effects(&tick, &Value::Null)?;
                 self.phase = phase;
                 if body.is_empty() {
                     return Err(CompileError::new("nothing_to_export", &sub));
@@ -213,20 +213,22 @@ impl Generator<'_> {
         Ok(lines)
     }
 
-    pub(super) fn effects(&mut self, list: &Value, profile: &Value) -> Result<Vec<String>> {
+    pub(super) fn effects(&mut self, list: &Value, source: &Value) -> Result<Vec<String>> {
+        let profile = &source["damageProfile"];
+        let stacked = source["maxStacks"].as_u64().unwrap_or(1) > 1;
         let mut out = vec![];
         for e in array(list) {
             let kind = string(&e["type"]);
             let at = if e["on"] == "caster" { " @self" } else { "" };
-            if !matches!(kind, "area" | "projectile" | "interrupt") {
+            if !matches!(kind, "area" | "projectile" | "interrupt" | "damage") {
                 out.extend(self.presentation(&e["fx"], &e["anim"], at));
             }
             match kind {
                 "damage" | "heal" => {
-                    let mut amount = e["amount"]
-                        .as_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| e["amount"].to_string());
+                    let mut amount = e["amount"].to_string();
+                    if stacked {
+                        amount.push_str("*<skill.var.ts_stacks>");
+                    }
                     let variance = number(&e["variance"], 0.);
                     if variance > 0. {
                         amount = format!("{amount}*(1+{variance}*(<random.float.0to1>*2-1))");
@@ -272,7 +274,7 @@ impl Generator<'_> {
                         ] {
                             attrs.push_str(&format!(
                                 ";{k}={}",
-                                profile[p].as_bool().unwrap_or(pure)
+                                (pure && k == "ia") || profile[p].as_bool().unwrap_or(pure)
                             ));
                         }
                         if pure {
@@ -283,6 +285,26 @@ impl Generator<'_> {
                         }
                     }
                     out.push(format!("{kind}{{a=\"{amount}\"{attrs}}}{at}"));
+                    if kind == "damage" {
+                        let fallback = if source.get("onTick").is_some() {
+                            &source["fx"]
+                        } else {
+                            &source["fx"]["hit"]
+                        };
+                        out.extend(self.presentation(
+                            e.get("fx").unwrap_or(fallback),
+                            &source["anim"]["hit"],
+                            at,
+                        ));
+                    }
+                }
+                "shield" if stacked => {
+                    let hp = format!("{}*<skill.var.ts_stacks>", e["amount"]);
+                    let level = format!("max(0,min(254,ceil({hp}/4)-1))");
+                    out.push(format!(
+                        "potion{{type=ABSORPTION;level=\"{level}\";d={}}}{at}",
+                        e["durationTicks"]
+                    ));
                 }
                 "shield" => out.push(format!(
                     "potion{{type=ABSORPTION;level={};d={}}}{at}",
@@ -291,7 +313,7 @@ impl Generator<'_> {
                 )),
                 "status" | "cleanse" => out.extend(self.status(e, at)?),
                 "delay" | "repeat" | "area" | "projectile" => {
-                    let inner = self.effects(&e["effects"], profile)?;
+                    let inner = self.effects(&e["effects"], source)?;
                     if inner.is_empty() {
                         continue;
                     }
@@ -360,7 +382,7 @@ impl Generator<'_> {
                     if max.is_null() {
                         return Err(CompileError::new("unknown_resource", id));
                     }
-                    out.push(self.resource(&key(id), number(&e["amount"], 0.), max));
+                    out.push(self.resource(&resource_key(id), number(&e["amount"], 0.), max));
                 }
                 "threat" if e["on"] == "caster" => out.push(format!("threat{{a={}}}", e["amount"])),
                 _ => (),

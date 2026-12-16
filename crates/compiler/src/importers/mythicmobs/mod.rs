@@ -196,8 +196,13 @@ impl Importer {
                 .fields
                 .insert("x-mm-unmapped".into(), json!(self.unsupported));
         }
-        let mut actors =
-            vec![json!({"id":boss,"kind":"mob","mobRef":boss,"pos":[0,64,0],"team":"boss"})];
+        // A placed mob inherits its faction exactly as a summoned template
+        // does. The synthetic opponents must not share any imported faction.
+        let mut party = "party".to_owned();
+        while mobs.iter().any(|m| m["defaultTeam"] == party) {
+            party.push('_');
+        }
+        let mut actors = vec![json!({"id":boss,"kind":"mob","mobRef":boss,"pos":[0,64,0]})];
         let mut strike = "party_strike".to_string();
         while self.abilities.contains_key(&strike) {
             strike.push('_');
@@ -208,7 +213,7 @@ impl Importer {
             "effects":[{"type":"damage","amount":3}]}),
         );
         for (i, role) in ["guardian", "scout", "ranger", "mage"].iter().enumerate() {
-            actors.push(json!({"id":format!("{boss}_party_{i}"),"role":role,"kind":"sim_actor","team":"party","hp":120,
+            actors.push(json!({"id":format!("{boss}_party_{i}"),"role":role,"kind":"sim_actor","team":party,"hp":120,
                 "pos":[i as i32 * 2-3,64,-6],"abilities":[strike],"brain":{"rules":[{"ability":strike,"target":"focus"}]}}));
         }
         ir.combat = serde_json::from_value(json!({

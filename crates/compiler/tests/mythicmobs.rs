@@ -409,7 +409,7 @@ fn layered_effects_and_resource_limits_are_audited() {
     let mut m = read(root.join(MANIFEST));
     m["combat"]["statuses"] = json!(["statuses.json"]);
     let status = json!([{"id":"spark","durationTicks":50,"tickEveryTicks":10,"maxStacks":3,
-        "onTick":[{"type":"heal","amount":1}],"modifiers":{"healingTaken":1.2,"damageDealt":1.3}}]);
+        "onTick":[{"type":"delay","ticks":1,"effects":[{"type":"heal","amount":1}]}],"modifiers":{"healingTaken":1.2,"damageDealt":1.3}}]);
     for (file, value) in [
         (root.join(MANIFEST), m),
         (root.join("statuses.json"), status),
@@ -442,6 +442,8 @@ fn layered_effects_and_resource_limits_are_audited() {
         "min(60,max(0,",
         "var=caster.res_focus",
         "auraName=ts_spark;d=49",
+        "var=skill.ts_stacks;type=INTEGER;value=<target.aura.ts_spark.stacks>",
+        "1*<skill.var.ts_stacks>",
         "1.2^<caster.aura.ts_spark.stacks>",
         "1.3^<caster.aura.ts_spark.stacks>",
         "auraremove{aura=ts_spark}",
@@ -449,4 +451,104 @@ fn layered_effects_and_resource_limits_are_audited() {
     ] {
         assert!(s.contains(expected), "missing {expected}");
     }
+}
+
+#[test]
+fn import_preserves_recipients_lifecycle_calls_and_independent_drop_chances() {
+    let w = Work::new();
+    w.source(
+        "Keeper:\n  Type: HUSK\n  Faction: party\n  Health: 120\n  Skills:\n    - skill{s=Cast} @target ~onTimer:20\n    - skill{s=Wave;repeat=2;repeatInterval=5} @PIR{r=12} ~onSpawn\n    - skill{s=Wave;repeat=2;repeatInterval=5} @PIR{r=12} ~onDamaged <50%\n  Drops:\n    - emerald 1 1\n    - Gems\nPet:\n  Type: SILVERFISH\n  Faction: party\n",
+        "Cast:\n  Conditions:\n    - healthpercent{p=<0.2} true\n    - healthpercent{p=<0.9} true\n  Skills:\n    - skill{s=Mend} @self\n    - summon{type=Pet;r=0} @TargetLocation\nMend:\n  Skills:\n    - delay 4\n    - heal{a=4}\nWave:\n  Skills:\n    - damage{a=9}\n");
+    fs::create_dir(w.0.join("DropTables")).unwrap();
+    fs::write(
+        w.0.join("DropTables/gems.yml"),
+        "Gems:\n  TotalItems: 1\n  Drops:\n    - diamond 1 8\n    - gold_ingot 1 2\n",
+    )
+    .unwrap();
+    let root = w.import();
+    let p = load_project(&root).unwrap();
+    let encounter = materialize_encounter(&p.ir, "imported-arena", None)
+        .unwrap()
+        .encounter;
+    let boss = &encounter["actors"][0];
+    assert_eq!(boss["team"], "party");
+    assert_ne!(boss["team"], encounter["actors"][1]["team"]);
+    assert_eq!(boss["team"], encounter["templates"][0]["team"]);
+    assert_eq!(boss["brain"]["rules"][0]["when"]["selfHpBelow"], 0.2);
+    let data = json!(p.ir.combat);
+    let wave = &data["mobs"][0]["hooks"]["onSpawn"][0];
+    assert_eq!(wave, &boss["phases"][1]["onEnter"][0]);
+    assert_eq!(wave["radius"], 12.);
+    assert_eq!(wave["effects"][0]["count"], 3);
+    assert_eq!(wave["effects"][0]["everyTicks"], 5);
+    let cast = &data["skills"][0]["effects"];
+    assert_eq!(cast[0]["effects"][0]["on"], "caster");
+    assert_eq!(cast[1]["at"], "target");
+    let entries = &data["drops"][0]["entries"];
+    assert_eq!(entries[0]["chance"], 1.);
+    assert_eq!(entries[1]["weight"], 8.);
+    assert_eq!(entries[2]["weight"], 2.);
+}
+
+#[test]
+fn strict_rejects_unrepresentable_conjunction_and_bad_callback_arguments_at_source() {
+    let w = Work::new();
+    w.source("Keeper:\n  Type: HUSK\n  Skills:\n    - skill{s=Wave;foo=1} @PIR{r=4;bogus=1} ~onSpawn\n    - skill{s=Cast} @target ~onTimer:20\n",
+        "Wave:\n  Skills:\n    - damage{a=3}\nCast:\n  Conditions:\n    - hasaura{aura=mist} false\n    - hasaura{aura=fog} false\n  Skills:\n    - damage{a=3}\n");
+    let r = importers::mythicmobs::import(&w.0, &w.0.join("dest"), true).unwrap();
+    assert_eq!(r["ok"], false);
+    for (code, file, line) in [
+        ("skill_parameters", "Mobs/source.yml", 4),
+        ("selector_parameters", "Mobs/source.yml", 4),
+        ("unsupported_condition", "Skills/source.yml", 7),
+    ] {
+        assert!(
+            r["unsupported"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["code"] == code && d["file"] == file && d["line"] == line),
+            "{r}"
+        );
+    }
+}
+
+#[test]
+fn damage_follows_delays_and_conflicting_resource_names_remain_distinct() {
+    let w = Work::new();
+    let root = sample(&w);
+    let file = root.join("combat/mobs/definitions.json");
+    let mut mobs = read(&file);
+    mobs[0]["resources"] = json!({"sea.foam":{"max":10},"sea_foam":{"max":2}});
+    fs::write(file, mobs.to_string()).unwrap();
+    let file = root.join("combat/skills/definitions.json");
+    let mut skills = read(&file);
+    skills[0]["damageProfile"] = json!({"kind":"true","ignoreArmor":false});
+    skills[0]["cost"] = json!({"sea.foam":4});
+    skills[0]["fx"] = json!({"hit":"fx_1"});
+    skills[0]["effects"] = json!([{"type":"delay","ticks":15,"effects":[{"type":"damage","amount":10}]},{"type":"interrupt","fx":"fx_1"}]);
+    fs::write(file, skills.to_string()).unwrap();
+    let mut a = BASIC.to_vec();
+    a.push(("mm.effect_interrupt", "omit"));
+    acknowledge(&root, &a);
+    let r = run(&root, Some(&w.0)).unwrap();
+    let report = &r["targets"]["mythicmobs"];
+    assert!(report["dispositions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["logical"] == "/combat/skills/0/effects/1/fx" && d["decision"] == "omitted"));
+    assert!(report["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["code"] == "true_damage_forces_ignore_armor"));
+    let output = w.0.join("imported-mm/mythicmobs");
+    let mob = fs::read_to_string(output.join("Mobs/TS_lanternkeeper.yml")).unwrap();
+    assert!(mob.contains("res_sea_2efoam") && mob.contains("res_sea_5ffoam"));
+    let body = fs::read_to_string(output.join("Skills/TS_lanternkeeper_Effect_0.yml")).unwrap();
+    assert!(body.contains("ia=true") && body.contains("sound{s=block.bell.use"));
+    let call =
+        fs::read_to_string(output.join("Skills/TS_lanternkeeper_Cast_beaconflash.yml")).unwrap();
+    assert!(call.contains("res_sea_2efoam") && !call.contains("res_sea_5ffoam"));
 }

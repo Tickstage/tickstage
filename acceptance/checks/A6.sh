@@ -5,6 +5,7 @@ exec python3 - <<'PY'
 """MM acceptance. All server/client operations go through the isolated bench."""
 import json, os, re, shutil, signal, subprocess, sys, time
 from pathlib import Path
+from acceptance.checks.A6_evidence import executed, mm_errors, read_skills
 
 repo = Path.cwd()
 work = Path(os.environ['ACCEPT_WORK']).resolve()
@@ -106,8 +107,7 @@ def verify_log():
     ver = re.search(r'\[MythicMobs\].*?MythicMobs(?: Premium)? v(5\.13\.\d+(?:\.\d+)*) .*successfully loaded',text)
     require(ver and 'running Paper version 1.21.11-' in text,'服务器没有成功加载 Paper 1.21.11 和 MM 5.13.x')
     require('MythicMobs configuration file loaded successfully' in text,'缺少配置成功加载记录')
-    errors = [l for l in text.splitlines() if re.search(r'/(?:WARN|ERROR|SEVERE)\]',l)
-              and re.search(r'MythicMobs|\[Mythic\]|io\.lumine\.mythic|(?:Mobs|Skills|DropTables)/.+\.ya?ml',l,re.I)]
+    errors = mm_errors(text)
     require(not errors,'MM 加载或运行异常，见 server.log\n'+'\n'.join(errors[:4]))
     evidence['mythicMobs'] = ver.group(1)
 
@@ -120,6 +120,9 @@ def check_photo(name):
 def live(boss):
     verify_log()
     name, entity = boss['name'],boss['type'].lower()
+    assets = work/'plugins/MythicMobs'
+    definitions = read_skills(assets/'Skills')
+    configured = float(re.search(r'(?m)^  Health: (.+)$',(assets/'Mobs'/f'{name}.yml').read_text())[1])
     require(re.fullmatch('[a-z0-9_]+',entity) and re.fullmatch('[A-Za-z0-9_-]+',name),'非法 Boss 标识')
     mct('info','info')
     if mct('player','status','health')['data']['isDead']:
@@ -146,33 +149,54 @@ def live(boss):
     console('spawn',f'mm mobs spawn {name} 1 world,0,-60,0')
     target = f'@e[type=minecraft:{entity},x=0,y=-60,z=0,distance=..7,sort=nearest,limit=1]'
     query = console('query',f'data get entity {target} Health')
-    require(any(re.search(r'has the following entity data: [1-9]\d*(?:\.\d+)?f',l)
-                for l in query['output']), '未在场地查询到存活的 Boss')
+    hp = re.search(r'has the following entity data: ([\d.]+)f', '\n'.join(query['output']))
+    require(hp and float(hp[1]) > 0, '未在场地查询到存活的 Boss')
+    attr = console('attribute',f'attribute {target} minecraft:max_health get')
+    maximum = re.search(r'(?im)value of attribute .+? is ([\d.]+)', '\n'.join(attr['output']))
+    require(maximum and float(maximum[1])>0, '未读到 Bukkit 生命属性上限')
+    evidence['bossHealth'] = dict(yamlHealth=configured, bukkitHealth=float(hp[1]),
+        bukkitMaxHealth=float(maximum[1]), mythicVirtualHealth=None, healthParityVerified=False)
     # Wake threat-table / neutral mobs using the player as the damage source.
     console('engage',f'damage {target} 1 minecraft:player_attack by {account}')
     deadline = time.monotonic()+30
     skills = set(boss['casts'].values())
-    pattern = re.compile(r'\[MythicMobs\] [|+\- ]*Running Skill (\S+) (?:Async|Sync) from MetaSkillMechanic')
-    required = set() if os.getenv('ACCEPT_PROJECT') else {boss['casts'][x] for x in ('beaconflash','nightchime','lanternbloom')}
+    expected = {} if os.getenv('ACCEPT_PROJECT') else {
+        boss['casts']['beaconflash']:'damage', boss['casts']['nightchime']:'damage',
+        boss['casts']['lanternbloom']:'heal'}
     with log.open('rb') as stream:
         stream.seek(offset)
         window = ''
         while True:
             window += stream.read().decode(errors='replace')
-            cast = set(pattern.findall(window)) & skills
-            if len(cast)>=2 and required<=cast:
+            proof = executed(window,definitions,skills,expected)
+            cast = set(proof)
+            if len(cast)>=2 and expected.keys()<=cast:
                 break
             require(time.monotonic()<deadline, f'施法证据不足，实测 {sorted(cast)}')
             time.sleep(.15)
     require(f'Spawned 1x {name}!' in window,'未找到指定 MM Boss 的生成确认')
-    evidence.update(boss=name,casts=sorted(cast))
-    check_photo('boss.png')
+    # Negative controls use this run's own log, including the real health and
+    # spawn receipts. Outer starts, or a windup without Release, must not pass.
+    starts = '\n'.join(l for l in window.splitlines() if '_Cast_' in l and 'Running Skill' in l)
+    require(not executed(starts,definitions,skills,expected), '仅外层施法被计为执行')
+    no_release = '\n'.join(l for l in window.splitlines() if not ('Running Skill' in l and '_Release_' in l))
+    unconfirmed = executed(no_release,definitions,skills,expected)
+    require(all(k not in unconfirmed for k,v in proof.items() if any('_Release_' in n for n in v['path'])),
+            '前摇未结束已计为执行')
+    evidence.update(boss=name,casts=sorted(cast),mechanics=proof)
+    def capture(name):
+        if os.getenv('ACCEPT_PROJECT'):
+            # A moving boss may already be behind the original viewpoint.
+            actor = target.replace('distance=..7','distance=..48')
+            console('frame', f'execute at {actor} run tp {account} ~ ~ ~-9 0 2')
+        check_photo(name)
+    capture('boss.png')
     after = mct('after','status','health')['data']
     if not os.getenv('ACCEPT_PROJECT'):
         require(0 < after['health'] < before, '客户端没有记录到存活状态下的真实掉血')
     evidence['playerHealth'] = [before,after['health']]
     mct('events','events','tail','12')
-    check_photo('cast.png')
+    capture('cast.png')
     console('quiet','mm debug 0')
     verify_log()
 
@@ -184,6 +208,8 @@ for sig in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP):
 failure = None
 started = False
 try:
+    require(mm_errors('[00:00:01] [Server thread/ERROR]: test\n\tat io.lumine.mythic.synthetic.Test.run(Test.java:1)'),
+            '未识别跨行 MM 异常')
     boss, plugins = offline()
     jars = [Path(os.environ['TICKSTAGE_MM_JAR'])] if os.getenv('TICKSTAGE_MM_JAR') else list(
         (repo/'acceptance/.cache/plugins').glob('*[Mm]ythic[Mm]obs*.jar'))

@@ -158,8 +158,33 @@ impl Call {
     }
 }
 
+// Propagate the recipient through nested calls and delays. Area and
+// projectile bodies rebind the target, while an aura pulse targets its holder.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Aim {
+    Target,
+    Caster,
+    Point,
+}
+
 impl Importer {
+    pub(super) fn stance(&mut self, n: &Node, c: &Call) -> Option<String> {
+        let st = id(c.arg("s|stance", ""));
+        if st.is_empty()
+            || !c.only("s|stance")
+            || !matches!(c.target.as_str(), "" | "self")
+            || !c.selector.is_empty()
+        {
+            self.skip(n, "stance_parameters");
+            return None;
+        }
+        Some(st)
+    }
+
     pub(super) fn effects(&mut self, lines: &[Node], depth: usize) -> Result<Vec<Value>> {
+        self.effects_for(lines, depth, Aim::Target)
+    }
+    fn effects_for(&mut self, lines: &[Node], depth: usize, aim: Aim) -> Result<Vec<Value>> {
         let mut out = vec![];
         if depth > 16 || lines.len() > self.budget {
             if let Some(n) = lines.first() {
@@ -185,7 +210,7 @@ impl Importer {
                     self.skip(n, "invalid_delay");
                     continue;
                 };
-                let rest = self.effects(&lines[i + 1..], depth + 1)?;
+                let rest = self.effects_for(&lines[i + 1..], depth + 1, aim)?;
                 if rest.is_empty() {
                     self.skip(n, "empty_delay");
                 } else {
@@ -193,11 +218,18 @@ impl Importer {
                 }
                 break;
             }
-            out.extend(self.expand(n, &c, depth)?);
+            out.extend(self.expand(n, &c, depth, aim, None)?);
         }
         Ok(out)
     }
-    pub(super) fn expand(&mut self, n: &Node, c: &Call, depth: usize) -> Result<Vec<Value>> {
+    pub(super) fn expand(
+        &mut self,
+        n: &Node,
+        c: &Call,
+        depth: usize,
+        inherited: Aim,
+        entry: Option<&mut Option<String>>,
+    ) -> Result<Vec<Value>> {
         if c.selector().is_none() {
             self.skip(n, "unknown_selector");
             return Ok(vec![]);
@@ -227,6 +259,20 @@ impl Importer {
         ) {
             self.approx(n, "area_team_and_anchor");
         }
+        let aim = match c.target.as_str() {
+            "" => inherited,
+            "self" | "selflocation" => Aim::Caster,
+            "targetlocation" if depth == 0 || inherited == Aim::Point => Aim::Point,
+            "targetlocation" | "target" if inherited == Aim::Caster => {
+                self.skip(n, "unavailable_focus");
+                return Ok(vec![]);
+            }
+            "rtt" | "randomthreattarget" | "tt" | "threattable" if depth > 0 => {
+                self.skip(n, "nested_selector");
+                return Ok(vec![]);
+            }
+            _ => Aim::Target,
+        };
         let mut effects = match c.name.as_str() {
             "skill" | "meta" | "missile" | "projectile" => {
                 let projectile = matches!(c.name.as_str(), "missile" | "projectile");
@@ -244,15 +290,32 @@ impl Importer {
                     &def,
                     &["Cooldown", "Conditions", "TargetConditions", "Skills"],
                 );
-                if depth > 0 || projectile {
+                if depth > 0 || projectile || entry.is_some() || c.trigger == "ondeath" {
                     for k in ["Cooldown", "Conditions", "TargetConditions"] {
                         if let Some(row) = def.get(k) {
                             self.skip(row, "nested_skill_guard");
                         }
                     }
                 }
-                let inner = self.effects(def.list("Skills"), depth + 1)?;
-                if inner.is_empty() {
+                let mut body = def.list("Skills");
+                let mut extracted = false;
+                if let Some(stance) = entry.filter(|_| !projectile) {
+                    if let Some(row) = body.first() {
+                        if let Some(set) = Call::parse(row).filter(|k| {
+                            k.name == "setstance" && k.trigger.is_empty() && k.extra.is_empty()
+                        }) {
+                            *stance = self.stance(row, &set);
+                            extracted = stance.is_some();
+                            body = &body[1..];
+                        }
+                    }
+                }
+                let inner =
+                    self.effects_for(body, depth + 1, if projectile { Aim::Target } else { aim })?;
+                if !projectile && !c.only("s|skill|repeat|repeatinterval|sync") {
+                    self.skip(n, "skill_parameters");
+                }
+                if inner.is_empty() && !extracted {
                     self.skip(n, "empty_skill");
                     return Ok(vec![]);
                 }
@@ -269,9 +332,6 @@ impl Importer {
                         json!({"type":"projectile","speed":speed,"cover":c.arg("stopatblock|sb","true")=="true","effects":inner}),
                     ]
                 } else {
-                    if !c.only("s|skill|repeat|repeatinterval|sync") {
-                        self.skip(n, "skill_parameters");
-                    }
                     inner
                 }
             }
@@ -317,7 +377,7 @@ impl Importer {
                 vec![json!({"type":"status","status":name,"durationTicks":d})]
             }
             _ => {
-                let Some(effect) = self.simple(n, c) else {
+                let Some(effect) = self.simple(n, c, aim) else {
                     self.skip(n, "unsupported_mechanic_or_expression");
                     return Ok(vec![]);
                 };
@@ -328,7 +388,8 @@ impl Importer {
             self.skip(n, "inline_condition");
         }
         for e in &mut effects {
-            if c.target == "self"
+            if !matches!(c.name.as_str(), "skill" | "meta")
+                && aim == Aim::Caster
                 && matches!(
                     string(&e["type"]),
                     "status" | "heal" | "damage" | "cleanse" | "cue" | "threat"
@@ -339,6 +400,12 @@ impl Importer {
             if c.target == "target" && depth > 0 {
                 self.approx(n, "inherited_focus");
             }
+        }
+        if effects.is_empty() {
+            return Ok(vec![]);
+        }
+        if c.args.contains_key("repeatinterval") && !c.args.contains_key("repeat") {
+            self.skip(n, "invalid_repeat");
         }
         if c.args.contains_key("repeat") {
             let (Some(count), Some(interval)) =
@@ -362,7 +429,7 @@ impl Importer {
             .entry(name.into())
             .or_insert_with(|| json!({"id":name,"durationTicks":20,"x-placeholder":true}));
     }
-    fn simple(&mut self, n: &Node, c: &Call) -> Option<Value> {
+    fn simple(&mut self, n: &Node, c: &Call, aim: Aim) -> Option<Value> {
         let keys = match c.name.as_str() {
             "damage" | "heal" | "threat" => "a|amount",
             "auraremove" => "aura|name|auraname",
@@ -393,7 +460,7 @@ impl Importer {
                     return None;
                 }
                 json!({"type":"spawn","template":template,"count":c.count("a|amount",1)?,"spread":c.number("r|radius",1.5)?,
-                    "at":if c.target=="target"{"target"}else{"caster"}})
+                    "at":match aim{Aim::Target=>"target",Aim::Point=>"point",Aim::Caster=>"caster"}})
             }
             "pull" | "throw" | "lunge" => {
                 self.approx(n, "move_velocity_impulse");

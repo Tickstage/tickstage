@@ -37,6 +37,20 @@ fn ticks(v: &Value) -> u64 {
 fn key(s: &str) -> String {
     s.replace('.', "_")
 }
+// Escape the escape character too. MM variable names are case insensitive
+// and dots have special meaning, so simple character substitution aliases ids.
+fn resource_key(s: &str) -> String {
+    use std::fmt::Write;
+    let mut key = String::new();
+    for ch in s.bytes() {
+        if ch.is_ascii_lowercase() || ch.is_ascii_digit() {
+            key.push(char::from(ch));
+        } else {
+            write!(key, "_{ch:02x}").unwrap();
+        }
+    }
+    key
+}
 fn identifier(s: &str) -> bool {
     !s.is_empty()
         && s.bytes()

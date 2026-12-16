@@ -1,4 +1,7 @@
-use super::{mechanics::Call, *};
+use super::{
+    mechanics::{Aim, Call},
+    *,
+};
 
 fn num(n: &Node, k: &str, default: f64) -> Result<f64> {
     let Some(x) = n.get(k) else {
@@ -82,22 +85,40 @@ impl Importer {
                     } else {
                         1.
                     };
-                when[key] = json!(fraction);
+                if !(0.0..=1.0).contains(&fraction) {
+                    return None;
+                }
+                let merged = match when[&key].as_f64() {
+                    None => fraction,
+                    Some(old) if bound == "Below" => old.min(fraction),
+                    Some(old) => old.max(fraction),
+                };
+                when[key] = json!(merged);
             }
-            "stance" if !target && yes => when["phase"] = json!(id(c.arg("s|stance", ""))),
+            "stance" if !target && yes => {
+                let st = id(c.arg("s|stance", ""));
+                if st.is_empty() || when["phase"].as_str().is_some_and(|v| v != st) {
+                    return None;
+                }
+                when["phase"] = json!(st);
+            }
             "hasaura" if !target || !yes => {
                 let status = id(c.arg("aura|auraname|name|a", ""));
                 if status.is_empty() {
                     return None;
                 }
-                self.ensure_status(&status);
-                when[if target {
+                let slot = if target {
                     "targetLacksStatus"
                 } else if yes {
                     "selfHasStatus"
                 } else {
                     "selfLacksStatus"
-                }] = json!(status);
+                };
+                if when[slot].as_str().is_some_and(|v| v != status) {
+                    return None;
+                }
+                self.ensure_status(&status);
+                when[slot] = json!(status);
             }
             "targetwithin" | "distance" if yes && !v.starts_with('>') => {
                 let v = v.strip_prefix("0to").unwrap_or(v);
@@ -107,12 +128,28 @@ impl Importer {
             "lineofsight" if yes => skill["requiresSight"] = json!(true),
             "chance" => {
                 let p = limit(v)?;
-                when["chance"] = json!(if yes { p } else { 1. - p });
+                if !(0.0..=1.0).contains(&p) {
+                    return None;
+                }
+                let prior = when["chance"].as_f64().unwrap_or(1.);
+                when["chance"] = json!(prior * if yes { p } else { 1. - p });
             }
             "playersinradius" if yes && !target && !v.starts_with('<') => {
-                when["enemiesNear"] = json!({"count":(limit(v)? as u32).checked_add(u32::from(v.starts_with('>')))?,"radius":c.number("r|radius",10.)?});
+                let radius = c.number("r|radius", 10.)?;
+                if when["enemiesNear"]["radius"]
+                    .as_f64()
+                    .is_some_and(|r| r != radius)
+                {
+                    return None;
+                }
+                let count = (limit(v)? as u32).checked_add(u32::from(v.starts_with('>')))?;
+                let old = when["enemiesNear"]["count"].as_u64().unwrap_or(0);
+                when["enemiesNear"] = json!({"count":old.max(count as u64),"radius":radius});
             }
             "mobsinradius" if !target && (v.starts_with('<') == yes) => {
+                if when.get("summonsBelow").is_some() {
+                    return None;
+                }
                 when["summonsBelow"] = json!(limit(v)? as u32);
                 self.approx(n, "summon_count_scope");
             }
@@ -166,7 +203,9 @@ impl Importer {
                 self.approx(o, "movement_speed");
             }
             base["silent"] = json!(boolean(o, "Silent", false)?);
-            base["knockbackResistance"] = json!(num(o, "KnockbackResistance", 0.)?);
+            if o.get("KnockbackResistance").is_some() {
+                base["knockbackResistance"] = json!(num(o, "KnockbackResistance", 0.)?);
+            }
         }
         let mut threat = false;
         if let Some(m) = n.get("Modules") {
@@ -217,6 +256,19 @@ impl Importer {
                 continue;
             }
             if matches!(c.name.as_str(), "model" | "embermodel") && trigger == "onspawn" {
+                if mob.get("x-mm-model").is_some() {
+                    self.skip(line, "conflicting_model_binding");
+                    continue;
+                }
+                if !c.only("mid|model|id|i|h")
+                    || c.arg("mid|model|id", "").is_empty()
+                    || !matches!(c.target.as_str(), "self" | "")
+                    || !c.selector.is_empty()
+                    || !c.extra.is_empty()
+                {
+                    self.skip(line, "model_parameters");
+                    continue;
+                }
                 mob["x-mm-model"] = json!({"provider":c.name,"id":c.arg("mid|model|id","")});
                 self.approx(line, "external_model_reference");
                 continue;
@@ -233,24 +285,19 @@ impl Importer {
                 named = format!("{key}_action_{i}");
             }
             let mut stance = None;
-            let effects = if c.name == "setstance" {
-                stance = Some(id(c.arg("s|stance", "")));
+            let entry = phase || trigger == "onspawn";
+            let effects = if c.name == "setstance" && entry {
+                stance = self.stance(line, &c);
                 vec![]
-            } else if (phase || trigger == "onspawn") && def.is_some() {
-                let d = def.as_ref().unwrap();
-                self.visited.insert(named.clone());
-                self.fields(d, &["Skills"]);
-                let mut body = vec![];
-                for row in d.list("Skills") {
-                    if let Some(set) = Call::parse(row).filter(|k| k.name == "setstance") {
-                        stance = Some(id(set.arg("s|stance", "")));
-                    } else {
-                        body.push(row.clone());
-                    }
-                }
-                self.effects(&body, 1)?
             } else {
-                self.expand(line, &c, 0)?
+                // Lifecycle callbacks run with the caster as their initial
+                // target. Area selectors still establish their own recipients.
+                let aim = if entry || trigger == "ondeath" {
+                    Aim::Caster
+                } else {
+                    Aim::Target
+                };
+                self.expand(line, &c, 0, aim, entry.then_some(&mut stance))?
             };
             if phase {
                 let Some(p) = limit(&c.extra) else {
@@ -330,6 +377,8 @@ impl Importer {
                             .is_none()
                         {
                             self.skip(cond, "unsupported_condition");
+                            // A partially imported AND must never grant a cast.
+                            when["chance"] = json!(0.0);
                         } else if let Some(st) = when["phase"].as_str() {
                             if cond.value.to_ascii_lowercase().starts_with("stance") {
                                 guarded.push((rules.len(), st.to_owned(), cond.clone()));

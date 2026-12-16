@@ -244,7 +244,7 @@ impl Generator<'_> {
                     for (id, val) in entries(v) {
                         conditions.push(format!(
                             "variableInRange{{var=caster.res_{};value=>{val}}} true",
-                            key(id)
+                            resource_key(id)
                         ));
                     }
                 }
@@ -288,7 +288,7 @@ impl Generator<'_> {
             if self.mob["resources"].get(r).is_none() {
                 return Err(CompileError::new("unknown_resource", r));
             }
-            let k = key(r);
+            let k = resource_key(r);
             cond.push(format!(
                 "variableInRange{{var=caster.res_{k};value={value}to1000000000}} true"
             ));
@@ -296,7 +296,7 @@ impl Generator<'_> {
         lines.extend(self.presentation(&a["fx"]["cast"], &a["anim"]["cast"], " @self"));
         for phase in phases {
             self.phase = key(string(&phase["id"]));
-            let mut release = self.effects(&a["effects"], &a["damageProfile"])?;
+            let mut release = self.effects(&a["effects"], a)?;
             if release.is_empty() {
                 return Err(CompileError::new("nothing_to_export", id));
             }
@@ -304,11 +304,10 @@ impl Generator<'_> {
             for (r, value) in entries(&a["cost"]) {
                 start.push(format!(
                     "variablesubtract{{var=caster.res_{};amount={value}}} @self",
-                    key(r)
+                    resource_key(r)
                 ));
             }
             start.append(&mut release);
-            start.extend(self.presentation(&a["fx"]["hit"], &a["anim"]["hit"], ""));
             if wind > 0 {
                 let release = self.sub("Release", json!({"Skills":start}));
                 start = vec![format!("delay {wind}"), call(&release)];
@@ -408,7 +407,7 @@ impl Generator<'_> {
         let mut timer = vec!["variableadd{var=caster.ts_age;amount=4} @self".to_string()];
         lines.push("setvariable{var=caster.ts_age;type=INTEGER;value=0} @self ~onSpawn".into());
         for (id, r) in entries(&m["resources"]) {
-            let id = key(id);
+            let id = resource_key(id);
             lines.push(format!(
                 "setvariable{{var=caster.res_{id};type=FLOAT;value={}}} @self ~onSpawn",
                 r.get("start").unwrap_or(&r["max"])
@@ -497,8 +496,15 @@ impl Generator<'_> {
                 equipment.push(format!("{item} {slot}"));
             }
         }
+        let resistance = base.get("knockbackResistance").cloned().unwrap_or_else(|| {
+            if speed == 0. {
+                json!(1)
+            } else {
+                Value::Null
+            }
+        });
         let doc = json!({"Type":entity,"Display":m.get("name").unwrap_or(&m["id"]),"Health":m["hp"],"Damage":0,"Faction":m["defaultTeam"],
-            "Options":{"MovementSpeed":speed,"Silent":base["silent"],"Scale":base["scale"],"KnockbackResistance":if speed==0.{json!(1)}else{base["knockbackResistance"].clone()},
+            "Options":{"MovementSpeed":speed,"Silent":base["silent"],"Scale":base["scale"],"KnockbackResistance":resistance,
                 "PreventOtherDrops":true,"PreventSunburn":true},
             "Modules":{"ThreatTable":m["brain"]["focus"]=="threat"},"AIGoalSelectors":goals,"AITargetSelectors":["clear","players"],
             "Equipment":equipment,"BossBar":bar,"Skills":lines,"x-life":m["lifetimeTicks"],
