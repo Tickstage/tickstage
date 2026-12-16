@@ -401,15 +401,21 @@ fn layered_effects_and_resource_limits_are_audited() {
     skills[0]["effects"] = json!([
         {"type":"resource","resource":"focus","amount":10,"on":"caster"},
         {"type":"shield","on":"caster","amount":8,"durationTicks":40},
-        {"type":"status","status":"spark","on":"caster"},
+        {"type":"status","status":"spark","on":"caster","fx":"custom_harp"},
         {"type":"repeat","count":3,"everyTicks":4,"effects":[{"type":"heal","amount":2,"on":"caster"}]},
         {"type":"cleanse","status":"spark","on":"caster"},
         {"type":"projectile","speed":8,"effects":[{"type":"damage","amount":4}]}
     ]);
     let mut m = read(root.join(MANIFEST));
     m["combat"]["statuses"] = json!(["statuses.json"]);
-    let status = json!([{"id":"spark","durationTicks":50,"tickEveryTicks":10,"maxStacks":3,
-        "onTick":[{"type":"delay","ticks":1,"effects":[{"type":"heal","amount":1}]}],"modifiers":{"healingTaken":1.2,"damageDealt":1.3}}]);
+    for (name, sound) in [
+        ("fallback_bell", "minecraft:block.note_block.bell"),
+        ("custom_harp", "minecraft:block.note_block.harp"),
+    ] {
+        m["fx"][name] = json!({"kind":"vanilla","sounds":[{"sound":sound,"pitch":1,"volume":1}]});
+    }
+    let status = json!([{"id":"spark","fx":"fallback_bell","durationTicks":50,"tickEveryTicks":10,"maxStacks":3,
+        "onTick":[{"type":"delay","ticks":1,"effects":[{"type":"heal","amount":1},{"type":"resource","resource":"focus","on":"caster","amount":3}]}],"modifiers":{"healingTaken":1.2,"damageDealt":1.3}}]);
     for (file, value) in [
         (root.join(MANIFEST), m),
         (root.join("statuses.json"), status),
@@ -436,7 +442,9 @@ fn layered_effects_and_resource_limits_are_audited() {
         .map(|p| fs::read_to_string(p.unwrap().path()).unwrap())
         .collect::<Vec<_>>()
         .join("\n");
+    assert!(!s.contains("sound{s=block.note_block.bell;"));
     for expected in [
+        "sound{s=block.note_block.harp;",
         "repeat=2;repeatInterval=4",
         "missile{v=8",
         "min(60,max(0,",
@@ -444,6 +452,7 @@ fn layered_effects_and_resource_limits_are_audited() {
         "auraName=ts_spark;d=49",
         "var=skill.ts_stacks;type=INTEGER;value=<target.aura.ts_spark.stacks>",
         "1*<skill.var.ts_stacks>",
+        "3*<skill.var.ts_stacks>",
         "1.2^<caster.aura.ts_spark.stacks>",
         "1.3^<caster.aura.ts_spark.stacks>",
         "auraremove{aura=ts_spark}",
@@ -551,4 +560,60 @@ fn damage_follows_delays_and_conflicting_resource_names_remain_distinct() {
     let call =
         fs::read_to_string(output.join("Skills/TS_lanternkeeper_Cast_beaconflash.yml")).unwrap();
     assert!(call.contains("res_sea_2efoam") && !call.contains("res_sea_5ffoam"));
+}
+
+#[test]
+fn lifecycle_calls_must_not_replace_an_enemy_or_location_with_the_caster() {
+    for trigger in ["~onSpawn", "~onDamaged <50%", "~onDeath"] {
+        for selector in [
+            "@RandomThreatTarget",
+            "@RTT",
+            "@ThreatTable",
+            "@TT",
+            "@TargetLocation",
+            "@target",
+        ] {
+            let w = Work::new();
+            w.source(&format!("Keeper:\n  Type: HUSK\n  Skills:\n    - skill{{s=Wave}} {selector} {trigger}\n    - damage{{a=2}} @target ~onTimer:20\n"),
+                     "Wave:\n  Skills:\n    - delay 2\n    - damage{a=9}\n");
+            let r = importers::mythicmobs::import(&w.0, &w.0.join("dest"), true).unwrap();
+            assert_eq!(r["ok"], false, "{selector} {trigger}");
+            assert!(
+                r["unsupported"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|d| d["code"] == "unavailable_focus"
+                        && d["file"] == "Mobs/source.yml"
+                        && d["line"] == 4),
+                "{selector} {trigger}: {r}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_stance_only_callback_still_checks_repeat_and_area_arguments() {
+    for line in [
+        "skill{s=Shift;repeat=bogus} @self",
+        "skill{s=Shift} @PIR{r=12;bogus=2}",
+    ] {
+        let w = Work::new();
+        w.source(&format!("Keeper:\n  Type: HUSK\n  Skills:\n    - skill{{s=Attack}} @target ~onTimer:20\n    - {line} ~onDamaged <50%\n"),
+                 "Shift:\n  Skills:\n    - setstance{s=angry}\nAttack:\n  Skills:\n    - damage{a=2}\n");
+        let r = importers::mythicmobs::import(&w.0, &w.0.join("dest"), true).unwrap();
+        assert_eq!(r["ok"], false, "{line}");
+        assert!(
+            r["unsupported"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["line"] == 5
+                    && matches!(
+                        d["code"].as_str(),
+                        Some("invalid_repeat" | "selector_parameters")
+                    )),
+            "{r}"
+        );
+    }
 }

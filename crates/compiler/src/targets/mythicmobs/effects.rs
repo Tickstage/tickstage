@@ -44,7 +44,7 @@ impl Generator<'_> {
         }
         lines
     }
-    pub(super) fn resource(&self, id: &str, amount: f64, max: &Value) -> String {
+    pub(super) fn resource(&self, id: &str, amount: impl std::fmt::Display, max: &Value) -> String {
         format!("setvariable{{var=caster.res_{id};type=FLOAT;value=\"min({max},max(0,<caster.var.res_{id}>+({amount})))\"}} @self")
     }
     fn area(&mut self, e: &Value, inner: Vec<String>) -> Vec<String> {
@@ -209,7 +209,9 @@ impl Generator<'_> {
             }
             lines.push(format!("aura{{auraName=ts_{flag};d={d}}}{at}"));
         }
-        lines.extend(self.presentation(&s["fx"], &Value::Null, at));
+        if e.get("fx").is_none() {
+            lines.extend(self.presentation(&s["fx"], &Value::Null, at));
+        }
         Ok(lines)
     }
 
@@ -382,7 +384,11 @@ impl Generator<'_> {
                     if max.is_null() {
                         return Err(CompileError::new("unknown_resource", id));
                     }
-                    out.push(self.resource(&resource_key(id), number(&e["amount"], 0.), max));
+                    let mut amount = number(&e["amount"], 0.).to_string();
+                    if stacked {
+                        amount.push_str("*<skill.var.ts_stacks>");
+                    }
+                    out.push(self.resource(&resource_key(id), amount, max));
                 }
                 "threat" if e["on"] == "caster" => out.push(format!("threat{{a={}}}", e["amount"])),
                 _ => (),

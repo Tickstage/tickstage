@@ -262,11 +262,13 @@ impl Importer {
         let aim = match c.target.as_str() {
             "" => inherited,
             "self" | "selflocation" => Aim::Caster,
-            "targetlocation" if depth == 0 || inherited == Aim::Point => Aim::Point,
-            "targetlocation" | "target" if inherited == Aim::Caster => {
+            "targetlocation" | "target" | "tt" | "threattable" | "rtt" | "randomthreattarget"
+                if inherited == Aim::Caster =>
+            {
                 self.skip(n, "unavailable_focus");
                 return Ok(vec![]);
             }
+            "targetlocation" if depth == 0 || inherited == Aim::Point => Aim::Point,
             "rtt" | "randomthreattarget" | "tt" | "threattable" if depth > 0 => {
                 self.skip(n, "nested_selector");
                 return Ok(vec![]);
@@ -401,9 +403,8 @@ impl Importer {
                 self.approx(n, "inherited_focus");
             }
         }
-        if effects.is_empty() {
-            return Ok(vec![]);
-        }
+        // Extracted stance changes have no remaining effect, but their call still needs validation.
+        let empty = effects.is_empty();
         if c.args.contains_key("repeatinterval") && !c.args.contains_key("repeat") {
             self.skip(n, "invalid_repeat");
         }
@@ -422,7 +423,7 @@ impl Importer {
             self.skip(n, "selector_parameters");
             return Ok(vec![]);
         };
-        Ok(effects)
+        Ok(if empty { vec![] } else { effects })
     }
     pub(super) fn ensure_status(&mut self, name: &str) {
         self.statuses
