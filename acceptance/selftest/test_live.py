@@ -9,12 +9,38 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "acceptance/lib"))
 
-from live_assert import compare, health, residue, rewards, validate_inputs
-from live_project import change_damage, load, make_project, save, sha
+from live_assert import check_outcomes, compare, health, residue, rewards, validate_inputs
+from live_project import preview_bundle, change_damage, load, make_project, save, sha
 from live_visual import measure
 
 
 class ProjectTest(unittest.TestCase):
+    def test_outcome_cross_check(self):
+        original = dict(winner="party", reason="victory", durationTicks=154, digest="123")
+        check_outcomes(original, original, original)
+        for field in original:
+            changed = {**original, field: "different"}
+            for cases in ((original, changed, original), (changed, original, original),
+                          (changed, changed, original), (original, original, changed)):
+                with self.assertRaisesRegex(ValueError, field):
+                    check_outcomes(*cases)
+
+    def test_yaw_override_only_applies_to_preview_copy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            save(root / "compile-report.json", {"status": "ok"})
+            (root / "resourcepack.zip").write_bytes(b"pack")
+            for i, (default, override) in enumerate(((False, True), (True, False), (True, None))):
+                source = {"anchor": {"followYaw": default, "offset": 3}, "effect": {}, "target": {}}
+                save(root / "test.fxp.json", source)
+                target = root / str(i)
+                preview_bundle(root, target, {"fxp": "test.fxp.json", "binding": {"followYaw": override}})
+                expected = default if override is None else override
+                self.assertEqual(load(target / "test.fxp.json")["anchor"], {"followYaw": expected, "offset": 3})
+                self.assertEqual(load(root / "test.fxp.json"), source)
+                playback = load(target / "manifest.json")["effects"][0]["playback"]
+                self.assertEqual(playback["sha256"], sha(target / "test.fxp.json"))
+
     def test_phase_alone_is_not_a_custom_skill(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaisesRegex(ValueError, "阶段特效"):

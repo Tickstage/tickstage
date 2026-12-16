@@ -20,6 +20,11 @@ def fields(lines):
     return result
 
 
+def check_outcomes(status, exported, replay):
+    for key in ("winner", "reason", "durationTicks", "digest"):
+        require(status[key] == exported[key] == replay[key], f"实机状态、导出结算与回放不符 {key}")
+
+
 def residue(state, session):
     import json
     for key in ("owned", "orphansBySession"):

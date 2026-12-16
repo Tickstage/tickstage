@@ -11,7 +11,7 @@ import traceback
 from contextlib import contextmanager
 from pathlib import Path
 
-from live_assert import compare, fields, health, inventory, live_events, residue, rewards, validate_inputs
+from live_assert import check_outcomes, compare, fields, health, inventory, live_events, residue, rewards, validate_inputs
 from live_project import change_damage, inspect_bundle, load, make_project, read, require, save, sha
 
 REPO = Path(__file__).resolve().parents[2]
@@ -253,6 +253,7 @@ class Check:
                 and state["digest"] == meta["digest"] == replay["summary"]["digest"]
                 and meta["seed"] == replay["seed"] == 7 and int(state["tick"]) == meta["ticksProcessed"]
                 == replay["durationTicks"], "状态、回放与导出结果不一致")
+        check_outcomes(json.loads(state["outcome"]), meta["outcome"], replay["summary"])
         validate_inputs(meta, inputs, live)
         if live:
             require(int(state["recordedInputs"]) == len(inputs) and

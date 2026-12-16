@@ -197,17 +197,24 @@ def inspect_bundle(dist, case):
 
 def preview_bundle(dist, target, info):
     # studio-fx-preview consumes the standalone delivery manifest. Index the
-    # actual verified U3 artifacts, without regenerating or editing either file.
+    # verified artifacts and apply the same per-play yaw override as StudioFxBridge.
     target.mkdir()
 
-    def artifact(source):
+    def artifact(source, playback=None):
         dest = target / source.name
-        shutil.copyfile(source, dest)
+        if playback is None:
+            shutil.copyfile(source, dest)
+        else:
+            save(dest, playback)
         return {"path": dest.name, "size": dest.stat().st_size, "sha1": sha(dest, "sha1"), "sha256": sha(dest)}
 
     fxp = dist / info["fxp"]
     data = load(fxp)
-    effect = dict(data["effect"], playback=artifact(fxp),
+    override = info["binding"].get("followYaw")
+    if override is not None:
+        require(type(override) is bool, "技能朝向覆盖必须为布尔值")
+        data.setdefault("anchor", {})["followYaw"] = override
+    effect = dict(data["effect"], playback=artifact(fxp, data if override is not None else None),
                   capabilities={"status": load(dist / "compile-report.json")["status"]})
     save(target / "manifest.json", {"format": "studio-fx-bundle", "formatVersion": 1,
          "target": data["target"], "resourcePack": artifact(dist / "resourcepack.zip"), "effects": [effect]})
