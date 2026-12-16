@@ -41,6 +41,7 @@ pub(super) const FEATURES: &[FeatureSpec] = features! {
     "drop_attribution":Approximate,"Ground drops do not enforce contributor or inventory ownership";
     "drop_metadata":Unsupported,"Item components require a separate item definition";
     "model":Unsupported,"No selected model provider, use vanilla entity";
+    "animation_fallback":Approximate,"Use the caster model action for a missing named stage animation";
     "animation":Unsupported,"No animation hook for this model or cast stage";
     "fx":Unsupported,"Requires a model or scene playback bridge";
     "fx_binding":Approximate,"Vanilla effects use the mechanic target and immediate timing";
@@ -102,22 +103,12 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
             .unwrap_or(&Value::Null);
         let mut features = vec![];
         let mut add = |f: &str| features.push(format!("mm.{f}"));
-        if v.get("anim").is_some()
-            && (ctx.plan.model_hook != ModelHookStrategy::ModelEngine
-                || v["anim"].get("interrupt").is_some()
-                || v["anim"].get("charge").is_some()
-                || v["anim"].as_str().is_some_and(|s| !identifier(s))
-                || entries(&v["anim"]).any(|(_, s)| !identifier(string(s)))
-                || ctx.project.combat.mobs.iter().any(|m| {
-                    closure.mobs.contains(&m.id)
-                        && m.model.is_none()
-                        && (m.id == t.asset_id
-                            || m.abilities
-                                .as_ref()
-                                .is_some_and(|ids| ids.contains(&t.asset_id)))
-                }))
-        {
-            add("animation");
+        if v.get("anim").is_some() {
+            if ctx.plan.model_hook == ModelHookStrategy::ModelEngine {
+                hooks::analyze(ctx, &combat, t, v, &mut add);
+            } else {
+                add("animation");
+            }
         }
         match t.asset_kind.as_str() {
             "mob" => {

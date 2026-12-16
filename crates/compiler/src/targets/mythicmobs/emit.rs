@@ -293,14 +293,20 @@ impl Generator<'_> {
                 "variableInRange{{var=caster.res_{k};value={value}to1000000000}} true"
             ));
         }
-        lines.extend(self.presentation(&a["fx"]["cast"], &a["anim"]["cast"], " @self"));
+        lines.extend(self.stage(&a["fx"]["cast"], &a["anim"]["cast"], " @self", "cast", wind));
         for phase in phases {
             self.phase = key(string(&phase["id"]));
             let mut release = self.effects(&a["effects"], a)?;
             if release.is_empty() {
                 return Err(CompileError::new("nothing_to_export", id));
             }
-            let mut start = self.presentation(&a["fx"]["release"], &a["anim"]["release"], " @self");
+            let mut start = self.stage(
+                &a["fx"]["release"],
+                &a["anim"]["release"],
+                " @self",
+                "release",
+                0,
+            );
             for (r, value) in entries(&a["cost"]) {
                 start.push(format!(
                     "variablesubtract{{var=caster.res_{};amount={value}}} @self",
@@ -340,6 +346,7 @@ impl Generator<'_> {
         if let Some(model) = m["model"].as_str() {
             if let Some(line) = hooks::spawn(self.ctx.plan.model_hook, model) {
                 lines.push(line);
+                lines.extend(hooks::visibility(self.ctx, model));
             }
         }
         let phases: Vec<_> = array(&m["phases"]).collect();
@@ -428,7 +435,13 @@ impl Generator<'_> {
         }
         for (i, p) in phases.iter().enumerate() {
             self.phase = key(string(&p["id"]));
-            let mut body = self.presentation(&p["fx"], &p["anim"], " @self");
+            let mut body = self.stage(
+                &p["fx"],
+                &p["anim"],
+                " @self",
+                "transition",
+                ticks(&p["transitionTicks"]),
+            );
             body.extend(self.effects(&p["onEnter"], &Value::Null)?);
             let stage = std::mem::take(&mut self.phase);
             if i == 0 {

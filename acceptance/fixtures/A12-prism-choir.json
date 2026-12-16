@@ -1,0 +1,23 @@
+[
+  "mythicmobs:mm.ai_vanilla_pathing:approximate:实机场地采用原版导航",
+  "mythicmobs:mm.animation_fallback:approximate:棱镜的招式提示名没有同名片段时改用本模型对应的施法、释放或转阶段动作",
+  "mythicmobs:mm.area_3d_distance:approximate:平地测量三维距离",
+  "mythicmobs:mm.area_affects_faction:approximate:单人测试按玩家和怪物区分阵营",
+  "mythicmobs:mm.area_rect_as_line:approximate:折射光束使用直线命中范围",
+  "mythicmobs:mm.area_sector_snapshot:approximate:扇形攻击使用实时朝向",
+  "mythicmobs:mm.cast_pipeline:approximate:采用 MM 忙碌状态控制施法",
+  "mythicmobs:mm.condition_world:approximate:条件以服务器实体和年龄为准",
+  "mythicmobs:mm.damage_vanilla_formula:approximate:实机保留原版减伤",
+  "mythicmobs:mm.drop_attribution:approximate:物品掉落到地上",
+  "mythicmobs:mm.drop_metadata:omit:验收模型时不安装自定义掉落组件",
+  "mythicmobs:mm.fx:omit:独立护盾特效无 MM 场景桥接，仅验收 Boss 自身骨骼动画",
+  "mythicmobs:mm.move_velocity_impulse:approximate:使用原版速度冲量",
+  "mythicmobs:mm.phase_scope_cancel:approximate:切阶段后允许已播放特效自然结束",
+  "mythicmobs:mm.range_3d:approximate:采用原版视距",
+  "mythicmobs:mm.selector:approximate:单人测试使用 MM 目标选择器",
+  "mythicmobs:mm.status_cc_semantics:approximate:控制只限制导出的技能",
+  "mythicmobs:mm.status_damage_dealt:approximate:使用药水档位修正伤害",
+  "mythicmobs:mm.status_move_speed:approximate:使用药水档位修正移动速度",
+  "mythicmobs:mm.threat_model:approximate:使用 MM 仇恨表",
+  "modelengine:me.texture_mode:approximate:自发光贴图沿用原色并接受场景光照"
+]

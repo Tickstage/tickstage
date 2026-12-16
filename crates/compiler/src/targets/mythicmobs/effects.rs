@@ -5,9 +5,19 @@ use super::{
 
 impl Generator<'_> {
     pub(super) fn presentation(&self, r: &Value, anim: &Value, at: &str) -> Vec<String> {
+        self.stage(r, anim, at, "", 0)
+    }
+    pub(super) fn stage(
+        &self,
+        r: &Value,
+        anim: &Value,
+        at: &str,
+        stage: &str,
+        duration: u64,
+    ) -> Vec<String> {
         let mut lines = vec![];
-        if let (Some(model), Some(slot)) = (self.mob["model"].as_str(), anim.as_str()) {
-            if let Some(s) = hooks::animation(self.ctx.plan.model_hook, model, slot) {
+        if let Some(model) = self.mob["model"].as_str() {
+            if let Some(s) = hooks::state(self.ctx, model, anim, stage, duration) {
                 lines.push(s);
             }
         }

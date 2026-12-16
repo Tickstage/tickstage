@@ -15,7 +15,7 @@ pub(super) fn spawn(strategy: ModelHookStrategy, model: &str) -> Option<String> 
 pub(super) fn animation(strategy: ModelHookStrategy, model: &str, slot: &str) -> Option<String> {
     match strategy {
         ModelHookStrategy::ModelEngine if identifier(slot) => {
-            Some(format!("state{{mid={model};s={slot}}} @self"))
+            Some(format!("state{{mid={model};s={slot};loop=ONCE}} @self"))
         }
         _ => None,
     }
@@ -32,11 +32,115 @@ fn providers_are_mutually_exclusive_and_vanilla_never_emits_hooks() {
     );
     assert_eq!(
         animation(ModelEngine, "lantern", "cast").unwrap(),
-        "state{mid=lantern;s=cast} @self"
+        "state{mid=lantern;s=cast;loop=ONCE} @self"
     );
     assert_eq!(
         spawn(EmberEngine, "lantern").unwrap(),
         "embermodel{mid=lantern;i=true} @self ~onSpawn"
     );
     assert!(animation(EmberEngine, "lantern", "cast").is_none());
+}
+
+// Resolve against the same prepared models as the blueprint backend. Include
+// phase-only abilities and shared skills, which can have different casters.
+pub(super) fn analyze(
+    ctx: &CompileContext,
+    combat: &Value,
+    t: &Track,
+    v: &Value,
+    add: &mut impl FnMut(&str),
+) {
+    let mut check = |model: Option<&str>, requested: &str, stage: &str| match model
+        .and_then(|id| crate::targets::modelengine::resolve(ctx, id, requested, stage))
+    {
+        Some((_, true)) => add("animation_fallback"),
+        Some(_) => (),
+        None => add("animation"),
+    };
+    for m in array(&combat["combat"]["mobs"])
+        .filter(|m| ctx.frontend.mob_closure.mobs.contains(string(&m["id"])))
+    {
+        let applies = if t.logical.starts_with("/combat/skills/") {
+            array(&m["abilities"])
+                .chain(array(&m["phases"]).flat_map(|p| array(&p["abilities"])))
+                .any(|id| id == &t.asset_id)
+        } else {
+            m["id"] == t.asset_id
+        };
+        if !applies {
+            continue;
+        }
+        let model = m["model"].as_str();
+        if let Some(name) = v["anim"].as_str() {
+            check(
+                model,
+                name,
+                if t.asset_kind == "phase" {
+                    "transition"
+                } else {
+                    ""
+                },
+            );
+        }
+        for (stage, name) in entries(&v["anim"]) {
+            if matches!(stage.as_str(), "cast" | "release" | "hit") {
+                check(model, string(name), stage);
+            } else {
+                check(None, "", "");
+            }
+        }
+    }
+}
+
+pub(super) fn state(
+    ctx: &CompileContext,
+    model: &str,
+    anim: &Value,
+    stage: &str,
+    duration: u64,
+) -> Option<String> {
+    if ctx.plan.model_hook != ModelHookStrategy::ModelEngine {
+        return animation(ctx.plan.model_hook, model, anim.as_str()?);
+    }
+    if anim.is_null() && matches!(stage, "transition" | "cast") && duration == 0 {
+        return None;
+    }
+    let (name, _) = crate::targets::modelengine::resolve(ctx, model, string(anim), stage)?;
+    let m = &ctx.frontend.models[model];
+    let actions = &ctx.project.manifest.fields["models"][model]["actions"];
+    let action = actions.get(string(anim)).unwrap_or(&actions[stage]);
+    let mut speed = String::new();
+    if duration > 0
+        && (action["mode"] == "progress" || (stage == "cast" && action.get("mode").is_none()))
+    {
+        let clip = &m.model.animations[m.model.animation_index(&name)?];
+        if clip.length > 0. {
+            speed = format!(";speed={}", clip.length as f64 * 20. / duration as f64);
+        }
+    }
+    // Explicit action modes take precedence. Otherwise play a transient
+    // skill once, even when the source clip holds its last frame offline.
+    let mode = match string(&action["mode"]) {
+        "hold" => "HOLD",
+        "loop" => "LOOP",
+        _ if speed.is_empty() && identifier(&name) => {
+            return animation(ctx.plan.model_hook, model, &name);
+        }
+        _ => "ONCE",
+    };
+    Some(format!(
+        "state{{mid={model};s={name};loop={mode}{speed}}} @self"
+    ))
+}
+
+pub(super) fn visibility(ctx: &CompileContext, model: &str) -> Vec<String> {
+    if ctx.plan.model_hook != ModelHookStrategy::ModelEngine {
+        return vec![];
+    }
+    crate::targets::modelengine::hidden_parts(&ctx.frontend.models[model])
+        .into_iter()
+        .map(|part| {
+            format!("partvisibility{{mid={model};pid={part};v=false;child=true}} @self ~onSpawn")
+        })
+        .collect()
 }
