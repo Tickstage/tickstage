@@ -40,7 +40,7 @@ function inputSchema(properties: Record<string, any>, required: string[]) {
   return { type: 'object', additionalProperties: false, properties, required };
 }
 
-function initial(args: any): Record<string, any> {
+export function initial(args: any): Record<string, any> {
   const shot = 'director/shots/auto.json';
   const stage = 'director/stage.json';
   return {
@@ -68,7 +68,7 @@ function initial(args: any): Record<string, any> {
 }
 
 /** 只替换新建工程中标明由工具维护的绑定。手工工程没有 x-autoBindings，保持其美术配置。 */
-function bindDirector(doc: any, vis: any) {
+export function bindDirector(doc: any, vis: any) {
   const auto = vis['x-autoBindings'];
   if (!Array.isArray(auto.actors) || !Array.isArray(auto.fx) || !vis.actors?.byModel || !vis.fx) {
     throw new ToolError('director_invalid', '自动绑定需要 actors.byModel、fx 和 x-autoBindings 数组', EXIT.INVALID);
@@ -104,9 +104,9 @@ function bindDirector(doc: any, vis: any) {
 }
 
 /** 同一个特效在多个时机/锚点复用时，Rust 会生成 #1 等实际回放键。 */
-function bindEventAnchors(stage: string, doc: any, vis: any, warnings: string[]) {
+export function bindEventAnchors(stage: string, doc: any, vis: any, warnings: string[], replayKeys?: Set<string>) {
   const auto = vis['x-autoBindings'];
-  if (!auto.fx.length) return;
+  if (!auto.fx.length && !replayKeys) return;
   const description = native('project', ['describe', stage]);
   if (!description.ok) return; // 统一在 validate 中返回原生诊断。
   const used = new Map<string, string>();
@@ -114,10 +114,14 @@ function bindEventAnchors(stage: string, doc: any, vis: any, warnings: string[])
     for (const variant of [undefined, ...Object.keys(doc.preview.encounterVariants ?? {})]) {
       const r = native('project', ['materialize', stage, '--encounter', encounter.id, ...(variant ? ['--variant', variant] : []),
         '--out', path.join(stage, '.studio-agent/binding-input.json')]);
+      if (!r.ok && replayKeys) throw new ToolError('binding_failed', '无法生成导演事件绑定 ' + encounter.id, EXIT.INVALID, { variant, diagnostics: r.errors });
       if (!r.ok) continue;
       for (const [key, ref] of Object.entries<any>(r.fxBindings.bindings)) {
+        replayKeys?.add(key);
         const id = key.split('#')[0];
         if (!auto.fx.includes(id)) continue;
+        // 纯数据工程允许作者单独指定某个回放键（例如 pulse#1）。
+        if (replayKeys && Object.hasOwn(vis.fx, key) && !auto.fx.includes(key)) continue;
         const anchor = ref.at === 'target' ? 'targetFeet' : ref.at === 'point' ? 'pos' : 'actorFeet';
         const value = [{ ...vis.fx[id][0], anchor, lift: ref.yOffset }];
         const signature = JSON.stringify(value);
@@ -134,7 +138,7 @@ function bindEventAnchors(stage: string, doc: any, vis: any, warnings: string[])
   }
 }
 
-function sourcePath(root: string, file: string) {
+export function sourcePath(root: string, file: string) {
   if (typeof file !== 'string' || /[\\:\0]/.test(file) || file.split('/').some((part) => !part || part.startsWith('.') || /^(out|node_modules)$/i.test(part))) {
     throw new ToolError('path_reserved', '只能使用工程内规范的源文件相对路径 ' + file);
   }
