@@ -70,9 +70,11 @@ def live(repo, work, dest, output, run, require):
     require(all(re.fullmatch(r"[a-zA-Z0-9_.-]+", x) for x in (model, clip, bone)), "实机夹具名称无效")
     ports = [int(os.getenv("TICKSTAGE_" + k, d)) for k, d in (("BENCH_PORT", 39891), ("BENCH_WS_PORT", 39892))]
     require(ports[0] != ports[1] and all(1024 <= n <= 65535 for n in ports), "实机端口配置无效")
+    # create_server permits a quick rerun during TCP TIME_WAIT on POSIX,
+    # while an active listener still prevents the probe from starting.
     for port in ports:
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", port))
+        with socket.create_server(("127.0.0.1", port)):
+            pass
     with tempfile.TemporaryDirectory(prefix="a13-", dir=cache) as folder:
         root = Path(folder)
         home = root / "mct-home"
