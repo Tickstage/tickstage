@@ -284,7 +284,9 @@ class ModelCheck(Check):
         label = f"ground-{phase}"
         reply = self.server(f"minecraft:execute in minecraft:overworld {conditions} "
                             f"run minecraft:data get entity {self.player} Pos", label)
-        require(any("has the following entity data: [" in line for line in reply), "场地仍有掉落物或经验球")
+        position = re.compile(r"^(?:\[\d\d:\d\d:\d\d\] \[Server thread/INFO\]: )?"
+                              + re.escape(self.player) + r" has the following entity data: \[.+\]$")
+        require(any(position.fullmatch(line) for line in reply), "未收到观察者的场地验空回执")
         self.evidence(label, self.work / f"{label}.json")
 
     def exercise(self):
@@ -379,6 +381,26 @@ class ModelCheck(Check):
         self.result["evidence"].update(casts=sorted(proof), mechanics=proof, states=states, visual=report)
         check_log(read(LOG), self.ids)
 
+    def cleanup_bench(self):
+        if self.started:
+            with self.step("回收测试实体，关闭测试台并保留日志"):
+                try:
+                    if self.seated or self.summoned:
+                        require(self.pid() == self.live_pid, "测试台已更换，拒绝清理")
+                    if self.seated:
+                        self.server(f"minecraft:ride {self.player} dismount")
+                        self.server(f"minecraft:kill {self.seat}")
+                    if self.summoned:
+                        self.server("mm debug 0")
+                        self.server(f"minecraft:kill {self.target}")
+                        self.server(f"effect clear {self.player}")
+                        self.server("gamerule minecraft:spawn_mobs true")
+                        self.server("difficulty peaceful")
+                        self.clear_ground("after")
+                finally:
+                    self.down()
+                    self.preserve("live")
+
     def run_all(self):
         self.summoned = False
         with self.step("联合编译并校验 MM 与 ME 交付物"):
@@ -397,29 +419,16 @@ class ModelCheck(Check):
                         traceback.print_exc()
             raise
         finally:
-            if self.started:
-                with self.step("回收测试实体，关闭测试台并保留日志"):
-                    try:
-                        if self.seated:
-                            self.server(f"minecraft:ride {self.player} dismount")
-                            self.server(f"minecraft:kill {self.seat}")
-                        if self.summoned:
-                            self.server("mm debug 0")
-                            self.server(f"minecraft:kill {self.target}")
-                            self.server(f"effect clear {self.player}")
-                            self.server("gamerule minecraft:spawn_mobs true")
-                            self.server("difficulty peaceful")
-                            self.clear_ground("after")
-                    finally:
-                        self.down()
-                        self.preserve("live")
-            if self.installed and not self.started:
-                (self.game / "options.txt").write_bytes(self.options)
-                temp = self.game / "resourcepacks" / PACK
-                if self.previous_pack is None:
-                    temp.unlink()
-                else:
-                    temp.write_bytes(self.previous_pack)
+            try:
+                self.cleanup_bench()
+            finally:
+                if self.installed and not self.started:
+                    (self.game / "options.txt").write_bytes(self.options)
+                    temp = self.game / "resourcepacks" / PACK
+                    if self.previous_pack is None:
+                        temp.unlink(missing_ok=True)
+                    else:
+                        temp.write_bytes(self.previous_pack)
         check_log(read(self.work / "live-paper.log"), self.ids)
 
 

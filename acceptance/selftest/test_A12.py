@@ -4,6 +4,8 @@ import json
 import sys
 import zipfile
 import unittest
+from contextlib import nullcontext
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -76,9 +78,11 @@ class TestA12(unittest.TestCase):
             selector = f"@e[type=minecraft:{kind},x=0,y=-60,z=0,distance=..24]"
             self.assertEqual(command, "minecraft:execute in minecraft:overworld run minecraft:kill " + selector)
             self.assertIn("unless entity " + selector, verify)
-        check.server.return_value = []
-        with self.assertRaises(ValueError):
-            a12.ModelCheck.clear_ground(check, "before")
+        for player in ("Other", "OtherObserver", "<Chat> Observer", ""):
+            check.server.return_value = ([f"{player} has the following entity data: [1.0d, 2.0d, 3.0d]"]
+                                         if player else [])
+            with self.assertRaises(ValueError):
+                a12.ModelCheck.clear_ground(check, "before")
         check.server.reset_mock()
         for started, pid in [(False, 42), (True, 43)]:
             check.started = started
@@ -86,6 +90,35 @@ class TestA12(unittest.TestCase):
             with self.assertRaises(ValueError):
                 a12.ModelCheck.clear_ground(check, "before")
             check.server.assert_not_called()
+
+    def test_cleanup_failure_restores_client_after_shutdown(self):
+        for prior in (None, b"original"):
+            for pid in (42, 43):
+                with self.subTest(prior=prior, pid=pid), TemporaryDirectory() as tmp:
+                    check = object.__new__(a12.ModelCheck)
+                    check.game = check.work = Path(tmp)
+                    pack = check.game / "resourcepacks" / a12.PACK
+                    pack.parent.mkdir()
+                    pack.write_bytes(b"test")
+                    options = check.game / "options.txt"
+                    options.write_bytes(b"test")
+                    check.previous_pack, check.options = prior, b"options"
+                    check.started = check.installed = True
+                    check.seated = False
+                    check.live_pid, check.player, check.target = 42, "Observer", "boss"
+                    check.pid = Mock(return_value=pid)
+                    check.build = check.start = check.preserve = Mock()
+                    check.step = lambda *_: nullcontext()
+                    check.exercise = lambda: setattr(check, "summoned", True)
+                    check.down = lambda: setattr(check, "started", False)
+                    check.server = Mock(return_value=[])
+                    with self.assertRaisesRegex(ValueError, "已更换" if pid != 42 else "验空"):
+                        check.run_all()
+                    if pid != 42:
+                        check.server.assert_not_called()
+                    self.assertFalse(check.started)
+                    self.assertEqual(options.read_bytes(), check.options)
+                    self.assertEqual(pack.read_bytes() if pack.exists() else None, prior)
 
     def test_blank_static_and_no_cast_images_fail(self):
         def frame(start):
