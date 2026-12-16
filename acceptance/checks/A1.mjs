@@ -4,7 +4,7 @@
 // 步骤执行与判定在 acceptance/lib/steps.mjs，本文件只负责编排。
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { createRunner, failureOf, inventory, judgeTestStep, relativize } from '../lib/steps.mjs';
+import { ENV_FIXED, ENV_KEEP, MAVEN_FORMAT_ARGS, createRunner, failureOf, inventory, judgeTestStep, relativize } from '../lib/steps.mjs';
 
 const REPO = process.env.ACCEPT_REPO ?? path.resolve(import.meta.dirname, '../..');
 const WORK = process.env.ACCEPT_WORK ?? path.join(REPO, 'out/acceptance/A1');
@@ -38,8 +38,10 @@ async function testStep(name, cmd, kind, opts = {}) {
   record(name, r, j.status, j.note, { counts: j.counts, details: j.details });
 }
 
-// 会改变用例选择的环境变量在启动步骤前清除（steps.mjs 的 sanitizeEnv），清除了什么单独记一步。
-record('env', null, 'pass', run.removedEnv.length ? `已清除 ${run.removedEnv.length} 项会改变用例选择的环境变量` : '没有需要清除的环境变量', { details: run.removedEnv });
+// 子进程只拿到白名单环境（steps.mjs 的 buildEnv）。这一步记下传了哪些、丢了哪些变量名，不记值。
+record('env', null, 'pass', `传入白名单 ${ENV_KEEP.filter((k) => process.env[k] != null).length} 个、固定 ${Object.keys(ENV_FIXED).length} 个，丢弃 ${run.droppedEnv.length} 个继承的变量`, {
+  details: [`白名单：${ENV_KEEP.filter((k) => process.env[k] != null).join(' ')}`, `固定：${Object.entries(ENV_FIXED).map(([k, v]) => `${k}=${v}`).join(' ')}`, ...(run.droppedEnv.length ? [`丢弃：${run.droppedEnv.join(' ')}`] : [])],
+});
 
 // 检查脚本自身的判定逻辑用夹具自测（acceptance/selftest/）。
 await testStep('selftest', ['node', '--test', 'acceptance/selftest/*.test.mjs'], 'node');
@@ -65,7 +67,8 @@ const EXCLUDED = {};
 {
   const t0 = Date.now();
   const inv = await inventory(run, { repo: REPO, registered: [...CARGO_TESTS, ...CARGO_COMPILE, ...MAVEN].map(([, f]) => f), excluded: EXCLUDED, timeoutMs: STEP_TIMEOUT_MS });
-  record('inventory', { seconds: Math.round((Date.now() - t0) / 100) / 10, command: 'git ls-files -z --cached --others --exclude-standard；cargo metadata --no-deps', log: path.relative(REPO, path.join(LOGS, 'inventory.log')) }, inv.status, inv.note, { details: inv.details });
+  const command = 'git ls-files -z --cached --others --exclude-standard && cargo metadata --no-deps --format-version 1 --offline --locked --manifest-path Cargo.toml';
+  record('inventory', { seconds: Math.round((Date.now() - t0) / 100) / 10, command, log: path.relative(REPO, path.join(LOGS, 'inventory.log')), timedOut: inv.timedOut }, inv.status, inv.note, { details: inv.details });
 }
 
 // 1. 前置条件；agent/node_modules 与锁定版本不一致时按 README 执行 npm ci 再查一次。
@@ -136,7 +139,7 @@ const plugJar = path.join(LOCAL, 'jars/studio-fx-player-0.1.0.jar');
 const coreJar = path.join(LOCAL, 'jars/studio-combat-core-1.0.0.jar');
 for (const [name, pom] of MAVEN) {
   const extra = pom === 'combat/paper/pom.xml' ? [`-Dstudiofx.jar=${plugJar}`, `-Dcombat.core.jar=${coreJar}`] : [];
-  await testStep(name, ['mvn', '-o', '-B', '-f', pom, 'package', ...extra], 'maven', {
+  await testStep(name, ['mvn', '-o', ...MAVEN_FORMAT_ARGS, '-f', pom, 'package', ...extra], 'maven', {
     surefireDir: path.join(REPO, path.dirname(pom), 'target/surefire-reports'),
     mustPass: pom === 'combat/paper/pom.xml' ? ACTOR_PACK_CASES : [],
   });
@@ -144,7 +147,9 @@ for (const [name, pom] of MAVEN) {
 
 // 6. agent：用本地构建的 env.sh，后端齐全时任何跳过都算失败。
 if (built) {
-  await testStep('agent', ['bash', '-c', `source "${LOCAL}/env.sh" && npm test --prefix agent`], 'node');
+  // 在仓库根执行，env.sh 用相对路径，展示出来的命令可以直接复制。
+  const local = path.relative(REPO, LOCAL).startsWith('..') ? LOCAL : path.relative(REPO, LOCAL);
+  await testStep('agent', ['bash', '-c', `source "${local}/env.sh" && npm test --prefix agent`], 'node');
 } else {
   record('agent', null, 'fail', '本地构建失败，agent 测试缺少后端');
 }

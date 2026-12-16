@@ -9,62 +9,67 @@ const uniq = (xs) => [...new Set(xs)];
 
 // ------------------------------------------------------------------ 环境
 
-// 只处理会改变用例选择的项，其余原样保留。
-const JVM_SELECT = /^-D(test|it\.test|groups|excludedGroups|skipTests|skipITs|failIfNoTests|maven\.test\.[\w.-]+|surefire\.[\w.-]+|failsafe\.[\w.-]+|junit\.[\w.-]+)(=|$)/;
+// 构建与测试子进程只拿到白名单里的变量，再加上固定项。继承来的其他变量一律丢弃，
+// 包括会改变用例选择（NODE_OPTIONS、npm_config_*、MAVEN_ARGS、JAVA_TOOL_OPTIONS、cargo runner 等）
+// 或输出格式（CARGO_TERM_QUIET、RUST_TEST_NOCAPTURE、Maven 时间戳）的项。理由见 acceptance/specs/A1.md「环境」。
+export const ENV_KEEP = [
+  'PATH', // 找 cargo、mvn、node、ffmpeg 等工具
+  'HOME', // ~/.cargo、~/.rustup、~/.m2、~/.npm 的默认位置
+  'USER', 'LOGNAME', // 部分工具读取当前用户名
+  'TMPDIR', // macOS 的每用户临时目录，测试在这里建临时文件
+  'JAVA_HOME', // Maven 与 Java 测试使用的 JDK
+  'CARGO_HOME', 'RUSTUP_HOME', // Rust 工具链装在非默认位置时需要
+  'STUDIO_LOCAL_M2', // local/build.sh 的约定：指定 Maven 本地仓库
+];
+export const ENV_FIXED = {
+  LANG: 'C.UTF-8',
+  LC_ALL: 'C.UTF-8',
+  MAVEN_SKIP_RC: 'true', // 不读 ~/.mavenrc 与 /etc/mavenrc
+  CARGO_TERM_COLOR: 'never',
+};
+// Maven 命令统一追加，锁定日志格式。
+export const MAVEN_FORMAT_ARGS = ['-B', '-Dorg.slf4j.simpleLogger.showDateTime=false'];
 
-function splitOptions(s) {
-  return [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
-}
-
-function stripTokens(value, isSelecting, takesValue) {
-  const tokens = splitOptions(value);
-  const kept = [];
-  const dropped = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (!isSelecting(t)) { kept.push(t); continue; }
-    dropped.push(t);
-    // `--flag 值` 写法：选项串里没有位置参数，紧跟的非选项词就是它的值。
-    if (takesValue && !t.includes('=') && i + 1 < tokens.length && !tokens[i + 1].startsWith('-')) dropped.push(tokens[++i]);
-  }
-  return { kept: kept.map((t) => (/\s/.test(t) ? `"${t}"` : t)).join(' '), dropped };
-}
-
-export function sanitizeEnv(source) {
-  const env = { ...source };
-  const removed = [];
-  const drop = (k) => { removed.push(`${k}=${env[k]}`); delete env[k]; };
-  if (env.NODE_OPTIONS) {
-    const { kept, dropped } = stripTokens(env.NODE_OPTIONS, (t) => /^--test(-|=|$)/.test(t), true);
-    if (dropped.length) { removed.push(`NODE_OPTIONS 中的 ${dropped.join(' ')}`); kept ? (env.NODE_OPTIONS = kept) : delete env.NODE_OPTIONS; }
-  }
-  if ('NODE_TEST_CONTEXT' in env) drop('NODE_TEST_CONTEXT');
-  if ('MAVEN_ARGS' in env) drop('MAVEN_ARGS');
-  for (const k of ['MAVEN_OPTS', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS']) {
-    if (!env[k]) continue;
-    const { kept, dropped } = stripTokens(env[k], (t) => JVM_SELECT.test(t), false);
-    if (dropped.length) { removed.push(`${k} 中的 ${dropped.join(' ')}`); kept ? (env[k] = kept) : delete env[k]; }
-  }
-  for (const k of Object.keys(env)) if (/^CARGO_TARGET_.+_RUNNER$/.test(k)) drop(k);
-  return { env, removed };
+// 返回子进程环境与被丢弃的变量名（只记名字，不记值）。
+export function buildEnv(source) {
+  const env = {};
+  for (const k of ENV_KEEP) if (source[k] != null) env[k] = source[k];
+  Object.assign(env, ENV_FIXED);
+  const dropped = Object.keys(source).filter((k) => !ENV_KEEP.includes(k) && !(k in ENV_FIXED)).sort();
+  return { env, dropped };
 }
 
 // ------------------------------------------------------------------ 展示
 
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// 仓库外的绝对路径（至少两级，前面不是路径、URL 或 "$PWD" 的一部分）一律写成 <external>。
+const EXTERNAL = /(?<![\w.~:/$@-])(?<!\$PWD")\/[^\s/'"`<>|;,，。；：、（）()[\]{}]+\/[^\s'"`<>|;,，。；：、（）()[\]{}]*/g;
+
+function repoRoots(repo) {
+  return uniq([repo, safeRealpath(repo)]).sort((a, b) => b.length - a.length);
+}
+
+// 结果与报告里的路径：仓库根换成相对路径，仓库外的绝对路径换成 <external>。
 export function relativize(value, repo) {
-  const roots = uniq([repo, safeRealpath(repo)]).sort((a, b) => b.length - a.length);
-  const res = roots.map((r) => new RegExp(`${r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/|(?![\\w.-]))`, 'g'));
-  const fix = (s) => res.reduce((acc, re) => acc.replace(re, (_, slash) => (slash ? '' : '.')), s);
+  const res = repoRoots(repo).map((r) => new RegExp(`${escapeRe(r)}(/|(?![\\w.-]))`, 'g'));
+  const fix = (s) => res.reduce((acc, re) => acc.replace(re, (_, slash) => (slash ? '' : '.')), s).replace(EXTERNAL, '<external>');
   const walk = (v) => (typeof v === 'string' ? fix(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v);
   return walk(value);
 }
 
 export function shellQuote(arg) {
-  return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
+  return arg === '' ? "''" : /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
+// 展示用命令：在仓库根执行即可复现。仓库内的绝对路径写成 "$PWD"/…，仓库外的写成 <external>。
 export function displayCommand(cmd, repo) {
-  return relativize(cmd, repo).map(shellQuote).join(' ');
+  const split = new RegExp(`(?:${repoRoots(repo).map(escapeRe).join('|')})(?=/|$)`);
+  return cmd.map((arg) => arg.split(split).map((part, i) => {
+    // 仓库根之后紧跟的是仓库内的相对部分，保留；其余部分里的绝对路径都在仓库外。
+    const keep = i ? (part.match(/^\/[^\s'"]*/)?.[0] ?? '') : '';
+    const rest = part.slice(keep.length).replace(EXTERNAL, '<external>');
+    return (i ? '"$PWD"' : '') + (keep + rest ? shellQuote(keep + rest) : '');
+  }).join('')).join(' ');
 }
 
 function safeRealpath(p) {
@@ -75,7 +80,7 @@ function safeRealpath(p) {
 
 // 每步在独立进程组里运行。超时单独记录（timedOut），不管主进程退出码是多少都判失败。
 export function createRunner({ repo, logs, timeoutMs, env = process.env, tag = 'A1', graceMs = 5000, echo = (s) => process.stdout.write(s) }) {
-  const { env: clean, removed } = sanitizeEnv(env);
+  const { env: clean, dropped } = buildEnv(env);
   const active = new Set();
   function run(name, cmd, { cwd = repo, env: extra = {} } = {}) {
     const log = path.join(logs, `${name.replace(/[^\w.-]+/g, '_')}.log`);
@@ -85,13 +90,15 @@ export function createRunner({ repo, logs, timeoutMs, env = process.env, tag = '
     return new Promise((resolve) => {
       const out = createWriteStream(log);
       out.write(`$ ${command}\n`);
-      if (removed.length) out.write(`[${tag}] 已清除会改变用例选择的环境变量：${removed.join('；')}\n`);
+      out.write(`[${tag}] 子进程环境：白名单 ${ENV_KEEP.filter((k) => k in clean).join(' ')}；固定 ${Object.entries(ENV_FIXED).map(([k, v]) => `${k}=${v}`).join(' ')}；丢弃 ${dropped.length} 个变量\n`);
       let text = '', stdout = '', timedOut = false, settled = false, exit = { code: null, signal: null }, error = null;
       const child = spawn(cmd[0], cmd.slice(1), { cwd, env: { ...clean, ...extra }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
       if (child.pid) active.add(child.pid);
       const decoders = [new StringDecoder('utf8'), new StringDecoder('utf8')];
+      const raw = [];
       [child.stdout, child.stderr].forEach((s, i) => s.on('data', (d) => {
         out.write(d);
+        if (i === 0) raw.push(d);
         const t = decoders[i].write(d);
         text += t;
         if (i === 0) stdout += t;
@@ -103,7 +110,7 @@ export function createRunner({ repo, logs, timeoutMs, env = process.env, tag = '
         active.delete(child.pid);
         for (const [i, d] of decoders.entries()) { const t = d.end(); text += t; if (i === 0) stdout += t; }
         const seconds = Math.round((Date.now() - started) / 100) / 10;
-        const r = { name, code: exit.code, signal: exit.signal, timedOut, error, text, stdout, log: path.relative(repo, log), seconds, command, envRemoved: removed };
+        const r = { name, code: exit.code, signal: exit.signal, timedOut, error, text, stdout, stdoutBytes: Buffer.concat(raw), log: path.relative(repo, log), seconds, command };
         const why = failureOf(r, timeoutMs);
         out.end(why ? `\n[${tag}] ${why}\n` : '');
         resolve(r);
@@ -120,7 +127,7 @@ export function createRunner({ repo, logs, timeoutMs, env = process.env, tag = '
       child.on('close', (code, signal) => { exit = { code: exit.code ?? code, signal: exit.signal ?? signal }; finish(); });
     });
   }
-  run.removedEnv = removed;
+  run.droppedEnv = dropped;
   run.killAll = (sig = 'SIGKILL') => { for (const pid of active) { try { process.kill(-pid, sig); } catch {} } };
   return run;
 }
@@ -176,28 +183,40 @@ export function parseCargo(stdout, text = stdout) {
 
 // ------------------------------------------------------------------ surefire
 
-// 控制台末尾 `Results:` 之后的汇总行，单模块工程恰好一条。
+// 控制台的最终汇总：不带 "Time elapsed" 的 `Tests run` 行在整个输出里收集，单模块工程必须恰好一条，
+// 且恰好一个 `Results:`、汇总在它之后。多出来的汇总行（不论出现在哪一段）都判失败。
 export function parseSurefireConsole(text) {
   const lines = text.split(/\r?\n/);
+  const results = [];
   const summaries = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (!/^\[(INFO|WARNING|ERROR)\] Results:\s*$/.test(lines[i])) continue;
-    for (let j = i + 1; j < lines.length; j++) {
-      const m = lines[j].match(/^\[(INFO|WARNING|ERROR)\] Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)(?:, Flakes: (\d+))?\s*$/);
-      if (m) { summaries.push({ run: +m[2], failures: +m[3], errors: +m[4], skipped: +m[5], flakes: +(m[6] ?? 0) }); i = j; break; }
-    }
-  }
-  const problems = summaries.length === 1 ? [] : [summaries.length ? `控制台有 ${summaries.length} 条测试汇总，应为 1 条` : '控制台没有测试汇总（Results）'];
+  lines.forEach((l, i) => {
+    if (/^\[(INFO|WARNING|ERROR)\] Results:\s*$/.test(l)) results.push(i);
+    const m = l.match(/^\[(INFO|WARNING|ERROR)\] Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)(?:, Flakes: (\d+))?\s*$/);
+    if (m) summaries.push({ line: i, run: +m[2], failures: +m[3], errors: +m[4], skipped: +m[5], flakes: +(m[6] ?? 0) });
+  });
+  const problems = [];
+  if (results.length !== 1) problems.push(results.length ? `控制台有 ${results.length} 个 Results 段，应为 1 个` : '控制台没有测试汇总（Results）');
+  if (summaries.length !== 1) problems.push(`控制台有 ${summaries.length} 条最终测试汇总，应为 1 条`);
+  else if (results.length === 1 && summaries[0].line < results[0]) problems.push('最终测试汇总出现在 Results 之前');
+  const ok = !problems.length;
   const failed = uniq(lines.filter((l) => /<<< (FAILURE|ERROR)!/.test(l)).map((l) => l.replace(/^\[\w+\]\s*/, '')));
   const errors = uniq(lines.filter((l) => /^\[ERROR\] (Failed to execute|.*BUILD FAILURE|COMPILATION ERROR|\/.*\.java)/.test(l)));
-  return { totals: summaries.length === 1 ? summaries[0] : null, problems, details: [...failed, ...errors].slice(0, 30) };
+  const t = ok ? summaries[0] : null;
+  return { totals: t && { run: t.run, failures: t.failures, errors: t.errors, skipped: t.skipped, flakes: t.flakes }, problems, details: [...failed, ...errors].slice(0, 30) };
 }
 
 const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+const xmlChar = (c) => c === 0x9 || c === 0xa || c === 0xd || (c >= 0x20 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || (c >= 0x10000 && c <= 0x10ffff);
+// 只接受 XML 预定义的 5 个实体和合法的数字字符引用；裸 & 与 &#0; 之类都报错。
 function decodeEntities(s) {
-  return s.replace(/&(#x[0-9a-fA-F]+|#\d+|\w+);?/g, (all, e) => {
-    if (!all.endsWith(';')) throw new Error(`实体引用不完整：${all}`);
-    if (e[0] === '#') return String.fromCodePoint(e[1] === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1));
+  return s.replace(/&([^;&<\s]*)(;?)/g, (all, e, semi) => {
+    if (!semi || !e) throw new Error(`实体引用不完整：${JSON.stringify(all)}`);
+    const num = /^#(?:x([0-9a-fA-F]+)|([0-9]+))$/.exec(e);
+    if (num) {
+      const c = num[1] ? parseInt(num[1], 16) : Number(num[2]);
+      if (!xmlChar(c)) throw new Error(`非法字符引用 &${e};`);
+      return String.fromCodePoint(c);
+    }
     if (!(e in ENTITIES)) throw new Error(`未知实体 &${e};`);
     return ENTITIES[e];
   });
@@ -269,6 +288,7 @@ export function parseXml(src) {
 }
 
 const COUNT_ATTRS = ['tests', 'failures', 'errors', 'skipped'];
+const STATUS_TAGS = new Set(['failure', 'error', 'skipped', 'rerunFailure', 'rerunError', 'flakyFailure', 'flakyError']);
 
 // 解析一份 TEST-*.xml：根元素必须是 testsuite，只认它的直接子元素 testcase，声明的计数必须与用例状态逐项相等。
 export function parseSurefireXml(src) {
@@ -280,6 +300,10 @@ export function parseSurefireXml(src) {
     declared[k] = +suite.attrs[k];
   }
   const nested = (el) => el.children.some((c) => c.name === 'testcase' || c.name === 'testsuite' || nested(c));
+  // 状态标签只能是 testcase 的直接子元素；出现在其他任何位置都说明报告被改过或不是 surefire 写的。
+  const misplaced = (el, parent) => (STATUS_TAGS.has(el.name) && parent?.name !== 'testcase' ? el.name : el.children.map((c) => misplaced(c, el)).find(Boolean));
+  const stray = misplaced(suite, null);
+  if (stray) throw new Error(`状态标签 <${stray}> 不在 testcase 的直接子层级`);
   const cases = [];
   for (const c of suite.children) {
     if (c.name === 'testsuite') throw new Error('不支持嵌套的 testsuite');
@@ -411,7 +435,17 @@ export function judgeInventory({ ls, meta, repo, registered, excluded = {}, time
   const metaWhy = failureOf(meta, timeoutMs);
   if (lsWhy) problems.push(`git ls-files ${lsWhy}`);
   if (metaWhy) problems.push(`cargo metadata ${metaWhy}`);
-  const listed = lsWhy ? [] : ls.stdout.split('\0').filter(Boolean);
+  let listed = [];
+  if (!lsWhy) {
+    // 路径按字节读取：不是合法 UTF-8 的文件名无法与登记表比较，明确判失败，不静默丢弃。
+    try {
+      listed = new TextDecoder('utf-8', { fatal: true }).decode(ls.stdoutBytes ?? Buffer.from(ls.stdout)).split('\0').filter(Boolean);
+    } catch {
+      listed = ls.stdout.split('\0').filter(Boolean);
+      const bad = listed.filter((f) => f.includes('\uFFFD'));
+      problems.push(`git 文件列表里有 ${bad.length || '若干'} 个路径不是合法 UTF-8：${bad.slice(0, 5).map((f) => JSON.stringify(f)).join('，')}`);
+    }
+  }
   const files = uniq(listed.filter((f) => ['Cargo.toml', 'pom.xml'].includes(path.posix.basename(f)) && existsSync(path.join(repo, f)))).sort();
   const members = new Set();
   let membersKnown = false;
@@ -449,5 +483,6 @@ export function judgeInventory({ ls, meta, repo, registered, excluded = {}, time
     status: list.length ? 'fail' : 'pass',
     note: list.length ? list.join('；') : `独立工程 ${independent.length} 个全部登记，根 workspace 成员 ${files.length - independent.length} 个`,
     details,
+    timedOut: Boolean(ls?.timedOut || meta?.timedOut),
   };
 }

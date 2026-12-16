@@ -2,11 +2,11 @@
 // 每组夹具对应一种曾经能骗过检查的写法，要求判失败。
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
-import { createRunner, displayCommand, inventory, judgeInventory, judgeTestStep, parseCargo, parseSurefireXml, relativize, sanitizeEnv } from '../lib/steps.mjs';
+import { MAVEN_FORMAT_ARGS, buildEnv, createRunner, displayCommand, inventory, judgeInventory, judgeTestStep, parseCargo, parseSurefireConsole, parseSurefireXml, relativize } from '../lib/steps.mjs';
 
 const TMP = mkdtempSync(path.join(tmpdir(), 'accept-selftest-'));
 after(() => rmSync(TMP, { recursive: true, force: true }));
@@ -100,13 +100,37 @@ describe('surefire XML', () => {
     assert.throws(() => parseSurefireXml(`<!DOCTYPE x>${suite(tc(M), { tests: 1 })}`), /DOCTYPE/);
     assert.throws(() => parseSurefireXml(`${suite(tc(M), { tests: 1 })}junk`), /根元素之外/);
   });
+  test('同一 Results 段里有第二条汇总时判失败，不只看第一条', () => {
+    const d = dir('surefire');
+    writeFileSync(path.join(d, 'TEST-a.xml'), suite(tc(M) + tc('o'), { tests: 2 }));
+    const text = consoleText({ run: 2 }).replace('[INFO] BUILD SUCCESS', '[ERROR] Tests run: 2, Failures: 1, Errors: 0, Skipped: 0\n[INFO] BUILD SUCCESS');
+    const j = judgeTestStep(ok(text), 'maven', { surefireDir: d, mustPass: [[CLS, M]] });
+    assert.equal(j.status, 'fail');
+    assert.match(j.note, /2 条最终测试汇总/);
+    assert.match(parseSurefireConsole(text).problems.join(), /应为 1 条/);
+  });
+  test('状态标签嵌套在其他元素里判失败', () => {
+    for (const inner of ['<wrapper><failure message="x"/></wrapper>', '<state><skipped/></state>']) {
+      const j = maven({ 'TEST-a.xml': suite(tc(M, CLS, inner) + tc('o'), { tests: 2 }) }, { run: 2 });
+      assert.equal(j.status, 'fail');
+      assert.ok(j.details.some((l) => /不在 testcase 的直接子层级/.test(l)), j.details.join('\n'));
+    }
+    assert.throws(() => parseSurefireXml(suite(tc(M), { tests: 1 }).replace('<properties>', '<properties><error/>')), /直接子层级/);
+  });
+  test('裸 & 与非法字符引用判失败', () => {
+    for (const bad of ['a & b', '&#0;', '&#xFFFE;', '&nbsp;']) {
+      const j = maven({ 'TEST-a.xml': suite(tc(M) + `  <testcase name="${bad}" classname="${CLS}"/>\n`, { tests: 2 }) }, { run: 2 });
+      assert.equal(j.status, 'fail', bad);
+      assert.match(j.note, /无法通过校验/);
+    }
+  });
   test('属性里的实体会解码后再比较', () => {
     const r = parseSurefireXml(suite(`  <testcase name="a&amp;b" classname='${CLS}'/>\n`, { tests: 1 }));
     assert.deepEqual(r.cases.map((c) => c.name), ['a&b']);
   });
 });
 
-// ------------------------------------------------------------------ cargo 与环境（B3）
+// ------------------------------------------------------------------ cargo 汇总
 
 const block = (lines, { passed, failed = 0, ignored = 0, filtered = 0, declared = passed + failed + ignored }) =>
   `\nrunning ${declared} tests\n${lines.join('\n')}\n\ntest result: ${failed ? 'FAILED' : 'ok'}. ${passed} passed; ${failed} failed; ${ignored} ignored; 0 measured; ${filtered} filtered out; finished in 0.00s\n`;
@@ -133,35 +157,97 @@ describe('cargo 汇总', () => {
   });
 });
 
-describe('环境清理', () => {
-  test('清除会改变用例选择的项，保留其余', () => {
-    const { env, removed } = sanitizeEnv({
-      NODE_OPTIONS: '--max-old-space-size=4096 --test-name-pattern good --test-skip-pattern=bad --test-only --test-shard=1/2',
-      NODE_TEST_CONTEXT: 'child',
-      MAVEN_ARGS: '-Dtest=Foo',
-      MAVEN_OPTS: '-Xmx2g -Dtest=Foo -Dsurefire.skipAfterFailureCount=1 -DskipTests',
-      JAVA_TOOL_OPTIONS: '-Dgroups=fast -Dfile.encoding=UTF-8',
-      _JAVA_OPTIONS: '-Dtest=Foo',
-      CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER: '/tmp/skip.sh',
-      RUSTFLAGS: '-Dwarnings',
-      PATH: '/bin',
+// 继承来的环境整体换成白名单；下面的真实子进程夹具都在运行时生成，仓库里不留 pom.xml 或 Cargo.toml。
+const RED_GREEN_NODE = "import test from 'node:test';\ntest('good', () => {});\ntest('bad', () => { throw new Error('x'); });\n";
+function npmFixture() {
+  const d = dir('npm');
+  mkdirSync(path.join(d, 'test'));
+  writeFileSync(path.join(d, 'test/a.test.mjs'), RED_GREEN_NODE);
+  writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'fixture', version: '0.0.0', private: true, scripts: { test: 'node --test test/a.test.mjs' } }));
+  return d;
+}
+const POM = `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
+  <groupId>fixture</groupId><artifactId>fixture</artifactId><version>0.0.0</version>
+  <properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
+  <dependencies><dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.4</version><scope>test</scope></dependency></dependencies>
+  <build><plugins>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.2.5</version></plugin>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-jar-plugin</artifactId><version>3.4.1</version></plugin>
+  </plugins></build>
+</project>
+`;
+// 版本与仓库里的 Maven 工程一致，离线仓库里一定有。
+function mavenFixture(red = true) {
+  const d = dir('mvn');
+  mkdirSync(path.join(d, 'src/test/java/f'), { recursive: true });
+  writeFileSync(path.join(d, 'pom.xml'), POM);
+  writeFileSync(path.join(d, 'src/test/java/f/GoodTest.java'), 'package f;\nclass GoodTest { @org.junit.jupiter.api.Test void good() {} }\n');
+  if (red) writeFileSync(path.join(d, 'src/test/java/f/BadTest.java'), 'package f;\nclass BadTest { @org.junit.jupiter.api.Test void bad() { throw new AssertionError("x"); } }\n');
+  return d;
+}
+async function runMaven(d, env) {
+  const run = createRunner({ repo: d, logs: d, timeoutMs: 180_000, env, echo: () => {} });
+  const r = await run('mvn', ['mvn', '-o', ...MAVEN_FORMAT_ARGS, '-f', path.join(d, 'pom.xml'), 'package']);
+  return judgeTestStep(r, 'maven', { surefireDir: path.join(d, 'target/surefire-reports'), timeoutMs: 180_000 });
+}
+
+describe('子进程环境', () => {
+  test('只传白名单与固定项，丢弃的变量只记名字', () => {
+    const { env, dropped } = buildEnv({
+      PATH: '/bin', HOME: '/h', JAVA_HOME: '/j', STUDIO_LOCAL_M2: '/m2',
+      NODE_OPTIONS: '--test_name_pattern=good', npm_config_node_options: 'x', NPM_CONFIG_NODE_OPTIONS: 'x',
+      JAVA_TOOL_OPTIONS: '-D"test=Good"', MAVEN_OPTS: '-Dtest=Good', MAVEN_ARGS: '-Dtest=Good', CARGO_TARGET_X_RUNNER: '/r',
+      CARGO_TERM_QUIET: 'true', RUST_TEST_NOCAPTURE: '1', STUDIO_SKIP_GPU_TESTS: '1', LC_CTYPE: 'C', LANG: 'C',
     });
-    assert.equal(env.NODE_OPTIONS, '--max-old-space-size=4096');
-    assert.equal(env.MAVEN_OPTS, '-Xmx2g');
-    assert.equal(env.JAVA_TOOL_OPTIONS, '-Dfile.encoding=UTF-8');
-    for (const k of ['NODE_TEST_CONTEXT', 'MAVEN_ARGS', '_JAVA_OPTIONS', 'CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER']) assert.ok(!(k in env), k);
-    assert.equal(env.RUSTFLAGS, '-Dwarnings');
-    assert.equal(env.PATH, '/bin');
-    assert.equal(removed.length, 7);
+    assert.deepEqual(env, { PATH: '/bin', HOME: '/h', JAVA_HOME: '/j', STUDIO_LOCAL_M2: '/m2', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', MAVEN_SKIP_RC: 'true', CARGO_TERM_COLOR: 'never' });
+    assert.ok(dropped.includes('NODE_OPTIONS') && dropped.includes('STUDIO_SKIP_GPU_TESTS') && dropped.includes('LC_CTYPE'));
+    assert.ok(dropped.every((k) => !k.includes('=')));
   });
-  test('NODE_OPTIONS 里的名称过滤不再生效', async () => {
-    const d = dir('node');
-    writeFileSync(path.join(d, 'a.test.mjs'), "import test from 'node:test';\ntest('good', () => {});\ntest('bad', () => { throw new Error('x'); });\n");
-    const run = createRunner({ repo: d, logs: d, timeoutMs: 60_000, env: { ...process.env, NODE_OPTIONS: '--test-name-pattern=good' }, echo: () => {} });
-    const j = judgeTestStep(await run('node', ['node', '--test', 'a.test.mjs']), 'node');
+  for (const [k, v] of [
+    ['NODE_OPTIONS', '--test_name_pattern=good'],
+    ['NODE_OPTIONS', '--test_skip_pattern bad'],
+    ['npm_config_node_options', '--test-name-pattern=good'],
+    ['NPM_CONFIG_NODE_OPTIONS', '--test-skip-pattern=bad'],
+  ]) {
+    test(`npm 一绿一红：${k}=${v} 不能把红的过滤掉`, async () => {
+      const d = npmFixture();
+      const run = createRunner({ repo: d, logs: d, timeoutMs: 120_000, env: { ...process.env, [k]: v }, echo: () => {} });
+      const j = judgeTestStep(await run('npm', ['npm', 'test', '--prefix', d]), 'node');
+      assert.equal(j.status, 'fail');
+      assert.equal(j.counts.tests, 2);
+      assert.equal(j.counts.fail, 1);
+    });
+  }
+  test('mvn 一绿一红：JAVA_TOOL_OPTIONS 的引号写法不能把红的过滤掉', async () => {
+    const j = await runMaven(mavenFixture(), { ...process.env, JAVA_TOOL_OPTIONS: '-D"test=GoodTest"' });
     assert.equal(j.status, 'fail');
-    assert.equal(j.counts.tests, 2);
-    assert.equal(j.counts.fail, 1);
+    assert.equal(j.counts.xml.cases, 2);
+    assert.equal(j.counts.xml.failures, 1);
+  });
+  test('mvn 一绿一红：~/.mavenrc 里的 MAVEN_OPTS 不生效', async () => {
+    const home = dir('home');
+    symlinkSync(path.join(process.env.HOME, '.m2'), path.join(home, '.m2'));
+    writeFileSync(path.join(home, '.mavenrc'), 'MAVEN_OPTS="-Dtest=GoodTest"\n');
+    const j = await runMaven(mavenFixture(), { ...process.env, HOME: home });
+    assert.equal(j.status, 'fail');
+    assert.equal(j.counts.xml.cases, 2);
+  });
+  test('mvn 全绿：MAVEN_OPTS 打开日志时间戳也照常判通过', async () => {
+    const j = await runMaven(mavenFixture(false), { ...process.env, MAVEN_OPTS: '-Dorg.slf4j.simpleLogger.showDateTime=true' });
+    assert.equal(j.status, 'pass', j.note);
+  });
+  test('cargo 全绿：CARGO_TERM_QUIET 与 RUST_TEST_NOCAPTURE 不改变输出格式', async () => {
+    const d = dir('cargo');
+    mkdirSync(path.join(d, 'src'));
+    writeFileSync(path.join(d, 'Cargo.toml'), '[package]\nname = "fixture"\nversion = "0.0.0"\nedition = "2021"\n\n[workspace]\n');
+    writeFileSync(path.join(d, 'src/lib.rs'), '#[test] fn a() { println!("noise from a"); }\n#[test] fn b() { println!("test x ... ok"); }\n#[test] fn c() {}\n');
+    execFileSync('cargo', ['generate-lockfile', '--offline', '--manifest-path', path.join(d, 'Cargo.toml')], { stdio: 'ignore' });
+    const run = createRunner({ repo: d, logs: d, timeoutMs: 180_000, env: { ...process.env, CARGO_TERM_QUIET: 'true', RUST_TEST_NOCAPTURE: '1' }, echo: () => {} });
+    const j = judgeTestStep(await run('cargo', ['cargo', 'test', '--offline', '--manifest-path', path.join(d, 'Cargo.toml')]), 'cargo');
+    assert.equal(j.status, 'pass', j.note);
+    assert.equal(j.counts.passed, 3);
   });
 });
 
@@ -246,8 +332,25 @@ describe('工程清单', () => {
 
 // ------------------------------------------------------------------ 展示（相对路径与引用）
 
-test('结果里的仓库根改成相对路径，命令参数按 shell 规则引用', () => {
+test('仓库根写成相对路径，仓库外的绝对路径写成 <external>', () => {
   const repo = '/x/repo';
-  assert.deepEqual(relativize({ a: '/x/repo/out/a.log', b: ['/x/repo', '/x/repo-other/y'] }, repo), { a: 'out/a.log', b: ['.', '/x/repo-other/y'] });
-  assert.equal(displayCommand(['bash', '-c', 'source "/x/repo/env.sh" && npm test', '-Dk=/x/repo/a b'], repo), `bash -c 'source "env.sh" && npm test' '-Dk=a b'`);
+  assert.deepEqual(relativize({ a: '/x/repo/out/a.log', b: ['/x/repo', '/x/repo-other/y', 'runner=/opt/tools/skip.sh'], c: 'https://h/a/b java.base/java.lang.X /scb status' }, repo),
+    { a: 'out/a.log', b: ['.', '<external>', 'runner=<external>'], c: 'https://h/a/b java.base/java.lang.X /scb status' });
+});
+test('展示的命令在仓库根可直接复跑：仓库内绝对路径写成 "$PWD"/…', () => {
+  const repo = '/x/my repo';
+  assert.equal(displayCommand(['mvn', '-Dk=/x/my repo/out/a.jar', '-Dz=/opt/ext/y.jar', '/x/my repo', 'a b'], repo), `mvn -Dk="$PWD"/out/a.jar '-Dz=<external>' "$PWD" 'a b'`);
+  assert.equal(relativize(`mvn -Dk="$PWD"/out/a.jar`, repo), `mvn -Dk="$PWD"/out/a.jar`);
+});
+test('工程清单：非 UTF-8 路径判失败，超时状态保留', () => {
+  const d = dir('repo');
+  writeFileSync(path.join(d, 'Cargo.toml'), '');
+  const bytes = Buffer.concat([Buffer.from('Cargo.toml\0bad'), Buffer.from([0xff, 0xfe]), Buffer.from('/Cargo.toml\0')]);
+  const meta = ok(JSON.stringify({ workspace_root: d, workspace_members: [], packages: [] }));
+  const j = judgeInventory({ ls: { ...ok(bytes.toString('utf8')), stdoutBytes: bytes }, meta, repo: d, registered: ['Cargo.toml'] });
+  assert.equal(j.status, 'fail');
+  assert.match(j.note, /不是合法 UTF-8/);
+  const t = judgeInventory({ ls: ok('Cargo.toml\0'), meta: { ...meta, code: null, timedOut: true }, repo: d, registered: ['Cargo.toml'], timeoutMs: 1000 });
+  assert.equal(t.timedOut, true);
+  assert.match(t.note, /超时/);
 });
