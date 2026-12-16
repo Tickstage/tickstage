@@ -43,9 +43,6 @@ record('env', null, 'pass', `传入白名单 ${ENV_KEEP.filter((k) => process.en
   details: [`白名单：${ENV_KEEP.filter((k) => process.env[k] != null).join(' ')}`, `固定：${Object.entries(ENV_FIXED).map(([k, v]) => `${k}=${v}`).join(' ')}`, ...(run.droppedEnv.length ? [`丢弃：${run.droppedEnv.join(' ')}`] : [])],
 });
 
-// 检查脚本自身的判定逻辑用夹具自测（acceptance/selftest/）。
-await testStep('selftest', ['node', '--test', 'acceptance/selftest/*.test.mjs'], 'node');
-
 // 工程清单一致性：仓库里每个独立的 Cargo 工程（不属于根 workspace）和每个 pom.xml，
 // 都必须登记在下面的清单里，或者写进排除表并说明理由。漏登记就判失败。
 const CARGO_TESTS = [
@@ -82,6 +79,14 @@ simple('prereq', pre);
 // 2. 本地离线构建（只写 out/acceptance/A1/local），供 agent 测试与 prism-choir 使用。
 rmSync(LOCAL, { recursive: true, force: true });
 const built = simple('local-build', await run('local-build', ['local/build.sh', '--out', LOCAL]));
+
+// The native authoring fixture needs the same fresh binaries and npm packages as the agent.
+const local = path.relative(REPO, LOCAL).startsWith('..') ? LOCAL : path.relative(REPO, LOCAL);
+if (built) {
+  await testStep('selftest', ['bash', '-c', 'source "$1/env.sh" && A8_NATIVE=1 node --test "acceptance/selftest/*.test.mjs"', 'selftest', local], 'node');
+} else {
+  record('selftest', null, 'fail', '本地构建失败，无法运行原生创作夹具');
+}
 
 // 3. 水晶交付样例：delivery/plugin 与 actor-pack 的测试读取 delivery/dist/rune_crystal（README「项目状态与贡献」一节），
 //    每次从源码重新生成，避免用到过期产物。delivery/dist 已被 gitignore。
@@ -148,8 +153,7 @@ for (const [name, pom] of MAVEN) {
 // 6. agent：用本地构建的 env.sh，后端齐全时任何跳过都算失败。
 if (built) {
   // 在仓库根执行，env.sh 用相对路径，展示出来的命令可以直接复制。
-  const local = path.relative(REPO, LOCAL).startsWith('..') ? LOCAL : path.relative(REPO, LOCAL);
-  await testStep('agent', ['bash', '-c', `source "${local}/env.sh" && npm test --prefix agent`], 'node');
+  await testStep('agent', ['bash', '-c', 'source "$1/env.sh" && npm test --prefix agent', 'agent', local], 'node');
 } else {
   record('agent', null, 'fail', '本地构建失败，agent 测试缺少后端');
 }
