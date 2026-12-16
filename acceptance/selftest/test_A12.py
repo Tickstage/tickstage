@@ -1,4 +1,5 @@
 """Negative controls for the live Model Engine assertions, no jars or game needed."""
+import gzip
 import io
 import json
 import sys
@@ -25,6 +26,27 @@ STATE = "[12:17:31] [MythicMobs] |----- Executing SkillMechanic CustomMechanic:S
 
 
 class TestA12(unittest.TestCase):
+    def test_midnight_uses_only_this_launch_and_preserves_offsets(self):
+        with TemporaryDirectory() as tmp, patch.object(a12.time, "sleep"):
+            latest = Path(tmp) / "latest.log"
+            old = b"[bootstrap] Loading Paper old\nResource pack zipped.\n"
+            first = b"[bootstrap] Loading Paper new\n"
+            (latest.parent / "older.log.gz").write_bytes(gzip.compress(old))
+            latest.write_bytes(old)
+            log = a12.PaperLog(latest)
+            with self.assertRaises(ValueError):
+                log.read()
+            (latest.parent / "previous.log.gz").write_bytes(gzip.compress(old))
+            latest.write_bytes(first)
+            self.assertEqual(log.read(), first)
+            offset = len(log.read())
+            latest.write_bytes(b"cast\n")
+            with self.assertRaises(ValueError):
+                log.read()
+            (latest.parent / "midnight.log.gz").write_bytes(gzip.compress(first + b"spawn\n"))
+            self.assertEqual(log.read(), first + b"spawn\ncast\n")
+            self.assertEqual(log.read()[offset:], b"spawn\ncast\n")
+
     def test_import_needs_own_id_and_clean_log(self):
         ids = {"amber"}
         self.assertEqual(a12.check_log(LOG, ids)["models"], ["amber"])

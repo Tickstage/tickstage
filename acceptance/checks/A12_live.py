@@ -1,4 +1,5 @@
 """Load the exact compiler output twice: generate ME's pack, then wear it on the client."""
+import gzip
 import hashlib
 import json
 import math
@@ -35,6 +36,36 @@ def jar(key, glob):
     files = [Path(os.environ[env])] if env in os.environ else list((REPO / "acceptance/.cache/plugins").glob(glob))
     require(len(files) == 1 and files[0].is_file(), f"请用 {env} 指定唯一的本机插件 jar")
     return files[0].resolve()
+
+
+class PaperLog:
+    """Read one server launch even when Paper rotates latest.log at midnight."""
+
+    def __init__(self, path):
+        self.path = path
+        self.archives = set(path.parent.glob("*.log.gz"))
+        self.previous = sha(path) if path.exists() else None
+
+    def read(self):
+        # Startup can also archive the preceding launch. Never reuse its
+        # successful model imports, including when it ran just seconds ago.
+        for _ in range(50):
+            try:
+                current = self.path.read_bytes()
+                if b"[bootstrap] Loading Paper " in current and hashlib.sha256(current).hexdigest() != self.previous:
+                    return current
+                parts = []
+                for path in set(self.path.parent.glob("*.log.gz")) - self.archives:
+                    with gzip.open(path, "rb") as archive:
+                        data = archive.read()
+                    if hashlib.sha256(data).hexdigest() != self.previous:
+                        parts.append(data)
+                if len(parts) == 1 and b"[bootstrap] Loading Paper " in parts[0]:
+                    return parts[0] + current
+            except (FileNotFoundError, EOFError, gzip.BadGzipFile):
+                pass  # A rotation or gzip write may still be in progress.
+            time.sleep(.1)
+        raise ValueError("无法确认本次启动的 Paper 日志，拒绝使用其他场次的记录")
 
 
 def check_log(text, ids):
@@ -221,14 +252,15 @@ class ModelCheck(Check):
                 # the pack generation round. Never select a different port.
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 s.bind(("127.0.0.1", port))
+        self.paper_log = PaperLog(LOG)
         self.up(*flags, *(arg for path in [*self.jars, self.plugins] for arg in ("--plugin", path)))
         self.pid()
         self.mct("info")
         deadline = time.monotonic()+45
-        while "Resource pack zipped." not in read(LOG):
+        while b"Resource pack zipped." not in self.paper_log.read():
             require(time.monotonic() < deadline, "ME 没有完成资源包生成")
             time.sleep(.2)
-        self.result["evidence"]["loaded"] = check_log(read(LOG), self.ids)
+        self.result["evidence"]["loaded"] = check_log(self.paper_log.read().decode(), self.ids)
         cache = load(ME / ".data/cache.json")["cache"]
         parts = sorted({p for item in cache.values() for p in item["cachedId"] if p.split(":")[0] in self.ids})
         require({p.split(":")[0] for p in parts} == self.ids, "ME 注册表缺少工程模型")
@@ -269,7 +301,10 @@ class ModelCheck(Check):
         for kind, root in (("paper", SERVER), ("client", self.game)):
             path = self.work / f"{label}-{kind}.log"
             if (root / "logs/latest.log").is_file():
-                shutil.copyfile(root / "logs/latest.log", path)
+                if kind == "paper":
+                    path.write_bytes(self.paper_log.read())
+                else:
+                    shutil.copyfile(root / "logs/latest.log", path)
                 self.evidence(path.stem, path)
 
     def clear_ground(self, phase):
@@ -317,7 +352,7 @@ class ModelCheck(Check):
         camera = self.mct("position", "get", name="camera")
         before = self.shot("before")
         self.server("mm debug 4")
-        offset = LOG.stat().st_size
+        offset = len(self.paper_log.read())
         self.server(f"mm mobs spawn {boss} 1 world,0,-60,0", "spawn")
         self.summoned = True
         # Keep a fixed view and still allow the normal MythicMobs scheduler to cast.
@@ -331,9 +366,7 @@ class ModelCheck(Check):
         displayed = [e for e in entities if e["type"] == "minecraft:item_display" and e["alive"]]
         require(displayed and not any(e["type"] == "minecraft:" + entity for e in entities),
                 "客户端未显示模型或原版底座未隐藏")
-        with LOG.open("rb") as stream:
-            stream.seek(offset)
-            window = stream.read().decode(errors="replace")
+        window = self.paper_log.read()[offset:].decode(errors="replace")
         require(f"Spawned 1x {boss}!" in window and
                 re.search(r"Executing SkillMechanic CustomMechanic:ModelMechanic .*\(line: model\{mid=" +
                           re.escape(self.model) + r";i=true;h=true\} @self ~onSpawn\)", window), "缺少指定 Boss 的模型挂载证据")
@@ -341,15 +374,13 @@ class ModelCheck(Check):
         self.result["evidence"]["displays"] = len(displayed)
 
         definitions = read_skills(self.plugins / "MythicMobs/Skills")
-        offset = LOG.stat().st_size
+        offset = len(self.paper_log.read())
         self.server(f"gamemode survival {player}")
         frames = []
         deadline = time.monotonic()+40
         while time.monotonic() < deadline:
             frames.append(self.shot(f"fight-{len(frames):02}"))
-            with LOG.open("rb") as stream:
-                stream.seek(offset)
-                window = stream.read().decode(errors="replace")
+            window = self.paper_log.read()[offset:].decode(errors="replace")
             starts, states = trace(window, self.boss, self.model, self.clips)
             # Like A6, count a cast only when the generated Run/Release path
             # dispatches a concrete mechanic. A cast pose alone is not a release.
@@ -379,7 +410,7 @@ class ModelCheck(Check):
         require(timed, "没有落在 ME 施法动画播放窗口内的截图")
         report = visual(before, idle, timed)
         self.result["evidence"].update(casts=sorted(proof), mechanics=proof, states=states, visual=report)
-        check_log(read(LOG), self.ids)
+        check_log(self.paper_log.read().decode(), self.ids)
 
     def cleanup_bench(self):
         if self.started:
