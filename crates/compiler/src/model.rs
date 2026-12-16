@@ -92,6 +92,51 @@ impl PreparedModel {
         Ok(prepared)
     }
 
+    // Match studio_model's animation loader. A display name cannot override
+    // another bone's UUID, and non-bone animators cannot carry material tracks.
+    pub(crate) fn animator_bone(&self, key: &str, track: &Value) -> Option<&studio_model::Bone> {
+        if key == "effects"
+            || !track.is_object()
+            || !matches!(track["type"].as_str(), None | Some("bone" | "group"))
+        {
+            return None;
+        }
+        let bones = &self.model.bones;
+        bones
+            .iter()
+            .find(|b| !key.is_empty() && b.uuid == key)
+            .or_else(|| {
+                bones
+                    .iter()
+                    .find(|b| !b.name.is_empty() && track["name"] == b.name)
+            })
+    }
+
+    fn material_target(&self, animators: &Value, uuid: &str) -> String {
+        if animators
+            .get(uuid)
+            .and_then(|v| self.animator_bone(uuid, v))
+            .is_some()
+        {
+            return uuid.to_owned();
+        }
+        if let Some((key, _)) = entries(animators)
+            .find(|(key, t)| self.animator_bone(key, t).is_some_and(|b| b.uuid == uuid))
+        {
+            return key.clone();
+        }
+        // An unsupported track may occupy the UUID. Preserve it for the
+        // target's own loss policy and give the new bone track a name fallback.
+        let mut key = uuid.to_owned();
+        while animators.get(&key).is_some() || key == "effects" {
+            key.push_str("_material");
+            while self.model.bones.iter().any(|b| b.uuid == key) {
+                key.push('_');
+            }
+        }
+        key
+    }
+
     // The delivery packer takes a standalone bbmodel. Replace whole channels,
     // including aliases, just as studio_model's sidecar loader does.
     pub fn standalone(&self) -> Result<Value> {
@@ -108,10 +153,7 @@ impl PreparedModel {
                     return Err(CompileError::new("unknown_model_bone", bone));
                 };
                 let uuid = &self.model.bones[index].uuid;
-                let key = entries(&animation["animators"])
-                    .find(|(key, track)| *key == uuid || track["name"] == *bone)
-                    .map(|(key, _)| key.clone())
-                    .unwrap_or_else(|| uuid.clone());
+                let key = self.material_target(&animation["animators"], uuid);
                 let track = &mut animation["animators"][&key];
                 if track.is_null() {
                     *track = json!({"name":bone,"type":"bone","keyframes":[]});

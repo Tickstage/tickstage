@@ -395,3 +395,107 @@ fn target_cue_cannot_be_redirected_to_the_caster() {
             .contains("emberstate{"));
     }
 }
+
+// Derive UUIDs before corrupting the display names. Both source tracks already
+// have opacity keys; change the sidecar values so retaining the old keys fails too.
+fn ward_material_case(mutation: &str) {
+    let x = Example::new();
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/projects/prism-choir/models");
+    let read = |file: &str| -> Value {
+        serde_json::from_slice(&fs::read(source.join(file)).unwrap()).unwrap()
+    };
+    let mut model = read("prism_ward.bbmodel");
+    let mut sidecar = read("prism_ward.fx.json");
+    let deploy = model["animations"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|a| a["name"] == "deploy")
+        .unwrap();
+    let animators = deploy["animators"].as_object_mut().unwrap();
+    let ids = ["veil_0", "veil_1"].map(|name| {
+        animators
+            .iter()
+            .find(|(_, v)| v["name"] == name)
+            .unwrap()
+            .0
+            .clone()
+    });
+    let [first, second] = &ids;
+    match mutation {
+        "swapped" => {
+            animators.get_mut(first).unwrap()["name"] = json!("veil_1");
+            animators.get_mut(second).unwrap()["name"] = json!("veil_0");
+        }
+        "occupied" => animators.get_mut(first).unwrap()["type"] = json!("future"),
+        "unresolved" => {
+            let track = animators.remove(first).unwrap();
+            animators.insert("stale-id".into(), track);
+        }
+        "misleading" => {
+            animators.remove(first);
+            animators.get_mut(second).unwrap()["name"] = json!("veil_0");
+        }
+        _ => unreachable!(),
+    }
+    sidecar["animations"]["deploy"]["veil_0"][1]["data_points"][0]["x"] = json!(0.35);
+    x.write("ward.bbmodel", model);
+    x.write("tracks.json", sidecar);
+    let mut manifest = x.read(MANIFEST);
+    manifest["models"]["boss"] = json!({"bbmodel":"ward.bbmodel","materialTracks":"tracks.json"});
+    x.write(MANIFEST, manifest);
+    let mut command = x.command("ember");
+    command.args([
+        "--accept",
+        "ember:ember.event_binding:omit:external event resources",
+    ]);
+    if mutation == "occupied" {
+        let blocked = run(&mut command, false);
+        assert_eq!(
+            blocked["acceptTemplate"],
+            json!(["ember:ember.unknown:omit:<reason>"])
+        );
+        command.args([
+            "--accept",
+            "ember:ember.unknown:omit:omit only the unsupported animator",
+        ]);
+    }
+    run(&mut command, true);
+    let exported = x.model();
+    let deploy = exported["animations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["name"] == "deploy")
+        .unwrap();
+    for (index, (time, opacity)) in [(0.60, 0.35), (0.66, 0.0)].into_iter().enumerate() {
+        let animator = &deploy["animators"][&ids[index]];
+        assert_eq!(animator["type"], "bone", "{mutation}");
+        assert_eq!(animator["name"], format!("veil_{index}"), "{mutation}");
+        let frames: Vec<_> = animator["keyframes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|k| k["channel"] == "ember_opacity")
+            .map(|k| json!([k["time"], k["data_points"][0]["x"]]))
+            .collect();
+        assert_eq!(
+            Value::Array(frames),
+            json!([[0.0, 0.0], [time, opacity], [0.95, 1.0]]),
+            "{mutation}"
+        );
+    }
+}
+
+#[test]
+fn material_uses_resolved_uuid_before_display_name() {
+    for mutation in ["swapped", "misleading", "unresolved"] {
+        ward_material_case(mutation);
+    }
+}
+
+#[test]
+fn omitting_a_foreign_animator_does_not_drop_the_sidecar_at_its_uuid() {
+    ward_material_case("occupied");
+}

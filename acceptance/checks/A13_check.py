@@ -130,7 +130,10 @@ def offline():
     require(response["ok"] and json.loads(run("verify-delivery", cli, "verify", dest))["ok"], "Tickstage 校验失败")
     report = read(dest / "compile-report.json")
     inspect(report, dest)
+    from A13_material import inspect_materials
+    evidence["materialFrames"] = inspect_materials(project, dest, report["output"])
     if not custom:
+        require(evidence["materialFrames"] > 0, "未核对任何材质关键帧")
         inspect_fixture(report, dest)
     rebuilt = work / "rebuilt"
     log = run("rebuild", compiler, "--input", dest / "blueprints", "--output", rebuilt, "--plaintext")

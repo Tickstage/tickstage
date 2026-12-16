@@ -40,7 +40,24 @@ def build_probe(root, server, plugin, run):
                    "depend: [EmberEngine]\ncommands:\n  a13probe: {}\n")
 
 
+def probe_target(dest, output, require):
+    # Invalid acceptance inputs must fail even on a machine without game jars.
+    from A13_material import bones
+    model = os.getenv("TICKSTAGE_EMBER_MODEL", "prism_colossus")
+    clip = os.getenv("TICKSTAGE_EMBER_CLIP", "cast")
+    bone = os.getenv("TICKSTAGE_EMBER_BONE", "hand_r")
+    require(model in output["models"], f"验收工程缺少实机模型 {model}")
+    require(clip in output["models"][model]["animations"], f"实机模型 {model} 缺少动作 {clip}")
+    bone = output["models"][model]["locators"].get(bone, bone)
+    require(all(re.fullmatch(r"[a-zA-Z0-9_.-]+", x) for x in (model, clip, bone)), "实机夹具名称无效")
+    blueprint = json.loads((dest / "blueprints" / f"{model}.bbmodel").read_text())
+    require(any(a["name"] == clip for a in blueprint.get("animations", [])), f"实机蓝图 {model} 缺少动作 {clip}")
+    require(bone in bones(blueprint).values(), f"实机蓝图 {model} 缺少骨骼或挂点 {bone}")
+    return model, clip, bone
+
+
 def live(repo, work, dest, output, run, require):
+    model, clip, bone = probe_target(dest, output, require)
     cache = repo / "acceptance/.cache"
     paper, client = (Path(os.getenv(f"TICKSTAGE_EMBER_{kind}_JAR", "")) for kind in ("PAPER", "CLIENT"))
     dependencies = Path(os.getenv("TICKSTAGE_EMBER_MODS", str(client.parent)))
@@ -61,13 +78,6 @@ def live(repo, work, dest, output, run, require):
     jar = max(jars, key=lambda f: int(f.stem.rsplit("-", 1)[-1]))
     metadata = json.loads(Path(str(jar) + ".meta.json").read_text())
     require(digest(jar) == metadata["downloads"]["server:default"]["checksums"]["sha256"], "Paper 缓存校验失败")
-    model = os.getenv("TICKSTAGE_EMBER_MODEL", "prism_colossus")
-    clip = os.getenv("TICKSTAGE_EMBER_CLIP", "cast")
-    bone = os.getenv("TICKSTAGE_EMBER_BONE", "hand_r")
-    if model not in output["models"] or clip not in output["models"][model]["animations"]:
-        return dict(verified=False, reason=f"验收工程缺少 {model}/{clip}，请指定实机模型和动作")
-    bone = output["models"][model]["locators"].get(bone, bone)
-    require(all(re.fullmatch(r"[a-zA-Z0-9_.-]+", x) for x in (model, clip, bone)), "实机夹具名称无效")
     ports = [int(os.getenv("TICKSTAGE_" + k, d)) for k, d in (("BENCH_PORT", 39891), ("BENCH_WS_PORT", 39892))]
     require(ports[0] != ports[1] and all(1024 <= n <= 65535 for n in ports), "实机端口配置无效")
     # create_server permits a quick rerun during TCP TIME_WAIT on POSIX,

@@ -3,15 +3,6 @@ use std::path::Path;
 use studio_delivery::{jsonv::ptr, png};
 use studio_model::{ChannelKind, Shape};
 
-fn bone<'a>(model: &'a PreparedModel, key: &str, track: &Value) -> Option<&'a studio_model::Bone> {
-    model
-        .model
-        .bones
-        .iter()
-        .find(|b| b.uuid == key)
-        .or_else(|| model.model.bones.iter().find(|b| track["name"] == b.name))
-}
-
 pub(super) fn animator(model: &PreparedModel, path: &str, track: &Value) -> Option<&'static str> {
     let key = path
         .rsplit('/')
@@ -21,10 +12,7 @@ pub(super) fn animator(model: &PreparedModel, path: &str, track: &Value) -> Opti
     if key == "effects" || track["type"] == "effect" {
         return Some("effect");
     }
-    if !matches!(track["type"].as_str(), None | Some("bone" | "group")) {
-        return None;
-    }
-    bone(model, &key, track).map(|_| "bone")
+    model.animator_bone(&key, track).map(|_| "bone")
 }
 
 fn channel(frame: &Value) -> Option<ChannelKind> {
@@ -66,7 +54,8 @@ pub(super) fn key_features(model: &PreparedModel, path: &str, key: &Value) -> Ve
     }
     let (animation_path, uuid) = track_path.rsplit_once("/animators/").unwrap();
     let name = string(&model.original.pointer(animation_path).unwrap()["name"]);
-    let Some(target) = bone(model, uuid, track) else {
+    let uuid = uuid.replace("~1", "/").replace("~0", "~");
+    let Some(target) = model.animator_bone(&uuid, track) else {
         return vec!["ember.unknown"];
     };
     if model.material_tracks.as_ref().is_some_and(|doc| {
@@ -99,7 +88,7 @@ fn rewrite(model: &PreparedModel, doc: &mut Value) -> Result<()> {
                 continue;
             };
             let uuid = if kind == "bone" {
-                let target = bone(model, &id, &track).unwrap();
+                let target = model.animator_bone(&id, &track).unwrap();
                 track["name"] = json!(target.name);
                 track["type"] = json!("bone");
                 target.uuid.clone()
