@@ -115,6 +115,24 @@ combat/core/combat simulate out/prism.json --seed 7 --summary-only
 
 `validate <dir> --strict` 将警告视为失败，诊断含源文件和 JSON Pointer。`materialize` 可加 `--variant short-warn`。标准遭遇写入 `--out`，元数据和特效绑定写到标准输出。工程工具只读取脚本，不运行脚本。
 
+### 导入 MythicMobs 配置与导出工程
+
+下面的命令将 [MM 5.13 样例](examples/mythicmobs) 严格导入新工程并校验。再用完整的 Prism Choir 工程生成 StudioCombat 交付包，核对包内文件。请为两次输出分别选用新目录。
+
+```bash
+cargo build --locked -p tickstage-compiler -p tickstage-project
+compiler=target/debug/tickstage-compile
+"$compiler" capabilities
+"$compiler" import mythicmobs examples/mythicmobs --out out/lantern --strict
+target/debug/tickstage-project validate out/lantern
+"$compiler" compile examples/projects/prism-choir --targets studio-combat --out out/prism-dist
+"$compiler" verify out/prism-dist
+```
+
+`--targets` 接受逗号分隔的目标列表。五个目标分别是 [StudioCombat](acceptance/specs/A3.md)（`studio-combat`）、[原版特效](acceptance/specs/A5.md)（`vanilla-fx`）、[MythicMobs](acceptance/specs/A6.md)（`mythicmobs`）、[ModelEngine](acceptance/specs/A12.md)（`modelengine`）和 [EmberEngine](acceptance/specs/A13.md)（`ember`）。链接中列出了实机依赖和各自的验证范围。MM 导入限于支持的机制，遇到无法表达的配置请先看严格模式诊断。
+
+试运行 `"$compiler" check examples/projects/prism-choir --targets mythicmobs,modelengine` 会返回 `blocked`。这个工程含有需要确认的差异。逐项检查各目标的 `dispositions` 和 `acceptTemplate`，修改工程，或把同意的选项填入具体理由后随 `--accept` 逐条传给 `compile`。保持检查和编译的目标组合一致，MM 生成的模型指令取决于同批导出的模型后端。完整创作与实机验收见 [A8](acceptance/specs/A8.md)。
+
 ### 从空工作区创作 Boss
 
 完成[完整构建](#完整构建)后，CLI 和 stdio MCP 使用同一组工具。先查看自带指南，返回的 `create` 和 `apply` 都是完整的工具参数。

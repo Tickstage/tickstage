@@ -115,6 +115,24 @@ combat/core/combat simulate out/prism.json --seed 7 --summary-only
 
 Use `validate <dir> --strict` to fail on warnings. Diagnostics include a source file and JSON Pointer. Add `--variant short-warn` to select a variant. The CLI writes the native encounter to `--out` and returns metadata and effect bindings on stdout. It never runs scripts.
 
+### Import MythicMobs configurations and export projects
+
+Import the [MM 5.13 sample](examples/mythicmobs) in strict mode and validate the resulting project. Then build a StudioCombat delivery from the full Prism Choir project and verify its files. Use fresh directories for both outputs.
+
+```bash
+cargo build --locked -p tickstage-compiler -p tickstage-project
+compiler=target/debug/tickstage-compile
+"$compiler" capabilities
+"$compiler" import mythicmobs examples/mythicmobs --out out/lantern --strict
+target/debug/tickstage-project validate out/lantern
+"$compiler" compile examples/projects/prism-choir --targets studio-combat --out out/prism-dist
+"$compiler" verify out/prism-dist
+```
+
+Pass a comma-separated list to `--targets`. See the setup and verification instructions for [StudioCombat](acceptance/specs/A3.md) (`studio-combat`), [vanilla effects](acceptance/specs/A5.md) (`vanilla-fx`), [MythicMobs](acceptance/specs/A6.md) (`mythicmobs`), [ModelEngine](acceptance/specs/A12.md) (`modelengine`) and [EmberEngine](acceptance/specs/A13.md) (`ember`). The MM importer supports a subset of mechanics. Review strict-mode diagnostics for unsupported configurations.
+
+Running `"$compiler" check examples/projects/prism-choir --targets mythicmobs,modelengine` returns `blocked` because this example requires explicit decisions. Review each target’s `dispositions` and `acceptTemplate`. Edit the project or supply each approved entry with a specific reason via a separate `--accept` argument to `compile`. Keep the target list the same for both commands. MM model hooks depend on the selected model backend. See [A8](acceptance/specs/A8.md) for the full authoring and live test workflow.
+
 ### Author a boss from an empty workspace
 
 After the [full build](#full-build), use the same tools in the CLI and stdio MCP. Start with the self-contained guide. Its `create` and `apply` objects are complete tool arguments.
