@@ -303,10 +303,12 @@ impl Generator<'_> {
                         } else {
                             &source["fx"]["hit"]
                         };
-                        out.extend(self.presentation(
+                        out.extend(self.stage(
                             e.get("fx").unwrap_or(fallback),
                             &source["anim"]["hit"],
                             at,
+                            "hit",
+                            0,
                         ));
                     }
                 }

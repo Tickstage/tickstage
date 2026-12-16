@@ -1,5 +1,7 @@
 use super::*;
-use studio_model::{model::FACE_NAMES, Bone, Element, Model, PIXELS_PER_BLOCK as PX};
+use studio_model::{
+    model::FACE_NAMES, Bone, Element, Mat4, Model, Playback, PIXELS_PER_BLOCK as PX,
+};
 
 // Tags are removed by ME when deriving the runtime part ID. "mount" is
 // an exact bone name, not a prefix. See MythicCraft, Modeling/Bone-Behaviors.
@@ -131,11 +133,12 @@ pub(super) fn validate(m: &PreparedModel, spec: &Value, id: &str) -> Result<Valu
         })?;
         let w = (hi[0] - lo[0]).max(hi[2] - lo[2]) * PX * tr.scale;
         let h = (hi[1] - lo[1].min(0.)) * PX * tr.scale;
-        let eye = model
-            .locators
-            .iter()
-            .find(|l| l.name == "eye")
-            .map_or(h * 0.85, |l| l.position[1] * tr.scale);
+        // Locator coordinates are pre-pose pixels. Sample the full parent
+        // transform in the same rest pose used for the geometry bounds.
+        let eye = model.locator_index("eye").map_or(h * 0.85, |index| {
+            let pose = model.sample(&Playback::default(), 0., Mat4::IDENTITY);
+            pose.locator(model, index).position[1] * PX * tr.scale
+        });
         ("bounds", w, h, eye.clamp(0., h.max(0.)))
     };
     if ![w, h].iter().all(|v| *v > 0. && *v <= 1024.) || !(0. ..=h).contains(&eye) {
@@ -279,12 +282,34 @@ pub(super) fn blueprint(
         "rotation":[0,0,0],"children":[uuid("hitbox",0)]}),
         );
     }
-    let mut textures=m.textures.iter().enumerate().map(|(i,t)|json!({
-        "name":format!("{id}_{i}.png"),"uuid":uuid("texture",i),"id":i.to_string(),
-        "width":t.width,"height":t.height,"uv_width":t.uv_width,"uv_height":t.uv_height,
-        "source":prepared.original["textures"][i]["source"],"internal":true,"visible":true,
-        "namespace":"","folder":"","path":"","relative_path":"","render_mode":"default","frame_time":t.frame_time,"frame_interpolate":t.frame_interpolate
-    })).collect::<Vec<_>>();
+    let mut textures = m
+        .textures
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let source = &prepared.original["textures"][i];
+            // R4.0.9 reads the space-delimited frame_order when writing
+            // .png.mcmeta. A backwards tag alone still plays forwards.
+            let order = if t.frames > 1 {
+                t.frame_sequence
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            } else {
+                String::new()
+            };
+            json!({
+                "name":format!("{id}_{i}.png"),"uuid":uuid("texture",i),"id":i.to_string(),
+                "width":t.width,"height":t.height,"uv_width":t.uv_width,"uv_height":t.uv_height,
+                "source":source["source"],"internal":true,"visible":true,
+                "namespace":"","folder":"","path":"","relative_path":"","render_mode":"default",
+                "frame_time":t.frame_time,"frame_interpolate":t.frame_interpolate,
+                "frame_order_type":source["frame_order_type"].as_str().unwrap_or("loop"),
+                "frame_order":order
+            })
+        })
+        .collect::<Vec<_>>();
     // studio-model defines an untextured face as white, never texture 0.
     if white {
         let i = textures.len();

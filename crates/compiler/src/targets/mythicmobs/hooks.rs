@@ -50,6 +50,9 @@ pub(super) fn analyze(
     v: &Value,
     add: &mut impl FnMut(&str),
 ) {
+    fn has_damage(node: &Value) -> bool {
+        node["type"] == "damage" || array(&node["effects"]).any(has_damage)
+    }
     let mut check = |model: Option<&str>, requested: &str, stage: &str| match model
         .and_then(|id| crate::targets::modelengine::resolve(ctx, id, requested, stage))
     {
@@ -83,7 +86,7 @@ pub(super) fn analyze(
             );
         }
         for (stage, name) in entries(&v["anim"]) {
-            if matches!(stage.as_str(), "cast" | "release" | "hit") {
+            if matches!(stage.as_str(), "cast" | "release") || stage == "hit" && has_damage(v) {
                 check(model, string(name), stage);
             } else {
                 check(None, "", "");
@@ -102,7 +105,10 @@ pub(super) fn state(
     if ctx.plan.model_hook != ModelHookStrategy::ModelEngine {
         return animation(ctx.plan.model_hook, model, anim.as_str()?);
     }
-    if anim.is_null() && matches!(stage, "transition" | "cast") && duration == 0 {
+    // A hit clip is opt-in: status ticks and plain damage must not gain
+    // an animation just because the model happens to contain "hit".
+    if anim.is_null() && (stage == "hit" || matches!(stage, "transition" | "cast") && duration == 0)
+    {
         return None;
     }
     let (name, _) = crate::targets::modelengine::resolve(ctx, model, string(anim), stage)?;

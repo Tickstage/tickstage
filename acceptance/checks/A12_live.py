@@ -1,5 +1,6 @@
 """Load the exact compiler output twice: generate ME's pack, then wear it on the client."""
 import hashlib
+import json
 import math
 import os
 import re
@@ -16,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from live import Check, HOME, PLUGINS, REPO, SERVER
 from live_project import load, read, records, require, save, sha
 from live_visual import pixels
+from A6_evidence import executed, read_skills
 
 ME = PLUGINS / "ModelEngine"
 LOG = SERVER / "logs/latest.log"
@@ -60,7 +62,7 @@ def check_log(text, ids):
     return {"ModelEngine": me[1], "MythicMobs": mm[1], "models": sorted(ids)}
 
 
-def assets(pack, ids):
+def assets(pack, ids, sequences):
     # Compare uncompressed model/texture bytes, not timestamped ZIPs.
     with zipfile.ZipFile(pack) as archive:
         paths = archive.namelist()
@@ -73,6 +75,12 @@ def assets(pack, ids):
             require(parts and textures, f"资源包缺少 {model} 骨骼或贴图")
             for n in parts + textures:
                 signatures[n] = hashlib.sha256(archive.read(n)).hexdigest()
+        for texture, order in sequences.items():
+            name = f"assets/modelengine/textures/entity/{texture}.mcmeta"
+            require(name in paths, f"动画贴图缺少资源包帧序 {texture}")
+            actual = json.loads(archive.read(name))["animation"]
+            require(actual.get("frames") == order, f"ME 生成贴图帧序不符 {texture}")
+            signatures[name] = hashlib.sha256(archive.read(name)).hexdigest()
         return signatures
 
 
@@ -184,6 +192,11 @@ class ModelCheck(Check):
         models = reports["modelengine"]["output"]["models"]
         self.ids = set(models)
         require(self.ids == set(manifest["models"]), "导出与工程模型清单不符")
+        self.sequences = {tex["name"]: list(map(int, tex["frame_order"].split()))
+                          for item in models.values()
+                          for tex in load(root / "modelengine" / item["path"])["textures"]
+                          if tex.get("frame_order")}
+        self.result["evidence"]["textureFrames"] = self.sequences
         model = models[self.model]
         self.box = model["hitbox"]
         blueprint = load(root / "modelengine" / model["path"])
@@ -221,7 +234,7 @@ class ModelCheck(Check):
         require({p.split(":")[0] for p in parts} == self.ids, "ME 注册表缺少工程模型")
         save(self.work / "registered.json", parts)
         self.evidence("registered", self.work / "registered.json")
-        return assets(ME / "resource pack.zip", self.ids)
+        return assets(ME / "resource pack.zip", self.ids, self.sequences)
 
     def start(self):
         require(self.game.resolve().is_relative_to(REPO) and not self.game.is_symlink(), "只允许本 checkout 独立客户端")
@@ -245,7 +258,8 @@ class ModelCheck(Check):
         self.result["evidence"]["packSha256"] = sha(pack)
         options.write_text(config)
         second = self.launch("--no-build")
-        require(first == second == assets(pack, self.ids), "两次生成或客户端安装的模型资源不一致")
+        self.live_pid = self.pid()
+        require(first == second == assets(pack, self.ids, self.sequences), "两次生成或客户端安装的模型资源不一致")
         client = read(self.game / "logs/latest.log")
         loaded = re.findall("Reloading ResourceManager: (.*)", client)
         require(loaded and loaded[-1] == f"vanilla, file/{PACK}", "客户端未加载本次 ME 资源包")
@@ -257,6 +271,21 @@ class ModelCheck(Check):
             if (root / "logs/latest.log").is_file():
                 shutil.copyfile(root / "logs/latest.log", path)
                 self.evidence(path.stem, path)
+
+    def clear_ground(self, phase):
+        # Only inside a bench started and guarded by this check, and only
+        # loose drops in the small arena that the local observer has loaded.
+        require(self.started and self.pid() == self.live_pid, "测试台已更换，拒绝清理")
+        drops = [f"@e[type=minecraft:{kind},x=0,y=-60,z=0,distance=..24]"
+                 for kind in ("item", "experience_orb")]
+        for selector in drops:
+            self.server(f"minecraft:execute in minecraft:overworld run minecraft:kill {selector}")
+        conditions = " ".join(f"unless entity {selector}" for selector in drops)
+        label = f"ground-{phase}"
+        reply = self.server(f"minecraft:execute in minecraft:overworld {conditions} "
+                            f"run minecraft:data get entity {self.player} Pos", label)
+        require(any("has the following entity data: [" in line for line in reply), "场地仍有掉落物或经验球")
+        self.evidence(label, self.work / f"{label}.json")
 
     def exercise(self):
         boss, entity, player = self.boss["name"], self.boss["type"].lower(), self.player
@@ -282,6 +311,7 @@ class ModelCheck(Check):
                     '{Marker:1b,Invisible:1b,NoGravity:1b,Invulnerable:1b,Tags:["tickstage_a12_camera"]}')
         self.seated = True
         self.server(f"minecraft:ride {player} mount {self.seat}", "mount")
+        self.clear_ground("before")
         camera = self.mct("position", "get", name="camera")
         before = self.shot("before")
         self.server("mm debug 4")
@@ -308,6 +338,7 @@ class ModelCheck(Check):
         idle = [self.shot(f"idle-{n}") for n in range(3)]
         self.result["evidence"]["displays"] = len(displayed)
 
+        definitions = read_skills(self.plugins / "MythicMobs/Skills")
         offset = LOG.stat().st_size
         self.server(f"gamemode survival {player}")
         frames = []
@@ -317,17 +348,20 @@ class ModelCheck(Check):
             with LOG.open("rb") as stream:
                 stream.seek(offset)
                 window = stream.read().decode(errors="replace")
-            casts, states = trace(window, self.boss, self.model, self.clips)
-            if len(frames) == 2 and not casts:
+            starts, states = trace(window, self.boss, self.model, self.clips)
+            # Like A6, count a cast only when the generated Run/Release path
+            # dispatches a concrete mechanic. A cast pose alone is not a release.
+            proof = executed(window, definitions, set(starts))
+            if len(frames) == 2 and not starts:
                 self.server(f"damage {self.target} 1 minecraft:player_attack by {player}")
-            if len(frames) >= 6 and len(casts) >= 2 and states:
+            if len(frames) >= 6 and len(proof) >= 2 and states:
                 break
         self.server("mm debug 0")
         self.mct("events", "tail", "10", name="events")
         end = self.mct("position", "get", name="camera-end")
         require(all(abs(end[k] - camera[k]) < .02 for k in ("x", "y", "z", "yaw", "pitch")),
                 "施法期间客户端机位发生变化，不能对比动作")
-        require(len(casts) >= 2 and states, f"需要两个技能和动态 state，实测 {casts} / {states}")
+        require(len(proof) >= 2 and states, f"需要两个技能释放和动态 state，实测 {sorted(proof)} / {states}")
         # Server log timestamps have one-second precision. Both processes
         # share the same local clock, including across midnight.
         def during(path):
@@ -342,7 +376,7 @@ class ModelCheck(Check):
         timed = list(filter(during, frames))
         require(timed, "没有落在 ME 施法动画播放窗口内的截图")
         report = visual(before, idle, timed)
-        self.result["evidence"].update(casts=casts, states=states, visual=report)
+        self.result["evidence"].update(casts=sorted(proof), mechanics=proof, states=states, visual=report)
         check_log(read(LOG), self.ids)
 
     def run_all(self):
@@ -375,6 +409,7 @@ class ModelCheck(Check):
                             self.server(f"effect clear {self.player}")
                             self.server("gamerule minecraft:spawn_mobs true")
                             self.server("difficulty peaceful")
+                            self.clear_ground("after")
                     finally:
                         self.down()
                         self.preserve("live")

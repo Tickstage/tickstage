@@ -93,6 +93,33 @@ pub(super) fn bone(m: &PreparedModel, id: &str, t: &Value) -> Option<usize> {
         .filter(|&i| m.model.bones[i].name != "hitbox")
 }
 
+// studio-model accepts both JSON numbers and trimmed decimal strings.
+// Reuse the same interpretation when classifying and emitting a key.
+fn number(v: &Value) -> Option<f64> {
+    v.as_f64()
+        .or_else(|| v.as_str()?.trim().parse().ok())
+        .filter(|n| (*n as f32).is_finite())
+}
+
+pub(super) fn key_time(k: &Value) -> Option<f64> {
+    k.get("time").map_or(Some(0.), number).filter(|t| *t >= 0.)
+}
+
+const PLAYBACK: [(&str, f64); 3] = [
+    ("start_delay", 0.),
+    ("loop_delay", 0.),
+    ("blend_weight", 1.),
+];
+
+pub(super) fn playback_override(clip: &Value) -> bool {
+    PLAYBACK.iter().any(|&(key, default)| {
+        let value = &clip[key];
+        !value.is_null()
+            && !value.as_str().is_some_and(|s| s.trim().is_empty())
+            && number(value) != Some(default)
+    })
+}
+
 fn frame(k: &Value, tr: Transform) -> Option<Value> {
     let interpolation = match key_feature(k) {
         "me.animation" => k["interpolation"].as_str().unwrap_or("linear"),
@@ -117,10 +144,7 @@ fn frame(k: &Value, tr: Transform) -> Option<Value> {
             if scale && v.is_null() {
                 v = &src["x"];
             }
-            point[axis] = if let Some(n) = v
-                .as_f64()
-                .or_else(|| string(v).parse::<f64>().ok().filter(|x| x.is_finite()))
-            {
+            point[axis] = if let Some(n) = number(v) {
                 json!(n * factor)
             } else if let Some(expr) = v.as_str().filter(|s| !s.trim().is_empty()) {
                 if factor == 1. {
@@ -136,13 +160,11 @@ fn frame(k: &Value, tr: Transform) -> Option<Value> {
         }
         points.push(point);
     }
-    Some(
-        json!({"channel":k["channel"],"time":k["time"].as_f64().unwrap_or(0.),
-        "interpolation":interpolation,"data_points":points}),
-    )
+    Some(json!({"channel":k["channel"],"time":key_time(k)?,
+        "interpolation":interpolation,"data_points":points}))
 }
 
-pub(super) fn clips(m: &PreparedModel, actions: &Value, tr: Transform) -> Value {
+pub(super) fn clips(m: &PreparedModel, spec: &Value, actions: &Value, tr: Transform) -> Value {
     let mut clips = vec![];
     for (i, src) in array(&m.original["animations"]).enumerate() {
         let Some(clip) = m.model.animations.get(i) else {
@@ -164,11 +186,22 @@ pub(super) fn clips(m: &PreparedModel, actions: &Value, tr: Transform) -> Value 
         };
         let mut value = json!({"name":clip.name,"uuid":uuid("clip",i),"length":clip.length,"loop":mode,
             "snapping":20,"override":src["override"]==true,"animators":animators});
+        // Retain expressions as well as numbers, including on generated aliases.
+        for (key, _) in PLAYBACK {
+            if src[key].is_number() || src[key].is_string() {
+                value[key] = src[key].clone();
+            }
+        }
         for (slot, alias) in DEFAULTS {
             if actions[slot] != clip.name {
                 continue;
             }
-            let default_mode = if alias == "death" { "hold" } else { "loop" };
+            let default_mode = match string(&spec["actions"][slot]["mode"]) {
+                explicit @ ("once" | "hold" | "loop") => explicit,
+                _ if src.get("loop").is_some() => mode,
+                _ if alias == "death" => "hold",
+                _ => "loop",
+            };
             if alias != clip.name {
                 let mut copy = value.clone();
                 copy["name"] = json!(alias);

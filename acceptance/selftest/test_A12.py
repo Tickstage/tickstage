@@ -1,8 +1,11 @@
 """Negative controls for the live Model Engine assertions, no jars or game needed."""
+import io
+import json
 import sys
+import zipfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checks"))
 import A12_live as a12
@@ -44,6 +47,45 @@ class TestA12(unittest.TestCase):
             check(CAST + STATE.replace("s=spin", "s=missing"))
         keys[1]["data_points"] = keys[0]["data_points"]
         self.assertFalse(check(CAST + STATE)[1])
+
+    def test_resource_pack_must_match_blueprint_frame_order(self):
+        def archive(order):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w") as pack:
+                pack.writestr("pack.mcmeta", "{}")
+                pack.writestr("assets/modelengine/models/amber/arm.json", "{}")
+                tex = "assets/modelengine/textures/entity/amber_0.png"
+                pack.writestr(tex, b"sample")
+                if order is not None:
+                    pack.writestr(tex + ".mcmeta", json.dumps({"animation": {"frames": order}}))
+            return data
+
+        sequences = {"amber_0.png": [1, 0]}
+        for order in (None, [], [0, 1]):
+            with self.assertRaises(ValueError):
+                a12.assets(archive(order), {"amber"}, sequences)
+        self.assertEqual(len(a12.assets(archive([1, 0]), {"amber"}, sequences)), 3)
+
+    def test_ground_cleanup_is_scoped_and_requires_positive_empty_check(self):
+        check = Mock(started=True, live_pid=42, player="Observer", work=Path("."))
+        check.pid.return_value = 42
+        check.server.return_value = ["Observer has the following entity data: [0.0d, -60.0d, 5.0d]"]
+        a12.ModelCheck.clear_ground(check, "after")
+        item, xp, verify = [call.args[0] for call in check.server.call_args_list]
+        for command, kind in [(item, "item"), (xp, "experience_orb")]:
+            selector = f"@e[type=minecraft:{kind},x=0,y=-60,z=0,distance=..24]"
+            self.assertEqual(command, "minecraft:execute in minecraft:overworld run minecraft:kill " + selector)
+            self.assertIn("unless entity " + selector, verify)
+        check.server.return_value = []
+        with self.assertRaises(ValueError):
+            a12.ModelCheck.clear_ground(check, "before")
+        check.server.reset_mock()
+        for started, pid in [(False, 42), (True, 43)]:
+            check.started = started
+            check.pid.return_value = pid
+            with self.assertRaises(ValueError):
+                a12.ModelCheck.clear_ground(check, "before")
+            check.server.assert_not_called()
 
     def test_blank_static_and_no_cast_images_fail(self):
         def frame(start):

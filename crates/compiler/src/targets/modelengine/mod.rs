@@ -22,10 +22,14 @@ const FEATURES: &[FeatureSpec] = features! {
     "blueprint":Baked,"Blockbench cubes, pivots, texture UVs, locators and scale in north-facing coordinates";
     "hitbox":Baked,"Square collision bounds and eye pivot in Blockbench pixels";
     "animation":Baked,"Bone clip, action binding or transformed keyframe";
+    "playback":Approximate,"Keep start_delay, loop_delay and blend_weight in the blueprint, ME state timing and mixing may differ";
+    "default_progress":Approximate,"Default idle, walk and death states have no external progress clock, use clip time";
+    "animation_clock":Unsupported,"Omit custom animation time expressions, ME drives state time";
     "director":PreviewOnly,"Offline director binding, independent of Model Engine states";
     "mesh_unsupported":Unsupported,"Remove non-cuboid mesh elements from the blueprint";
     "material":Unsupported,"Omit dynamic color, opacity and UV channels including sidecar overrides";
     "pbr":Unsupported,"Omit normal and specular companion maps";
+    "texture_frame_shape":Approximate,"ME packs assume square frames, non-square animated textures may be sampled differently";
     "texture_mode":Approximate,"Render non-default material modes as ordinary textured faces";
     "animator":Unsupported,"Remove effects, hitbox animation and unsupported or unbound animators";
     "channel":Unsupported,"Remove unrecognized or malformed animation keys";
@@ -69,6 +73,13 @@ impl TargetBackend for ModelEngine {
                     {
                         codes.push("me.mesh_unsupported");
                     }
+                    if m.model
+                        .textures
+                        .iter()
+                        .any(|t| t.frames > 1 && t.width.checked_mul(t.frames) != Some(t.height))
+                    {
+                        codes.push("me.texture_frame_shape");
+                    }
                     if array(&m.original["textures"])
                         .any(|t| !matches!(string(&t["render_mode"]), "" | "default"))
                     {
@@ -77,7 +88,27 @@ impl TargetBackend for ModelEngine {
                     codes
                 }
                 "director_binding" => vec!["me.director"],
-                "action" | "animation" => vec!["me.animation"],
+                "animation" => {
+                    let clip = m.original.pointer(&t.pointer).unwrap_or(&Value::Null);
+                    let mut codes = vec!["me.animation"];
+                    if animation::playback_override(clip) {
+                        codes.push("me.playback");
+                    }
+                    if !string(&clip["anim_time_update"]).trim().is_empty() {
+                        codes.push("me.animation_clock");
+                    }
+                    codes
+                }
+                "action" => {
+                    let slot = t.logical.rsplit('/').next().unwrap();
+                    let binding =
+                        &ctx.project.manifest.fields["models"][&t.asset_id]["actions"][slot];
+                    if matches!(slot, "idle" | "move" | "dead") && binding["mode"] == "progress" {
+                        vec!["me.default_progress"]
+                    } else {
+                        vec!["me.animation"]
+                    }
+                }
                 "material" => vec!["me.material"],
                 "pbr" => vec!["me.pbr"],
                 "animator" | "keyframe" => {
@@ -137,7 +168,7 @@ impl TargetBackend for ModelEngine {
             let transform = Transform::new(spec);
             let mut blueprint = rig::blueprint(m, id, transform, &hitbox);
             let actions = animation::actions(m, spec);
-            blueprint["animations"] = animation::clips(m, &actions, transform);
+            blueprint["animations"] = animation::clips(m, spec, &actions, transform);
             let path = format!("plugins/ModelEngine/blueprints/{id}.bbmodel");
             out.json(&path, &blueprint)?;
             models[id] = json!({"path":path,"source":m.file,"scale":transform.scale,
@@ -165,6 +196,7 @@ fn key_feature(key: &Value) -> &'static str {
     match ChannelKind::from_name(string(&key["channel"])) {
         None => "me.channel",
         Some(c) if c.is_material() => "me.material",
+        _ if animation::key_time(key).is_none() => "me.channel",
         _ if !matches!(key["data_points"].as_array(),Some(v) if (1..=2).contains(&v.len()) && v.iter().all(Value::is_object)) => {
             "me.channel"
         }

@@ -246,6 +246,9 @@ fn joint_export_resolves_slots_and_hidden_parts_while_mm_only_has_no_hooks() {
     fs::write(root.join(MANIFEST), manifest.to_string()).unwrap();
     let mut model = input();
     model["groups"][0]["visibility"] = json!(false);
+    let mut hit = model["animations"][0].clone();
+    hit["name"] = json!("hit");
+    model["animations"].as_array_mut().unwrap().push(hit);
     fs::write(root.join("unit.bbmodel"), model.to_string()).unwrap();
     let file = root.join("combat/mobs/definitions.json");
     let mut mobs = read(&file);
@@ -253,7 +256,9 @@ fn joint_export_resolves_slots_and_hidden_parts_while_mm_only_has_no_hooks() {
     fs::write(file, mobs.to_string()).unwrap();
     let file = root.join("combat/skills/definitions.json");
     let mut skills = read(&file);
-    skills[0]["anim"] = json!({"release":"missing_name"});
+    assert_eq!(skills[0]["id"], "beaconflash");
+    assert_eq!(skills[0]["effects"][1]["type"], "delay");
+    skills[0]["anim"] = json!({"release":"rest","hit":"missing_name"});
     skills[1]["anim"] = json!({"release":"release"});
     skills[2]["anim"] = json!({"release":"rest"});
     fs::write(file, skills.to_string()).unwrap();
@@ -317,16 +322,46 @@ fn joint_export_resolves_slots_and_hidden_parts_while_mm_only_has_no_hooks() {
             yaml.contains("state{mid=sentinel;s=rest;loop=ONCE} @self"),
             joint
         );
+        let hit_line = "state{mid=sentinel;s=hit;loop=ONCE} @self";
+        assert_eq!(yaml.matches(hit_line).count(), usize::from(joint));
+        if joint {
+            let hit_file = fs::read_dir(dest.join("Skills"))
+                .unwrap()
+                .map(|e| fs::read_to_string(e.unwrap().path()).unwrap())
+                .find(|s| s.contains(hit_line))
+                .unwrap();
+            assert!(hit_file.find("damage{").unwrap() < hit_file.find(hit_line).unwrap());
+            assert!(hit_file.contains("_Effect_"));
+        }
         assert_eq!(
             yaml.matches("state{").count(),
             if joint {
-                mobs[0]["abilities"].as_array().unwrap().len()
+                mobs[0]["abilities"].as_array().unwrap().len() + 1
             } else {
                 0
             }
         );
         assert!(!yaml.contains("missing_name"));
     }
+
+    // The pure heal has no damage callback at which to dispatch a hit.
+    assert_eq!(skills[1]["id"], "lanternbloom");
+    skills[1]["anim"]["hit"] = json!("hit");
+    fs::write(
+        root.join("combat/skills/definitions.json"),
+        skills.to_string(),
+    )
+    .unwrap();
+    let p = load_project(&root).unwrap();
+    let plan = CompilePlan::new(&p.ir, BTreeSet::from([MythicMobs, ModelEngine]), None).unwrap();
+    let r = compile(&p, &plan, &Acceptances::new(), None).unwrap();
+    assert!(r["targets"]["mythicmobs"]["occurrences"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|o| o["assetId"] == "lanternbloom"
+            && o["feature"] == "mm.animation"
+            && o["decision"] == "blocked"));
 }
 
 #[test]
@@ -355,4 +390,181 @@ fn loose_untextured_cube_uses_white_and_a_pivot_for_multi_axis_rotation() {
         metadata["bones"],
         json!(["h_face", "ts_loose", "ts_pivot_0", "hitbox"])
     );
+}
+
+#[test]
+fn numeric_string_times_preserve_seconds_and_invalid_times_require_omission() {
+    let w = Case::new();
+    let mut doc = input();
+    let keys = &mut doc["animations"][0]["animators"]["bone"]["keyframes"];
+    for (i, time) in ["0", " 0.5 ", "1"].iter().enumerate() {
+        keys[i]["time"] = json!(time);
+    }
+    w.source(&doc, json!({}));
+    assert_eq!(w.result(&[]).unwrap()["ok"], true);
+    let b = w.blueprint();
+    let bone = b["outliner"][0]["uuid"].as_str().unwrap();
+    let times: Vec<_> = b["animations"][0]["animators"][bone]["keyframes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k["time"].as_f64().unwrap())
+        .collect();
+    assert_eq!(times, [0., 0.5, 1.]);
+    doc["animations"][0]["animators"]["bone"]["keyframes"][1]["time"] = json!("nan");
+    w.source(&doc, json!({}));
+    let r = w.result(&[]).unwrap();
+    assert_eq!(
+        r["acceptTemplate"],
+        json!(["modelengine:me.channel:omit:<reason>"])
+    );
+    assert_eq!(w.blueprint(), b);
+    assert_eq!(w.result(&[("me.channel", "omit")]).unwrap()["ok"], true);
+    assert_eq!(
+        w.blueprint()["animations"][0]["animators"][bone]["keyframes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn retain_playback_fields_and_explicit_modes_on_default_aliases_and_direct_clips() {
+    for name in ["rest", "idle"] {
+        let w = Case::new();
+        let mut doc = input();
+        let clip = &mut doc["animations"][0];
+        clip["name"] = json!(name);
+        clip["loop"] = json!("loop");
+        clip["start_delay"] = json!(0.25);
+        clip["loop_delay"] = json!("0.5");
+        clip["blend_weight"] = json!(0.25);
+        w.source(
+            &doc,
+            json!({"actions":{"idle":{"anim":name,"mode":"once"}}}),
+        );
+        let r = w.result(&[]).unwrap();
+        assert_eq!(
+            r["acceptTemplate"],
+            json!(["modelengine:me.playback:approximate:<reason>"])
+        );
+        let r = w.result(&[("me.playback", "approximate")]).unwrap();
+        assert_eq!(r["ok"], true);
+        let b = w.blueprint();
+        for v in b["animations"].as_array().unwrap() {
+            assert_eq!(v["start_delay"], 0.25);
+            assert_eq!(v["loop_delay"], "0.5");
+            assert_eq!(v["blend_weight"], 0.25);
+            assert_eq!(v["loop"], if v["name"] == "idle" { "once" } else { "loop" });
+        }
+        assert!(b["animations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["name"] == "idle"));
+    }
+}
+
+#[test]
+fn auto_eye_uses_rest_pose_and_model_scale_once() {
+    let w = Case::new();
+    let mut doc = input();
+    doc["groups"][0]["origin"] = json!([0, 0, 0]);
+    doc["groups"][0]["rotation"] = json!([0, 0, 90]);
+    doc["elements"][0]["rotation"] = json!([0, 0, 0]);
+    doc["elements"][1]["position"] = json!([3, 1, 0]);
+    w.source(&doc, json!({"scale":2}));
+    let r = w.result(&[]).unwrap();
+    assert_eq!(r["ok"], true);
+    assert_eq!(
+        r["targets"]["modelengine"]["output"]["models"]["test"]["hitbox"]["eyeHeight"],
+        0.375
+    );
+    assert_eq!(w.blueprint()["outliner"][1]["origin"][1], 6.);
+}
+
+#[test]
+fn animated_texture_sequence_round_trips() {
+    for (mode, order, expected) in [
+        ("backwards", "", vec![1, 0]),
+        ("custom", "1,0,0", vec![1, 0, 0]),
+    ] {
+        let w = Case::new();
+        let mut doc = input();
+        let lamp = read(
+            prism()
+                .join("../../../delivery/packer/tests/layers/model-graybox/graybox_lamp.bbmodel"),
+        );
+        let texture = &mut doc["textures"][0];
+        *texture = lamp["textures"][1].clone();
+        texture["render_mode"] = json!("default");
+        texture["frame_order_type"] = json!(mode);
+        texture["frame_order"] = json!(order);
+        texture["frame_time"] = json!(3);
+        texture["frame_interpolate"] = json!(true);
+        w.source(&doc, json!({}));
+        let r = w.result(&[]).unwrap();
+        assert_eq!(r["ok"], true, "{}", r["acceptTemplate"]);
+        let blueprint = w.blueprint();
+        assert_eq!(
+            blueprint["textures"][0]["frame_order"],
+            expected
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        let model = studio_model::Model::from_bbmodel_value(&blueprint).unwrap();
+        let t = &model.textures[0];
+        assert_eq!(t.frame_sequence, expected);
+        assert_eq!(t.frame_time, 3);
+        assert!(t.frame_interpolate);
+    }
+    let w = Case::new();
+    let mut doc = input();
+    doc["textures"][0]["uv_height"] = json!(16);
+    doc["textures"][0]["frame_order_type"] = json!("back_and_forth");
+    w.source(&doc, json!({}));
+    assert_eq!(
+        w.result(&[]).unwrap()["acceptTemplate"],
+        json!(["modelengine:me.texture_frame_shape:approximate:<reason>"])
+    );
+    assert_eq!(
+        w.result(&[("me.texture_frame_shape", "approximate")])
+            .unwrap()["ok"],
+        true
+    );
+    assert_eq!(w.blueprint()["textures"][0]["frame_order"], "0 1 2 3 2 1");
+}
+
+#[test]
+fn default_state_progress_and_custom_clock_need_separate_decisions() {
+    let w = Case::new();
+    let mut doc = input();
+    let clip = &mut doc["animations"][0];
+    clip["start_delay"] = json!("0");
+    clip["loop_delay"] = json!("");
+    clip["blend_weight"] = json!("1");
+    clip["anim_time_update"] = json!("query.life_time");
+    w.source(
+        &doc,
+        json!({"actions":{"move":{"anim":"rest","mode":"progress"}}}),
+    );
+    let blocked = w.result(&[]).unwrap();
+    assert_eq!(
+        blocked["acceptTemplate"],
+        json!([
+            "modelengine:me.animation_clock:omit:<reason>",
+            "modelengine:me.default_progress:approximate:<reason>"
+        ])
+    );
+    let r = w
+        .result(&[
+            ("me.animation_clock", "omit"),
+            ("me.default_progress", "approximate"),
+        ])
+        .unwrap();
+    assert_eq!(r["ok"], true);
+    assert!(!w.blueprint().to_string().contains("anim_time_update"));
 }
