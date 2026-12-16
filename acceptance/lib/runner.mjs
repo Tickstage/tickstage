@@ -130,7 +130,7 @@ function renderMarkdown(report) {
     for (const s of r.steps) {
       const fmt = (o) => Object.entries(o).map(([k, v]) => (v && typeof v === 'object' ? `${k}（${fmt(v)}）` : `${k} ${v}`)).join('，');
       const c = s.counts ? fmt(s.counts) : '';
-      L.push(`| ${s.name} | ${STATUS_ZH[s.status] ?? s.status} | ${s.seconds ?? ''}s | ${c} | ${String(s.note ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`);
+      L.push(`| ${s.name} | ${STATUS_ZH[s.status] ?? s.status} | ${s.seconds != null ? `${s.seconds}s` : ''} | ${c} | ${String(s.note ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`);
     }
     for (const s of r.steps) {
       if (!s.details?.length) continue;
