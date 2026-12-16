@@ -410,3 +410,68 @@ fn model_sound_half_open_windows_are_reported_per_keyframe() {
         }
     }
 }
+
+#[test]
+fn an_invisible_edit_cannot_split_a_missed_draw_interval() {
+    let hide_socket =
+        json!({"op":"visibility","at":2,"target":"/hero","bone":"socket","visible":false});
+    for (name, steps, lost) in [
+        (
+            "flicker",
+            json!([
+                {"op":"swap_part","at":1,"target":"/hero","model":"green"}, hide_socket,
+                {"op":"swap_part","at":3,"target":"/hero","model":"red"}
+            ]),
+            vec![0, 2],
+        ),
+        (
+            "blink",
+            json!([
+                {"op":"spawn","at":1,"lifetime":2,"id":"blink","motion":{"type":"fixed","position":[1,1,0]},"rig":"rig"},
+                {"op":"visibility","at":2,"target":"blink","bone":"socket","visible":false}
+            ]),
+            vec![0],
+        ),
+        (
+            "hide",
+            json!([
+                {"op":"visibility","at":1,"target":"/hero","visible":false},
+                {"op":"swap_part","at":2,"target":"/hero","model":"green"},
+                {"op":"visibility","at":3,"target":"/hero","visible":true}
+            ]),
+            vec![0],
+        ),
+    ] {
+        let root = fixture(name, json!({"kind":"source","source":"show.fx.json"}));
+        let timeline = json!({"format":"studio.choreography","version":1,"id":"show","durationTicks":40,
+            "actors":[{"id":"hero","rig":"rig","motion":{"type":"fixed","position":[0,1,0]}}],
+            "models":[{"id":"red","parts":[{"id":"tile","size":[1,1,1],"color":[1,0,0]}]},
+                {"id":"green","parts":[{"id":"tile","size":[1,1,1],"color":[0,1,0]}]}],
+            "rigs":[{"id":"rig","bones":[{"name":"root"},{"name":"socket","parent":"root"}],"skin":{"root":"red"}}],
+            "scripts":[{"id":"show","steps":steps}],"runs":[{"tick":0,"script":"show","caster":"hero"}]});
+        let source = json!({"format":"studio-fx-source","formatVersion":1,"id":"show","namespace":"stage","version":"1.0.0",
+            "durationTicks":4,"anchor":{"mode":"fixed","followYaw":false},"models":[],"entities":[],
+            "layers":[{"kind":"choreography","id":"layer","timeline":"cue.json","timeScale":4}]});
+        fs::write(root.join("cue.json"), timeline.to_string()).unwrap();
+        fs::write(root.join("show.fx.json"), source.to_string()).unwrap();
+        let result = build_pair(&root, &[], false);
+        assert_eq!(result["code"], "capability_blocked");
+        for target in FX_TARGETS {
+            let rows = result["targets"][target]["dispositions"]
+                .as_array()
+                .unwrap();
+            for i in 0..steps.as_array().unwrap().len() {
+                let p = format!("/scripts/0/steps/{i}");
+                let row = rows
+                    .iter()
+                    .find(|d| d["file"] == "cue.json" && d["pointer"] == p)
+                    .unwrap();
+                assert_eq!(
+                    row["decision"] == "blocked",
+                    lost.contains(&i),
+                    "{name}: {row}"
+                );
+            }
+        }
+    }
+}

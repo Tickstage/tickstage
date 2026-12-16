@@ -190,9 +190,22 @@ fn missed_states(
                 .map(|d| (d.bone, d.model, d.part, d.texture, d.color, d.emissive))
                 .collect())
         };
-        for (i, &a) in cuts.iter().enumerate() {
+        // A socket without geometry or a skin change while hidden can alter
+        // the plan without changing this viewer's draw list. Only split at
+        // visible changes, so a short interval keeps its real entry and exit.
+        let mut boundaries = vec![obj.spawn];
+        for &tick in cuts.iter().skip(1) {
+            let t = tick as f64;
+            if t >= limit.min(horizon) {
+                break;
+            }
+            if state(t - 1e-6)? != state(t)? {
+                boundaries.push(tick);
+            }
+        }
+        for (i, &a) in boundaries.iter().enumerate() {
             let lo = a as f64;
-            let hi = cuts.get(i + 1).map_or(limit, |&b| (b as f64).min(limit));
+            let hi = boundaries.get(i + 1).map_or(limit, |&b| b as f64);
             if lo >= hi || lo >= horizon {
                 continue;
             }
