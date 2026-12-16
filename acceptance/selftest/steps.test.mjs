@@ -141,6 +141,7 @@ describe('环境清理', () => {
       MAVEN_ARGS: '-Dtest=Foo',
       MAVEN_OPTS: '-Xmx2g -Dtest=Foo -Dsurefire.skipAfterFailureCount=1 -DskipTests',
       JAVA_TOOL_OPTIONS: '-Dgroups=fast -Dfile.encoding=UTF-8',
+      _JAVA_OPTIONS: '-Dtest=Foo',
       CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER: '/tmp/skip.sh',
       RUSTFLAGS: '-Dwarnings',
       PATH: '/bin',
@@ -148,10 +149,10 @@ describe('环境清理', () => {
     assert.equal(env.NODE_OPTIONS, '--max-old-space-size=4096');
     assert.equal(env.MAVEN_OPTS, '-Xmx2g');
     assert.equal(env.JAVA_TOOL_OPTIONS, '-Dfile.encoding=UTF-8');
-    for (const k of ['NODE_TEST_CONTEXT', 'MAVEN_ARGS', 'CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER']) assert.ok(!(k in env), k);
+    for (const k of ['NODE_TEST_CONTEXT', 'MAVEN_ARGS', '_JAVA_OPTIONS', 'CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER']) assert.ok(!(k in env), k);
     assert.equal(env.RUSTFLAGS, '-Dwarnings');
     assert.equal(env.PATH, '/bin');
-    assert.equal(removed.length, 6);
+    assert.equal(removed.length, 7);
   });
   test('NODE_OPTIONS 里的名称过滤不再生效', async () => {
     const d = dir('node');

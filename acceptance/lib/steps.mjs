@@ -40,7 +40,7 @@ export function sanitizeEnv(source) {
   }
   if ('NODE_TEST_CONTEXT' in env) drop('NODE_TEST_CONTEXT');
   if ('MAVEN_ARGS' in env) drop('MAVEN_ARGS');
-  for (const k of ['MAVEN_OPTS', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS']) {
+  for (const k of ['MAVEN_OPTS', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS']) {
     if (!env[k]) continue;
     const { kept, dropped } = stripTokens(env[k], (t) => JVM_SELECT.test(t), false);
     if (dropped.length) { removed.push(`${k} 中的 ${dropped.join(' ')}`); kept ? (env[k] = kept) : delete env[k]; }

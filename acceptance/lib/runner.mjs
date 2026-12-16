@@ -134,7 +134,8 @@ function renderMarkdown(report) {
     }
     for (const s of r.steps) {
       if (!s.details?.length) continue;
-      L.push('', `### ${s.name}`, '', `命令：\`${s.command}\`，日志：\`${s.log}\``, '', '```', ...s.details.slice(0, 40), '```');
+      const where = [s.command && `命令：\`${s.command}\``, s.log && `日志：\`${s.log}\``].filter(Boolean).join('，');
+      L.push('', `### ${s.name}`, '', ...(where ? [where, ''] : []), '```', ...s.details.slice(0, 40), '```');
     }
     if (r.evidence) L.push('', '证据：', '', '```json', JSON.stringify(r.evidence, null, 2), '```');
   }
