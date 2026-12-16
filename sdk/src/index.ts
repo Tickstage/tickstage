@@ -34,3 +34,8 @@ export {
 export type { Quat, LocalPose, Inherit, NodeOptions, PartOptions, WorldPose, RigOptions, RigReport, RigPartReport, RigErrorStat } from './rig.ts';
 export { DELIVERY_LIMITS, TARGETS, checkPaper, parseTargets } from './delivery.ts';
 export type { Target, DeliveryCheck } from './delivery.ts';
+
+export { project, scene } from './author/project.ts';
+export type { ProjectModel, ProjectOptions } from './author/project.ts';
+export { tile, buildAtlas } from './author/atlas.ts';
+export type { Tile, Face, Paint, Side, AtlasBox, Atlas, AtlasFace, AtlasOptions } from './author/atlas.ts';
