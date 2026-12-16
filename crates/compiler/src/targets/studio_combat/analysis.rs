@@ -416,6 +416,19 @@ pub(crate) fn analyze_tracks(
                 {
                     "particle.inactive"
                 }
+                "keyframe"
+                    if fs.iter().any(|f| {
+                        matches!(
+                            f.as_str(),
+                            "model.sound"
+                                | "model.sound_alias"
+                                | "model.sound_outside"
+                                | "model.cues"
+                        )
+                    }) =>
+                {
+                    ""
+                }
                 "keyframe" | "animator" | "animation" | "pbr" => {
                     let index = t.logical.split('/').nth(4).unwrap().parse().unwrap();
                     fx_model_feature(ctx, t, index)
@@ -438,6 +451,12 @@ pub(crate) fn analyze_tracks(
                     "studio.preview"
                 }
                 "choreography_input" => "choreography.input",
+                "choreography_track"
+                    if fs.contains("choreography.subtick_part")
+                        || fs.contains("choreography.subtick_material") =>
+                {
+                    ""
+                }
                 "choreography_track" => {
                     if let Some(levels) = layer_features.get(&parent) {
                         fs.extend(

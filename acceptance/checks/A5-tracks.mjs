@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync } from 
 import path from 'node:path';
 import { inventory } from './A5-inventory.mjs';
 import { fixture } from './A5-fixture.mjs';
+import { exerciseGuards } from './A5-mutations.mjs';
 
 const root = process.env.ACCEPT_REPO ?? process.cwd();
 process.chdir(root);
@@ -40,6 +41,7 @@ function cli(...args) {
 // Never turn all acceptTemplate placeholders into approvals automatically.
 const policy = {
   approximate: {
+    'choreography.part_particles':'按小部件中心逐刻发射尘埃，保留其运动轨迹',
     'choreography.material':'允许部件使用量化纯色材质', 'choreography.sampling':'允许姿态逐 tick 插值',
     'choreography.viewer':'将指定视角烘焙给所有观察者', 'item_fx.brightness_pair':'单值亮度取最大值',
     'item_fx.spawn_lag':'允许展示体生成首帧滞后', 'item_fx.texture_animation':'允许贴图使用全局时钟',
@@ -51,6 +53,8 @@ const policy = {
     'spatial_fx.ribbon':'将光带网格采样成尘埃', 'timing.subtick':'按整 tick 采样',
   },
   omit: {
+    'choreography.subtick_part':'明确省略只在两个整刻之间可见的部件',
+    'choreography.subtick_material':'明确省略两个整刻之间的换装状态',
     'camera.control':'保留玩家控制镜头', 'choreography.cue':'省略未绑定的标记', 'entity.blend':'省略自定义混合',
     'entity.shader':'省略边缘着色器', 'entity.skeleton':'排除原始源里的骨架占位数据', 'layer.unbound_overlay':'未知扩展只保留在报告',
     'model.cues':'不触发未绑定的模型粒子或脚本', 'particle.alpha_fade':'不控制原版寿命内透明度',
@@ -113,6 +117,82 @@ function validate(report, expected, cap, blocked) {
   return counts;
 }
 
+// Join the logical FX registry to the emitted document by its playback ID.
+// A filename, a slug substring or the output directory is not a source key.
+function playbackId(project, key) {
+  const slug=(name,n)=>name.slice(0,n).replace(/[.-]/g,'_');
+  const hash=createHash('sha256').update([project.id,project.namespace,key].join('\0')).digest('hex').slice(0,16);
+  return ['ts',slug(project.namespace,12),slug(project.id,14),slug(key.replace(/^fx\./,''),16),hash].join('_');
+}
+
+function assertSequence(ops, actor, ticks) {
+  const spawn=ops.find(o=>o.op==='spawn' && o.entity===actor);
+  assert(spawn,actor+' missing spawn');
+  const swaps=ops.filter(o=>o.op==='model' && o.entity===actor);
+  assert.deepEqual(swaps.map(o=>o.tick),ticks,actor+' material frames');
+  if (!ticks.length) return;
+  assert.notEqual(swaps[0].model,spawn.model,actor+' unchanged material');
+  swaps.forEach((op,i)=>assert.equal(op.model,i%2===0?swaps[0].model:spawn.model,actor+' material at '+op.tick));
+}
+
+function inspectPerformance(project, fx, ops) {
+  const source=project.readAsset(fx.base);
+  const layers=source['x-layers'];
+  const dance=layers.find(l=>l.kind==='choreography');
+  const lamp=layers.find(l=>l.kind==='model');
+  const spatial=layers.find(l=>l.kind==='spatial-fx');
+  const model=project.readAsset(lamp.model);
+  const seq=model.textures.find(tex=>tex.height>tex.uv_height);
+  const step=seq.frame_time;
+  const frames=[];
+  for(let t=lamp.startTick+step;t<=source.durationTicks;t+=step) frames.push(t);
+  assertSequence(ops,lamp.id+'_arm',frames);
+  assert(ops.some(o=>o.op==='spawn' && o.entity.startsWith('ch0_') && o.tick===dance.startTick));
+  assert(ops.some(o=>o.op==='transform' && o.entity.startsWith('ch0_')));
+  assert(ops.some(o=>o.op==='model' && o.model.startsWith('crystal_ripple:')));
+  const bell=project.readAsset(dance.timeline).scripts[0].steps.find(s=>s.op==='sound');
+  const cue=model.animations[0].animators.effects.keyframes[0];
+  const expected=[];
+  for(let t=dance.startTick+bell.at;t<dance.endTick;t+=dance.loopTicks) expected.push([t,bell.sound,dance.offset]);
+  expected.push([lamp.startTick+lamp.play[0].startTick+cue.time*20,cue.data_points[0].effect,lamp.offset]);
+  assert.deepEqual(ops.filter(o=>o.op==='sound').map(o=>[o.tick,o.sound,o.offset]),expected.sort((a,b)=>a[0]-b[0]),'sound events');
+  const space=project.readAsset(spatial.scene);
+  const block=source.blocks[0];
+  const ground=block.position[1]+block.size[1]/2;
+  const center=space.ribbons[0].motion.center[1]+spatial.offset[1];
+  const dust=ops.filter(o=>o.particle==='minecraft:dust');
+  const byHeight=(y,epsilon)=>dust.filter(o=>Math.abs(o.offset[1]-y)<epsilon).map(o=>o.tick);
+  const ring=Array.from({length:8},(_,i)=>Array(24).fill(spatial.startTick+2+i)).flat();
+  const arc=Array.from({length:11},(_,i)=>Array(i===0||i===10?8:16).fill(spatial.startTick+3+i)).flat();
+  assert.deepEqual(byHeight(ground,0.05),ring,'decal sample ticks');
+  assert.deepEqual(byHeight(center,0.3),arc,'ribbon sample ticks');
+  assert.equal(dust.length,ring.length+arc.length);
+}
+
+// A static, single-layer choreography can also serve as an independent
+// oracle for over-budget delivery, including per-tick small part positions.
+function inspectBudget(project,fx,doc,ops) {
+  const source=project.readAsset(fx.source);
+  const layer=source.layers?.[0];
+  if (source.layers?.length!==1 || layer.kind!=='choreography' || (layer.timeScale??1)!==1) return;
+  const timeline=project.readAsset(path.posix.join(path.posix.dirname(fx.source),layer.timeline));
+  const actor=timeline.actors?.[0];
+  const parts=timeline.models?.find(m=>m.id===actor?.model)?.parts;
+  if (!(parts?.length>64) || timeline.actors.length!==1 || actor.motion.type!=='fixed') return;
+  const area=p=>Math.max(...p.size.map((v,i)=>v*p.size[(i+1)%3]));
+  const small=parts.slice().sort((a,b)=>area(b)-area(a)).slice(64);
+  const expected=small.map(p=>p.origin.map((v,i)=>v+actor.motion.position[i]+(layer.offset?.[i]??0))).sort();
+  assert.equal(doc.entities.length,64);
+  assert(doc.notes.approximated.includes('choreography.part_particles'));
+  const steps=timeline.scripts[0].steps;
+  for(const step of steps.filter(s=>s.op==='swap_part')) {
+    assert.equal(ops.filter(o=>o.op==='model' && o.tick===step.at).length,64,'budgeted model swaps');
+  }
+  for(let t=0;t<source.durationTicks;t++) {
+    assert.deepEqual(ops.filter(o=>o.tick===t && o.particle==='minecraft:dust').map(o=>o.offset).sort(),expected,'fallback positions at '+t);
+  }
+}
+
 function inspect(project, target, folder) {
   const dir = target==='vanilla-fx' ? 'effects' : 'plugins/StudioFxPlayer/effects';
   const pack = readFileSync(path.join(folder,'resourcepack.zip'));
@@ -127,40 +207,58 @@ function inspect(project, target, folder) {
     assert.equal(manifest.resourcePack.sha256,sha256);
     assert.deepEqual(manifest.effects.map(e=>e.playback.path).sort(),files.map(f=>'effects/'+f).sort());
   }
+  const ids=new Map(Object.keys(project.fx).map(key=>[playbackId(project,key),key]));
   for (const file of files) {
     const doc = read(path.join(folder,dir,file));
     assert.equal(doc.effect.id+'.fxp.json',file);
     assert.deepEqual(doc.resourcePack,{sha1,sha256});
+    const key=ids.get(doc.effect.id);
+    assert(ids.delete(doc.effect.id),'unregistered or duplicate playback '+doc.effect.id);
+    const fx=project.fx[key];
     const ops = doc.timeline.flatMap(row=>row.ops.map(o=>({...o,tick:row.tick})));
     assert(ops.length>0,file+' is empty');
-    if (project.id==='prism-choir' && file.includes('_prism_shatter_')) {
+    if (fx.kind==='vanilla') {
+      assert.deepEqual(ops.filter(o=>o.op==='sound').map(o=>[o.tick,o.sound]),
+        (fx.sounds??[]).map(o=>[0,o.sound]),key+' vanilla sounds');
+    } else if (fx.kind==='source') {
+      const source=project.readAsset(fx.source);
+      if (!source.layers?.length) {
+        assert.deepEqual(ops.filter(o=>o.op==='sound').map(o=>[o.tick,o.sound]),
+          (source.sounds??[]).map(o=>[o.tick,o.sound]).sort((a,b)=>a[0]-b[0]),key+' source sounds');
+        for (const entity of source.entities) {
+          assert.deepEqual(ops.filter(o=>o.op==='model' && o.entity===entity.id).map(o=>[o.tick,o.model]),
+            (entity.modelSwaps??[]).map(o=>[o.tick,source.namespace+':'+source.id+'/'+o.model]),entity.id+' source swaps');
+        }
+      }
+      inspectBudget(project,fx,doc,ops);
+    }
+    if (project.id==='prism-choir' && key==='fx.prism_shatter') {
       const sounds = ops.filter(o=>o.op==='sound');
       if (target==='vanilla-fx') {
         assert(sounds.some(o=>o.sound==='minecraft:block.amethyst_block.chime' && o.tick===0 && o.offset[1]>1));
       } else assert.equal(sounds.length,0,'the StudioCombat sample opted out of cues');
     }
     if (project.id!=='track-audit') continue;
-    if (file.includes('_performance_')) {
-      assert(ops.some(o=>o.op==='spawn' && o.entity.startsWith('ch0_') && o.tick===2));
-      assert(ops.some(o=>o.op==='transform' && o.entity.startsWith('ch0_')));
-      assert(ops.some(o=>o.op==='model' && o.model.startsWith('crystal_ripple:')));
-      assert.deepEqual(ops.filter(o=>o.sound==='minecraft:block.note_block.bell').map(o=>o.tick),[3,10]);
-      assert(ops.some(o=>o.sound==='minecraft:block.amethyst_block.chime' && o.tick===8 && o.offset[0]===2));
-      const dust = ops.filter(o=>o.particle==='minecraft:dust');
-      assert(dust.some(o=>Math.abs(o.offset[1]-1)<0.1 && o.offset[0]>2),'decal projection');
-      assert(dust.some(o=>o.offset[1]>2.5),'ribbon');
+    if (key==='performance') {
+      inspectPerformance(project,fx,ops);
       assert(doc.notes.omitted.includes('post_effects') && doc.notes.omitted.includes('camera.control'));
-    } else if (file.includes('_dust_')) {
+    } else if (key==='dust') {
       assert.deepEqual(doc.entities,[]);
       assert.deepEqual(doc.models,[]);
       assert.deepEqual(ops.map(o=>o.tick),[1,2,3,4,5,6,7,8]);
       assert(ops.every(o=>o.particle==='minecraft:dust_color_transition' && o.size===1.5 && o.count===2));
-      assert(ops[3].offset[0]<1 && ops[4].offset[0]>2);
-    } else if (file.includes('_advanced_')) {
+      for (const op of ops) {
+        const u=op.tick/4.25;
+        const x=op.tick<=4 ? u*u*(3-2*u) : 2+2*(op.tick-4.4)/3.6;
+        assert(Math.abs(op.offset[0]-x)<1e-6,'particle motion at '+op.tick);
+        assert.deepEqual(op.color,[1,0,0]);
+        assert.deepEqual(op.toColor,[0,0.5,1]);
+      }
+    } else if (key==='advanced') {
       assert(ops.some(o=>o.sound==='testfx:advanced.hum' && o.tick===4));
       assert(ops.some(o=>o.op==='model'));
     } else {
-      assert(file.includes('_ping_'));
+      assert.equal(key,'ping');
       assert.deepEqual(ops.filter(o=>o.op==='particle').map(o=>o.particle),['minecraft:crit']);
     }
   }
@@ -259,6 +357,10 @@ try {
             ['approximated','omitted'].includes(o.decision)),logical+' missing loss '+feature);
         }
         assert.equal(scoped['/fx/performance/x-layers/5'],'preview_only');
+        for (const i of [0,1,2]) {
+          const key='/fx/performance/x-layers/0/timeline/actors/0/motion/keys/'+i;
+          assert(['baked','approximated'].includes(scoped[key]),'missing path frame '+i);
+        }
       }
       matrix[id][t]=scoped;
       if (emitted) {
@@ -268,6 +370,12 @@ try {
         const v=cli('verify',out);
         assert(v.ok,JSON.stringify(v.error));
         if (playback.includes(t)) inspect(project,t,out);
+        if (dir===sample && t==='vanilla-fx') {
+          exerciseGuards({work,folder:out,effectId:key=>playbackId(project,key),
+            checkReport:doc=>validate(doc,expected,cap,false),
+            checkBundle:folder=>inspect(project,t,folder),
+            verify:folder=>cli('verify',folder)});
+        }
         if (id==='track-audit' && playback.includes(t)) {
           assert(!before.ok);
           const prior=readFileSync(path.join(out,'compile-report.json'));
@@ -282,7 +390,7 @@ try {
     }
   }
   save('matrix.json',matrix);
-  const evidence={matrix:path.relative(root,path.join(work,'matrix.json')),deliveries:path.relative(root,dist),
+  const evidence={mutations:path.relative(root,path.join(work,'mutations.json')),matrix:path.relative(root,path.join(work,'matrix.json')),deliveries:path.relative(root,dist),
     unimplemented:caps.targets.filter(c=>!c.implemented).map(c=>c.target)};
   writeFileSync(result,JSON.stringify({status:'pass',reason:steps.length+' 组工程与目标逐轨核对完成，未实现目标仅验证明确阻断',steps,evidence}));
 } catch(e) {

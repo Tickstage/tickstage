@@ -12,6 +12,8 @@ const manifest = 'tickstage.project.json';
 export function inventory(root) {
   const read = file => JSON.parse(readFileSync(path.join(root, file)));
   const project = read(manifest);
+  // Input-only lookup for the operation checks. Keep it out of serialized data.
+  Object.defineProperty(project,'readAsset',{value:read});
   const tracks = new Map();
   function add(key, file, pointer) {
     assert(!tracks.has(key), 'Duplicate source track ' + key);
@@ -62,15 +64,21 @@ export function inventory(root) {
     ]) {
       if (!rel || !keys) continue;
       const resource = child(file, rel);
-      const track = (node, p) => {
-        add(base + '/' + field + p, resource, p);
-        for (const [i] of entries(node.style?.gradient)) add(base+'/'+field+p+'/style/gradient/'+i, resource, p+'/style/gradient/'+i);
-        for (const key of ['phases','keys','steps','then','else','updates','parts','bones']) {
-          for (const [i,v] of entries(node[key])) track(v,p + '/' + key + '/' + i);
+      const arrays = new Set(['phases','keys','steps','then','else','updates','parts','bones','path','points','keyframes','gradient']);
+      function walk(node, p, record) {
+        if (record) add(base + '/' + field + p, resource, p);
+        if (obj.kind!=='choreography' && obj.kind!=='item-fx' && !p.startsWith('/ribbons/')) return;
+        for (const [k,value] of entries(node)) {
+          if (!value || typeof value!=='object') continue;
+          const q=p+'/'+esc(k);
+          if (!Array.isArray(value)) walk(value,q,false);
+          else if (arrays.has(k)) value.forEach((v,j) => {
+            if (v && typeof v==='object' && !Array.isArray(v)) walk(v,q+'/'+j,true);
+          });
         }
-      };
+      }
       const doc = read(resource);
-      for (const k of keys) for (const [i,v] of entries(doc[k])) track(v, '/' + k + '/' + i);
+      for (const k of keys) for (const [i,v] of entries(doc[k])) walk(v, '/' + k + '/' + i, true);
     }
   }
   for (const [id, fx] of entries(project.fx)) {

@@ -1,6 +1,8 @@
 {
   "format":"studio.choreography","version":1,"id":"dance","durationTicks":14,
-  "actors":[{"id":"hero","rig":"builtin:blockman","motion":{"type":"fixed","position":[0,0,0]}}],
+  "actors":[{"id":"hero","rig":"builtin:blockman","motion":{"type":"path","keys":[
+    {"t":0,"position":[0,0,0]},{"t":2,"position":[0,0,0]},{"t":6,"position":[1,0,0]}
+  ]}}],
   "actions":[{"id":"wave","phases":[{"name":"sustain","ticks":6,"keys":[
     {"at":0,"pose":{"arm_r":{"rot":[0,0,0]}}},{"at":4,"pose":{"arm_r":{"rot":[0,0,70]}}}
   ]}]}],

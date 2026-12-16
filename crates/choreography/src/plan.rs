@@ -183,6 +183,9 @@ pub struct Plan {
     pub scopes: Vec<ScopeRec>,
     pub plays: Vec<PlayRec>,
     pub events: Vec<TraceEvent>,
+    // Separate from the public trace so source locations never change the
+    // serialized replay or the event ordering.
+    event_sources: BTreeMap<u32, Arc<str>>,
     /// Resolution warnings (unresolved references, conflicts, overflow).
     pub issues: Vec<Issue>,
     pub captures: Vec<CaptureRec>,
@@ -207,6 +210,11 @@ impl Plan {
             return Err(issues.list);
         }
         Ok(Resolver::new(timeline, lib, inputs).run())
+    }
+
+    /// Timeline JSON Pointer of the actor or script step that produced an event.
+    pub fn event_source(&self, event: &TraceEvent) -> Option<&str> {
+        self.event_sources.get(&event.seq).map(AsRef::as_ref)
     }
 
     pub fn object_index(&self, id: &str) -> Option<usize> {
@@ -236,9 +244,9 @@ impl Plan {
 enum Work {
     Input(usize),
     RootRun(usize),
-    Step { scope: usize, step: Arc<Step> },
+    Step { scope: usize, step: Arc<Step>, source: Arc<str> },
     Phase { play: usize, version: u32, name: String },
-    Flip { scope: usize, object: usize, bone: usize, parts: Option<Vec<String>>, frames: Arc<Vec<usize>>, interval: u32, total: Option<u32>, index: u32 },
+    Flip { scope: usize, source: Arc<str>, object: usize, bone: usize, parts: Option<Vec<String>>, frames: Arc<Vec<usize>>, interval: u32, total: Option<u32>, index: u32 },
     Expire { object: usize },
 }
 
@@ -254,6 +262,7 @@ impl Work {
 struct Listener {
     scope: usize,
     step: Arc<Step>,
+    source: Arc<str>,
     done: bool,
 }
 
@@ -273,6 +282,7 @@ struct Resolver<'t> {
     plays: Vec<PlayRec>,
     play_ix: HashMap<String, usize>,
     events: Vec<TraceEvent>,
+    event_sources: BTreeMap<u32, Arc<str>>,
     event_points: Vec<(usize, PointRef)>,
     captures: Vec<CaptureRec>,
     input_vars: HashMap<String, Value>,
@@ -309,6 +319,7 @@ impl<'t> Resolver<'t> {
             plays: Vec::new(),
             play_ix: HashMap::new(),
             events: Vec::new(),
+            event_sources: BTreeMap::new(),
             event_points: Vec::new(),
             captures: Vec::new(),
             input_vars: HashMap::new(),
@@ -355,8 +366,10 @@ impl<'t> Resolver<'t> {
     fn run(mut self) -> Plan {
         // Actors exist from tick 0 in the root scope and own themselves.
         let actors = self.t.actors.clone();
-        for a in &actors {
+        for (i, a) in actors.iter().enumerate() {
+            let first = self.events.len();
             self.spawn(0, a, Some(a.id.clone()));
+            self.locate(first, format!("/actors/{i}").into());
         }
         for i in 0..self.inputs.len() {
             let tick = self.inputs[i].tick;
@@ -410,6 +423,7 @@ impl<'t> Resolver<'t> {
             scopes: self.scopes,
             plays: self.plays,
             events: self.events,
+            event_sources: self.event_sources,
             issues: self.issues.list,
             captures: self.captures,
             capture_values: Vec::new(),
@@ -542,18 +556,24 @@ impl<'t> Resolver<'t> {
         self.scopes.push(ScopeRec { id: id.clone(), script: script_def.id.clone(), parent: Some(parent), children: Vec::new(), caster, start: self.now, detached, cancelled_at: None, bind });
         self.scopes[parent].children.push(s);
         self.scope_ix.insert(id, s);
-        for step in &script_def.steps {
-            self.schedule(s, step);
+        for (i, step) in script_def.steps.iter().enumerate() {
+            self.schedule(s, step, format!("/scripts/{script}/steps/{i}").into());
         }
         s
     }
 
-    fn schedule(&mut self, scope: usize, step: &Step) {
+    fn locate(&mut self, first: usize, source: Arc<str>) {
+        for event in &self.events[first..] {
+            self.event_sources.insert(event.seq, source.clone());
+        }
+    }
+
+    fn schedule(&mut self, scope: usize, step: &Step, source: Arc<str>) {
         if step.on.is_some() {
-            self.listeners.push(Listener { scope, step: Arc::new(step.clone()), done: false });
+            self.listeners.push(Listener { scope, step: Arc::new(step.clone()), source, done: false });
         } else {
             let tick = self.now.saturating_add(step.at.unwrap_or(0));
-            self.enqueue(tick, 1, Work::Step { scope, step: Arc::new(step.clone()) });
+            self.enqueue(tick, 1, Work::Step { scope, step: Arc::new(step.clone()), source });
         }
     }
 
@@ -572,11 +592,12 @@ impl<'t> Resolver<'t> {
                     continue;
                 }
             }
+            let source = l.source.clone();
             let (scope, step, delay, every) = (l.scope, l.step.clone(), l.step.delay, l.step.every);
             if !every {
                 self.listeners[i].done = true;
             }
-            self.enqueue(self.now.saturating_add(delay), 1, Work::Step { scope, step });
+            self.enqueue(self.now.saturating_add(delay), 1, Work::Step { scope, step, source });
         }
     }
 
@@ -991,7 +1012,7 @@ impl<'t> Resolver<'t> {
                 self.trace("phase", scope, Some(id), None, json!({ "phase": name }));
                 self.emit(&format!("{local}.{name}"), Some(scope), Value::Null);
             }
-            Work::Flip { scope, object, bone, parts, frames, interval, total, index } => {
+            Work::Flip { scope, source, object, bone, parts, frames, interval, total, index } => {
                 if self.objects[object].end.is_some_and(|e| e <= self.now) {
                     return;
                 }
@@ -1000,13 +1021,19 @@ impl<'t> Resolver<'t> {
                 let target = self.objects[object].id.clone();
                 let bone_name = self.lib.rigs[self.objects[object].rig].bones[bone].name.clone();
                 let model_id = self.lib.models[model].id.clone();
+                let first = self.events.len();
                 self.trace("swap_part", scope, Some(target), None, json!({ "bone": bone_name, "model": model_id, "parts": parts, "frame": index }));
+                self.locate(first, source.clone());
                 if total.map_or(true, |t| index + 1 < t) {
-                    self.enqueue(self.now.saturating_add(interval), 1, Work::Flip { scope, object, bone, parts, frames, interval, total, index: index + 1 });
+                    self.enqueue(self.now.saturating_add(interval), 1, Work::Flip { scope, source, object, bone, parts, frames, interval, total, index: index + 1 });
                 }
             }
             Work::Expire { object } => self.end_object(object, None, "lifetime"),
-            Work::Step { scope, step } => self.step(scope, &step),
+            Work::Step { scope, step, source } => {
+                let first = self.events.len();
+                self.step(scope, &step, &source);
+                self.locate(first, source);
+            }
         }
     }
 
@@ -1072,7 +1099,7 @@ impl<'t> Resolver<'t> {
         }
     }
 
-    fn step(&mut self, scope: usize, step: &Step) {
+    fn step(&mut self, scope: usize, step: &Step, source: &Arc<str>) {
         match &step.op {
             Op::Spawn(spec) => {
                 self.spawn(scope, spec, None);
@@ -1148,7 +1175,7 @@ impl<'t> Resolver<'t> {
                     return;
                 }
                 let total = (*cycles > 0).then(|| cycles.saturating_mul(frames.len() as u32));
-                let w = Work::Flip { scope, object: o, bone: b, parts: parts.clone(), frames: Arc::new(frames), interval: *interval, total, index: 0 };
+                let w = Work::Flip { scope, source: source.clone(), object: o, bone: b, parts: parts.clone(), frames: Arc::new(frames), interval: *interval, total, index: 0 };
                 self.dispatch(w);
             }
             Op::Visibility { target, visible, views, bone } => {
@@ -1203,8 +1230,9 @@ impl<'t> Resolver<'t> {
             Op::Branch { when, then, otherwise } => {
                 let taken = self.eval_cond(scope, when);
                 self.trace("branch", scope, None, None, json!({ "taken": if taken { "then" } else { "else" } }));
-                for s in if taken { then } else { otherwise } {
-                    self.schedule(scope, s);
+                let (branch, steps) = if taken { ("then", then) } else { ("else", otherwise) };
+                for (i, s) in steps.iter().enumerate() {
+                    self.schedule(scope, s, format!("{source}/{branch}/{i}").into());
                 }
             }
             Op::Sound { sound, anchor, volume, pitch, views } => {

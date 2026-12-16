@@ -39,32 +39,51 @@ fn vanilla_sound(key: &str) -> bool {
     key.starts_with("minecraft:") && is_resource_location(key)
 }
 
+// Blockbench times are seconds held in f32 by studio-model. Snap only the
+// rounding uncertainty of the conversion, before any half-open window test.
+fn normalized_tick(t: f64) -> f64 {
+    let error = (f64::from(f32::EPSILON) * t.abs().max(1.0)).min(1e-3);
+    if (t - t.round()).abs() <= error {
+        t.round()
+    } else {
+        t
+    }
+}
+
 /// Repeat a resolved local event at every layer loop, including events between
 /// integer samples. Limit work before allocating or appending to the playback.
 fn sounds(
     src: &mut Source,
     clock: (f64, Option<f64>, f64, Option<f64>),
     local: f64,
+    clip_end: Option<f64>,
     sound: &SoundSrc,
     occs: &mut Vec<Occurrence>,
 ) -> Result<usize, String> {
     let (start, end, rate, period) = clock;
     let stop = end.unwrap_or(src.duration as f64).min(src.duration as f64);
-    if local < 0.0 || period.is_some_and(|p| local >= p) {
+    let local = normalized_tick(local);
+    let local_stop = period.unwrap_or(f64::INFINITY).min(clip_end.unwrap_or(f64::INFINITY));
+    if local < 0.0 || local >= local_stop {
         return Ok(0);
     }
     let mut n = 0;
     let mut rounded = false;
     loop {
-        let t = start + (local + n as f64 * period.unwrap_or_default()) / rate;
-        if t >= stop {
+        let cycle = n as f64 * period.unwrap_or_default();
+        let t = normalized_tick(start + (cycle + local) / rate);
+        let window_end = stop.min(normalized_tick(start + (cycle + local_stop) / rate));
+        if t >= window_end {
             break;
         }
         if src.sounds.len() >= MAX_SOUNDS {
             return Err("sound event budget exceeded".into());
         }
-        let tick = (t.round() as u32).min(stop.ceil() as u32 - 1).max(start.ceil() as u32);
-        if tick as f64 >= stop {
+        let window_start = normalized_tick(start + cycle / rate);
+        let tick = (t.round() as u32)
+            .min(window_end.ceil() as u32 - 1)
+            .max(window_start.ceil() as u32);
+        if tick as f64 >= window_end {
             return Err("no playback tick in sound window".into());
         }
         if (t - tick as f64).abs() > 1e-5 && !rounded {
@@ -116,6 +135,134 @@ fn cube(src: &Source, out: &mut LayerExport, rgba: [u8; 4], emissive: bool) -> R
         color: [0, 1, 2].map(|i| rgba[i] as f64 / 255.0),
     });
     Ok(key)
+}
+
+// The interpolation grid cannot prove that every discrete state was sampled.
+// Inspect the resolved, viewer-filtered object/skin intervals, independently
+// of the pose samples. A one-tick flash can be shorter than any fixed grid.
+fn missed_states(
+    plan: &Plan,
+    viewer: &Viewer,
+    layer: &SampledLayer,
+    duration: u32,
+    pointer: &str,
+    occs: &mut Vec<Occurrence>,
+) -> Result<Vec<serde_json::Value>, String> {
+    let (start, end, rate, period, ..) = layer.timing;
+    let horizon = (end.unwrap_or(duration as f64).min(duration as f64) - start).max(0.0) * rate;
+    let cycle = period.unwrap_or(horizon);
+    if cycle <= 0.0 {
+        return Ok(vec![]);
+    }
+    let cycles = (horizon / cycle).ceil() as usize;
+    let mut sources = BTreeMap::<_, Vec<_>>::new();
+    for event in &plan.events {
+        if matches!(
+            event.kind,
+            "spawn" | "remove" | "visibility" | "swap_part" | "remap_model"
+        ) {
+            if let (Some(target), Some(source)) = (event.target.as_deref(), plan.event_source(event)) {
+                sources.entry((target, event.tick)).or_default().push(source);
+            }
+        }
+    }
+    let mut losses = BTreeSet::new();
+    let mut details = Vec::new();
+    let mut inspected = 0;
+    for obj in &plan.objects {
+        // Re-applying an identical skin or visibility flag must not split
+        // a single short state into two apparent no-ops.
+        let mut cuts = vec![obj.spawn];
+        cuts.extend(obj.vis.windows(2).filter(|w| w[0].1 != w[1].1).map(|w| w[1].0));
+        cuts.extend(obj.skins.windows(2).filter(|w| w[0].1 != w[1].1).map(|w| w[1].0));
+        cuts.sort_unstable();
+        cuts.dedup();
+        let limit = obj.draw_end().min(plan.duration_ticks as f64).min(cycle);
+        let state = |t: f64| -> Result<Vec<_>, String> {
+            if t < obj.spawn as f64 || t >= limit {
+                return Ok(vec![]);
+            }
+            let frame = plan.sample_with(t, viewer, false).map_err(|e| e.to_string())?;
+            Ok(frame
+                .draws
+                .into_iter()
+                .filter(|d| d.object == obj.id)
+                .map(|d| (d.bone, d.model, d.part, d.texture, d.color, d.emissive))
+                .collect())
+        };
+        for (i, &a) in cuts.iter().enumerate() {
+            let lo = a as f64;
+            let hi = cuts.get(i + 1).map_or(limit, |&b| (b as f64).min(limit));
+            if lo >= hi || lo >= horizon {
+                continue;
+            }
+            // An interval containing an integer playback tick in every cycle
+            // cannot be skipped. The final cycle can be clipped by endTick.
+            let fades_in = a == obj.spawn && obj.fade_in.is_some_and(|f| f.ticks > 0);
+            let first_cycle = if !fades_in && hi - lo >= rate {
+                cycles.saturating_sub(1)
+            } else {
+                0
+            };
+            for n in first_cycle..cycles {
+                inspected += 1;
+                if inspected > crate::playback::MAX_OPS {
+                    return Err("choreography interval budget exceeded".into());
+                }
+                let offset = n as f64 * cycle;
+                let right = hi.min(horizon - offset);
+                if right <= lo {
+                    continue;
+                }
+                let begin = start + (lo + offset) / rate;
+                // Alpha is zero at the exact start of a fade-in.
+                let first = if fades_in { begin.floor() + 1.0 } else { begin.ceil() };
+                let stop = start + (right + offset) / rate;
+                if first < stop {
+                    continue;
+                }
+                let current = state((lo + right) * 0.5)?;
+                let previous = state(lo - 1e-6)?;
+                let next = if right == hi { state(hi)? } else { vec![] };
+                if current == previous || current == next {
+                    continue;
+                }
+                let feature = if current.len() != previous.len() || current.is_empty() {
+                    "choreography.subtick_part"
+                } else {
+                    "choreography.subtick_material"
+                };
+                // A -> B -> A loses both the entry and the return transition.
+                // Do not blame an unrelated later change to a distinct state.
+                let mut affected = BTreeSet::new();
+                for tick in [Some(a), (next == previous && right == hi).then_some(hi as u32)]
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(paths) = sources.get(&(obj.id.as_str(), tick)) {
+                        affected.extend(paths.iter().copied());
+                    }
+                }
+                if affected.is_empty() {
+                    if let Some(paths) = sources.get(&(obj.id.as_str(), obj.spawn)) {
+                        affected.extend(paths.iter().copied());
+                    }
+                }
+                if affected.is_empty() {
+                    return Err(format!("no source for missed state of {} at {a}", obj.id));
+                }
+                for source in &affected {
+                    losses.insert((feature, format!("{pointer}/timeline{source}")));
+                }
+                details.push(json!({
+                    "object":obj.id,"localStart":a,"localEnd":right,"cycle":n,
+                    "start":begin,"end":stop,"feature":feature,"sources":affected
+                }));
+            }
+        }
+    }
+    occs.extend(losses.into_iter().map(|(f, p)| Occurrence::new(f, p)));
+    Ok(details)
 }
 
 struct Sample {
@@ -179,6 +326,7 @@ pub(crate) fn export(
     {
         features.insert("choreography.viewer");
     }
+    let missed = missed_states(&plan, &viewer, s, src.duration, p, occs)?;
     let mut sound_count = 0;
     for e in &plan.events {
         if !viewer.sees_event(e) {
@@ -203,7 +351,7 @@ pub(crate) fn export(
                     entity: None,
                     pointer: format!("{p}/timeline"),
                 };
-                sound_count += sounds(src, (start, end, rate, period), e.tick as f64, &op, occs)?;
+                sound_count += sounds(src, (start, end, rate, period), e.tick as f64, None, &op, occs)?;
             }
             "cue" => {
                 features.insert("choreography.cue");
@@ -309,7 +457,7 @@ pub(crate) fn export(
         let limits = left.remove(&(object.clone(), bone.clone(), slot)).unwrap_or_default();
         let at = |t: f64| limits.get(&((t * N as f64).round() as usize)).copied();
         let mut ticks = samples.keys().copied().filter(|k| k % N == 0).peekable();
-        if ticks.peek().is_none() {
+        if ticks.peek().is_none() && missed.is_empty() {
             features.insert("choreography.subtick_part");
         }
         while let Some(first) = ticks.next() {
@@ -388,7 +536,7 @@ pub(crate) fn export(
             ));
         }
     }
-    if !left.is_empty() {
+    if !left.is_empty() && missed.is_empty() {
         features.insert("choreography.subtick_part");
     }
     if !out.entities.is_empty() {
@@ -398,8 +546,38 @@ pub(crate) fn export(
         occs.push(Occurrence::new(f, format!("{p}/timeline")));
     }
     out.stats = json!({"timeline":plan.id,"entities":out.entities.len(),"models":out.infos.len(),
-        "sounds":sound_count,"particleParts":fallback,"maxError":max_error.json(),"viewer":s.viewer.as_deref().unwrap_or("spectator")});
+        "sounds":sound_count,"missedStates":missed,"particleParts":fallback,"maxError":max_error.json(),"viewer":s.viewer.as_deref().unwrap_or("spectator")});
     Ok(out)
+}
+
+// studio-model sorts effects stably by time and produces one event for
+// each data point. Keep the original keyframe pointer through this sort.
+fn cue_origins(doc: &serde_json::Value, index: usize, base: &str) -> Vec<String> {
+    let mut origins = vec![];
+    let path = format!("{base}/animations/{index}/animators");
+    for (id, track) in doc["animations"][index]["animators"].as_object().into_iter().flatten() {
+        if id != "effects" && track["type"] != "effect" {
+            continue;
+        }
+        let key = crate::jsonv::ptr(&path, id);
+        for (i, frame) in track["keyframes"].as_array().into_iter().flatten().enumerate() {
+            if !matches!(frame["channel"].as_str(), Some("sound" | "particle" | "timeline")) {
+                continue;
+            }
+            let time = frame["time"]
+                .as_f64()
+                .map(|v| v as f32)
+                .or_else(|| frame["time"].as_str()?.trim().parse::<f32>().ok())
+                .filter(|v| v.is_finite())
+                .unwrap_or_default()
+                .max(0.0);
+            for _ in frame["data_points"].as_array().into_iter().flatten() {
+                origins.push((time, format!("{key}/keyframes/{i}")));
+            }
+        }
+    }
+    origins.sort_by(|a, b| a.0.total_cmp(&b.0));
+    origins.into_iter().map(|(_, p)| p).collect()
 }
 
 /// Refine model_export's aggregate cue diagnostic after the pose bake.
@@ -417,12 +595,13 @@ pub(crate) fn model_sounds(
         Layer, LoopMode, Mat4, Model, Playback,
     };
     let text = fs::read_to_string(src.dir.join(&s.model)).map_err(|e| e.to_string())?;
-    let model = Model::from_bbmodel_str(&text).map_err(|e| e.to_string())?;
+    let doc = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let model = Model::from_bbmodel_value(&doc).map_err(|e| e.to_string())?;
     let place = placement(s.offset, s.yaw_deg, s.scale);
     let clock = (s.start_tick, s.end_tick, s.time_scale, s.loop_ticks);
     let end =
         (s.end_tick.unwrap_or(src.duration as f64).min(src.duration as f64) - s.start_tick).max(0.0) * s.time_scale;
-    let horizon = s.loop_ticks.unwrap_or(end).min(end);
+    let horizon = s.loop_ticks.unwrap_or(end).min(normalized_tick(end));
     let omit = src
         .degrade
         .iter()
@@ -441,37 +620,42 @@ pub(crate) fn model_sounds(
         }
     );
     occs.retain(|o| o.feature != "model.cues" || o.pointer != ptr);
-    let mut features = BTreeSet::new();
+    let mut outcomes = BTreeMap::<String, BTreeSet<&str>>::new();
     let dir = src.dir.clone();
-    let mut emit =
-        |tick: f64, channel: &str, effect: &str, locator: &str, point: Option<[f32; 3]>| -> Result<(), String> {
-            if channel != "sound" || (!locator.is_empty() && point.is_none()) {
-                features.insert("model.cues");
-                return Ok(());
-            }
-            let (feature, key) = if vanilla_sound(effect) {
-                ("model.sound", effect)
-            } else if !omit && !effect.is_empty() && !effect.contains(':') {
-                ("model.sound_alias", "minecraft:block.amethyst_block.chime")
-            } else {
-                features.insert("model.cues");
-                return Ok(());
-            };
-            let sound = SoundSrc {
-                tick: 0,
-                sound: key.into(),
-                category: "player".into(),
-                volume: 1.0,
-                pitch: 1.0,
-                offset: position(&place, point.unwrap_or_default().map(f64::from)),
-                entity: None,
-                pointer: ptr.clone(),
-            };
-            if sounds(src, clock, tick, &sound, occs)? > 0 {
-                features.insert(feature);
-            }
-            Ok(())
+    let mut emit = |source: &str,
+                    tick: f64,
+                    stop: Option<f64>,
+                    channel: &str,
+                    effect: &str,
+                    locator: &str,
+                    point: Option<[f32; 3]>|
+     -> Result<&'static str, String> {
+        if channel != "sound" || (!locator.is_empty() && point.is_none()) {
+            return Ok("model.cues");
+        }
+        let (feature, key) = if vanilla_sound(effect) {
+            ("model.sound", effect)
+        } else if !omit && !effect.is_empty() && !effect.contains(':') {
+            ("model.sound_alias", "minecraft:block.amethyst_block.chime")
+        } else {
+            return Ok("model.cues");
         };
+        let sound = SoundSrc {
+            tick: 0,
+            sound: key.into(),
+            category: "player".into(),
+            volume: 1.0,
+            pitch: 1.0,
+            offset: position(&place, point.unwrap_or_default().map(f64::from)),
+            entity: None,
+            pointer: source.into(),
+        };
+        Ok(if sounds(src, clock, tick, stop, &sound, occs)? > 0 {
+            feature
+        } else {
+            "model.sound_outside"
+        })
+    };
     match &s.driver {
         ModelDriver::Play(items) => {
             let mut pb = Playback {
@@ -498,24 +682,38 @@ pub(crate) fn model_sounds(
             for layer in &pb.layers {
                 let anim = &model.animations[layer.animation];
                 let speed = layer.speed as f64;
-                let period = (anim.length + anim.loop_delay) as f64 * 20.0 / speed;
+                let period = normalized_tick((anim.length + anim.loop_delay) as f64 * 20.0 / speed);
                 let looping = layer.mode.unwrap_or(anim.loop_mode) == LoopMode::Loop && period > 0.0;
-                for e in &anim.events {
+                let origins = cue_origins(&doc, layer.animation, &l.pointer);
+                if origins.len() != anim.events.len() {
+                    return Err(format!("cannot resolve cue sources for {}", anim.name));
+                }
+                for (e, source) in anim.events.iter().zip(origins) {
+                    let result = outcomes.entry(source.clone()).or_default();
                     if e.channel != "sound" || !e.script.is_empty() || speed <= 0.0 || e.time > anim.length + 1e-5 {
-                        emit(0.0, "unsupported", "", "", None)?;
+                        result.insert("model.cues");
                         continue;
                     }
-                    let first = layer.start_tick + (anim.start_delay as f64 + e.time as f64) * 20.0 / speed;
+                    let first =
+                        normalized_tick(layer.start_tick + (anim.start_delay as f64 + e.time as f64) * 20.0 / speed);
                     let mut tick = first;
                     if looping && tick < 0.0 {
-                        tick += (-tick / period).ceil() * period;
+                        tick = normalized_tick(tick + (-tick / period).ceil() * period);
                     }
                     let mut iterations = 0;
                     while tick >= 0.0 && tick < horizon && layer.stop_tick.map_or(true, |stop| tick < stop) {
                         let point = model
                             .locator_index(&e.locator)
                             .map(|i| model.sample(&pb, tick, Mat4::IDENTITY).locator(&model, i).position);
-                        emit(tick, &e.channel, &e.effect, &e.locator, point)?;
+                        result.insert(emit(
+                            &source,
+                            tick,
+                            layer.stop_tick,
+                            &e.channel,
+                            &e.effect,
+                            &e.locator,
+                            point,
+                        )?);
                         if !looping {
                             break;
                         }
@@ -523,7 +721,7 @@ pub(crate) fn model_sounds(
                         if iterations > MAX_SOUNDS {
                             return Err("model cue loop exceeds budget".into());
                         }
-                        tick += period;
+                        tick = normalized_tick(tick + period);
                     }
                 }
             }
@@ -540,14 +738,25 @@ pub(crate) fn model_sounds(
             for i in 0..=limit.ceil() as u32 {
                 let t = (i as f64).min(limit);
                 for c in director.effects_between(prev, t, &anchor) {
-                    emit(c.tick, &c.channel, &c.effect, &c.locator, c.position)?;
+                    outcomes
+                        .entry(ptr.clone())
+                        .or_default()
+                        .insert(emit(&ptr, c.tick, None, &c.channel, &c.effect, &c.locator, c.position)?);
                 }
                 prev = t;
             }
         }
     }
-    for f in features {
-        occs.push(Occurrence::new(f, &ptr));
+    for (source, mut features) in outcomes {
+        if features.len() > 1 {
+            features.remove("model.sound_outside");
+        }
+        if features.is_empty() {
+            features.insert("model.sound_outside");
+        }
+        for f in features {
+            occs.push(Occurrence::new(f, &source));
+        }
     }
     Ok(())
 }

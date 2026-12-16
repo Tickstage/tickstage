@@ -213,3 +213,200 @@ fn loss_confirmation_is_per_target_and_blocking_never_replaces_output() {
     assert_eq!(manifest, read(dir.join("manifest.json")));
     cli(&["verify", out.to_str().unwrap()], true);
 }
+
+const FX_TARGETS: [&str; 2] = ["studio-combat", "vanilla-fx"];
+
+fn build_pair(root: &Path, accepts: &[String], ok: bool) -> Value {
+    let out = root.join("output");
+    let mut args = vec![
+        "compile",
+        root.to_str().unwrap(),
+        "--targets",
+        "studio-combat,vanilla-fx",
+        "--out",
+        out.to_str().unwrap(),
+    ];
+    for ack in accepts {
+        args.extend(["--accept", ack]);
+    }
+    let result = cli(&args, ok);
+    if ok {
+        cli(&["verify", out.to_str().unwrap()], true);
+    }
+    result
+}
+fn playback(root: &Path, target: &str) -> Value {
+    let folder = if target == "vanilla-fx" {
+        "effects"
+    } else {
+        "plugins/StudioFxPlayer/effects"
+    };
+    let dir = root.join("output/audit").join(target).join(folder);
+    read(fs::read_dir(dir).unwrap().next().unwrap().unwrap().path())
+}
+fn frames(doc: &Value, kind: &str) -> Vec<u64> {
+    doc["timeline"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|row| {
+            row["ops"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(move |o| o["op"] == kind)
+                .map(move |_| row["tick"].as_u64().unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn actor_lifetime_and_material_transitions_must_have_a_playback_tick() {
+    let actor = json!({"id":"main","model":"a","motion":{"type":"fixed","position":[0,1,0]}});
+    let spawn = json!([{"op":"spawn","at":1,"id":"small","model":"b","lifetime":1,
+        "motion":{"type":"fixed","position":[1,1,0]}}]);
+    let swap = json!([{"op":"swap_part","at":1,"target":"/main","model":"b"},
+        {"op":"swap_part","at":2,"target":"/main","model":"a"}]);
+    for (name, steps, feature) in [
+        ("new", spawn, "choreography.subtick_part"),
+        ("skin", swap, "choreography.subtick_material"),
+    ] {
+        for rate in [1, 2, 4, 9] {
+            let root = fixture(
+                &format!("{name}-{rate}"),
+                json!({"kind":"source","source":"dance.fx.json"}),
+            );
+            let timeline = json!({"format":"studio.choreography","version":1,"id":"turn","durationTicks":40,
+                "actors":[actor],"models":[
+                    {"id":"a","parts":[{"id":"tile","size":[1,1,1],"color":[1,0,0]}]},
+                    {"id":"b","parts":[{"id":"tile","size":[1,1,1],"color":[0,1,0]}]}],
+                "scripts":[{"id":"turn","steps":steps}],"runs":[{"tick":0,"script":"turn","caster":"main"}]});
+            let source = json!({"format":"studio-fx-source","formatVersion":1,"id":"turn","namespace":"stage","version":"1.0.0",
+                "durationTicks":4,"anchor":{"mode":"fixed","followYaw":false},"models":[],"entities":[],
+                "layers":[{"kind":"choreography","id":"layer","timeline":"arbitrary.json","timeScale":rate}]});
+            fs::write(root.join("arbitrary.json"), timeline.to_string()).unwrap();
+            fs::write(root.join("dance.fx.json"), source.to_string()).unwrap();
+            let result = build_pair(&root, &[], rate == 1);
+            let acknowledged = if rate != 1 {
+                assert_eq!(result["code"], "capability_blocked");
+                let acks = FX_TARGETS.map(|target| {
+                    format!(
+                        "{target}:{feature}:omit:exclude transitions between consecutive frames"
+                    )
+                });
+                build_pair(&root, &acks[..1], false);
+                assert!(!root.join("output").exists());
+                build_pair(&root, &acks, true)
+            } else {
+                result.clone()
+            };
+            for target in FX_TARGETS {
+                for i in 0..steps.as_array().unwrap().len() {
+                    let ptr = format!("/scripts/0/steps/{i}");
+                    for (report, state) in [(&result, "blocked"), (&acknowledged, "omitted")] {
+                        let d = report["targets"][target]["dispositions"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .find(|t| t["file"] == "arbitrary.json" && t["pointer"] == ptr)
+                            .unwrap();
+                        if rate == 1 {
+                            assert_eq!(d["decision"], "baked");
+                        } else {
+                            assert_eq!(d["decision"], state);
+                            assert_eq!(d["features"], json!([feature]));
+                        }
+                    }
+                }
+                let doc = playback(&root, target);
+                if rate == 1 && name == "new" {
+                    assert_eq!(frames(&doc, "spawn"), [0, 1]);
+                    assert_eq!(frames(&doc, "despawn"), [2, 4]);
+                } else if rate == 1 {
+                    assert_eq!(frames(&doc, "model"), [1, 2]);
+                } else {
+                    assert_eq!(doc["notes"]["omitted"], json!([feature]));
+                    assert_eq!(frames(&doc, "spawn"), [0]);
+                    assert!(frames(&doc, "model").is_empty());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn model_sound_half_open_windows_are_reported_per_keyframe() {
+    for (i, limits) in [
+        json!({"stopTick":14}),
+        json!({"endTick":14}),
+        json!({"loopTicks":14}),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let root = fixture(
+            &format!("cut-{i}"),
+            json!({"kind":"scene","base":"clock.json"}),
+        );
+        let mut doc: Value = serde_json::from_str(include_str!(
+            "../../../delivery/packer/tests/layers/model-graybox/graybox_lamp.bbmodel"
+        ))
+        .unwrap();
+        let cue = |time: f64| json!({"channel":"sound","time":time,"data_points":[{"effect":"minecraft:block.note_block.bell"}]});
+        // Unsorted source frames ensure the report preserves original pointers.
+        doc["animations"][0]["animators"]["effects"] =
+            json!({"type":"effect","keyframes":[cue(0.7),cue(0.65),cue(0.75)]});
+        let mut scene: Value = serde_json::from_str(include_str!(
+            "../../../acceptance/fixtures/A5/particles.json"
+        ))
+        .unwrap();
+        scene["durationTicks"] = json!(24);
+        scene["emitters"] = json!([]);
+        let mut layer = json!({"kind":"model","model":"clock.bbmodel","id":"time","play":[{"animation":"spin"}]});
+        if i == 0 {
+            layer["play"][0]["stopTick"] = limits["stopTick"].clone();
+        } else {
+            layer
+                .as_object_mut()
+                .unwrap()
+                .extend(limits.as_object().unwrap().clone());
+        }
+        scene["x-layers"] = json!([layer]);
+        fs::write(root.join("clock.bbmodel"), doc.to_string()).unwrap();
+        fs::write(root.join("clock.json"), scene.to_string()).unwrap();
+        let blocked = build_pair(&root, &[], false);
+        let acks: Vec<_> = blocked["acceptTemplate"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| {
+                let s = x.as_str().unwrap();
+                assert!(
+                    s.contains(":model.fullbright:")
+                        || s.contains(":model.spawn_lag:")
+                        || s.contains(":timing.subtick:"),
+                    "{s}"
+                );
+                s.replace("<reason>", "allow sampled poses and display lighting")
+            })
+            .collect();
+        let built = build_pair(&root, &acks, true);
+        for target in FX_TARGETS {
+            assert_eq!(frames(&playback(&root, target), "sound"), [13]);
+            for (j, feature) in ["model.sound_outside", "model.sound", "model.sound_outside"]
+                .iter()
+                .enumerate()
+            {
+                let ptr = format!("/animations/0/animators/effects/keyframes/{j}");
+                let d = built["targets"][target]["dispositions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|t| t["pointer"] == ptr && t["file"] == "clock.bbmodel")
+                    .unwrap();
+                assert_eq!(d["features"], json!([feature]));
+                assert_eq!(d["decision"], if j == 1 { "baked" } else { "preview_only" });
+            }
+        }
+    }
+}

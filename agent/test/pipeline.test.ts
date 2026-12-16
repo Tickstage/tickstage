@@ -303,11 +303,46 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
     assert.equal(b.items[0].wouldRender, true);
   });
 
-  test('纯粒子场景导出：明确报 export_no_model', { skip: !canExport && '缺 studio-fx' }, () => {
-    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/fxVariants/bare', value: { remove: ['/displays/@lantern', '/emitters/@halo'] } }] });
-    const e = T('export', { variant: 'bare' });
-    assert.equal(e.data.status, 'invalid', JSON.stringify(e.data));
-    assert.ok(e.data.diagnostics.some((d: any) => d.code === 'export_no_model'), JSON.stringify(e.data.diagnostics));
+  test('纯粒子场景导出后核对每个发射帧，真正的空场景仍然失败', { skip: !canExport && '缺 studio-fx' }, () => {
+    // 独立工程，避免依赖前一个测试留下的导出确认或粒子数。
+    const w = tmpWorkspace();
+    assert.equal(tool(w, 'create_project', { dir: P }).exitCode, 0);
+    const call = (name: string, args: Record<string, unknown>) => tool(w, name, { project: P, ...args });
+    const remove = ['/displays/@lantern', '/emitters/@halo'];
+    assert.equal(call('patch_json', { file: 'tickstage.project.json', ops: [
+      { op: 'set', pointer: '/preview/fxVariants/bare', value: { remove } },
+      { op: 'set', pointer: '/preview/fxVariants/empty', value: { remove: [...remove, '/emitters/@embers', '/emitters/@pulse'] } },
+    ] }).exitCode, 0);
+    const first = call('export', { variant: 'bare' });
+    assert.equal(first.data.status, 'blocked', JSON.stringify(first.data));
+    const ack = structuredClone(first.data.acceptTemplate.args);
+    for (const a of ack.ops[0].value) a.reason = '本例仅验证原版粒子的发射时间与数量，允许客户端决定轨迹和寿命';
+    assert.equal(tool(w, 'patch_json', ack).exitCode, 0);
+    const e = call('export', { variant: 'bare' });
+    assert.equal(e.exitCode, 0, JSON.stringify(e.data));
+    assert.equal(e.data.status, 'exported');
+    assert.deepEqual(e.data.delivery.levels, { validated: true, exported: true, packageVerified: true, inGameVerified: false });
+    const dir = path.join(w, P, e.data.package, 'package');
+    const manifest = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+    assert.equal(manifest.effects.length, 1);
+    const fxp = JSON.parse(readFileSync(path.join(dir, manifest.effects[0].playback.path), 'utf8'));
+    assert.deepEqual(fxp.models, []);
+    assert.deepEqual(fxp.entities, []);
+    assert.equal(fxp.resourcePack.sha256, manifest.resourcePack.sha256);
+    assert.deepEqual(fxp.timeline.map((frame: any) => frame.tick), Array.from({ length: 106 }, (_, i) => i + 4));
+    for (const { tick, ops } of fxp.timeline) {
+      const pulse = tick >= 60 && tick < 63;
+      assert.equal(ops.length, pulse ? 49 : 1, 'tick ' + tick);
+      assert.ok(ops.every((o: any) => o.op === 'particle' && o.particle === 'minecraft:dust_color_transition'));
+      assert.equal(ops.filter((o: any) => o.count === 3).length, 1);
+      assert.equal(ops.filter((o: any) => o.count === 1).length, pulse ? 48 : 0);
+    }
+    assert.equal(call('verify_package', { package: e.data.package }).data.ok, true);
+    const empty = call('export', { variant: 'empty' });
+    assert.equal(empty.exitCode, 1);
+    assert.equal(empty.data.status, 'invalid');
+    assert.ok(empty.data.diagnostics.some((d: any) => d.code === 'scene_empty'), JSON.stringify(empty.data.diagnostics));
+    assert.ok(!empty.data.package);
   });
 });
 

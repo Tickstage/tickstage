@@ -517,3 +517,29 @@ fn visibility_remap_interrupt_and_scripted_cancel() {
     assert_eq!(phases("ward/nod"), s(&[(0, "windup"), (4, "recover"), (8, "end")]));
     assert_eq!(phases("ward/wave"), s(&[(0, "windup"), (10, "sustain"), (20, "recover"), (30, "end")]));
 }
+
+#[test]
+fn event_sources_follow_nested_steps_signals_and_repeated_flipbook_frames() {
+    let clip = json!({
+        "format":"studio.choreography","version":1,"id":"source_test","durationTicks":10,
+        "models":[{"id":"tile","parts":[{"id":"part","size":[1,1,1],"color":[1,0,0]}]}],
+        "actors":[{"id":"actor","model":"tile","motion":{"type":"fixed","position":[0,0,0]}}],
+        "scripts":[{"id":"swap","steps":[
+            {"at":1,"op":"emit","signal":"switch"},
+            {"on":"switch","op":"branch","when":{"input":"absent"},"then":[],
+             "else":[{"op":"flipbook","target":"/actor","frames":["tile","tile"],"interval":2}]}
+        ]}],"runs":[{"tick":0,"script":"swap","caster":"actor"}]
+    });
+    let p = plan_value(&clip,None);
+    let trace = serde_json::to_value(&p.events).unwrap();
+    let swaps:Vec<_> = p.events.iter().filter(|e|e.kind=="swap_part").collect();
+    assert_eq!(swaps.iter().map(|e|e.tick).collect::<Vec<_>>(),[1,3]);
+    for e in swaps {
+        assert_eq!(p.event_source(e),Some("/scripts/0/steps/1/else/0"));
+    }
+    assert_eq!(p.event_source(&p.events[0]), Some("/actors/0"));
+    for (i,e) in trace.as_array().unwrap().iter().enumerate() {
+        assert_eq!(e["seq"], i as u64);
+        assert_eq!(e.as_object().unwrap().len(),9, "source metadata is not a trace field");
+    }
+}
