@@ -4,6 +4,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { native } from '../../agent/src/backend.ts';
 import { callTool, toolEnv } from '../../agent/src/tools.ts';
 import { keyOf, sha256, stableStringify } from '../../agent/src/util.ts';
+import { proveBasicAttack } from './A8-basic.mjs';
 import { checkContent, sampleIndex, verifyCombat } from './A8-content.mjs';
 import { CheckFailure, digest, directory, inside, json, png, read, repo, requireThat as check } from './A8-io.mjs';
 
@@ -121,7 +122,7 @@ function balance(root, plan, data, call) {
   return stored.report;
 }
 
-function replay(plan, source, temp) {
+function replay(plan, source, temp, work) {
   const env = toolEnv(temp, [temp]);
   const models = new Map(), project = path.join(temp, plan.project);
   let baseline, final, still;
@@ -154,10 +155,12 @@ function replay(plan, source, temp) {
     && final.settings.encounter === encounter && final.settings.seeds.length >= 2
     && final.rows.some(r => r.winner === team && r.reason === 'victory')
     && final.summary.phases[actor + '/' + phase]?.reached > 0, '需要同种子实质改稿、玩家胜局和转阶段');
-  const proof = verifyCombat(content, final.rows.map(({ runId }) => {
-    const { events, durationTicks } = json(project, 'out/encounter/runs/' + runId + '/replay.json');
-    return { runId, events, durationTicks };
-  }));
+  const runs = final.rows.map(({ runId }) => {
+    const { events, durationTicks, summary } = json(project, 'out/encounter/runs/' + runId + '/replay.json');
+    return { runId, events, durationTicks, summary };
+  });
+  const proof = verifyCombat(content, runs);
+  proof.attack = proveBasicAttack({ project, temp, work, content, final, runs });
   return { content, targets: desc.manifest.targets, hashes: desc.inputHashes, still, balance: { ...proof, before: plan.before.id, after: plan.after.id,
     seeds: final.settings.seeds, meanTicks: [baseline.summary.durationTicks.mean, final.summary.durationTicks.mean],
     wins: [baseline.summary.wins, final.summary.wins] } };
@@ -176,7 +179,7 @@ export function prepare(work, workspace, approved) {
   const temp = mkdtempSync(path.join(work, 'replay-'));
   let verified;
   try {
-    verified = replay(plan, source, temp);
+    verified = replay(plan, source, temp, work);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

@@ -151,8 +151,9 @@ export function checkContent({ manifest: m, combat, inputHashes }, models, sampl
   check(early.length && late.length && skills.length >= 4 && skills.every(Boolean), '两阶段可用的不同技能不足四个');
   check(!combat.skills.some(s => samples.skills.has(skillKey(s))), '战斗技能与样例定义重复');
   const bound = binding(skills, m.fx, models);
-  const lines = skills.filter(s => effects(s).some(e => hostileArea(e) && e.shape === 'rect' && e.length > e.width
-    && (e.warnTicks > 0 || s.windupTicks > 0)));
+  const wavesFor = s => effects(s).filter(e => hostileArea(e) && e.shape === 'rect' && e.length > e.width
+    && (e.warnTicks > 0 || s.windupTicks > 0));
+  const lines = skills.filter(s => wavesFor(s).length);
   const shields = skills.filter(s => effects(s).some(e => e.type === 'shield' && e.amount > 0
     && e.durationTicks > 0 && (s.target === 'self' || e.on === 'caster')));
   const doubles = skills.filter(s => {
@@ -166,32 +167,50 @@ export function checkContent({ manifest: m, combat, inputHashes }, models, sampl
   const refs = skills.flatMap(s => [...Object.values(s.fx ?? {}), ...effects(s).map(e => e.fx)]).map(ref);
   check(refs.some(k => m.fx[k]?.particles?.length), '需要技能实际引用粒子特效');
   const impacts = pulses(doubles.find(s => s.id === required[3])).sort((a, b) => a.offset - b.offset);
-  return { player: player.id, primary: mapped ? primary.id : null, impacts, project: m.id, encounter: enc.id, actor: actor.id, team: player.team, phase: boss.phases[1].id,
+  const waves = wavesFor(lines.find(s => s.id === required[0]))
+    .map(e => ({ length: e.length, width: e.width, warn: e.warnTicks ?? 0 }));
+  return { player: player.id, live: enc.live, waves, primary: mapped ? primary.id : null, impacts, project: m.id, encounter: enc.id, actor: actor.id, team: player.team, phase: boss.phases[1].id,
     mob: boss.id, model: boss.model, modelHash: inputHashes[rig.bbmodel], fxHash: inputHashes[bound.fxModel],
     drop, required, ...bound };
 }
 
 // 只从验收方重算的事件中选证。每个种子单独跟踪阶段和施法，不能跨局拼接冲击。
 export function verifyCombat(content, runs) {
-  const { actor, player, primary, phase, impacts, required: [line, bell, shield, double] } = content;
+  const { actor, player, phase, waves, impacts, required: [line, bell, shield, double] } = content;
   const proof = {};
   const dealt = e => e.type === 'hit' && !e.immune && e.amount > (e.absorbed ?? 0);
   for (const { runId, events, durationTicks } of runs) {
     const casts = new Map();
-    let phaseTick, trigger;
+    const warnings = new Map(), pending = new Map();
+    let phaseTick, trigger, windup;
     for (const e of events) {
       check(Number.isInteger(e.tick) && e.tick >= 0 && e.tick < durationTicks, '结算事件超出回放');
       const stamp = { runId, tick: e.tick };
-      if (e.actor === player && e.target === actor && dealt(e) && (!primary || e.ability === primary))
-        proof.attack ??= { ...stamp, ability: e.ability };
       if (e.actor !== actor) continue;
+      if (e.ability === line && e.type === 'cast') windup = e;
+      if (e.ability === line && e.type === 'telegraph') warnings.set(e.id, e);
       if (e.type === 'phase' && e.phase === phase && e.cause === 'hp') phaseTick = e.tick;
       if (e.type === 'cast' && e.ability === bell) trigger = undefined;
       if (e.type === content.stage && e.ability === bell && e.fx?.split('#')[0] === content.ref)
         trigger = { ...stamp, stage: e.type, fx: e.fx };
       if (e.type === 'release') {
-        if (e.ability === double) check(phaseTick !== undefined, '失时在二阶段前释放');
-        casts.set(e.ability, { tick: e.tick });
+        const cast = { tick: e.tick };
+        if (e.ability === line) cast.warned = windup?.windup > 0 && windup.tick + windup.windup <= e.tick;
+        if (e.ability === double) {
+          check(phaseTick !== undefined, '失时在二阶段前释放');
+          // 冷却可能短于冲击间隔。每次释放独立登记两个结算时刻，后一次释放不能覆盖前一次。
+          const release = { tick: e.tick };
+          for (const [index, impact] of impacts.entries()) {
+            const tick = cast.tick + impact.offset;
+            const due = pending.get(tick) ?? [];
+            const slot = { release, index, shape: impact.shape };
+            // 零延时效果紧接自己的 release 执行，同 tick 的旧任务不能借用该次 area。
+            if (impact.offset === 0) due.unshift(slot);
+            else due.push(slot);
+            pending.set(tick, due);
+          }
+        }
+        casts.set(e.ability, cast);
       }
       const cast = casts.get(e.ability);
       if (!cast) continue;
@@ -199,21 +218,35 @@ export function verifyCombat(content, runs) {
         && e.amount > 0 && e.total > 0 && e.duration > 0) proof.shield ??= { ...stamp, amount: e.amount };
       if (e.ability === bell && dealt(e) && e.target === player && e.tick === cast.tick && trigger
         && (content.stage === 'cast' ? trigger.tick <= cast.tick : trigger.tick === cast.tick)) proof.trigger ??= trigger;
-      if (e.type === 'area') cast.area = Number.isInteger(e.id) && e.hits.includes(player) ? e : undefined;
+      if (e.type === 'area') {
+        cast.area = Number.isInteger(e.id) && e.hits.includes(player) ? e : undefined;
+        if (e.ability === double) {
+          const due = pending.get(e.tick);
+          const index = due?.findIndex(slot => slot.shape === e.shape);
+          cast.slot = index >= 0 ? due.splice(index, 1)[0] : undefined;
+          if (!due?.length) pending.delete(e.tick);
+        }
+      }
       if (!dealt(e) || e.target !== player) continue;
       const area = cast.area;
       if (!area || area.tick !== e.tick) continue;
-      if (e.ability === line && area.shape === 'rect') proof.line ??= { ...stamp, area: area.id };
-      if (e.ability !== double) continue;
-      // area 是一次范围结算，hit 是该结算下单个目标的受击，不能靠数 hit 推断次数。
-      const expected = impacts[cast.first ? 1 : 0];
-      if (area.shape !== expected.shape || e.tick !== cast.tick + expected.offset) continue;
-      if (!cast.first) cast.first = area;
-      else if (cast.first.id !== area.id && cast.first.tick < e.tick)
-        proof.double ??= { runId, phaseTick, release: cast.tick, ticks: [cast.first.tick, e.tick], areas: [cast.first.id, area.id] };
+      if (e.ability === line && area.shape === 'rect' && area.length > area.width) {
+        const warning = warnings.get(area.id);
+        const match = waves.some(w => w.length === area.length && w.width === area.width && (w.warn
+          ? area.telegraphed && warning?.shape === 'rect' && warning.affects !== 'allies'
+            && warning.length === area.length && warning.width === area.width
+            && warning.duration === w.warn && warning.tick + w.warn === area.tick
+          : !area.telegraphed && cast.warned));
+        if (match) proof.line ??= { ...stamp, area: area.id, width: area.width, length: area.length };
+      }
+      if (e.ability !== double || !cast.slot) continue;
+      // 每次结算只消费一个 area，不能把多个目标或多条 hit 计为额外冲击。
+      const { release, index } = cast.slot;
+      if (index === 0) release.first = area;
+      else if (release.first && release.first.id !== area.id && release.first.tick < e.tick)
+        proof.double ??= { runId, phaseTick, release: release.tick, ticks: [release.first.tick, e.tick], areas: [release.first.id, area.id] };
     }
   }
-  check(proof.attack, '复测中缺少玩家对 Boss 的有效攻击伤害');
   check(proof.line && proof.trigger, '复测中未观察到潮线命中玩家或回钟动画与直接伤害');
   check(proof.shield, '复测中 Boss 未获得自己的限时护盾');
   check(proof.double, '复测中未观察到二阶段同次施法按时对玩家结算两次独立范围冲击');

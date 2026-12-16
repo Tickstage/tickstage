@@ -10,6 +10,7 @@ import { sha256 } from '../../agent/src/util.ts';
 import { creation } from '../../agent/test/aurora.ts';
 import { checkContent, geometry, sampleIndex, verifyCombat } from '../checks/A8-content.mjs';
 import { callTool, toolEnv } from '../../agent/src/tools.ts';
+import { proveBasicAttack } from '../checks/A8-basic.mjs';
 import { prepare } from '../checks/A8-author.mjs';
 import { digest, json, repo } from '../checks/A8-io.mjs';
 
@@ -91,6 +92,9 @@ test('非正式 CLI --trace 合成夹具，重放、复测、源文件清单和�
   const input = run();
   assert.equal(input.balance.after, final.id);
   assert.equal(input.balance.trigger.fx, 'f');
+  assert.equal(input.balance.attack.mode, 'balance');
+  assert.equal(input.balance.attack.ability, 'e');
+  assert.equal(json(repo, input.balance.attack.replay).summary.winner, 'blue');
   assert.equal(input.balance.double.ticks[1] - input.balance.double.ticks[0], 5);
   const dir = path.dirname(path.join(source, view.image));
   const picture = path.join(dir, 'still.png'), result = path.join(dir, 'result.json');
@@ -140,6 +144,11 @@ test('非正式 CLI --trace 合成夹具，重放、复测、源文件清单和�
   assert.throws(run, /分析报告/);
   // 恢复原件，依次通过公开工具生成可通过校验但无法证明目标效果的反例。
   writeFileSync(path.join(source, 'models/marker.bbmodel'), marker);
+  const simulate = skills => {
+    call('project_apply', { combat: { skills } });
+    const test = call('project_balance', { seeds: [7, 9] });
+    return test.runs.map(({ runId }) => ({ runId, ...json(source, 'out/encounter/runs/' + runId + '/replay.json') }));
+  };
   for (const [change, expected] of [
     [s => { s[1].effects[0].affects = 'allies'; }, /潮线/],
     [s => { s[2].effects = [{ type: 'area', at: 'caster', shape: 'circle', radius: 16,
@@ -148,11 +157,29 @@ test('非正式 CLI --trace 合成夹具，重放、复测、源文件清单和�
   ]) {
     const { skills } = fixture().combat;
     change(skills);
-    call('project_apply', { combat: { skills } });
-    const test = call('project_balance', { seeds: [7, 9] });
-    const runs = test.runs.map(({ runId }) => ({ runId, ...json(source, 'out/encounter/runs/' + runId + '/replay.json') }));
+    const runs = simulate(skills);
     assert.throws(() => verifyCombat(input.content, runs), expected);
   }
+
+  const overlap = fixture().combat.skills;
+  overlap[3].cooldownTicks = 14;
+  overlap[3].effects[0].everyTicks = 31;
+  const runs = simulate(overlap);
+  const impacts = [{ shape: 'circle', offset: 0 }, { shape: 'circle', offset: 31 }];
+  const pair = verifyCombat({ ...input.content, impacts }, runs).double;
+  assert.equal(pair.ticks[1] - pair.ticks[0], 31);
+  assert.ok(runs.find(r => r.runId === pair.runId).events.some(e => e.type === 'release' && e.ability === 'd'
+    && e.tick > pair.release && e.tick < pair.ticks[1]), '必须确有中途重施法');
+
+  const mixed = fixture().combat.skills, wave = mixed[1].effects[0];
+  Object.assign(wave, { at: 'caster', width: 0.1, length: 0.2 });
+  mixed[1].effects.push({ ...wave, at: 'target', width: 7, length: 2 });
+  const misses = simulate(mixed);
+  const areas = misses.flatMap(r => r.events.filter(e => e.type === 'area' && e.ability === 'b'));
+  assert.ok(areas.some(e => e.length === 0.2) && areas.filter(e => e.length === 0.2).every(e => !e.hits.length));
+  assert.ok(areas.some(e => e.length === 2 && e.hits.includes('tester')));
+  const waves = [{ width: 0.1, length: 0.2, warn: wave.warnTicks }];
+  assert.throws(() => verifyCombat({ ...input.content, waves }, misses), /潮线/);
 });
 
 test('非正式结构夹具拒绝样例换皮、模型复用、无效动作、错绑、假阶段、假掉落和技能缺失', () => {
@@ -204,6 +231,7 @@ test('非正式结构夹具拒绝样例换皮、模型复用、无效动作、�
 
 test('同一目标多次 hit、多个目标、错时、跨释放和跨种子均不能充当两次冲击', () => {
   const content = { actor: 'unit', player: 'tester', primary: 'attack', phase: 'low',
+    waves: [{ width: 2, length: 7, warn: 1 }],
     required: ['line', 'bell', 'shield', 'double'], impacts: [{ shape: 'circle', offset: 0 }, { shape: 'circle', offset: 5 }],
     stage: 'release', ref: 'fx' };
   const event = (tick, ability, type, extra) => ({ tick, actor: 'unit', ability, type, ...extra });
@@ -211,7 +239,8 @@ test('同一目标多次 hit、多个目标、错时、跨释放和跨种子均�
   const area = (tick, id) => event(tick, 'double', 'area', { id, shape: 'circle', hits: ['tester'] });
   const common = [
     event(0, 'attack', 'hit', { actor: 'tester', target: 'unit', amount: 1 }),
-    event(1, 'line', 'release'), event(1, 'line', 'area', { id: 1, shape: 'rect', hits: ['tester'] }), hit(1, 'line'),
+    event(0, 'line', 'release'), event(0, 'line', 'telegraph', { id: 1, shape: 'rect', width: 2, length: 7, duration: 1 }),
+    event(1, 'line', 'area', { id: 1, shape: 'rect', width: 2, length: 7, telegraphed: true, hits: ['tester'] }), hit(1, 'line'),
     event(2, 'bell', 'release', { fx: 'fx' }), hit(2, 'bell'),
     event(3, 'shield', 'release'), event(3, 'shield', 'shield', { op: 'gain', amount: 1, duration: 3, total: 1, target: 'unit' }),
     event(4, null, 'phase', { phase: 'low', cause: 'hp' }), event(5, 'double', 'release'),
@@ -219,6 +248,24 @@ test('同一目标多次 hit、多个目标、错时、跨释放和跨种子均�
   const first = [area(5, 2), hit(5, 'double')], second = [area(10, 3), hit(10, 'double')];
   const run = (...events) => ({ runId: 'test', events: [...common, ...events], durationTicks: 20 });
   assert.deepEqual(verifyCombat(content, [run(...first, ...second)]).double.ticks, [5, 10]);
+  const overlap = { ...content, impacts: [{ shape: 'circle', offset: 0 }, { shape: 'circle', offset: 31 }] };
+  const sequence = { runId: 'overlap', durationTicks: 170, events: [...common.slice(0, -1),
+    event(124, 'double', 'release'), area(124, 2), hit(124, 'double'),
+    event(140, 'double', 'release'), area(140, 3), hit(140, 'double'),
+    area(155, 4), hit(155, 'double')] };
+  const proof = verifyCombat(overlap, [sequence]).double;
+  assert.equal(proof.release, 124);
+  assert.deepEqual(proof.ticks, [124, 155]);
+  assert.deepEqual(proof.areas, [2, 4]);
+  const missed = run(...first, ...second);
+  missed.events.splice(3, 1, { ...common[3], hits: [] },
+    event(1, 'line', 'area', { id: 9, shape: 'rect', width: 7, length: 2, hits: ['tester'] }));
+  assert.throws(() => verifyCombat(content, [missed]), /潮线/);
+  for (const change of [{ id: 99 }, { duration: 2 }, { width: 3 }]) {
+    const wrong = run(...first, ...second);
+    wrong.events[2] = { ...wrong.events[2], ...change };
+    assert.throws(() => verifyCombat(content, [wrong]), /潮线/);
+  }
   for (const runs of [
     [run(...first, hit(5, 'double'))],
     [run(...first, { ...hit(5, 'double'), target: 'other' })],
@@ -227,4 +274,47 @@ test('同一目标多次 hit、多个目标、错时、跨释放和跨种子均�
     [run(...first, event(10, 'double', 'release'), ...second)],
     [run(...first), run(...second)],
   ]) assert.throws(() => verifyCombat(content, runs), /范围冲击/);
+});
+
+test('原工程普攻独立实证拒绝弱主攻击借其他技能获胜和原版伤害上限不足', { skip: !process.env.A8_NATIVE }, t => {
+  const out = path.join(repo, 'out');
+  mkdirSync(out, { recursive: true });
+  const root = mkdtempSync(path.join(out, 'a8-basic-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const env = toolEnv(root, [root]);
+  function duel(name, primary, amount, cap) {
+    const f = fixture();
+    f.combat.mobs[0].hp = 80;
+    const enc = f.combat.encounters[0], player = enc.actors[0];
+    enc.live.maxVanillaHitDamage = cap;
+    if (!primary) delete player.primaryAbility;
+    else {
+      const skill = f.combat.skills[4];
+      f.combat.skills.push({ ...structuredClone(skill), id: 'other' });
+      skill.effects[0].amount = amount;
+      if (amount === 1) skill.cooldownTicks = 900;
+      player.abilities.push('other');
+      player.brain.rules.push({ ability: 'other', target: 'focus' });
+    }
+    const created = callTool('project_create', { dir: name, id: name, ...f }, env);
+    assert.equal(created.exitCode, 0, JSON.stringify(created.data.diagnostics));
+    const project = path.join(root, name);
+    const result = callTool('project_balance', { project: name, seeds: [7, 9] }, env);
+    assert.equal(result.exitCode, 0);
+    const final = json(project, result.data.file).report;
+    const runs = final.rows.map(({ runId }) => ({ runId, ...json(project, 'out/encounter/runs/' + runId + '/replay.json') }));
+    assert.ok(runs.every(r => r.summary.winner === 'blue'));
+    if (primary) {
+      assert.ok(runs.every(r => ['e', 'other'].every(k =>
+        r.events.some(e => e.type === 'hit' && e.ability === k && e.actor === player.id && e.amount > 0))));
+    }
+    const content = { encounter: enc.id, actor: 'unit', player: player.id, primary: player.primaryAbility,
+      live: enc.live, team: player.team };
+    const temp = mkdtempSync(path.join(root, 'independent-'));
+    return () => proveBasicAttack({ project, temp, work: temp, content, final, runs });
+  }
+  assert.throws(duel('weak', true, 1, 80), /只靠普通攻击/);
+  assert.throws(duel('capped', false, 6, 0.05), /只靠普通攻击/);
+  assert.equal(duel('mapped', true, 6, 80)().mode, 'independent');
+  assert.equal(duel('vanilla', false, 6, 80)().ability, 'external_attack');
 });
