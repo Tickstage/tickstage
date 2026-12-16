@@ -39,3 +39,6 @@ export { project, scene } from './author/project.ts';
 export type { ProjectModel, ProjectOptions } from './author/project.ts';
 export { tile, buildAtlas } from './author/atlas.ts';
 export type { Tile, Face, Paint, Side, AtlasBox, Atlas, AtlasFace, AtlasOptions } from './author/atlas.ts';
+export { model } from './author/model.ts';
+export type { ModelAsset, ModelOptions, ModelWriter } from './author/model.ts';
+export type { ClipWriter } from './author/model-animation.ts';
