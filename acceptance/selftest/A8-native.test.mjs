@@ -1,13 +1,14 @@
 // 非正式合成数据。此测试只覆盖创作证据和副本，绝不运行实机检查或写验收报告。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { encodePng } from '../../agent/src/png.ts';
 import { buildModel } from '../../agent/src/author-model.ts';
 import { sha256 } from '../../agent/src/util.ts';
 import { creation } from '../../agent/test/aurora.ts';
-import { checkContent, geometry, sampleIndex } from '../checks/A8-content.mjs';
+import { checkContent, geometry, sampleIndex, verifyCombat } from '../checks/A8-content.mjs';
 import { callTool, toolEnv } from '../../agent/src/tools.ts';
 import { prepare } from '../checks/A8-author.mjs';
 import { digest, json, repo } from '../checks/A8-io.mjs';
@@ -71,7 +72,7 @@ test('非正式 CLI --trace 合成夹具，重放、复测、源文件清单和�
   call('project_create', { dir: project, id: project });
   call('project_apply', fixture());
   const base = call('project_balance', { seeds: [7, 9] });
-  call('encounter_direct', { mode: 'still', run: base.runs[0].runId, tick: 10 });
+  const [view] = call('encounter_direct', { mode: 'still', run: base.runs[0].runId, tick: 10 }).takes;
   call('project_apply', { edits: [{ path: 'combat/mobs/unit.json', ops: [{ op: 'set', pointer: '/hp', value: 80 }] }],
     note: '自测延长时长以观察重复技能' });
   call('project_validate');
@@ -90,6 +91,27 @@ test('非正式 CLI --trace 合成夹具，重放、复测、源文件清单和�
   const input = run();
   assert.equal(input.balance.after, final.id);
   assert.equal(input.balance.trigger.fx, 'f');
+  assert.equal(input.balance.double.ticks[1] - input.balance.double.ticks[0], 5);
+  const dir = path.dirname(path.join(source, view.image));
+  const picture = path.join(dir, 'still.png'), result = path.join(dir, 'result.json');
+  const bytes = readFileSync(picture), meta = json(dir, 'result.json');
+  for (const data of [Buffer.concat([bytes.subarray(0, 16), Buffer.alloc(24)]),
+    encodePng({ width: view.width, height: view.height, rgba: new Uint8Array(view.width * view.height * 4).fill(255) })]) {
+    writeFileSync(picture, data);
+    const still = { file: 'still.png', bytes: data.length, sha256: sha256(data) };
+    writeFileSync(result, JSON.stringify({ ...meta, artifacts: { still } }));
+    assert.throws(run, /PNG/);
+  }
+  writeFileSync(picture, bytes);
+  for (const change of [{ visibility: undefined }, { key: '0'.repeat(64) }]) {
+    writeFileSync(result, JSON.stringify({ ...meta, ...change }));
+    assert.throws(run, /缓存键或可见性/);
+  }
+  writeFileSync(result, JSON.stringify(meta));
+  const other = path.join(path.dirname(dir), 'still.wrong@0000000000');
+  renameSync(dir, other);
+  assert.throws(run, /ENOENT/);
+  renameSync(other, dir);
   // 只运行 A3/A4 的离线派生函数，核对跨语言的 case 契约。
   const derived = spawnSync('python3', ['-B', '-c', [
     'import json, sys',
@@ -107,6 +129,7 @@ test('非正式 CLI --trace 合成夹具，重放、复测、源文件清单和�
   writeFileSync(changed, '{}');
   assert.throws(input.unchanged, /混入/);
   rmSync(changed);
+  const marker = readFileSync(path.join(source, 'models/marker.bbmodel'));
   writeFileSync(path.join(source, 'models/marker.bbmodel'), '{}');
   assert.throws(input.unchanged, /变化/);
   assert.throws(run, /重放产物/);
@@ -115,13 +138,28 @@ test('非正式 CLI --trace 合成夹具，重放、复测、源文件清单和�
   fake.report.rows[0].digest = '0000000000000000';
   writeFileSync(path.join(source, report), JSON.stringify(fake));
   assert.throws(run, /分析报告/);
+  // 恢复原件，依次通过公开工具生成可通过校验但无法证明目标效果的反例。
+  writeFileSync(path.join(source, 'models/marker.bbmodel'), marker);
+  for (const [change, expected] of [
+    [s => { s[1].effects[0].affects = 'allies'; }, /潮线/],
+    [s => { s[2].effects = [{ type: 'area', at: 'caster', shape: 'circle', radius: 16,
+      affects: 'enemies', effects: s[2].effects }]; }, /护盾/],
+    [s => { s[3].effects[0].everyTicks = 900; }, /范围冲击/],
+  ]) {
+    const { skills } = fixture().combat;
+    change(skills);
+    call('project_apply', { combat: { skills } });
+    const test = call('project_balance', { seeds: [7, 9] });
+    const runs = test.runs.map(({ runId }) => ({ runId, ...json(source, 'out/encounter/runs/' + runId + '/replay.json') }));
+    assert.throws(() => verifyCombat(input.content, runs), expected);
+  }
 });
 
 test('非正式结构夹具拒绝样例换皮、模型复用、无效动作、错绑、假阶段、假掉落和技能缺失', () => {
   const samples = sampleIndex(callTool('project_schema', { topic: 'guide' }, toolEnv(repo)).data.apply);
   const inspect = mutate => {
     const f = fixture();
-    f.manifest = { id: 'unit', fx: f.fx, preview: {},
+    f.manifest = { id: 'unit', fx: f.fx, preview: { policies: { builtin: { kind: 'builtin' } } },
       models: { unit: { bbmodel: 'models/unit.bbmodel', actions: f.models[0].actions } } };
     if (mutate) mutate(f);
     const models = new Map(f.models.map(m => ['models/' + m.id + '.bbmodel', m]));
@@ -130,6 +168,8 @@ test('非正式结构夹具拒绝样例换皮、模型复用、无效动作、�
     return checkContent(f, models, samples);
   };
   assert.equal(inspect().skill, 'a');
+  assert.equal(inspect(f => { delete f.combat.encounters[0].actors[0].primaryAbility; }).primary, null);
+  assert.equal(inspect(f => { f.combat.encounters[0].live.vanillaDamageScale = 0; }).primary, 'e');
   const copy = structuredClone(creation.models[0]);
   copy.id = 'unit';
   for (const bone of copy.bones) for (const cube of bone.cubes.reverse()) {
@@ -139,6 +179,11 @@ test('非正式结构夹具拒绝样例换皮、模型复用、无效动作、�
   assert.deepEqual(geometry(buildModel(copy)), geometry(buildModel(creation.models[0])));
   assert.throws(() => inspect(f => { f.models[0] = copy; }), /样例/);
   for (const mutate of [
+    f => { f.manifest.preview.policies.builtin.kind = 'utility'; },
+    f => { delete f.combat.encounters[0].actors[0].primaryAbility; f.combat.encounters[0].live.vanillaDamageScale = 0; },
+    f => { f.combat.skills[4].effects[0].amount = 0; },
+    f => { f.combat.skills[3].effects[0].everyTicks = 900; },
+    f => { f.combat.skills[1].effects[0].affects = 'allies'; },
     f => { f.models[1].bones = f.models[0].bones; },
     f => { f.models[1].animations[0].frames[1].value = [0, 0, 0]; },
     f => { f.manifest.models.unit.actions.dead = 'missing'; },
@@ -155,4 +200,31 @@ test('非正式结构夹具拒绝样例换皮、模型复用、无效动作、�
     f => { f.combat.skills[1].fx = {}; },
     f => { f.combat.skills.push({ ...creation.combat.skills[0], id: 'renamed' }); },
   ]) assert.throws(() => inspect(mutate), String(mutate));
+});
+
+test('同一目标多次 hit、多个目标、错时、跨释放和跨种子均不能充当两次冲击', () => {
+  const content = { actor: 'unit', player: 'tester', primary: 'attack', phase: 'low',
+    required: ['line', 'bell', 'shield', 'double'], impacts: [{ shape: 'circle', offset: 0 }, { shape: 'circle', offset: 5 }],
+    stage: 'release', ref: 'fx' };
+  const event = (tick, ability, type, extra) => ({ tick, actor: 'unit', ability, type, ...extra });
+  const hit = (tick, ability) => event(tick, ability, 'hit', { target: 'tester', amount: 1 });
+  const area = (tick, id) => event(tick, 'double', 'area', { id, shape: 'circle', hits: ['tester'] });
+  const common = [
+    event(0, 'attack', 'hit', { actor: 'tester', target: 'unit', amount: 1 }),
+    event(1, 'line', 'release'), event(1, 'line', 'area', { id: 1, shape: 'rect', hits: ['tester'] }), hit(1, 'line'),
+    event(2, 'bell', 'release', { fx: 'fx' }), hit(2, 'bell'),
+    event(3, 'shield', 'release'), event(3, 'shield', 'shield', { op: 'gain', amount: 1, duration: 3, total: 1, target: 'unit' }),
+    event(4, null, 'phase', { phase: 'low', cause: 'hp' }), event(5, 'double', 'release'),
+  ];
+  const first = [area(5, 2), hit(5, 'double')], second = [area(10, 3), hit(10, 'double')];
+  const run = (...events) => ({ runId: 'test', events: [...common, ...events], durationTicks: 20 });
+  assert.deepEqual(verifyCombat(content, [run(...first, ...second)]).double.ticks, [5, 10]);
+  for (const runs of [
+    [run(...first, hit(5, 'double'))],
+    [run(...first, { ...hit(5, 'double'), target: 'other' })],
+    [run(...first, area(10, 2), hit(10, 'double'))],
+    [run(...first, area(11, 3), hit(11, 'double'))],
+    [run(...first, event(10, 'double', 'release'), ...second)],
+    [run(...first), run(...second)],
+  ]) assert.throws(() => verifyCombat(content, runs), /范围冲击/);
 });

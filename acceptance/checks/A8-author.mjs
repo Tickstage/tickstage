@@ -4,7 +4,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { native } from '../../agent/src/backend.ts';
 import { callTool, toolEnv } from '../../agent/src/tools.ts';
 import { keyOf, sha256, stableStringify } from '../../agent/src/util.ts';
-import { checkContent, sampleIndex } from './A8-content.mjs';
+import { checkContent, sampleIndex, verifyCombat } from './A8-content.mjs';
 import { CheckFailure, digest, directory, inside, json, png, read, repo, requireThat as check } from './A8-io.mjs';
 
 const TRACE = 'tickstage.calls.jsonl';
@@ -76,18 +76,32 @@ export function tracePlan(bytes, workspace) {
   return { project, calls, before, after, sources, revision };
 }
 
-function verifyStill(root, calls, before, runs) {
-  const views = calls.filter(c => c.version === before.version && c.name === 'encounter_direct'
+// 用基线重算生成的回放和相同的 CLI 参数重建镜头。只读取该次工具解析出的
+// 缓存位置，不能从同一 run 下的其它镜头中挑一张 tick 相同的图。
+function checkStill(source, project, take) {
+  const dir = path.dirname(take.image);
+  const expected = json(project, dir + '/result.json');
+  const result = json(source, dir + '/result.json');
+  const { visibility: v, artifacts } = result;
+  check(result.ok === true && result.mode === 'still' && result.take === take.take && result.tick === take.tick
+    && result.key === expected.key && equal(result.camera, expected.camera)
+    && result.width === take.width && result.height === take.height && v?.blank === false
+    && v.visible > 0 && v.visible <= v.subjects && v.lumaStd >= 0.025, '基线出图的镜头、缓存键或可见性无效');
+  const bytes = read(source, take.image), image = artifacts.still;
+  check(image.file === 'still.png' && image.bytes === bytes.length && image.sha256 === sha256(bytes)
+    && png(bytes, take) === png(read(project, take.image), take), '基线帧与同镜头重绘不符');
+  return { tick: take.tick, key: result.key, take: take.take, sha256: image.sha256 };
+}
+
+function verifyStill(root, plan, runs, project, env) {
+  const views = plan.calls.filter(c => c.version === plan.before.version && c.name === 'encounter_direct'
     && !c.args.dryRun && c.status === 'directed' && c.args.mode === 'still' && runs.some(r => r.runId === c.args.run));
   for (const { args } of views) {
-    const dir = directory(inside(root, 'out/encounter/director/' + args.run));
-    for (const name of readdirSync(dir).filter(n => /^still\.[\w.-]+@[a-f0-9]{10}$/.test(n))) {
-      const result = json(dir, name + '/result.json');
-      if (!result.ok || result.mode !== 'still' || result.visibility?.blank || result.tick !== args.tick) continue;
-      const image = read(dir, name + '/still.png');
-      if (png(image) && result.artifacts.still.sha256 === sha256(image)) {
-        return { run: args.run, tick: args.tick, sha256: sha256(image) };
-      }
+    const result = callTool('encounter_direct', { ...args, project: plan.project }, env);
+    check(result.exitCode === 0 && result.data.status === 'directed', '无法独立重绘基线帧');
+    for (const take of result.data.takes) {
+      if (!take.visibility?.visible || take.visibility.blank) continue;
+      return { run: args.run, ...checkStill(root, project, take) };
     }
   }
   throw new CheckFailure('需要改稿前对基线种子实际执行 encounter_direct still，保留结果和非空白 PNG');
@@ -110,18 +124,24 @@ function balance(root, plan, data, call) {
 function replay(plan, source, temp) {
   const env = toolEnv(temp, [temp]);
   const models = new Map(), project = path.join(temp, plan.project);
-  let baseline, final;
+  let baseline, final, still;
   for (const c of plan.calls) {
     if (!c.write && c !== plan.before && c !== plan.after) continue;
     // 只重放有白名单的声明式调用。覆盖根路径，不执行 trace 中的命令、脚本或编译产物。
     const args = { ...c.args, [c.name === 'project_create' ? 'dir' : 'project']: plan.project };
+    if (c.name === 'project_balance') {
+      check(json(project, 'tickstage.project.json').preview?.policies?.builtin?.kind === 'builtin'
+        && (args.policy ?? 'builtin') === 'builtin', '配对分析必须使用 builtin 内置策略');
+    }
     const { exitCode, data } = callTool(c.name, args, env);
     check(exitCode === 0 && data.ok && data.status === c.status && data.sources === c.sources
       && data.revision === c.revision, `无法按记录重放第 ${c.version} 版 ${c.name}，核对工具依赖、参数和 sources`);
     if (c.write) {
       for (const model of args.models ?? []) models.set('models/' + model.id + '.bbmodel', model);
-    } else if (c === plan.before) baseline = balance(source, plan, data, c);
-    else final = balance(source, plan, data, c);
+    } else if (c === plan.before) {
+      baseline = balance(source, plan, data, c);
+      still = verifyStill(source, plan, baseline.rows, project, env);
+    } else final = balance(source, plan, data, c);
   }
   const revisions = root => lines(read(root, REVISIONS)).map(({ at, ...entry }) => entry);
   check(equal(revisions(source), revisions(project)), '修订日志与重放不一致');
@@ -129,26 +149,16 @@ function replay(plan, source, temp) {
   check(desc.ok && sha256(stableStringify(desc.inputHashes)) === plan.sources, '最终工程输入清单与 trace 不符');
   const guide = callTool('project_schema', { topic: 'guide' }, env).data.apply;
   const content = checkContent(desc, models, sampleIndex(guide));
-  const { encounter, actor, phase, required, team } = content;
+  const { encounter, actor, phase, team } = content;
   check(equal(baseline.settings, final.settings) && baseline.materialized !== final.materialized
     && final.settings.encounter === encounter && final.settings.seeds.length >= 2
     && final.rows.some(r => r.winner === team && r.reason === 'victory')
     && final.summary.phases[actor + '/' + phase]?.reached > 0, '需要同种子实质改稿、玩家胜局和转阶段');
-  const released = new Set();
-  let trigger;
-  for (const { runId } of final.rows) {
-    const replay = json(project, 'out/encounter/runs/' + runId + '/replay.json');
-    for (const event of replay.events) {
-      if (event.actor !== actor) continue;
-      if (event.type === 'release') released.add(event.ability);
-      if (event.type === content.stage && event.ability === content.skill && event.fx?.split('#')[0] === content.ref) {
-        trigger ??= { runId, tick: event.tick, stage: event.type, fx: event.fx };
-      }
-    }
-  }
-  check(trigger && required.every(k => released.has(k)), '复测中 Boss 未实际释放全部四项技能或未触发模型特效');
-  const still = verifyStill(source, plan.calls, plan.before, baseline.rows);
-  return { content, targets: desc.manifest.targets, hashes: desc.inputHashes, still, balance: { trigger, before: plan.before.id, after: plan.after.id,
+  const proof = verifyCombat(content, final.rows.map(({ runId }) => {
+    const { events, durationTicks } = json(project, 'out/encounter/runs/' + runId + '/replay.json');
+    return { runId, events, durationTicks };
+  }));
+  return { content, targets: desc.manifest.targets, hashes: desc.inputHashes, still, balance: { ...proof, before: plan.before.id, after: plan.after.id,
     seeds: final.settings.seeds, meanTicks: [baseline.summary.durationTicks.mean, final.summary.durationTicks.mean],
     wins: [baseline.summary.wins, final.summary.wins] } };
 }

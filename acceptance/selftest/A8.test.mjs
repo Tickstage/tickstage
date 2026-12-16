@@ -4,6 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { sha256 } from '../../agent/src/util.ts';
+import { encodePng } from '../../agent/src/png.ts';
 import { tracePlan } from '../checks/A8-author.mjs';
 import { children, checkResult } from '../checks/A8-run.mjs';
 import { json, read, relative, repo } from '../checks/A8-io.mjs';
@@ -59,7 +61,7 @@ test('外部路径、软链接、硬链接和越界结果路径都不得使用',
 const content = { project: 'unit', encounter: 'arena', actor: 'enemy', mob: 'unit', skill: 'hit', required: ['hit'],
   model: 'body', modelHash: 'bodySha', fxModel: 'skill.bbmodel', fxHash: 'fxSha', stage: 'cast',
   ref: 'fx', play: [{ animation: 'open' }], drop: { id: 'prize' } };
-const input = { project: path.join(repo, 'out/a8-protocol/ws/unit'), content, hashes: { file: 'sha' }, origin: { sources: 'sha' } };
+const input = { project: path.join(repo, 'out/a8-protocol/ws/unit'), content, hashes: { 'body.bbmodel': 'bodySha' }, origin: { sources: 'sha' } };
 
 function fake(id, work) {
   const put = (file, value) => {
@@ -68,10 +70,13 @@ function fake(id, work) {
     writeFileSync(dest, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value));
     return relative(dest);
   };
-  const frame = put('fake.png', Buffer.from('89504e470d0a1a0a0000000d49484452' + '00'.repeat(24), 'hex'));
+  const picture = n => encodePng({ width: 16, height: 16, rgba: Uint8Array.from({ length: 1024 },
+    (_, i) => i % 4 === 3 ? 255 : i + n) });
+  const frame = put('fake.png', picture(0));
   const boss = { role: 'boss', name: 'TS_unit', casts: { a: 'first', b: 'second' } };
   const report = target => ({ format: 'tickstage.compile-report', projectId: 'unit', target, status: 'ok',
-    implemented: true, accepted: [], inputs: input.hashes, plan: { exportMobs: ['unit'] }, output: { mobs: { unit: boss } } });
+    implemented: true, accepted: [], inputs: input.hashes, plan: { exportMobs: ['unit'], modelHook: 'model_engine' },
+    output: { mobs: { unit: boss }, models: { body: { source: 'body.bbmodel', animations: ['idle', 'open'] } } } });
   const evidence = {};
   if (id === 'A2') {
     put('logs/describe.log', 'command\nenv\n' + JSON.stringify({ inputHashes: input.hashes }));
@@ -83,18 +88,49 @@ function fake(id, work) {
   } else if (id === 'A3' || id === 'A4') {
     put('input-check.json', { targets: { 'studio-combat': report('studio-combat') } });
     evidence.project = put('case.json', { ...content, encounter: 'accept_live', defaultBinding: false });
-    for (const sid of id === 'A3' ? ['live', 'reloadtest'] : ['auto', 'player']) {
+    for (const sid of id === 'A3' ? ['live', 'reloadtest'] : ['bench', 'auto', 'player']) {
+      const durationTicks = sid === 'bench' ? 1599 : 3;
+      const digest = sid === 'bench' ? 'cef5ebfe7646514d' : '0123456789abcdef';
+      const phase = [[1, 'boss', 'a', 'b']], cast = [[0, 'boss', 'hit']];
+      const inputs = ['bench', 'auto'].includes(sid) ? [] : [{ kind: 'external_damage', actor: 'tester', target: 'boss', amount: 1 }];
+      evidence[sid + '/paper.inputs'] = put(sid + '/paper.inputs.json', inputs);
       evidence[sid + '/comparison'] = put(sid + '/comparison.json', { byteEqual: true, firstDifference: null,
-        phase: { paper: [[1]] }, cast: { paper: [[1, 'boss', 'hit']] } });
-      for (const kind of ['paper', 'offline']) evidence[sid + '/' + kind + '.replay'] = put(sid + '/' + kind, { test: true });
+        inputSha256: sha256(JSON.stringify(inputs)),
+        winner: ['party', 'party'], reason: ['victory', 'victory'], digest: [digest, digest], ticks: [durationTicks, durationTicks],
+        phase: { paper: phase, offline: phase }, cast: { paper: cast, offline: cast } });
+      const replay = { format: 'studio.replay', version: 1, seed: 7, tickRate: 20, id: sid === 'bench' ? 'prism-choir' : 'accept_live',
+        summary: { winner: 'party', reason: 'victory', durationTicks, seed: 7, digest }, durationTicks,
+        frames: Array.from({ length: durationTicks }, (_, tick) => ({ tick, actors: [{ id: 'boss', hp: 4, pos: [0, 0, 0] }] })),
+        events: [{ type: 'cast', tick: 0, actor: 'boss', ability: 'hit' }, { type: 'phase', tick: 1, actor: 'boss', from: 'a', phase: 'b' }] };
+      for (const kind of ['paper', 'offline']) {
+        const name = sid + '/' + kind + '.replay';
+        evidence[name] = put(name + '.json', replay);
+      }
     }
     evidence.alignment = put('alignment.json', { visible: true });
     evidence.reload = put('reload.json', [4, 7]);
     evidence.offline = evidence['live/skill'] = frame;
   } else {
-    Object.assign(evidence, { boss: boss.name, casts: Object.values(boss.casts), screenshots: [frame, put('second.png', read(work, 'fake.png'))],
-      serverLog: put('server.log', 'synthetic'), compile: put('mm/compile-report.json', report('mythicmobs')) });
-    if (id === 'A12') evidence.me = put('me/compile-report.json', report('modelengine'));
+    Object.assign(evidence, { boss: boss.name, casts: Object.values(boss.casts) });
+    if (id === 'A6') {
+      evidence.compile = put('mm/compile-report.json', report('mythicmobs'));
+      evidence.screenshots = [frame, put('second.png', picture(12))];
+      evidence.mechanics = {};
+      const lines = [];
+      for (const cast of evidence.casts) {
+        const path = [cast, cast + '_release'];
+        lines.push(...path.map(k => 'Running Skill ' + k + ' Sync'), 'Executing SkillMechanic Damage (line: damage{a=1} @target)');
+        evidence.mechanics[cast] = { path, mechanic: 'damage', windowLine: lines.length };
+      }
+      evidence.serverLog = put('server.log', lines.join('\n'));
+    } else {
+      Object.assign(evidence, { mythicmobs: put('mm/compile-report.json', report('mythicmobs')),
+        modelengine: put('me/compile-report.json', report('modelengine')), model: 'body', source: 'body.bbmodel',
+        'live-paper': put('live-paper.log', 'state{mid=body;s=open;loop=ONCE}'), displays: 1, loaded: { models: ['body'] },
+        states: [['12:00:00', 'open', 2]], visual: { foreground: 200, idleDelta: 10, strongest: 'fight-02.png', castDelta: { 'fight-02.png': 20 } } });
+      for (const [i, k] of ['before', 'idle-0', 'idle-1', 'idle-2', 'fight-02'].entries())
+        evidence['A12/' + k] = put(k + '.png', picture(i * 8));
+    }
   }
   put('result.json', { status: 'pass', reason: 'synthetic', steps: [{ status: 'pass' }], evidence });
   return 0;
@@ -125,6 +161,30 @@ test('仅模拟接口，验证顺序、独立目录、同一工程、每步前�
     reject({ steps: [{ status: 'fail' }] });
     reject({ evidence: {} });
     reject({ evidence: { ...original.evidence, project: 'elsewhere', boss: 'another' } });
+    const e = original.evidence;
+    if (id === 'A6') {
+      reject({ evidence: { ...e, mechanics: {} } });
+      reject({ evidence: { ...e, mechanics: { ...e.mechanics, first: { ...e.mechanics.first, mechanic: 'heal' } } } });
+      writeFileSync(path.join(work, 'second.png'), read(work, 'fake.png'));
+      reject({});
+    }
+    if (id === 'A12') {
+      reject({ evidence: { ...e, states: [] } });
+      reject({ evidence: { ...e, source: 'other.bbmodel' } });
+      reject({ evidence: { ...e, 'A12/fight-02': e['A12/idle-1'] } });
+    }
+    if (id === 'A4') {
+      writeFileSync(path.join(work, 'player/paper.inputs.json'), '[]');
+      reject({});
+      fake(id, work);
+      for (const kind of ['paper', 'offline']) writeFileSync(path.join(work, 'player', kind + '.replay.json'), '{}');
+      reject({});
+      fake(id, work);
+      const diff = json(work, 'auto/comparison.json');
+      diff.cast.paper[0][0]++;
+      writeFileSync(path.join(work, 'auto/comparison.json'), JSON.stringify(diff));
+      reject({});
+    }
     fake(id, work);
     assert.throws(() => checkResult(id, 0, work, { ...input, hashes: { file: 'wrong' } }));
     if (id !== 'A2') {

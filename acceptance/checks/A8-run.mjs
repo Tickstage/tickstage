@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
+import { sha256 } from '../../agent/src/util.ts';
+import { checkMechanics, checkModelEngine, checkPlayback } from './A8-evidence.mjs';
 import { CheckFailure, digest, directory, json, png, read, relative, repo, requireThat as check } from './A8-io.mjs';
 
 const ids = ['A2', 'A3', 'A4', 'A6', 'A12'];
@@ -24,7 +26,7 @@ function verifyEvidence(id, work, evidence, input) {
     return path.relative(work, path.resolve(repo, file));
   };
   const doc = key => json(work, local(evidence[key]));
-  const image = file => check(png(read(work, local(file))), '缺少有效 PNG');
+  const image = file => png(read(work, local(file)));
   if (id === 'A2') {
     check(evidence.project === relative(project) && evidence.inputs?.encounter === c.encounter,
       'A2 输入工程或遭遇不符');
@@ -42,12 +44,19 @@ function verifyEvidence(id, work, evidence, input) {
     check(live.defaultBinding === false && live.encounter === 'accept_live'
       && ['project', 'mob', 'skill', 'model', 'modelHash', 'fxModel', 'fxHash', 'stage', 'ref', 'play', 'drop']
         .every(k => equal(live[k], c[k])), '受控副本的 Boss、动画技能或掉落与作者工程不符');
-    for (const sid of id === 'A3' ? ['live', 'reloadtest'] : ['auto', 'player']) {
-      const compare = doc(sid + '/comparison');
-      check(compare.byteEqual === true && compare.firstDifference === null && compare.phase.paper.length
-        && compare.cast.paper.some(([, actor, ability]) => actor === 'boss' && ability === c.skill)
-        && digest(work, local(evidence[sid + '/paper.replay'])) === digest(work, local(evidence[sid + '/offline.replay'])),
-        '实机与离线复演证据不一致');
+    for (const sid of id === 'A3' ? ['live', 'reloadtest'] : ['bench', 'auto', 'player']) {
+      const file = key => {
+        const name = local(evidence[sid + '/' + key]);
+        check(name === sid + '/' + key + '.json', '复演证据不属于指定场次');
+        return read(work, name);
+      };
+      const comparison = JSON.parse(file('comparison')), bytes = file('paper.inputs');
+      const inputs = JSON.parse(bytes);
+      check(sha256(bytes) === comparison.inputSha256 && Array.isArray(inputs)
+        && (['auto', 'bench'].includes(sid) ? !inputs.length
+          : inputs.some(i => i.actor === 'tester' && i.kind === 'external_damage' && i.target === 'boss' && i.amount > 0)),
+        '回放输入哈希或自动局与真人局的输入类型不符');
+      checkPlayback(file('paper.replay'), file('offline.replay'), comparison, sid, c.skill);
     }
     if (id === 'A3') {
       check(doc('alignment').visible && doc('reload').length === 2, '缺少 A3 视觉或重载证据');
@@ -56,23 +65,20 @@ function verifyEvidence(id, work, evidence, input) {
     }
   } else {
     // A6 的导入回归仍使用 MM 范例。用于实机的导出报告和施法者才必须绑定作者工程。
-    const reports = [];
-    function collect(value) {
-      if (Array.isArray(value)) value.forEach(collect);
-      else if (value && typeof value === 'object') Object.values(value).forEach(collect);
-      else if (typeof value === 'string' && value.endsWith('/compile-report.json')) reports.push(json(work, local(value)));
-    }
-    collect(evidence);
-    const mm = reports.find(r => r.target === 'mythicmobs');
+    const mm = doc(id === 'A6' ? 'compile' : 'mythicmobs');
     compileEvidence(mm, 'mythicmobs', input);
     const boss = mm.output.mobs[c.mob];
     check(mm.plan.exportMobs.includes(c.mob) && boss?.role === 'boss' && boss.name === evidence.boss
       && Array.isArray(evidence.casts) && new Set(evidence.casts).size >= 2
       && evidence.casts.every(s => Object.values(boss.casts).includes(s)), 'MM 现场施法与作者 Boss 不符');
-    check(Array.isArray(evidence.screenshots) && new Set(evidence.screenshots).size >= 2, '实机截图不足');
-    evidence.screenshots.forEach(image);
-    read(work, local(evidence.serverLog));
-    if (id === 'A12') compileEvidence(reports.find(r => r.target === 'modelengine'), 'modelengine', input);
+    if (id === 'A6') {
+      checkMechanics(evidence, read(work, local(evidence.serverLog)).toString('utf8'));
+      check(Array.isArray(evidence.screenshots) && new Set(evidence.screenshots.map(image)).size >= 2, '实机截图不足或像素重复');
+    } else {
+      const me = doc('modelengine');
+      compileEvidence(me, 'modelengine', input);
+      checkModelEngine(evidence, me, mm, input, image, read(work, local(evidence['live-paper'])).toString('utf8'));
+    }
   }
 }
 
