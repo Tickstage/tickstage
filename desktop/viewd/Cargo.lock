@@ -893,10 +893,12 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
+ "studio-choreography",
  "studio-core",
  "studio-item-fx",
  "studio-model",
  "studio-render",
+ "studio-spatial-fx",
 ]
 
 [[package]]

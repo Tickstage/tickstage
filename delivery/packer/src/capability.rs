@@ -66,7 +66,9 @@ pub const FEATURES: &[FeatureDef] = &[
     f!("entity.blend", RequiresMod, "自定义混合模式（加色/减色等）"),
     f!("entity.shader", RequiresMod, "自定义着色器"),
     f!("particle.alpha_fade", RequiresMod, "粒子透明度渐变"),
-    f!("particle.size_curve", RequiresMod, "粒子尺寸曲线"),
+    f!("particle.size_curve", Approximate, "原版 dust 尺寸固定，使用起止尺寸的均值并限制到可播放范围"),
+    f!("particle.inactive", PreviewOnly, "发射速率为零，不生成粒子指令"),
+    f!("particle.limits", Approximate, "将粒子半径、初始尺寸或速度限制到播放器范围"),
     f!("particle.collision", RequiresMod, "粒子碰撞反弹/摩擦参数"),
     f!("post_effects", RequiresMod, "全屏后处理（泛光、色调、扭曲）"),
     f!("world.lights", Unsupported, "动态光源（本管线不修改世界方块）"),
@@ -76,8 +78,22 @@ pub const FEATURES: &[FeatureDef] = &[
     // 场景分层 x-layers（见 docs/export-layers.md）。`layer.<kind>` 的 kind 中 [a-z_] 以外的字符写成 `_`。
     f!("layer.item_fx", Baked, "item-fx 轨道：时间线逐 tick 采样为展示实体（生成/换模型/插值段/移除），资源包按引用闭包原样复制"),
     f!("layer.model", Baked, "model 轨道（Blockbench 骨骼动画，studio-model 采样）：动态骨骼部件 → 物品展示实体，姿态按子 tick 烘焙为插值段，材质状态逐 tick 换模型，资源包为生成的部件模型与派生贴图（见 docs/model-delivery.md）"),
-    f!("layer.choreography", Unsupported, "choreography 轨道（角色编排）：本管线不导出"),
-    f!("layer.spatial_fx", Unsupported, "spatial-fx 轨道（贴花/光带/屏幕效果）：本管线不导出"),
+    f!("layer.choreography", Baked, "角色编排按输入和指定视角求值，骨骼部件烘焙为展示实体和模型切换"),
+    f!("choreography.pose", Baked, "编排骨骼和部件的变换、显隐与换装"),
+    f!("choreography.subtick_part", Unsupported, "部件只在两个播放 tick 之间出现，无法生成实体"),
+    f!("choreography.sampling", Approximate, "连续姿态按 tick 插值，生成延迟、剪切或瞬变可能产生误差"),
+    f!("choreography.part_particles", Approximate, "展示实体预算不足，小部件按中心轨迹换成原版 dust；逐件记录在 stats.particleParts"),
+    f!("choreography.material", Approximate, "部件按纯色和量化 alpha 生成贴图，无法解析纹理别名或完全还原混合"),
+    f!("choreography.cue", Unsupported, "未绑定的编排提示、非原版声音或无法解析的事件"),
+    f!("choreography.viewer", Approximate, "仅烘焙所选视角，对所有玩家播放同一份可见性"),
+    f!("choreography.input", Baked, "按给定输入解析分支和中断，生成固定时间线"),
+    f!("layer.spatial_fx", Baked, "按层时间与观察者求值空间轨道，贴花与光带各自需要近似确认"),
+    f!("spatial_fx.decal", Approximate, "投影到场景地形，逐 tick 用有色 dust 采样贴花网格，原版控制寿命和混合"),
+    f!("spatial_fx.ribbon", Approximate, "按预览视点逐 tick 用有色 dust 采样光带，原版控制寿命和混合"),
+    f!("spatial_fx.visibility", Approximate, "按指定观察者过滤，所有玩家共享可见结果"),
+    f!("spatial_fx.unsampled", Unsupported, "当前时间窗或采样预算内无可见网格"),
+    f!("model.sound_alias", Approximate, "动画中无资源键的声音别名统一近似为 minecraft:block.amethyst_block.chime，保留时机与挂点"),
+    f!("model.sound", Baked, "将声音资源键按动画时间和挂点烘焙为声音事件"),
     f!("scene.extension", Unsupported, "x-layers 以外的 x- 扩展字段：语义未知，不导出"),
     f!("scene.extensions_unchecked", Unsupported, "草稿由只看 core 场景的旧接口生成，无法确认原始 JSON 的 x-layers 等扩展是否被丢弃"),
     f!("item_fx.pose", Baked, "实体位置/朝向/传送插值、transformation 插值与层摆放合成为单一 transformation，按 tick 分段线性烘焙（误差见层统计）"),
@@ -107,7 +123,7 @@ pub const FEATURES: &[FeatureDef] = &[
     f!("model.fullbright", Approximate, "全亮贴图（emissive / 加色）：整部件全亮时实体亮度设 15，部分全亮时该元素 light_emission 15 + shade=false；原版物品仍有法线明暗，与预览的不受光不同"),
     f!("model.mirror", Approximate, "部件变换行列式 < 0（镜像骨骼）：原版按里朝外绘制"),
     f!("model.shear", Approximate, "合成后的部件变换含剪切（父骨骼非均匀缩放 + 子骨骼旋转），插件的 T·R·S 无法精确表达（见 stats.maxShear）"),
-    f!("model.cues", Unsupported, "动画 effects 关键帧（粒子/声音提示）：效果名不是原版资源键，本管线不导出"),
+    f!("model.cues", Unsupported, "未绑定的动画粒子、脚本或无法解析的声音提示不导出"),
 ];
 
 /// 能力 id 的规范写法：`layer.<kind>` 中 [a-z_] 以外的字符写成 `_`（与 agent 的写法一致），其余原样。
@@ -193,6 +209,15 @@ pub struct Report {
     /// 场景分层逐层结果（无分层时省略，旧输出逐字节不变）。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<serde_json::Value>,
+}
+
+pub fn valid_reason(reason: &str) -> bool {
+    let reason = reason.trim();
+    if reason.starts_with('<') || reason.contains('<') && reason.contains('>') {
+        return false;
+    }
+    reason.chars().any(char::is_alphanumeric)
+        && !matches!(reason.to_ascii_lowercase().as_str(), "todo" | "tbd" | "reason" | "占位符")
 }
 
 pub fn evaluate(occ: &[Occurrence], degrade: &[Degrade], bake: BakeStats, iss: &mut Issues) -> Report {

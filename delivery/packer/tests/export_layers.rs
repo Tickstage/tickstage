@@ -128,14 +128,14 @@ fn crystal_ripple_pure_layers_are_delivered_as_item_display_animation() {
 }
 
 #[test]
-fn unsupported_layers_block_and_leave_no_buildable_draft() {
+fn baked_layers_block_on_specific_losses_and_allow_explicit_omission() {
     let scene = studio().join("examples/layers/ensemble.json");
     let draft = tmp("ensemble-blocked");
     let (code, v) = from_scene(&scene, &draft, &APPROX_ACCEPTS);
     assert_eq!(code, 1);
     let b = blocked(&v);
     // model 层可以导出（见 tests/model_layers.rs）：不再整层阻断，而是阻断未确认的 model.* 近似项
-    for f in ["layer.choreography", "layer.spatial_fx", "model.cues", "model.opacity"] {
+    for f in ["choreography.cue", "choreography.part_particles", "spatial_fx.decal", "spatial_fx.ribbon", "post_effects", "model.cues", "model.opacity"] {
         assert!(b.contains(f), "{b:?}");
     }
     assert!(!b.contains("layer.model"), "{b:?}");
@@ -148,7 +148,7 @@ fn unsupported_layers_block_and_leave_no_buildable_draft() {
     let (code, c) = cli(&["check", fx.to_str().unwrap()]);
     assert_eq!(code, 1, "{c}");
     let pointers: BTreeSet<(String, String)> = error_codes(&c["results"][0]);
-    assert!(pointers.contains(&("capability_blocked".into(), "/layers/0".into())), "{pointers:?}");
+    assert!(pointers.contains(&("capability_blocked".into(), "/layers/0/timeline".into())), "{pointers:?}");
     // model 层（/layers/1）的阻断落在其字段上（model / director / timeScale），而不是整层
     assert!(pointers.iter().any(|(c, p)| c == "capability_blocked" && p.starts_with("/layers/1/")), "{pointers:?}");
     assert!(bundle::build(&[fx.clone()], &BuildOptions { out: tmp("ensemble-blocked-bundle"), description: None, vanilla: None }).is_err());
@@ -260,7 +260,12 @@ fn unknown_kind_and_bad_layers_are_machine_readable() {
     }
     let feats: BTreeMap<&str, &str> = caps["features"].as_array().unwrap().iter().map(|f| (f["feature"].as_str().unwrap(), f["level"].as_str().unwrap())).collect();
     assert_eq!(feats["layer.item_fx"], "baked");
-    assert_eq!(feats["layer.spatial_fx"], "unsupported");
+    for feature in ["layer.spatial_fx", "layer.choreography"] {
+        assert_eq!(feats[feature], "baked");
+        let layer = caps["layers"]["kinds"].as_array().unwrap().iter().find(|v|v["feature"]==feature).unwrap();
+        assert_eq!(layer["level"], feats[feature]);
+        assert_eq!(layer["exported"], true);
+    }
 }
 
 #[test]
@@ -685,5 +690,69 @@ mod replay {
                 check_report(&r, 0.12);
             }
         }
+    }
+}
+
+#[test]
+fn ensemble_budget_fallback_reaches_the_real_pack_and_fxps() {
+    let scene = studio().join("examples/layers/ensemble.json");
+    let mut accepts = APPROX_ACCEPTS.to_vec();
+    accepts.extend([
+        "model.additive:approximate:use full brightness",
+        "model.color:approximate:quantize tint",
+        "model.fullbright:approximate:use display lighting",
+        "model.mesh_faces:approximate:rasterize polygons",
+        "model.opacity:approximate:quantize opacity",
+        "model.spawn_lag:approximate:allow display delay",
+        "model.uv_scroll:approximate:sample scroll by pixel",
+        "model.sound_alias:approximate:play an amethyst chime",
+        "model.cues:omit:unmapped particle cues",
+        "camera.control:omit:leave camera to viewer",
+        "post_effects:omit:do not alter the screen",
+        "scene.blocks:omit:use the existing terrain",
+        "particle.alpha_fade:omit:use native alpha",
+        "particle.lifetime:approximate:use native lifetime",
+        "particle.motion:approximate:use native physics",
+        "timing.subtick:approximate:sample at playback ticks",
+        "choreography.cue:omit:unbound ritual cues",
+        "choreography.material:approximate:allow quantized alpha",
+        "choreography.sampling:approximate:use sampled poses",
+        "choreography.viewer:approximate:share spectator pose",
+        "choreography.part_particles:approximate:trace small parts with dust",
+        "spatial_fx.decal:approximate:project ring to dust",
+        "spatial_fx.ribbon:approximate:sample ribbon as dust",
+    ]);
+    let (v, out) = export(&scene, "ensemble-real", &accepts);
+    let stats=&v["layers"][0]["stats"];
+    assert!(stats["entities"].as_u64().unwrap()>0);
+    assert!(!stats["particleParts"].as_array().unwrap().is_empty());
+    for i in [4,5] {
+        assert!(v["layers"][i]["stats"]["dustOps"].as_u64().unwrap()>0);
+    }
+    let pb:Value=serde_json::from_slice(&std::fs::read(out.join("effects/layers_ensemble.fxp.json")).unwrap()).unwrap();
+    assert_eq!(pb["entities"].as_array().unwrap().len(),studio_delivery::playback::MAX_PLAYBACK_ENTITIES);
+    let ops:Vec<_>=pb["timeline"].as_array().unwrap().iter().flat_map(|row|row["ops"].as_array().unwrap()).collect();
+    assert!(ops.iter().any(|o|o["op"]=="spawn" && o["model"].as_str().unwrap().contains("/choreo/")));
+    assert!(ops.iter().any(|o|o["op"]=="transform" && o["entity"].as_str().unwrap().starts_with("ch0_")));
+    assert!(ops.iter().any(|o|o["op"]=="sound" && o["sound"]=="minecraft:block.amethyst_block.chime"));
+    assert!(ops.iter().any(|o|o["op"]=="particle" && o["particle"]=="minecraft:dust"));
+}
+
+#[test]
+fn malformed_layers_and_unexplained_losses_are_rejected() {
+    use studio_delivery::scene_import::Accept;
+    for a in ["particle.rate:approximate","particle.rate:approximate:<reason>","particle.rate:approximate:TODO"] {
+        assert!(Accept::parse(a).is_err(),"{a}");
+    }
+    let dir=tmp("layer-invalid");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path=dir.join("scene.json");
+    let mut doc:Value=serde_json::from_slice(&std::fs::read(fixture("hologram.json")).unwrap()).unwrap();
+    for (kind,key) in [("choreography","timeline"),("spatial-fx","scene")] {
+        doc["x-layers"]=json!([{"kind":kind,key:"missing.json"}]);
+        std::fs::write(&path,doc.to_string()).unwrap();
+        let (code,v)=from_scene(&path,&dir.join("draft"),&[]);
+        assert_eq!(code,1);
+        assert!(error_codes(&v).contains(&("layer_resource_missing".into(),format!("/x-layers/0/{key}"))),"{v}");
     }
 }

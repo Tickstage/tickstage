@@ -797,6 +797,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-choreography"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "studio-core"
 version = "0.1.0"
 dependencies = [
@@ -811,10 +819,12 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
+ "studio-choreography",
  "studio-core",
  "studio-item-fx",
  "studio-model",
  "studio-render",
+ "studio-spatial-fx",
 ]
 
 [[package]]
@@ -842,6 +852,14 @@ dependencies = [
  "png",
  "pollster",
  "wgpu",
+]
+
+[[package]]
+name = "studio-spatial-fx"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -76,11 +76,73 @@ pub fn inventory(project: &LoadedProject, front: &SharedFrontend) -> Vec<Track> 
                     &format!("{p}{path}"),
                     fx.source(&path),
                 ));
+                if kind == "x_layer" {
+                    layer_tracks(&mut tracks, project, id, &format!("{p}{path}"), node, fx);
+                }
+                if kind == "entity" {
+                    for field in ["skeleton", "bones", "shader", "blend"] {
+                        if node.get(field).is_some() {
+                            let child = format!("{path}/{field}");
+                            tracks.push(Track::new(
+                                "entity_channel",
+                                id,
+                                &format!("{p}{child}"),
+                                fx.source(&child),
+                            ));
+                        }
+                    }
+                }
+                if kind == "emitter" || kind == "particle" {
+                    for field in ["colorEnd", "sizeEnd", "alphaEnd", "toColor"] {
+                        if node.get(field).is_some() {
+                            let child = format!("{path}/{field}");
+                            tracks.push(Track::new(
+                                "particle_curve",
+                                id,
+                                &format!("{p}{child}"),
+                                fx.source(&child),
+                            ));
+                        }
+                    }
+                }
                 for sub in ["keyframes", "play", "modelSwaps", "motion"] {
                     for (j, _) in array(&node[sub]).enumerate() {
                         let child = format!("{path}/{sub}/{j}");
                         tracks.push(Track::new(
                             sub,
+                            id,
+                            &format!("{p}{child}"),
+                            fx.source(&child),
+                        ));
+                    }
+                }
+            }
+        }
+        if fx.scene.kind == "scene" {
+            for ext in studio_delivery::scene_import::ignored_extensions(input) {
+                let suffix = string(&ext["pointer"]);
+                tracks.push(Track::new(
+                    "scene_extension",
+                    id,
+                    &format!("{p}{suffix}"),
+                    fx.source(suffix),
+                ));
+            }
+        }
+        for key in [
+            "camera",
+            "postEffects",
+            "previewCamera",
+            "previewEnvironment",
+        ] {
+            if spec["kind"] != "model" && input.get(key).is_some_and(|v| !v.is_null()) {
+                let path = format!("/{key}");
+                tracks.push(Track::new(key, id, &format!("{p}{path}"), fx.source(&path)));
+                if key == "postEffects" {
+                    for (i, _) in array(&input[key]).enumerate() {
+                        let child = format!("{path}/{i}");
+                        tracks.push(Track::new(
+                            "post_effect",
                             id,
                             &format!("{p}{child}"),
                             fx.source(&child),
@@ -99,7 +161,12 @@ pub fn inventory(project: &LoadedProject, front: &SharedFrontend) -> Vec<Track> 
             ));
         }
         for (index, model) in &fx.models {
-            animation_tracks(&mut tracks, id, &format!("{p}/x-layers/{index}"), model);
+            let key = if fx.scene.kind == "source" {
+                "layers"
+            } else {
+                "x-layers"
+            };
+            animation_tracks(&mut tracks, id, &format!("{p}/{key}/{index}"), model);
         }
         if let Some(model) = fx.models.get(&0) {
             material_tracks(&mut tracks, id, &p, spec, model.material_tracks.as_ref());
@@ -215,6 +282,115 @@ fn combat_nodes(node: &Value, path: &str, add: &mut impl FnMut(&str, &str)) {
             let q = format!("{p}/{i}");
             add(kind, &q);
             combat_nodes(child, &q, add);
+        }
+    }
+}
+
+/// Inventory authored tracks from project inputs, including clocks and events
+/// stored in external files. The packer has not run when this is computed.
+fn layer_tracks(
+    tracks: &mut Vec<Track>,
+    project: &LoadedProject,
+    id: &str,
+    base: &str,
+    layer: &Value,
+    fx: &crate::PreparedFx,
+) {
+    let kind = string(&layer["kind"]);
+    for (field, sections) in match kind {
+        "spatial-fx" => vec![("scene", vec!["decals", "ribbons", "cameraEffects"])],
+        "choreography" => vec![
+            (
+                "timeline",
+                vec![
+                    "actors", "runs", "models", "rigs", "poses", "actions", "scripts", "inputs",
+                ],
+            ),
+            ("inputs", vec!["inputs"]),
+        ],
+        "item-fx" => vec![("timeline", vec!["entities"])],
+        "model" => vec![("director/events", vec!["events", "owner_path"])],
+        _ => vec![],
+    } {
+        let Some(file) = layer.pointer(&format!("/{field}")).and_then(Value::as_str) else {
+            continue;
+        };
+        let file = fx.scene.base_dir.join(file);
+        let Ok(file) = file.strip_prefix(&project.ir.root) else {
+            continue;
+        };
+        let file = file.to_string_lossy().to_string();
+        let Some(bytes) = project.ir.assets.get(&file) else {
+            continue;
+        };
+        let Ok(doc) = serde_json::from_slice::<Value>(bytes) else {
+            continue;
+        };
+        let mut add = |asset: &str, path: &str| {
+            tracks.push(Track::new(
+                asset,
+                id,
+                &format!("{base}/{field}{path}"),
+                Source {
+                    file: file.clone(),
+                    pointer: path.into(),
+                },
+            ))
+        };
+        for section in sections {
+            for (i, node) in array(&doc[section]).enumerate() {
+                let path = format!("/{section}/{i}");
+                let ty = match section {
+                    "decals" => "decal",
+                    "ribbons" => "ribbon",
+                    "cameraEffects" => "screen_or_camera",
+                    "entities" => "item_entity",
+                    "events" | "owner_path" => "director_key",
+                    "inputs" => "choreography_input",
+                    _ => "choreography_track",
+                };
+                add(ty, &path);
+                if kind == "choreography" || kind == "item-fx" || section == "ribbons" {
+                    layer_children(node, &path, kind, &mut add);
+                }
+            }
+        }
+    }
+}
+
+fn layer_children(node: &Value, path: &str, kind: &str, add: &mut impl FnMut(&str, &str)) {
+    for (key, value) in entries(node) {
+        let p = ptr(path, key);
+        if value.is_object() {
+            layer_children(value, &p, kind, add);
+        } else if matches!(
+            key.as_str(),
+            "keys"
+                | "steps"
+                | "phases"
+                | "updates"
+                | "then"
+                | "else"
+                | "parts"
+                | "bones"
+                | "path"
+                | "points"
+                | "keyframes"
+                | "gradient"
+        ) {
+            for (j, child) in array(value).enumerate().filter(|(_, v)| v.is_object()) {
+                let child_path = format!("{p}/{j}");
+                let asset = match (kind, string(&child["op"])) {
+                    ("item-fx", _) => "item_update",
+                    ("spatial-fx", _) => "ribbon_key",
+                    (_, "camera") => "choreography_camera",
+                    (_, "cue") => "choreography_cue",
+                    (_, "sound") => "choreography_sound",
+                    _ => "choreography_track",
+                };
+                add(asset, &child_path);
+                layer_children(child, &child_path, kind, add);
+            }
         }
     }
 }

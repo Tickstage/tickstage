@@ -219,7 +219,7 @@ fn registry_validates_baking_and_unused_acceptance() {
 #[test]
 fn explicit_stubs_and_json_errors() {
     let tmp = Temp::new();
-    for target in &TargetId::ALL[1..] {
+    for target in &[TargetId::MythicMobs, TargetId::ModelEngine, TargetId::Ember] {
         let v = cli(&["capabilities", "--target", target.as_str()], true);
         assert_eq!(v["targets"][0]["implemented"], false);
         let v = cli(

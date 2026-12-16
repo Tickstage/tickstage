@@ -1011,7 +1011,7 @@ pub fn layer_reports(src: &Source, exports: &[LayerExport], report: &crate::capa
             let (decision, reason) = match &l.status {
                 LayerStatus::Export(_) => (worst, None),
                 // 已导出的 model 层里显式省略的子能力（如 effects 提示）：层本身已交付，按近似计
-                LayerStatus::ExportModel(_) => (if worst == "omitted" { "approximated" } else { worst }, None),
+                LayerStatus::ExportModel(_) | LayerStatus::Sampled(_) => (if worst == "omitted" { "approximated" } else { worst }, None),
                 LayerStatus::Unexported(r) => (if worst == "omitted" { "omitted" } else { "blocked" }, Some(r.clone())),
                 LayerStatus::Empty(r) => ("empty", Some(r.clone())),
             };

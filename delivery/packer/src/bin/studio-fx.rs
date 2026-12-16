@@ -16,7 +16,7 @@ const USAGE: &str = "用法:
                                                        构建资源包 ZIP + 播放文件 + 导出预览 + 清单
   studio-fx verify <dir> [VANILLA]                     独立校验构建目录（哈希/ZIP/播放文件/引用闭合/版本）
   studio-fx validate-playback <file.fxp.json>          校验单个播放文件
-  studio-fx from-scene <scene.json> --out <dir> --namespace <ns> [--accept <feature>:<action>[:<reason>],...]
+  studio-fx from-scene <scene.json> --out <dir> --namespace <ns> [--accept <feature>:<action>:<reason>,...]
                      [--layer-base <dir>]              从场景原始 JSON 生成交付源草稿（逐条认领 x-layers 与 x- 扩展）
                                                        分层资源路径默认相对场景文件目录；--layer-base 覆盖
                                                        layer.<kind>:omit 显式省略整类分层（如 layer.spatial_fx:omit）
@@ -277,17 +277,17 @@ fn layers_capabilities() -> Value {
                 "fields": ["model", "play", "director", "startTick", "endTick", "timeScale", "loopTicks", "offset", "yawDeg", "scale", "enabled", "id", "note", "acknowledge"],
                 "drivers": ["play: [{animation, startTick, mode, speed, weight, stopTick}]", "director: {kind: \"prism-ward\", events}"],
                 "becomes": "相对父骨骼有运动/显隐/材质变化的骨骼（连同静止子骨骼）→ 一个部件实体（ItemDisplayTransform.NONE，骨骼层级、导演跟随与层摆放合成为单一 transformation，子 tick 烘焙为插值段）；cube 元素旋转不在已验证子集时拆成独立部件；mesh 面 → 零厚度元素 + 逐面烘焙贴图；透明度/颜色/UV 滚动/序列帧按量化状态生成派生贴图与模型，整 tick 换模型，整部件不可见时换空模型（见 docs/model-delivery.md）",
-                "approximations": ["model.spawn_lag", "model.opacity", "model.color", "model.uv_scroll", "model.additive", "model.fullbright", "model.mesh_faces", "model.frame_interpolation", "model.double_sided", "model.mirror", "model.shear", "timing.subtick"],
+                "approximations": ["model.sound_alias", "model.spawn_lag", "model.opacity", "model.color", "model.uv_scroll", "model.additive", "model.fullbright", "model.mesh_faces", "model.frame_interpolation", "model.double_sided", "model.mirror", "model.shear", "timing.subtick"],
                 "omitOnly": ["model.cues"],
                 "budgets": "部件实体与源内其他实体共用插件上限 64；生成的物品模型与其他内容共用播放文件 models 上限 1024，量化粒度自适应变粗（stats.quantization），最粗仍超出则 limit_exceeded",
                 "errorStats": "report.layers[].stats.maxError（子 tick 回放 vs studio-model 采样：平移/旋转度/缩放/单位立方体角点，方块）、maxCornerError（部件包围盒角点，方块）、maxStartLag、maxSubtickTiming、maxShear"
             },
-            { "kind": "choreography", "feature": "layer.choreography", "level": "unsupported", "exported": false, "accept": "layer.choreography:omit:<原因>" },
-            { "kind": "spatial-fx", "feature": "layer.spatial_fx", "level": "unsupported", "exported": false, "accept": "layer.spatial_fx:omit:<原因>" },
+            { "kind": "choreography", "feature": "layer.choreography", "level": "baked", "exported": true, "fields": ["timeline", "inputs", "viewer", "startTick", "endTick", "timeScale", "loopTicks", "offset", "yawDeg", "scale", "enabled", "id", "note", "acknowledge"], "becomes": "按指定视角和输入烘焙展示实体、换装和原版声音", "approximations": ["choreography.sampling", "choreography.part_particles", "choreography.material", "choreography.viewer", "timing.subtick"], "omitOnly": ["choreography.cue", "choreography.subtick_part", "camera.control"] },
+            { "kind": "spatial-fx", "feature": "layer.spatial_fx", "level": "baked", "exported": true, "fields": ["scene", "observer", "startTick", "endTick", "timeScale", "loopTicks", "offset", "enabled", "id", "note", "acknowledge"], "becomes": "以原版 dust 近似贴花和光带", "approximations": ["spatial_fx.decal", "spatial_fx.ribbon", "spatial_fx.visibility"], "omitOnly": ["camera.control", "post_effects", "spatial_fx.unsampled"] },
             { "kind": "<其他>", "feature": "layer.<kind 中 [a-z_] 以外写成 _>", "level": "unsupported", "exported": false, "accept": "layer.<kind>:omit:<原因>" }
         ],
-        "call": "studio-fx from-scene <scene.json> --out <dir> --namespace <ns> [--layer-base <dir>] [--accept <feature>:<action>[:<reason>],...]",
-        "accept": "feature:action[:reason]，可重复 --accept 或逗号分隔（逗号后不是 feature:action 时属于原因）；layer.* 只接受 omit（整类省略，草稿写为 status=unexported 的存根并保留原因与原文）；layer.item-fx 与 layer.item_fx 等价",
+        "call": "studio-fx from-scene <scene.json> --out <dir> --namespace <ns> [--layer-base <dir>] [--accept <feature>:<action>:<reason>,...]",
+        "accept": "feature:action:reason，可重复 --accept 或逗号分隔（逗号后不是 feature:action 时属于原因）；layer.* 只接受 omit（整类省略，草稿写为 status=unexported 的存根并保留原因与原文）；layer.item-fx 与 layer.item_fx 等价",
         "paths": "x-layers 里的资源路径相对场景文件所在目录解析（与 ./studio 相同，可含 ..，不能是绝对路径）；场景被复制到别处再导出时用 --layer-base <原场景目录>。from-scene 把资源复制进 <out>/layers/<内容哈希前12位>-<名字>，草稿里改写为相对 fx.json 的路径（不含 ..）",
         "blocking": "未知或不导出的非空层默认阻断（capability_blocked）；草稿保留存根，不能直接通过 check/build。enabled=false 或 startTick 不早于场景时长的层为 empty：不阻断，记 layer_empty 警告",
         "outputs": "from-scene / check / build 的 report.layers[]：id、kind、pointer、scenePointer、inputSha256、decision（exported|approximated|omitted|blocked|empty）、features、stats"

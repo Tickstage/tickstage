@@ -7,7 +7,7 @@ use std::{
 use studio_delivery::capability::{Level, FEATURES};
 use studio_model::ChannelKind;
 
-pub(super) static CAPABILITIES: LazyLock<Vec<FeatureSpec>> = LazyLock::new(|| {
+pub(crate) static CAPABILITIES: LazyLock<Vec<FeatureSpec>> = LazyLock::new(|| {
     use CapabilityLevel::*;
     let spec = |id, level, summary| FeatureSpec {
         id,
@@ -105,9 +105,16 @@ pub(super) static CAPABILITIES: LazyLock<Vec<FeatureSpec>> = LazyLock::new(|| {
     specs
 });
 
+// A project which already opted out of all cues keeps that explicit choice.
+// A standalone target without the opt-out proposes a separate sound fallback.
+pub(crate) fn omit_aliases(ctx: &CompileContext) -> bool {
+    let configured = |key: &str| array(&ctx.config["accept"]).any(|a| a["feature"] == key);
+    configured("model.cues") && !configured("model.sound_alias")
+}
+
 fn fx_features(
     ctx: &CompileContext,
-    prepared: &super::Prepared,
+    prepared: &super::fx::Prepared,
 ) -> BTreeMap<String, BTreeSet<String>> {
     let mut features: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let paths: BTreeSet<_> = ctx.tracks.iter().map(|t| t.logical.as_str()).collect();
@@ -148,7 +155,9 @@ fn fx_features(
                     };
                     p = parent;
                 }
-                let feature = if f.feature.starts_with("layer.")
+                let feature = if f.feature == "model.sound_alias" && omit_aliases(ctx) {
+                    "model.cues"
+                } else if f.feature.starts_with("layer.")
                     && matches!(f.level, Level::Baked | Level::Exact)
                     && f.decision == "blocked"
                 {
@@ -219,7 +228,12 @@ fn actor_feature(
 
 fn fx_model_feature(ctx: &CompileContext, t: &Track, index: usize) -> &'static str {
     let fx = &ctx.frontend.fx[&t.asset_id];
-    let layer = &fx.scene.input["x-layers"][index];
+    let table = if fx.scene.kind == "source" {
+        "layers"
+    } else {
+        "x-layers"
+    };
+    let layer = &fx.scene.input[table][index];
     let model = &fx.models[&index];
     if t.asset_kind == "pbr" {
         return "studio.fx_pbr";
@@ -236,6 +250,26 @@ fn fx_model_feature(ctx: &CompileContext, t: &Track, index: usize) -> &'static s
     }
     let node = model.original.pointer(&t.pointer).unwrap();
     if node["type"] == "effect" || t.pointer.contains("/animators/effects") {
+        if t.asset_kind == "animator" {
+            return "layer.model";
+        }
+        if node["channel"] == "sound" {
+            let dp = &node["data_points"][0];
+            let key = string(&dp["effect"]);
+            let locator = string(&dp["locator"]);
+            if string(&dp["script"]).is_empty()
+                && (locator.is_empty() || model.locators.contains(locator))
+            {
+                if key.starts_with("minecraft:")
+                    && studio_delivery::jsonv::is_resource_location(key)
+                {
+                    return "model.sound";
+                }
+                if !omit_aliases(ctx) && !key.is_empty() && !key.contains(':') {
+                    return "model.sound_alias";
+                }
+            }
+        }
         return "model.cues";
     }
     if t.asset_kind == "keyframe" {
@@ -286,14 +320,21 @@ fn combat_used(ctx: &CompileContext, t: &Track) -> bool {
 }
 
 pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
-    let mut result = TargetAnalysis::default();
-    let prepared = ctx
+    let studio = ctx
         .frontend
         .studio
         .as_ref()
         .expect("prepared StudioCombat plan");
-    if ctx.frontend.encounters.is_empty()
-        && prepared.actors.is_empty()
+    analyze_tracks(ctx, Some(&studio.actors))
+}
+
+pub(crate) fn analyze_tracks(
+    ctx: &CompileContext,
+    actors: Option<&[studio_actor_pack::compile::Compiled]>,
+) -> TargetAnalysis {
+    let mut result = TargetAnalysis::default();
+    let prepared = ctx.frontend.delivery.as_ref().expect("prepared effects");
+    if actors.is_none_or(|a| a.is_empty() && ctx.frontend.encounters.is_empty())
         && prepared.drafts.is_empty()
     {
         result.errors.push(CompileError::new(
@@ -313,7 +354,8 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
         }
     }
     let mut features = fx_features(ctx, prepared);
-    for actor in &prepared.actors {
+    let actors = actors.unwrap_or_default();
+    for actor in actors {
         let file = &ctx.frontend.models[&actor.id].file;
         for d in &actor.diagnostics {
             if d.severity == "error" {
@@ -338,6 +380,8 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
             }
         }
     }
+    let layer_features = features.clone();
+    let mut docs = BTreeMap::new();
     for t in ctx.tracks {
         let mut fs = features.remove(&t.logical).unwrap_or_default();
         let feature = if t.logical.starts_with("/combat/") {
@@ -351,30 +395,106 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
                 "studio.combat"
             }
         } else if t.logical.starts_with("/models/") {
-            let actor = prepared.actors.iter().find(|a| a.id == t.asset_id).unwrap();
+            let actor = actors.iter().find(|a| a.id == t.asset_id).unwrap();
             actor_feature(ctx, t, actor)
         } else if t.logical.starts_with("/fx/") {
+            let fx = &ctx.frontend.fx[&t.asset_id];
+            let input = &fx.scene.input;
+            let local = &t.logical[format!("/fx/{}", t.asset_id).len()..];
+            let mut parts = local.split('/').skip(1);
+            let table = parts.next().unwrap_or_default();
+            let index = parts.next().and_then(|s| s.parse::<usize>().ok());
+            let parent = format!("/fx/{}/{table}/{}", t.asset_id, index.unwrap_or(0));
+            let empty = matches!(table, "x-layers" | "layers")
+                && index.is_some_and(|i| prepared.drafts[&t.asset_id].empty_layers.contains(&i));
             match t.asset_kind.as_str() {
-                "x_layer" if fs.is_empty() => {
-                    let i = t
-                        .logical
-                        .rsplit('/')
-                        .next()
-                        .unwrap()
-                        .parse::<usize>()
-                        .unwrap();
-                    if !prepared.drafts[&t.asset_id].empty_layers.contains(&i) {
-                        result
-                            .errors
-                            .push(CompileError::new("unaccounted_track", &t.logical).at(t));
-                    }
-                    "studio.preview"
+                _ if empty => "studio.preview",
+                "scene_extension" => "scene.extension",
+                _ if table == "emitters"
+                    && index
+                        .is_some_and(|i| input["emitters"][i]["count"].as_f64() == Some(0.0)) =>
+                {
+                    "particle.inactive"
                 }
                 "keyframe" | "animator" | "animation" | "pbr" => {
                     let index = t.logical.split('/').nth(4).unwrap().parse().unwrap();
                     fx_model_feature(ctx, t, index)
                 }
                 "camera_keyframe" => "camera.control",
+                "camera"
+                    if fx.scene.kind == "scene"
+                        && array(&input["camera"]["keyframes"]).next().is_none() =>
+                {
+                    "preview.camera"
+                }
+                "camera" => "camera.control",
+                "post_effect" | "postEffects" => "post_effects",
+                "previewCamera" => "preview.camera",
+                "previewEnvironment" => "preview.environment",
+                "choreography_input"
+                    if local.contains("/timeline/inputs/")
+                        && input[table][index.unwrap()]["inputs"].is_string() =>
+                {
+                    "studio.preview"
+                }
+                "choreography_input" => "choreography.input",
+                "choreography_track" => {
+                    if let Some(levels) = layer_features.get(&parent) {
+                        fs.extend(
+                            levels
+                                .iter()
+                                .filter(|k| {
+                                    matches!(
+                                        k.as_str(),
+                                        "choreography.part_particles"
+                                            | "choreography.material"
+                                            | "choreography.sampling"
+                                            | "choreography.viewer"
+                                    )
+                                })
+                                .cloned(),
+                        );
+                    }
+                    "choreography.pose"
+                }
+                "choreography_sound" => {
+                    let doc = docs.entry(t.file.as_str()).or_insert_with(|| {
+                        serde_json::from_slice::<Value>(&ctx.project.assets[&t.file])
+                            .unwrap_or_default()
+                    });
+                    let op = doc.pointer(&t.pointer).unwrap_or(&Value::Null);
+                    let sound = string(&op["sound"]);
+                    if sound.starts_with("minecraft:")
+                        && studio_delivery::jsonv::is_resource_location(sound)
+                        && (0.0..=16.0).contains(&op["volume"].as_f64().unwrap_or(1.0))
+                        && (0.5..=2.0).contains(&op["pitch"].as_f64().unwrap_or(1.0))
+                    {
+                        "sound.vanilla"
+                    } else {
+                        "choreography.cue"
+                    }
+                }
+                "choreography_camera" => "camera.control",
+                "choreography_cue" => "choreography.cue",
+                "item_entity" | "item_update" => "item_fx.pose",
+                "director_key" => "model.pose",
+                "ribbon_key" => {
+                    let track = t.logical.split("/ribbons/").next().unwrap_or("");
+                    let i = t.pointer.split('/').nth(2).unwrap_or("");
+                    if layer_features
+                        .get(&format!("{track}/ribbons/{i}"))
+                        .is_some_and(|f| f.contains("spatial_fx.unsampled"))
+                    {
+                        "spatial_fx.unsampled"
+                    } else {
+                        "spatial_fx.ribbon"
+                    }
+                }
+                "motion" => "particle.emitter_motion",
+                "particle_curve" if fs.is_empty() => "particle.vanilla",
+                "keyframes" => "entity.transform",
+                "custom_sound" => "sound.custom",
+                "modelSwaps" => "entity.model_swap",
                 "light" => "world.lights",
                 "block" => "scene.blocks",
                 "material" => {
@@ -400,7 +520,13 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
                     }
                 }
                 "play" => "layer.model",
-                _ if fs.is_empty() => "studio.fx",
+                "fx" | "item_model" | "entity_channel" if fs.is_empty() => "studio.fx",
+                _ if fs.is_empty() => {
+                    result
+                        .errors
+                        .push(CompileError::new("unaccounted_track", &t.logical).at(t));
+                    "studio.preview"
+                }
                 _ => "",
             }
         } else {

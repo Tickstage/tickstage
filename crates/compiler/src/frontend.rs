@@ -155,6 +155,19 @@ impl PreparedFx {
                     file: string(&spec["base"]).into(),
                     pointer: String::new(),
                 };
+                let shot = preview["defaults"]["shot"]
+                    .as_str()
+                    .and_then(|k| preview["shots"].get(k))
+                    .or_else(|| entries(&preview["shots"]).next().map(|(_, v)| v));
+                if let Some(file) = shot.and_then(Value::as_str).filter(|s| *s != "source") {
+                    sources.insert(
+                        "/camera".into(),
+                        Source {
+                            file: file.into(),
+                            pointer: String::new(),
+                        },
+                    );
+                }
                 let mut offsets = BTreeMap::new();
                 for f in std::iter::once(&spec["base"])
                     .chain(array(&spec["include"]))
@@ -240,6 +253,20 @@ impl PreparedFx {
                 models.insert(i, model);
             }
         }
+        if scene.kind == "source" {
+            let dir = Path::new(string(&spec["source"])).parent().unwrap();
+            for (i, layer) in array(&scene.input["layers"]).enumerate() {
+                if layer["kind"] == "model"
+                    && layer["status"].as_str().unwrap_or("export") == "export"
+                {
+                    let path = dir.join(string(&layer["model"]));
+                    models.insert(
+                        i,
+                        PreparedModel::load(cache, ir, &path.to_string_lossy(), "")?,
+                    );
+                }
+            }
+        }
         let hashes: BTreeMap<_, _> = dependencies
             .into_iter()
             .map(|p| (p, &project.input_hashes[p]))
@@ -320,6 +347,7 @@ pub struct SharedFrontend {
     pub encounters: BTreeMap<String, MaterializedEncounter>,
     pub tracks: Vec<Track>,
     pub(crate) studio: Option<studio_combat::Prepared>,
+    pub(crate) delivery: Option<studio_combat::fx::Prepared>,
 }
 impl SharedFrontend {
     pub fn prepare(project: &LoadedProject, plan: &CompilePlan) -> Result<Self> {
@@ -357,8 +385,16 @@ impl SharedFrontend {
             encounters,
             tracks: vec![],
             studio: None,
+            delivery: None,
         };
         front.tracks = crate::inventory::inventory(project, &front);
+        if plan
+            .targets
+            .iter()
+            .any(|t| matches!(t, TargetId::StudioCombat | TargetId::VanillaFx))
+        {
+            front.delivery = Some(studio_combat::fx::prepare(ir, &front)?);
+        }
         if plan.targets.contains(&TargetId::StudioCombat) {
             front.studio = Some(studio_combat::prepare(ir, &front)?);
         }

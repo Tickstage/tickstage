@@ -1,0 +1,14 @@
+{
+  "format": "tickstage.project", "version": 1, "id": "track-audit",
+  "packageVersion": "1.0.0", "namespace": "audit", "minecraft": "1.21.11",
+  "fx": {
+    "dust": { "kind": "scene", "base": "particles.json" },
+    "performance": { "kind": "scene", "base": "scene.json" },
+    "advanced": { "kind": "source", "source": "native/advanced.fx.json" },
+    "ping": {
+      "kind": "vanilla",
+      "particles": [{"particle":"minecraft:block","count":1},{"particle":"minecraft:crit","count":2}],
+      "sounds": [{"sound":"minecraft:block.amethyst_block.chime"}]
+    }
+  }
+}

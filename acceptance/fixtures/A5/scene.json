@@ -1,0 +1,19 @@
+{
+  "x-audit-overlay": {"opacity":0.8},
+  "seed": 7, "durationTicks": 16,
+  "camera": {"eye":[0,3,6],"target":[0,1,0],"fov":50,
+    "keyframes":[{"tick":0,"eye":[0,3,6],"target":[0,1,0],"fov":50},{"tick":14,"eye":[1,4,6],"target":[0,1,0],"fov":55}]},
+  "environment": {"sky":[0.2,0.3,0.5],"ground":[0.2,0.2,0.2],"groundY":0},
+  "blocks":[{"position":[3,0.5,0],"size":[2,1,2],"color":[0.2,0.2,0.2]}],
+  "displays":[{"id":"seed","size":[0.2,0.2,0.2],"color":[1,0.9,0.4],
+    "keyframes":[{"tick":0,"translation":[0,1,0],"ease":"smooth"},{"tick":12,"translation":[0,2,0]}]}],
+  "emitters": [],
+  "x-layers": [
+    {"kind":"choreography","id":"dancer","timeline":"dance.json","inputs":"inputs.json","offset":[-3,0,1],"startTick":2,"endTick":15,"loopTicks":7},
+    {"kind":"spatial-fx","id":"halo","scene":"space.json","observer":"viewer","offset":[3,0,0],"startTick":1},
+    {"kind":"item-fx","id":"ripple","pack":"crystal_ripple_pack","timeline":"crystal_ripple.timeline.json"},
+    {"kind":"model","id":"lamp","model":"lamp.bbmodel","play":[{"animation":"spin","startTick":2}],"offset":[2,0,0],"startTick":1},
+    {"kind":"unbound-overlay","id":"extension"},
+    {"kind":"unbound-overlay","id":"disabled","enabled":false}
+  ]
+}

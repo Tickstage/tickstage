@@ -1,0 +1,13 @@
+{
+  "format":"studio-spatial-fx","version":1,"id":"halo","durationTicks":16,
+  "observers":[{"id":"viewer","eye":[0,4,8],"target":[0,1,0],"fovDeg":50}],
+  "decals":[{"id":"ring","spawnTick":1,"position":[0,0,0],"shape":{"kind":"ring","innerRadius":0.3,"outerRadius":0.9},
+    "timing":{"fadeInTicks":1,"chargeTicks":5,"holdTicks":2,"fadeOutTicks":2}}],
+  "ribbons":[{"id":"arc","mode":"twoAnchor",
+    "motion":{"kind":"orbit","center":[0,3,0],"startTick":2,"endTick":10,"startDeg":0,"degPerTick":15,"radiusA":1.5,"radiusB":2.3,"heightA":0.25,"heightB":0},
+    "style":{"lifetimeTicks":4,"samplesPerTick":2,"widthStart":1,"widthEnd":0.1,"gradient":[{"t":0,"color":[1,0,1,1]},{"t":1,"color":[0.7,0.3,1,0]}]}}],
+  "cameraEffects":[
+    {"id":"flash","observer":"viewer","startTick":3,"effect":{"kind":"flash","alpha":0.5,"releaseTicks":3}},
+    {"id":"shake","observer":"viewer","startTick":6,"effect":{"kind":"shake","durationTicks":3,"amplitude":0.2}}
+  ]
+}

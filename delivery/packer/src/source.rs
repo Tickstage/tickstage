@@ -121,8 +121,30 @@ pub struct ModelSpec {
     pub scale: f64,
 }
 
+/// Shared clock and placement for sampled choreography / spatial layers.
+#[derive(Debug, Clone)]
+pub struct SampledLayer {
+    pub file: String,
+    pub inputs: Option<String>,
+    pub viewer: Option<String>,
+    pub timing: LayerTiming,
+    pub ground_y: f64,
+    pub columns: Vec<[f64; 5]>,
+    pub eye: [f64; 3],
+}
+
+impl SampledLayer {
+    pub fn local_tick(&self, tick: f64) -> Option<f64> {
+        let (start, end, rate, period, ..) = self.timing;
+        if tick < start || end.is_some_and(|e| tick >= e) { return None; }
+        let t = (tick - start) * rate;
+        Some(period.map_or(t, |p| t.rem_euclid(p)))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum LayerStatus {
+    Sampled(SampledLayer),
     Export(ItemFxSpec),
     ExportModel(ModelSpec),
     /// 不导出：除非 degrade 中 `layer.<kind>` omit，否则阻断。
@@ -379,7 +401,7 @@ fn parse_inner(v: &Value, dir: PathBuf, iss: &mut Issues) -> Option<Source> {
         models.push(ModelSrc { id: mid, model, textures, preview_color, pointer: p });
     }
     let has_layers = o.has("layers");
-    if models.is_empty() && o.has("models") && !has_layers {
+    if models.is_empty() && o.has("models") && !has_layers && !o.has("particles") && !o.has("sounds") {
         iss.err("out_of_range", "/models", "至少需要一个模型");
     }
 
@@ -426,8 +448,14 @@ fn parse_inner(v: &Value, dir: PathBuf, iss: &mut Issues) -> Option<Source> {
     let mut particles = Vec::new();
     for (i, pv) in o.opt_arr("particles", MAX_PARTICLE_SPECS, iss).into_iter().flatten().enumerate() {
         let p = ptr_i("/particles", i);
+        let before = occs.len();
         if let Some(ps) = parse_particle(pv, &p, duration, &entities, &mut occs, iss) {
-            particles.push(ps);
+            if pv["sourceRate"].as_f64() == Some(0.0) {
+                occs.truncate(before);
+                occ(&mut occs, "particle.inactive", p);
+            } else {
+                particles.push(ps);
+            }
         }
     }
 
@@ -496,8 +524,11 @@ fn parse_inner(v: &Value, dir: PathBuf, iss: &mut Issues) -> Option<Source> {
             iss.err("invalid_value", dobj.p("action"), "action 只能是 omit 或 approximate");
         }
         let reason = dobj.req_str("reason", iss).unwrap_or("").to_string();
-        if reason.trim().is_empty() && dobj.has("reason") {
-            iss.err("invalid_value", dobj.p("reason"), "reason 不能为空：降级必须写明理由");
+        if degrade.iter().any(|d: &Degrade| d.feature == feature) {
+            iss.err("invalid_value", dobj.p("feature"), "duplicate degradation");
+        }
+        if !crate::capability::valid_reason(&reason) && dobj.has("reason") {
+            iss.err("invalid_value", dobj.p("reason"), "降级必须写明实质原因，不能使用占位符");
         }
         dobj.finish(iss);
         degrade.push(Degrade { feature, action, reason, pointer: p });
@@ -509,7 +540,7 @@ fn parse_inner(v: &Value, dir: PathBuf, iss: &mut Issues) -> Option<Source> {
         occ(&mut occs, "entity.item_display", "/entities");
     }
     for l in &layers {
-        if matches!(l.status, LayerStatus::Export(_) | LayerStatus::ExportModel(_)) {
+        if matches!(l.status, LayerStatus::Export(_) | LayerStatus::ExportModel(_) | LayerStatus::Sampled(_)) {
             let key = format!("layer.{}", crate::capability::layer_kind_key(&l.kind));
             if let Some(d) = degrade.iter().find(|d: &&Degrade| d.feature == key && d.action == "omit") {
                 iss.err(
@@ -520,13 +551,13 @@ fn parse_inner(v: &Value, dir: PathBuf, iss: &mut Issues) -> Option<Source> {
             }
         }
     }
-    let exports_layers = layers.iter().any(|l| matches!(l.status, LayerStatus::Export(_) | LayerStatus::ExportModel(_)));
+    let exports_layers = layers.iter().any(|l| matches!(l.status, LayerStatus::Export(_) | LayerStatus::ExportModel(_) | LayerStatus::Sampled(_)));
     // 有未确认省略的不可导出层时由能力评估逐层阻断，不笼统报 nothing_to_export
     let pending_layers = layers.iter().any(|l| {
         let key = format!("layer.{}", crate::capability::layer_kind_key(&l.kind));
         matches!(l.status, LayerStatus::Unexported(_)) && !degrade.iter().any(|d| d.feature == key && d.action == "omit")
     });
-    if has_layers && entities.is_empty() && particles.is_empty() && sounds.is_empty() && !exports_layers && !pending_layers {
+    if entities.is_empty() && particles.is_empty() && sounds.is_empty() && !exports_layers && !pending_layers {
         iss.err(
             "nothing_to_export",
             "",
@@ -591,6 +622,37 @@ fn parse_layers(o: &mut Obj, duration: u32, occs: &mut Vec<Occurrence>, iss: &mu
         let status = lo.opt_str("status", iss).unwrap_or("export").to_string();
         let feature_key = format!("layer.{}", crate::capability::layer_kind_key(&kind));
         let status = match status.as_str() {
+            "export" if matches!(kind.as_str(), "choreography" | "spatial-fx") => {
+                let spatial = kind == "spatial-fx";
+                let key = if spatial { "scene" } else { "timeline" };
+                let file = lo.req_str(key, iss).unwrap_or("").to_string();
+                check_rel_path(&file, &lo.p(key), ".json", iss);
+                let timing = parse_layer_timing(&mut lo, iss);
+                let mut spec = SampledLayer {
+                    file, timing, viewer: None, inputs: None, ground_y: 0.0,
+                    eye: [0.0, 2.0, 5.0], columns: Vec::new(),
+                };
+                if spatial {
+                    if timing.5 != 0.0 || timing.6 != 1.0 {
+                        iss.err("invalid_value", p.clone(), "spatial-fx only supports offset placement");
+                    }
+                    spec.viewer = lo.opt_str("observer", iss).map(str::to_string);
+                    spec.ground_y = lo.opt_num("groundY", -1e6, 1e6, iss).flatten().unwrap_or(0.0);
+                    spec.eye = lo.opt_vec3("eye", -1e6, 1e6, iss).flatten().unwrap_or(spec.eye);
+                    for (j, col) in lo.opt_arr("columns", 65536, iss).into_iter().flatten().enumerate() {
+                        if let Some(v) = as_vec::<5>(col, &ptr_i(&lo.p("columns"), j), -1e6, 1e6, iss) {
+                            spec.columns.push(v);
+                        }
+                    }
+                } else {
+                    spec.viewer = lo.opt_str("viewer", iss).map(str::to_string);
+                    spec.inputs = lo.opt_str("inputs", iss).map(str::to_string);
+                    if let Some(file) = &spec.inputs { check_rel_path(file, &lo.p("inputs"), ".json", iss); }
+                }
+                lo.mark("acknowledge");
+                occs.push(Occurrence::new(feature_key, p.clone()));
+                LayerStatus::Sampled(spec)
+            }
             "export" if kind == "model" => {
                 let model = lo.req_str("model", iss).unwrap_or("").to_string();
                 check_rel_path(&model, &lo.p("model"), ".bbmodel", iss);
@@ -625,7 +687,7 @@ fn parse_layers(o: &mut Obj, duration: u32, occs: &mut Vec<Occurrence>, iss: &mu
             }
             "export" => {
                 if kind != "item-fx" {
-                    iss.err("invalid_value", lo.p("kind"), format!("只有 item-fx / model 分层能导出；`{kind}` 须写成 status = \"unexported\" 的存根"));
+                    iss.err("invalid_value", lo.p("kind"), format!("只有 item-fx / model / choreography / spatial-fx 分层能导出；`{kind}` 须写成 status = \"unexported\" 的存根"));
                 }
                 let pack = lo.req_str("pack", iss).unwrap_or("").to_string();
                 check_rel_dir(&pack, &lo.p("pack"), iss);
@@ -713,7 +775,7 @@ fn parse_scene_extensions(o: &mut Obj, occs: &mut Vec<Occurrence>, iss: &mut Iss
 }
 
 /// startTick, endTick, timeScale, loopTicks, offset, yawDeg, scale（与 item-fx 分层相同的范围）。
-type LayerTiming = (f64, Option<f64>, f64, Option<f64>, [f64; 3], f64, f64);
+pub type LayerTiming = (f64, Option<f64>, f64, Option<f64>, [f64; 3], f64, f64);
 
 fn parse_layer_timing(lo: &mut Obj, iss: &mut Issues) -> LayerTiming {
     let start_tick = lo.opt_num("startTick", 0.0, MAX_DURATION as f64, iss).flatten().unwrap_or(0.0);
@@ -992,7 +1054,16 @@ fn parse_particle(
     let particle = o.req_str("particle", iss).unwrap_or("").to_string();
     let color = o.opt_vec3("color", 0.0, 1.0, iss).flatten();
     let mut to_color = o.opt_vec3("toColor", 0.0, 1.0, iss).flatten();
-    let size = o.opt_num("size", 0.01, 4.0, iss).flatten();
+    let mut size = o.opt_num("size", 0.01, 4.0, iss).flatten();
+    if let Some(end) = o.opt_num("sizeEnd", 0.0, 16.0, iss).flatten() {
+        // sizeEnd in imported scenes is in blocks, while dust uses a scale factor.
+        if let Some(start) = size {
+            size = Some(((start + 5.0 * end) * 0.5).clamp(0.01, 4.0));
+            occ(occs, "particle.size_curve", o.p("sizeEnd"));
+        } else {
+            iss.err("invalid_value", o.p("sizeEnd"), "sizeEnd requires a dust size");
+        }
+    }
     if let Some(ce) = o.opt_vec3("colorEnd", 0.0, 1.0, iss).flatten() {
         occ(occs, "particle.color_end", o.p("colorEnd"));
         if particle != "minecraft:dust_color_transition" {
@@ -1020,14 +1091,15 @@ fn parse_particle(
     let force = o.opt_bool("force", iss).flatten().unwrap_or(false);
 
     // 原版无法逐粒子控制的属性：识别并登记
-    let classify: [(&str, &'static str); 12] = [
+    let classify: [(&str, &'static str); 13] = [
         ("lifetime", "particle.lifetime"),
         ("gravity", "particle.motion"),
         ("drag", "particle.motion"),
         ("rise", "particle.motion"),
         ("radialSpeed", "particle.motion"),
         ("alphaEnd", "particle.alpha_fade"),
-        ("sizeEnd", "particle.size_curve"),
+        ("subtickMotion", "timing.subtick"),
+        ("clamped", "particle.limits"),
         ("collide", "particle.collision"),
         ("bounce", "particle.collision"),
         ("friction", "particle.collision"),

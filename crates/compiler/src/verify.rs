@@ -251,6 +251,50 @@ pub(crate) fn verify_files(files: &Files) -> Result<()> {
     )?;
     if target == TargetId::StudioCombat {
         studio(files, &report)?;
+    } else if target == TargetId::VanillaFx {
+        let (issues, _) = studio_delivery::bundle::verify_with(
+            |name| {
+                read(files, name)
+                    .map(<[u8]>::to_vec)
+                    .map_err(|e| e.to_string())
+            },
+            None,
+        );
+        if !issues.ok() {
+            return Err(CompileError::new(
+                "invalid_delivery",
+                "standalone bundle failed verification",
+            )
+            .details(json!(issues)));
+        }
+        let manifest = doc(files, "manifest.json")?;
+        let expected: BTreeSet<_> = tracks
+            .iter()
+            .filter(|t| t.asset_kind == "fx")
+            .map(|t| {
+                effect_id(
+                    string(&report["projectId"]),
+                    string(&report["output"]["namespace"]),
+                    &t.asset_id,
+                )
+            })
+            .collect();
+        let mut seen = BTreeSet::new();
+        for effect in array(&manifest["effects"]) {
+            let id = string(&effect["id"]);
+            require(
+                seen.insert(id.to_string())
+                    && effect["playback"]["path"] == format!("effects/{id}.fxp.json")
+                    && effect["preview"]["path"] == format!("preview/{id}.scene.json"),
+                "effect_id_mismatch",
+                id,
+            )?;
+        }
+        require(
+            !expected.is_empty() && seen == expected,
+            "effect_id_mismatch",
+            "manifest.json",
+        )?;
     }
     let ledger = &report["files"];
     for (file, entry) in entries(ledger) {

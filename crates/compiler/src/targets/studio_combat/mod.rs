@@ -1,6 +1,6 @@
-mod analysis;
-mod fx;
-use crate::{artifact::TempDir, *};
+pub(crate) mod analysis;
+pub(crate) mod fx;
+use crate::*;
 pub(crate) use fx::{effect_id, follows_entity};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::Path};
@@ -16,15 +16,11 @@ pub const BUNDLE_FORMAT: &str = "tickstage.studio-combat.bundle";
 pub struct StudioCombat;
 
 pub(crate) struct Prepared {
-    _temp: TempDir,
     manifest: manifest::Manifest,
     actors: Vec<Compiled>,
-    drafts: BTreeMap<String, fx::Draft>,
 }
 
 pub(crate) fn prepare(ir: &ProjectIR, front: &SharedFrontend) -> Result<Prepared> {
-    let temp = TempDir::new(&std::env::temp_dir())?;
-    let drafts = fx::prepare(ir, front, &temp.0)?;
     let mut spec = actor_pack_spec(ir);
     // The transient actor manifest accepts only [a-z0-9_]. The project and
     // item keys allow dots and hyphens, which must survive in the final rig.
@@ -57,12 +53,7 @@ pub(crate) fn prepare(ir: &ProjectIR, front: &SharedFrontend) -> Result<Prepared
         };
         actors.push(compile::compile(&String::from_utf8_lossy(src), &opts));
     }
-    Ok(Prepared {
-        _temp: temp,
-        manifest,
-        actors,
-        drafts,
-    })
+    Ok(Prepared { manifest, actors })
 }
 
 // Round only the serialized 3x4 matrices, after sampling and analysis.
@@ -119,7 +110,13 @@ impl TargetBackend for StudioCombat {
         let m = &ctx.project.manifest;
         let root = format!("plugins/StudioCombat/projects/{}", m.id);
         let description = m.description.as_deref().unwrap_or(&m.id);
-        let (base, playbacks) = fx::build(&prepared.drafts, accepted, description)?;
+        let drafts = &ctx
+            .frontend
+            .delivery
+            .as_ref()
+            .expect("prepared effects")
+            .drafts;
+        let (base, playbacks) = fx::build(ctx, drafts, accepted, description)?;
         let mut actors = ArtifactWriter::new();
         actors.write("pack.mcmeta", pack::mcmeta(description))?;
         for actor in &prepared.actors {
@@ -168,7 +165,7 @@ impl TargetBackend for StudioCombat {
             for (key, b) in &e.fx_bindings.bindings {
                 let fx = key.split('#').next().unwrap();
                 let mut binding = b.clone();
-                binding["effectId"] = json!(prepared.drafts[fx].effect_id);
+                binding["effectId"] = json!(drafts[fx].effect_id);
                 let mut dest = key.clone();
                 let mut n = 0;
                 while bindings.get(&dest).is_some_and(|other| other != &binding) {
@@ -200,7 +197,7 @@ impl TargetBackend for StudioCombat {
         out.json(&format!("{root}/project-bundle.json"), &bundle)?;
         Ok(TargetOutput {
             metadata: json!({"bundle":format!("{root}/project-bundle.json"),"resourcePack":hashes,
-            "actors":index.len(),"effects":prepared.drafts.len(),"bindings":bindings.len()}),
+            "actors":index.len(),"effects":drafts.len(),"bindings":bindings.len()}),
         })
     }
 }

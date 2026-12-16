@@ -1,0 +1,14 @@
+{
+  "format":"studio.choreography","version":1,"id":"dance","durationTicks":14,
+  "actors":[{"id":"hero","rig":"builtin:blockman","motion":{"type":"fixed","position":[0,0,0]}}],
+  "actions":[{"id":"wave","phases":[{"name":"sustain","ticks":6,"keys":[
+    {"at":0,"pose":{"arm_r":{"rot":[0,0,0]}}},{"at":4,"pose":{"arm_r":{"rot":[0,0,70]}}}
+  ]}]}],
+  "scripts":[{"id":"dance","steps":[
+    {"op":"animate","target":"/hero","action":"wave","id":"greet","layer":2},
+    {"at":1,"op":"sound","sound":"minecraft:block.note_block.bell","anchor":"caster#chest","volume":0.7},
+    {"at":2,"op":"cue","name":"marker"},
+    {"at":3,"op":"camera","effect":"shake","ticks":2,"views":["spectator"]}
+  ]}],
+  "runs":[{"tick":0,"script":"dance","caster":"hero"}]
+}

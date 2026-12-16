@@ -179,13 +179,7 @@ impl CapabilityRegistry {
             let level = self.level(&a.feature)?;
             let reason = a.reason.trim();
             if level.action() != Some(&a.action)
-                || reason.starts_with('<')
-                || reason.contains('>') && reason.contains('<')
-                || !reason.chars().any(char::is_alphanumeric)
-                || matches!(
-                    reason.to_ascii_lowercase().as_str(),
-                    "todo" | "tbd" | "reason" | "占位符"
-                )
+                || !studio_delivery::capability::valid_reason(reason)
                 || accepted.insert(a.feature.clone(), a.clone()).is_some()
             {
                 return Err(CompileError::new(
@@ -220,6 +214,13 @@ impl CapabilityRegistry {
                     (CapabilityLevel::Approximate, _) => Decision::Approximated,
                     (CapabilityLevel::Unsupported, _) => Decision::Omitted,
                 };
+                if matches!(decision, Decision::Omitted | Decision::Approximated) {
+                    analysis.warnings.push(
+                        json!({"code":"degraded","feature":f,"decision":decision,
+                        "logical":d.track.logical,"file":d.track.file,"pointer":d.track.pointer,
+                        "reason":ack.map(|a| &a.reason)}),
+                    );
+                }
                 used.insert(f.clone());
                 if let Some(a) = ack {
                     reasons.insert(a.reason.clone());

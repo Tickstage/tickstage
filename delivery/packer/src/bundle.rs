@@ -70,6 +70,11 @@ pub fn check(path: &Path) -> Result<(Checked, Issues), (Issues, Option<Report>)>
             left -= 1;
             let mut li = Issues::default();
             if let Some(ex) = crate::model_export::export(&src, l, spec, budget, entity_budget, &mut taken, &mut occs, &mut li) {
+                if ex.stats["cueKeyframes"].as_u64().unwrap_or(0) > 0 {
+                    if let Err(e) = crate::choreo_export::model_sounds(&mut src, l, spec, &mut occs) {
+                        li.err("layer_resource_invalid", l.pointer.clone(), e);
+                    }
+                }
                 used_entities += ex.entities.len();
                 for (e, _) in &ex.entities {
                     used_models.insert(e.model.clone());
@@ -78,6 +83,21 @@ pub fn check(path: &Path) -> Result<(Checked, Issues), (Issues, Option<Report>)>
                 baked.layers.push(ex);
             }
             layer_iss.extend(li);
+        }
+    }
+    // Sampled layers also consume the shared entity/model/operation budgets.
+    for l in src.layers.clone() {
+        let crate::source::LayerStatus::Sampled(spec) = &l.status else { continue };
+        let exported = if l.kind == "choreography" {
+            let used = src.entities.len() + baked.layers.iter().map(|e| e.entities.len()).sum::<usize>();
+            let budget = playback::MAX_PLAYBACK_ENTITIES.saturating_sub(used);
+            crate::choreo_export::export(&mut src, &l, spec, budget, &mut taken, &mut occs, &mut layer_iss)
+        } else {
+            crate::spatial_export::export(&mut src, &l, spec, &mut occs, &mut layer_iss)
+        };
+        match exported {
+            Ok(ex) => baked.layers.push(ex),
+            Err(e) => layer_iss.err("layer_resource_invalid", l.pointer, e),
         }
     }
     for ex in &mut baked.layers {
@@ -93,6 +113,10 @@ pub fn check(path: &Path) -> Result<(Checked, Issues), (Issues, Option<Report>)>
             format!("导出后共 {} 个实体实例，超过插件上限 {}（每个亮度段/循环轮次各占一个）", src.entities.len(), playback::MAX_PLAYBACK_ENTITIES),
         );
     }
+    if src.entities.is_empty() && src.sounds.is_empty() && src.particles.is_empty() {
+        layer_iss.err("nothing_to_export", "", "No playable operations after sampling and omissions");
+    }
+    check_limits(&src, &baked, &mut layer_iss);
     let layer_failed = !layer_iss.ok();
     iss.extend(layer_iss);
     let mut stats = BakeStats::default();
@@ -124,6 +148,41 @@ pub fn check(path: &Path) -> Result<(Checked, Issues), (Issues, Option<Report>)>
     Ok((Checked { source: src, baked, report, source_sha256: hex(&sha256(&bytes)) }, iss))
 }
 
+// Check the expanded operation counts before allocating JSON. A single
+// ring specification can otherwise expand into millions of operations.
+fn check_limits(src: &Source, baked: &playback::Baked, issues: &mut Issues) {
+    let mut per_tick = vec![0usize; src.duration as usize + 1];
+    let mut models = BTreeSet::new();
+    for (e, b) in src.entities.iter().zip(&baked.per_entity) {
+        models.insert(src.entity_model_key(e, &e.model));
+        per_tick[e.spawn as usize] += 1;
+        if e.despawn_explicit {
+            per_tick[e.despawn as usize] += 1;
+        }
+        for (t, m) in &e.swaps {
+            models.insert(src.entity_model_key(e, m));
+            per_tick[*t as usize] += 1;
+        }
+        for seg in &b.segments {
+            per_tick[seg.tick as usize] += 1;
+        }
+    }
+    for p in &src.particles {
+        let n = if p.pattern == crate::source::Pattern::Ring { p.points as usize } else { 1 };
+        for t in (p.start..p.end).step_by(p.every as usize) {
+            per_tick[t as usize] += n;
+        }
+    }
+    for sound in &src.sounds {
+        per_tick[sound.tick as usize] += 1;
+    }
+    let ops = per_tick.iter().sum::<usize>();
+    let peak = per_tick.into_iter().max().unwrap_or(0);
+    if models.len() > playback::MAX_MODELS || ops > playback::MAX_OPS || peak > playback::MAX_OPS_PER_TICK {
+        issues.err("limit_exceeded", "/timeline", format!("Expanded playback has {} models, {ops} operations, peak {peak} per tick", models.len()));
+    }
+}
+
 pub struct BuildOptions {
     pub out: PathBuf,
     pub description: Option<String>,
@@ -136,6 +195,12 @@ fn file_entry(path: &str, data: &[u8]) -> Value {
 
 /// 构建；成功返回清单。失败时不写任何输出文件。
 pub fn build(inputs: &[PathBuf], opts: &BuildOptions) -> Result<(Value, Issues), (Issues, Vec<Value>)> {
+    build_named(inputs, opts, &BTreeMap::new())
+}
+
+/// Project namespacing affects the playback registry only. Preserve the source
+/// id for model and custom sound resource keys.
+pub fn build_named(inputs: &[PathBuf], opts: &BuildOptions, playback_ids: &BTreeMap<String, String>) -> Result<(Value, Issues), (Issues, Vec<Value>)> {
     let mut all = Issues::default();
     let mut checked = Vec::new();
     let mut reports = Vec::new();
@@ -158,9 +223,13 @@ pub fn build(inputs: &[PathBuf], opts: &BuildOptions) -> Result<(Value, Issues),
         return Err((all, reports));
     }
     let mut ids = BTreeSet::new();
+    let mut playback_keys = BTreeSet::new();
     for c in &checked {
+        let key=playback_ids.get(&c.source.id).unwrap_or(&c.source.id);
         if !ids.insert(c.source.id.clone()) {
             all.err("duplicate_id", "/id", format!("多个输入使用同一特效 id `{}`", c.source.id));
+        } else if !playback_keys.insert(key) {
+            all.err("duplicate_id", "/id", format!("duplicate playback id {key}"));
         }
     }
     if !all.ok() {
@@ -223,7 +292,9 @@ pub fn build(inputs: &[PathBuf], opts: &BuildOptions) -> Result<(Value, Issues),
             approximated: pick("approximated"),
             generator_version: GENERATOR_VERSION,
         };
-        let pb = playback::compile(&c.source, &c.baked, &meta);
+        let id = playback_ids.get(&c.source.id).unwrap_or(&c.source.id);
+        let mut pb = playback::compile(&c.source, &c.baked, &meta);
+        pb["effect"]["id"] = json!(id);
         // 自检：编译结果必须通过独立校验
         let mut pi = Issues::default();
         let summary = playback::validate_playback(&pb, &mut pi);
@@ -235,16 +306,20 @@ pub fn build(inputs: &[PathBuf], opts: &BuildOptions) -> Result<(Value, Issues),
         all_sounds.extend(summary.sounds.iter().cloned());
         let pb_bytes = playback::to_bytes(&pb);
         debug_assert_eq!(serde_json::from_slice::<Value>(&pb_bytes).ok().as_ref(), Some(&pb));
-        let pb_path = format!("effects/{}.fxp.json", c.source.id);
+        if pb_bytes.len() > 16 * 1024 * 1024 {
+            all.err("limit_exceeded", "/timeline", format!("{id} exceeds the player limit of 16 MiB"));
+            return Err((all, reports));
+        }
+        let pb_path = format!("effects/{id}.fxp.json");
         let pv = preview::preview_scene(&c.source, &c.baked, &infos);
         if let Err(e) = studio_core::parse_scene_value(&pv) {
             all.err("internal", "", format!("导出预览场景未通过 studio-core 校验: {:?}", e.errors));
             return Err((all, reports));
         }
         let pv_bytes = pack::pretty(&pv);
-        let pv_path = format!("preview/{}.scene.json", c.source.id);
+        let pv_path = format!("preview/{id}.scene.json");
         effects.push(json!({
-            "id": c.source.id,
+            "id": id,
             "version": c.source.version,
             "namespace": c.source.namespace,
             "title": c.source.title,
@@ -347,9 +422,13 @@ fn write_outputs(out: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(), St
 
 /// 独立校验一个构建目录：哈希、ZIP 完整性、播放文件、引用闭合、版本匹配。
 pub fn verify(dir: &Path, vanilla: Option<&Vanilla>) -> (Issues, Value) {
+    verify_with(|rel| std::fs::read(dir.join(rel)).map_err(|e| e.to_string()), vanilla)
+}
+
+pub fn verify_with(read_file: impl Fn(&str) -> Result<Vec<u8>, String>, vanilla: Option<&Vanilla>) -> (Issues, Value) {
     let mut iss = Issues::default();
     let read = |rel: &str, iss: &mut Issues| -> Option<Vec<u8>> {
-        match std::fs::read(dir.join(rel)) {
+        match read_file(rel) {
             Ok(b) => Some(b),
             Err(e) => {
                 iss.err("missing_file", rel, e.to_string());

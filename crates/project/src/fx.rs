@@ -210,6 +210,14 @@ fn source(r: &mut Reader, path: &str, at: &Source) {
     let loaded = studio_delivery::source::parse_source(&v, r.root.join(base));
     let issues = match loaded {
         Ok((src, issues)) => {
+            for (i, layer) in items(&v["layers"]).enumerate() {
+                if layer["status"].as_str().unwrap_or("export") == "export" {
+                    let at = Source::new(path, "/layers").child(i);
+                    layer_paths(&mut layer.clone(), &at, &mut |name, loc| {
+                        r.relative(base, name, loc)
+                    });
+                }
+            }
             for m in src.models {
                 let loc = Source::new(path, &m.pointer);
                 if let Some(p) = r.relative(base, &m.model, &loc.child("model")) {

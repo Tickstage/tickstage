@@ -1,0 +1,11 @@
+{
+  "seed": 4, "durationTicks": 12,
+  "camera": {"eye":[0,3,6],"target":[0,1,0],"fov":50},
+  "environment": {"sky":[0.2,0.3,0.5],"ground":[0.2,0.2,0.2],"groundY":0},
+  "emitters": [{
+    "id":"dust","kind":"trail","start":1,"end":9,"count":1.5,"position":[0,1,0],
+    "color":[1,0,0],"colorEnd":[0,0.5,1],"size":0.2,"sizeEnd":0.4,"alphaEnd":0.2,
+    "speed":0.04,"radius":0,"gravity":0.01,"lifetime":7,"bounce":0.6,
+    "motion":[{"tick":0,"offset":[0,0,0],"ease":"smooth"},{"tick":4.25,"offset":[1,0,0]},{"tick":4.4,"offset":[2,0,0]},{"tick":8,"offset":[4,0,0]}]
+  }]
+}

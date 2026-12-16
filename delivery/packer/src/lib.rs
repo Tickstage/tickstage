@@ -3,6 +3,8 @@
 
 pub mod bake;
 pub mod bundle;
+mod choreo_export;
+mod spatial_export;
 pub mod capability;
 pub mod hash;
 pub mod itemfx_export;

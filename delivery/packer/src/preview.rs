@@ -104,7 +104,7 @@ pub fn preview_scene(src: &Source, baked: &Baked, models: &[ModelInfo]) -> Value
         }
         spans.push((start, e.despawn, model));
         // model 分层：材质状态逐 tick 换模型，包围盒相同的相邻区间合并为一个方块（取首段颜色），空模型区间不画
-        if e.layer.is_some_and(|l| matches!(src.layers.get(l).map(|l| &l.status), Some(crate::source::LayerStatus::ExportModel(_)))) {
+        if e.layer.is_some_and(|l| matches!(src.layers.get(l).map(|l| &l.status), Some(crate::source::LayerStatus::ExportModel(_) | crate::source::LayerStatus::Sampled(_)))) {
             let boxed = |m: &String| info(&src.entity_model_key(e, m)).map(|i| (i.size, i.center));
             let mut merged: Vec<(u32, u32, String)> = Vec::new();
             for (a, z, m) in spans {

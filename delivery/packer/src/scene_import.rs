@@ -67,7 +67,7 @@ fn box_texture(color: [f64; 3]) -> Vec<u8> {
     png::encode_rgba(16, 16, &px)
 }
 
-fn box_model() -> Value {
+pub(crate) fn box_model() -> Value {
     let face = json!({ "uv": [0, 0, 16, 16], "texture": "#all" });
     json!({
         "elements": [{
@@ -88,7 +88,7 @@ pub struct ImportResult {
     pub warnings: Issues,
 }
 
-/// 一项显式确认：`feature:action[:reason]`。
+/// 一项显式确认：`feature:action:reason`。
 #[derive(Debug, Clone)]
 pub struct Accept {
     pub feature: String,
@@ -100,9 +100,12 @@ impl Accept {
     pub fn parse(item: &str) -> Result<Accept, String> {
         let mut parts = item.splitn(3, ':');
         let (Some(f), Some(a)) = (parts.next(), parts.next()) else {
-            return Err(format!("--accept 项须为 feature:action[:reason]，实际 `{item}`"));
+            return Err(format!("--accept 项须为 feature:action:reason，实际 `{item}`"));
         };
         let reason = parts.next().map(str::trim).filter(|r| !r.is_empty()).map(str::to_string);
+        if !reason.as_deref().is_some_and(crate::capability::valid_reason) {
+            return Err("--accept 需填写实质性的降级原因".into());
+        }
         Ok(Accept { feature: canonical(f), action: a.to_string(), reason })
     }
 
@@ -170,8 +173,7 @@ pub fn import_scene_json(bytes: &[u8], scene_dir: &Path, out: &Path, opts: &Impo
         iss.warn(&format!("scene.{code}"), json_pointer_of(&w.path), w.message.clone());
     }
     let layers = analyze_layers(&raw, &parsed.scene, base, opts.accept, &mut iss);
-    let mut ignored = Vec::new();
-    collect_extensions(&raw, "", &mut ignored);
+    let ignored = ignored_extensions(&raw);
     let scene = &parsed.scene;
     if iss.ok() && scene.displays.is_empty() && scene.emitters.is_empty() && layers.as_ref().is_none_or(|l| l.is_empty()) {
         iss.err(
@@ -212,6 +214,12 @@ fn json_pointer_of(path: &str) -> String {
 }
 
 /// `x-layers` 以外的 `x-` 扩展（任意深度）：语义未知，逐条记录，check/build 时以 `scene.extension` 阻断。
+pub fn ignored_extensions(raw: &Value) -> Vec<Value> {
+    let mut ignored = Vec::new();
+    collect_extensions(raw, "", &mut ignored);
+    ignored
+}
+
 fn collect_extensions(v: &Value, at: &str, out: &mut Vec<Value>) {
     match v {
         Value::Object(o) => {
@@ -499,6 +507,49 @@ fn analyze_layers(raw: &Value, scene: &Scene, base: &Path, accept: &[Accept], is
                     entry.insert("cull".into(), json!(c));
                 }
             }
+        } else if matches!(kind.as_str(), "choreography" | "spatial-fx") && empty_reason.is_none() && omit.is_none() {
+            let spatial = kind == "spatial-fx";
+            let (file, viewer) = if spatial { ("scene", "observer") } else { ("timeline", "viewer") };
+            for k in map.keys() {
+                if !COMMON_FIELDS.contains(&k.as_str()) && k != file && k != viewer && (spatial || k != "inputs") {
+                    iss.err("layer_unknown_field", at(k), format!("{kind} 轨道不认识字段 {k}"));
+                }
+            }
+            if let Some(label) = string(viewer, iss) {
+                entry.insert(viewer.into(), json!(label));
+            }
+            for key in [file, "inputs"] {
+                if key == "inputs" && (spatial || !map.contains_key(key)) { continue; }
+                let Some(path) = resolve(key, iss) else {
+                    if map.get(key).map_or(true, Value::is_null) { iss.err("layer_missing_field", at(key), format!("缺少 {key}")); }
+                    continue;
+                };
+                match std::fs::read(&path) {
+                    Ok(bytes) => {
+                        digest.push_str(&format!("{key}\0{}\n", hex(&sha256(&bytes))));
+                        copies.push((key, path, false));
+                    }
+                    Err(e) => iss.err("layer_resource_missing", at(key), e.to_string()),
+                }
+            }
+            if spatial {
+                if yaw != 0.0 || scale != 1.0 {
+                    iss.err("layer_bad_value", p.clone(), "spatial-fx 只支持 offset 摆放");
+                }
+                // Match the preview's projection against the parent scene, not the FX test ground.
+                let cols: Vec<_> = scene.blocks.iter().map(|b| {
+                    let lo = b.position - b.size * 0.5;
+                    let hi = b.position + b.size * 0.5;
+                    [lo.x, lo.z, hi.x, hi.z, hi.y]
+                }).collect();
+                entry.insert("columns".into(), json!(cols));
+                entry.insert("groundY".into(), json!(scene.environment.ground_y));
+                entry.insert("eye".into(), json!(scene.camera.pose.eye.to_array()));
+            }
+            for k in ["startTick", "endTick", "timeScale", "loopTicks", "offset", "yawDeg", "scale"] {
+                if let Some(v) = map.get(k).filter(|v| !v.is_null()) { entry.insert(k.into(), v.clone()); }
+            }
+            status = ("export", None);
         } else if kind == "model" && empty_reason.is_none() && omit.is_none() {
             for k in map.keys() {
                 if !COMMON_FIELDS.contains(&k.as_str()) && !MODEL_FIELDS.contains(&k.as_str()) {
@@ -734,12 +785,13 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
         p.insert("end".into(), json!(e.end));
         // 发射速率：每次发射的数量与间隔
         let (per, every) = if base_count >= 1.0 { (base_count.round().max(1.0), 1.0) } else { (1.0, (1.0 / base_count.max(1e-3)).round()) };
-        if (per / every - base_count).abs() > 1e-9 {
+        if (per.min(256.0) / every.min(1200.0) - base_count).abs() > 1e-9 {
             p.insert("sourceRate".into(), num(base_count));
         }
         if every > 1.0 {
             p.insert("every".into(), json!(every.min(1200.0) as u32));
         }
+        let max_radius = if matches!(e.kind, EmitterKind::Trail | EmitterKind::Burst) { 16.0 } else { 64.0 };
         match e.kind {
             EmitterKind::Ring => {
                 p.insert("points".into(), json!((per as u32).clamp(1, 256)));
@@ -760,7 +812,7 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
             }
         }
         if matches!(e.kind, EmitterKind::Ring | EmitterKind::Spiral | EmitterKind::Burst) {
-            p.insert("radius".into(), num(e.radius.min(64.0)));
+            p.insert("radius".into(), num(e.radius.min(max_radius)));
         }
         if matches!(e.kind, EmitterKind::Ring | EmitterKind::Spiral) {
             p.insert("axis".into(), vec_json(&e.axis.normalize().to_array()));
@@ -778,15 +830,16 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
         }
         p.insert("offset".into(), vec_json(&e.position.to_array()));
         if !e.motion.is_empty() {
-            let mut last: Option<u32> = None;
+            // Sample the original easing, even when several authored keys
+            // land on the same tick. Never discard a key while rounding.
             let mut keys = Vec::new();
-            for m in &e.motion {
-                let t = (m.tick.round().max(0.0) as u32).min(scene.duration_ticks);
-                if last.is_some_and(|l| t <= l) {
-                    continue;
-                }
-                last = Some(t);
-                keys.push(json!({ "tick": t, "offset": vec_json(&m.value.offset.to_array()) }));
+            let step = (e.end - e.start).div_ceil((crate::source::MAX_KEYFRAMES - 1) as u32).max(1);
+            for t in (e.start..e.end).step_by(step as usize).chain([e.end]) {
+                let m = studio_core::anim::sample(&e.motion, t as f64);
+                keys.push(json!({ "tick": t, "offset": vec_json(&m.offset.to_array()) }));
+            }
+            if e.motion.iter().any(|m| m.tick.fract() != 0.0) {
+                p.insert("subtickMotion".into(), json!(true));
             }
             p.insert("motion".into(), Value::Array(keys));
         }
@@ -797,6 +850,9 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
             p.insert("colorEnd".into(), vec_json(&e.color_end));
         }
         p.insert("size".into(), num((e.size * 5.0).clamp(0.01, 4.0)));
+        if e.radius > max_radius || !(0.01..=4.0).contains(&(e.size * 5.0)) || (e.kind == EmitterKind::Burst && e.speed > 4.0) {
+            p.insert("clamped".into(), json!(true));
+        }
         if e.kind == EmitterKind::Burst && e.speed > 0.0 {
             p.insert("speed".into(), num(e.speed.min(4.0)));
         }
@@ -819,6 +875,9 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
         }
         if (e.size_end - e.size).abs() > 1e-12 {
             p.insert("sizeEnd".into(), num(e.size_end));
+        }
+        if !e.collide {
+            p.insert("collide".into(), json!(false));
         }
         if e.collide && (e.bounce > 0.0 || (e.friction - 0.3).abs() > 1e-12) {
             p.insert("bounce".into(), num(e.bounce));
@@ -866,7 +925,7 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
     }
     // 分层：资源按内容哈希复制到 layers/ 下（同一资源包只复制一份），草稿路径相对 fx.json
     let mut layer_records = Vec::new();
-    if let Some(plans) = draft.layers {
+    if let Some(plans) = draft.layers.or_else(|| scene.displays.is_empty().then(Vec::new)) {
         let mut entries = Vec::new();
         for mut plan in plans {
             let mut copied = Vec::new();

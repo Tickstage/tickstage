@@ -250,7 +250,7 @@ fn prism_ward_blocks_without_explicit_confirmations() {
     let no_cues: Vec<&str> = PW_ACCEPTS.iter().copied().filter(|a| !a.starts_with("model.cues")).collect();
     let (code, v) = from_scene(&prism_ward(), &tmp("pw-nocues"), &no_cues);
     assert_ne!(code, 0);
-    assert_eq!(blocked(&v), BTreeSet::from(["model.cues".to_string()]));
+    assert_eq!(blocked(&v), BTreeSet::from(["model.cues".to_string(), "model.sound_alias".to_string()]));
     let mut approx_cues = no_cues.clone();
     approx_cues.push("model.cues:approximate:试图近似");
     let (code, v) = from_scene(&prism_ward(), &tmp("pw-approxcues"), &approx_cues);

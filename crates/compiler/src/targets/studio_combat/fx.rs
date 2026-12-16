@@ -11,7 +11,12 @@ use std::{
 use studio_delivery::{bundle, capability::FeatureReport, particles, scene_import};
 use tickstage_project::{ProjectIR, MANIFEST};
 
-pub(super) struct Draft {
+pub(crate) struct Prepared {
+    _temp: TempDir,
+    pub drafts: BTreeMap<String, Draft>,
+}
+
+pub(crate) struct Draft {
     pub path: PathBuf,
     pub effect_id: String,
     pub source_id: String,
@@ -68,11 +73,9 @@ pub(crate) fn effect_id(project: &str, namespace: &str, fx: &str) -> String {
     )
 }
 
-pub(super) fn prepare(
-    ir: &ProjectIR,
-    front: &SharedFrontend,
-    dir: &Path,
-) -> Result<BTreeMap<String, Draft>> {
+pub(crate) fn prepare(ir: &ProjectIR, front: &SharedFrontend) -> Result<Prepared> {
+    let temp = TempDir::new(&std::env::temp_dir())?;
+    let dir = &temp.0;
     let assets = dir.join("assets");
     for (path, bytes) in &ir.assets {
         relative(path)?;
@@ -196,14 +199,11 @@ pub(super) fn prepare(
             .filter(|(_, l)| l["status"] == "empty")
             .map(|(i, _)| i)
             .collect();
-        let empty_after_omit = ["entities", "particles", "sounds"]
-            .iter()
-            .all(|k| array(&source[*k]).next().is_none())
-            && array(&source["layers"])
-                .all(|layer| matches!(layer["status"].as_str(), Some("empty" | "unexported")));
+        let mut empty_after_omit = false;
         let features = match bundle::check(&path) {
             Ok((c, _)) => c.report.features,
             Err((issues, report)) => {
+                empty_after_omit |= issues.errors.iter().any(|e| e.code == "nothing_to_export");
                 if let Some(e) = issues
                     .errors
                     .iter()
@@ -230,7 +230,10 @@ pub(super) fn prepare(
             },
         );
     }
-    Ok(drafts)
+    Ok(Prepared {
+        _temp: temp,
+        drafts,
+    })
 }
 
 pub(crate) fn follows_entity(binding: &Value) -> bool {
@@ -239,6 +242,7 @@ pub(crate) fn follows_entity(binding: &Value) -> bool {
 }
 
 pub(super) fn build(
+    ctx: &CompileContext,
     drafts: &BTreeMap<String, Draft>,
     accepted: &AcceptedSet,
     description: &str,
@@ -253,12 +257,37 @@ pub(super) fn build(
         ));
     }
     let output = TempDir::new(&std::env::temp_dir())?;
+    let dir = output.0.join("bundle");
+    let manifest = build_bundle(ctx, drafts, accepted, description, &dir)?;
+    let pack = studio_actor_pack::pack::read_zip(&fs::read(dir.join(bundle::PACK_FILE))?)
+        .map_err(|e| CompileError::new("invalid_zip", e))?;
+    let mut playbacks = vec![];
+    for effect in array(&manifest["effects"]) {
+        let file = string(&effect["playback"]["path"]);
+        let playback: Value = serde_json::from_slice(&fs::read(dir.join(file))?)?;
+        playbacks.push(playback);
+    }
+    Ok((pack, playbacks))
+}
+
+// Both backends use the same prepared inputs, but acknowledgements are local
+// to each target. Always replace (or remove) the preceding target's list.
+pub(crate) fn build_bundle(
+    ctx: &CompileContext,
+    drafts: &BTreeMap<String, Draft>,
+    accepted: &AcceptedSet,
+    description: &str,
+    dir: &Path,
+) -> Result<Value> {
     let mut paths = vec![];
     for draft in drafts.values() {
-        let degrade: Vec<_> = draft
+        let mut degrade: Vec<_> = draft
             .features
             .iter()
             .filter_map(|f| {
+                if f.feature == "model.sound_alias" && super::analysis::omit_aliases(ctx) {
+                    return None;
+                }
                 if f.feature.starts_with("layer.")
                     && f.decision == "blocked"
                     && matches!(
@@ -275,37 +304,38 @@ pub(super) fn build(
                 }
             })
             .collect();
-        if !degrade.is_empty() {
-            let mut src: Value = serde_json::from_slice(&fs::read(&draft.path)?)?;
-            src["degrade"] = json!(degrade);
-            fs::write(&draft.path, serde_json::to_vec(&src)?)?;
+        if draft
+            .features
+            .iter()
+            .any(|f| f.feature == "model.sound_alias")
+            && !degrade
+                .iter()
+                .any(|a| matches!(a.feature.as_str(), "model.sound_alias" | "model.cues"))
+        {
+            if let Some(a) = accepted.get("model.cues") {
+                degrade.push(a.clone());
+            }
         }
+        let mut src: Value = serde_json::from_slice(&fs::read(&draft.path)?)?;
+        if degrade.is_empty() {
+            src.as_object_mut().unwrap().shift_remove("degrade");
+        } else {
+            src["degrade"] = json!(degrade);
+        }
+        fs::write(&draft.path, serde_json::to_vec(&src)?)?;
         paths.push(draft.path.clone());
     }
     let opts = bundle::BuildOptions {
-        out: output.0.join("bundle"),
+        out: dir.to_owned(),
         description: Some(description.into()),
         vanilla: None,
     };
-    let (manifest, _) = bundle::build(&paths, &opts).map_err(|(issues, _)| {
+    let ids = drafts
+        .values()
+        .map(|d| (d.source_id.clone(), d.effect_id.clone()))
+        .collect();
+    let (manifest, _) = bundle::build_named(&paths, &opts, &ids).map_err(|(issues, _)| {
         CompileError::new("fx_build", "delivery packer rejected effects").details(json!(issues))
     })?;
-    let pack = studio_actor_pack::pack::read_zip(&fs::read(opts.out.join(bundle::PACK_FILE))?)
-        .map_err(|e| CompileError::new("invalid_zip", e))?;
-    let ids: BTreeMap<_, _> = drafts
-        .values()
-        .map(|d| (d.source_id.as_str(), &d.effect_id))
-        .collect();
-    let mut playbacks = vec![];
-    for effect in array(&manifest["effects"]) {
-        let file = string(&effect["playback"]["path"]);
-        let mut playback: Value = serde_json::from_slice(&fs::read(opts.out.join(file))?)?;
-        let source_id = string(&effect["id"]);
-        let id = ids
-            .get(source_id)
-            .ok_or_else(|| CompileError::new("unknown_effect", source_id))?;
-        playback["effect"]["id"] = json!(id);
-        playbacks.push(playback);
-    }
-    Ok((pack, playbacks))
+    Ok(manifest)
 }
