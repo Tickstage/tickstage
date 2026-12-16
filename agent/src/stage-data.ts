@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { checkCompilerInputs } from './project-compile.ts';
 import { Project } from './project.ts';
@@ -31,6 +31,18 @@ export function validate(dir: string) {
   const v = validateProject(dir, env);
   requireStage(v.data.ok, 'invalid_project', 'Generated project did not validate', v.data);
   return v.data;
+}
+
+// Encounter validation writes timing and cache records. It must not run in
+// the candidate tree whose bytes become the immutable revision.
+export function validateCandidate(dir: string) {
+  const scratch = mkdtempSync(path.join(path.dirname(dir), '.validate-'));
+  try {
+    tree(dir, 'all', scratch);
+    return validate(scratch);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 export function checkTypes(root: string) {

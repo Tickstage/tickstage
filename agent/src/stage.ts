@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import path from 'node:path';
 import { realpathSync, lstatSync } from 'node:fs';
 import { init } from './stage-init.ts';
-import { author, checkTargets, checkTypes, openSource, runCopy, validate } from './stage-data.ts';
+import { author, checkTargets, checkTypes, openSource, runCopy, validate, validateCandidate } from './stage-data.ts';
 import { changes, entryInfo, publish, requireStage, revision } from './revisions.ts';
 import { preview } from './stage-preview.ts';
 import { ToolError, readJson, writeJson } from './util.ts';
@@ -93,7 +93,7 @@ async function main(argv: string[]) {
     if (values.repro) checkTypes(root);
     built = publish(input, !!values.repro, (entry, dir) => {
       const result = materialize(author(entry), dir, path.join(root, 'assets'));
-      const validation = validate(dir);
+      const validation = validateCandidate(dir);
       return { warnings: result.warnings, validation };
     });
   }
