@@ -1,5 +1,6 @@
 package studio.combat.paper.engine;
 
+import java.io.IOException;
 import java.util.UUID;
 
 public interface LivePlayerPort extends PlayerPort {
@@ -11,5 +12,5 @@ public interface LivePlayerPort extends PlayerPort {
     void applyHeal(UUID player, double amount);
     void syncHealth(UUID player, double health);
     void displace(UUID player, double[] destination);
-    void reward(UUID player, DropTable.Reward reward, String world, double[] deathPoint);
+    void reward(UUID player, DropTable.Reward reward, String world, double[] deathPoint) throws IOException;
 }

@@ -53,11 +53,11 @@ final class BukkitRewards {
 
     BukkitRewards(StudioCombatPlugin plugin) {
         this.plugin = plugin;
-        this.mailbox = new RewardMailbox(plugin.getDataFolder().toPath().resolve("pending-rewards"));
+        this.mailbox = new RewardMailbox(plugin.getDataFolder().toPath().resolve("pending-rewards"), plugin::warn);
         this.receipt = new NamespacedKey(plugin, "last_reward");
     }
 
-    void deliver(UUID id, DropTable.Reward reward, String world, double[] point) {
+    void deliver(UUID id, DropTable.Reward reward, String world, double[] point) throws IOException {
         List<ItemStack> stacks = new ArrayList<>();
         for (var rolled : reward.items()) {
             ItemStack stack = item(rolled.item());
@@ -70,11 +70,7 @@ final class BukkitRewards {
             if (reward.xp() > 0) at.getWorld().spawn(at, ExperienceOrb.class, orb -> orb.setExperience(reward.xp()));
             return;
         }
-        try {
-            mailbox.enqueue(id, reward.xp(), ItemStack.serializeItemsAsBytes(stacks));
-        } catch (IOException e) {
-            throw new IllegalStateException("无法保存待发奖励 " + id, e);
-        }
+        mailbox.enqueue(id, reward.xp(), ItemStack.serializeItemsAsBytes(stacks));
         Player player = Bukkit.getPlayer(id);
         if (player != null && player.isOnline()) claim(player);
         else plugin.getLogger().info("离线奖励已保存 " + id);
@@ -84,7 +80,7 @@ final class BukkitRewards {
         if (!player.isOnline()) return;
         try {
             int n = mailbox.claim(player.getUniqueId(), new RewardMailbox.Recipient() {
-                @Override public String lastReceipt() {
+                @Override public String receipts() {
                     return player.getPersistentDataContainer().get(receipt, PersistentDataType.STRING);
                 }
 
@@ -97,7 +93,7 @@ final class BukkitRewards {
                     if (xp > 0) player.giveExp(xp);
                 }
 
-                @Override public void saveReceipt(String value) {
+                @Override public void saveReceipts(String value) {
                     player.getPersistentDataContainer().set(receipt, PersistentDataType.STRING, value);
                     player.saveData();
                 }

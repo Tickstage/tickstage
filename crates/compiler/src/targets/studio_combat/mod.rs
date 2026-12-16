@@ -65,6 +65,36 @@ pub(crate) fn prepare(ir: &ProjectIR, front: &SharedFrontend) -> Result<Prepared
     })
 }
 
+// Round only the serialized 3x4 matrices, after sampling and analysis.
+fn round_rig_matrices(rig: &mut Value) {
+    let rest = rig["rest"].as_array_mut().into_iter().flatten();
+    for row in rest {
+        round_track(row);
+    }
+    for clip in rig["clips"]
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|c| c.values_mut())
+    {
+        for track in clip["tracks"].as_array_mut().into_iter().flatten() {
+            round_track(track);
+        }
+    }
+}
+
+fn round_track(track: &mut Value) {
+    for value in track.as_array_mut().into_iter().flatten() {
+        if value.is_f64() {
+            let n = (value.as_f64().unwrap() * 1e4).round() / 1e4;
+            *value = if n.fract() == 0.0 {
+                json!(n as i64)
+            } else {
+                json!(n)
+            };
+        }
+    }
+}
+
 impl TargetBackend for StudioCombat {
     fn id(&self) -> TargetId {
         TargetId::StudioCombat
@@ -113,6 +143,7 @@ impl TargetBackend for StudioCombat {
         for (actor, entry) in prepared.actors.iter().zip(&prepared.manifest.actors) {
             let path = format!("rigs/{}.rig.json", actor.id);
             let mut rig = actor.rig.clone();
+            round_rig_matrices(&mut rig);
             rig["resourcePackSha1"] = hashes["sha1"].clone();
             out.json(&format!("{root}/actor-pack/{path}"), &rig)?;
             index.push(json!({"id":actor.id,"rig":path,"models":entry.models,"roles":entry.roles}));

@@ -15,10 +15,10 @@ import studio.combat.paper.engine.DropTable;
 import studio.combat.paper.engine.LivePlayerPort;
 import studio.combat.paper.engine.LiveRules;
 
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
-
 import java.util.UUID;
 
 final class BukkitPlayerPort implements LivePlayerPort {
@@ -56,8 +56,10 @@ final class BukkitPlayerPort implements LivePlayerPort {
 
     @Override public void restore(UUID id) {
         Player p = Bukkit.getPlayer(id);
-        if (p == null) return;
-        AttributeInstance max = health(p);
+        if (p != null) restore(p, health(p));
+    }
+
+    static void restore(Player p, AttributeInstance max) {
         if (max.getModifier(LIVE_MAX) == null) return;
         double fraction = p.getHealth() / max.getValue();
         max.removeModifier(LIVE_MAX);
@@ -118,7 +120,7 @@ final class BukkitPlayerPort implements LivePlayerPort {
         if (safe != from) p.teleport(safe);
     }
 
-    @Override public void reward(UUID id, DropTable.Reward reward, String world, double[] deathPoint) {
+    @Override public void reward(UUID id, DropTable.Reward reward, String world, double[] deathPoint) throws IOException {
         rewards.deliver(id, reward, world, deathPoint);
     }
 

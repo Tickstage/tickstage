@@ -79,19 +79,32 @@ public final class StudioFxBridge implements FxSink {
             FxHandle h = anchor == null ? api.playAt(effectId, at, opt) : api.play(effectId, anchor, opt);
             started = true;
             return new Handle() {
+                private boolean closed;
+
+                private void close() {
+                    if (!closed && anchor != null) anchor.remove();
+                    closed = true;
+                }
+
                 @Override public boolean running() {
-                    if (h.isRunning()) return true;
-                    if (anchor != null) anchor.remove();
+                    if (closed) return false;
+                    try {
+                        if (h.isRunning()) return true;
+                    } catch (RuntimeException ignored) {
+                        // 播放器卸载时句柄会失效，锚点仍归本插件管理。
+                    }
+                    close();
                     return false;
                 }
 
                 @Override public void move(Pose p) {
-                    if (anchor != null) anchor.teleport(new Location(w, p.x(), p.y(), p.z(), p.yaw(), 0));
+                    if (!closed && anchor != null) anchor.teleport(new Location(w, p.x(), p.y(), p.z(), p.yaw(), 0));
                 }
 
                 @Override public void stop() {
+                    if (closed) return;
                     try { h.stop(); }
-                    finally { if (anchor != null) anchor.remove(); }
+                    finally { close(); }
                 }
             };
         } catch (FxException e) {

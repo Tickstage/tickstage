@@ -6,6 +6,7 @@ import studio.combat.sim.Decision;
 import studio.combat.sim.Input;
 import studio.combat.sim.Simulation;
 
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -116,8 +117,10 @@ final class LiveCombat {
                     if (table != null) {
                         Object by = e.data().get("by");
                         UUID killer = pendingAttackers.getOrDefault(by, players.get(by));
-                        loot.death(e.actor(), table, killer, joined.or(disconnected::contains)).forEach((id, reward) ->
-                                port.reward(id, reward, transform.world(), transform.toWorld(e.pos())));
+                        loot.death(e.actor(), table, killer, joined.or(disconnected::contains)).forEach((id, reward) -> {
+                            try { port.reward(id, reward, transform.world(), transform.toWorld(e.pos())); }
+                            catch (IOException | RuntimeException ex) { log.accept("发放奖励失败 " + id + " " + ex); }
+                        });
                     }
                 }
                 case "displace" -> {

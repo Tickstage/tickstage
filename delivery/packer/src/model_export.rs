@@ -659,6 +659,22 @@ struct Variant {
     color: [f64; 3],
 }
 
+// 同一 f32 旋转在不同优化级别下可能调用分开或合并的 sin/cos。
+// 只在输出边界取整。模型坐标单位是像素，0.0001 像素相当于 1/160000 格。
+fn output_value(x: f64) -> f64 {
+    (x * 1e4).round() / 1e4
+}
+
+fn output_pose(p: Pose) -> Pose {
+    let q = p.q.map(|x| (x * 1e5).round() / 1e5);
+    let norm = q.iter().map(|x| x * x).sum::<f64>().sqrt();
+    Pose { t: p.t.map(output_value), q: q.map(|x| x / norm), s: p.s.map(output_value) }
+}
+
+fn output_error(e: Err3) -> Value {
+    Err3 { r: output_value(e.r), ..e }.json()
+}
+
 fn build_variant(model: &Model, part: &Part, key: &Key, q: &Quant) -> Option<Variant> {
     enum Pending {
         Cube { base: Map<String, Value>, faces: Vec<(usize, usize, u8)> },
@@ -684,13 +700,13 @@ fn build_variant(model: &Model, part: &Part, key: &Key, q: &Quant) -> Option<Var
         }
         match &pe.geo {
             Geo::Cube(c) => {
-                let (from, to) = (part.q(c.from), part.q(c.to));
+                let (from, to) = (part.q(c.from).map(output_value), part.q(c.to).map(output_value));
                 grow(from);
                 grow(to);
                 base.insert("from".into(), vec_json(&from));
                 base.insert("to".into(), vec_json(&to));
                 if let Some((axis, angle, o)) = c.rot {
-                    base.insert("rotation".into(), json!({ "origin": vec_json(&part.q(o)), "axis": AXES[axis], "angle": num(angle) }));
+                    base.insert("rotation".into(), json!({ "origin": vec_json(&part.q(o).map(output_value)), "axis": AXES[axis], "angle": num(angle) }));
                 }
                 let mut faces = Vec::new();
                 for (dir, f) in &c.faces {
@@ -703,20 +719,20 @@ fn build_variant(model: &Model, part: &Part, key: &Key, q: &Quant) -> Option<Var
                 for p in ps {
                     let o = part.q(p.o);
                     let f = part.fit;
-                    let from = [o[0] + p.rect[0] * f, o[1] + p.rect[1] * f, o[2]];
-                    let to = [o[0] + p.rect[2] * f, o[1] + p.rect[3] * f, o[2]];
+                    let from = [o[0] + p.rect[0] * f, o[1] + p.rect[1] * f, o[2]].map(output_value);
+                    let to = [o[0] + p.rect[2] * f, o[1] + p.rect[3] * f, o[2]].map(output_value);
                     grow(from);
                     grow(to);
                     let mut b = base.clone();
                     b.insert("from".into(), vec_json(&from));
                     b.insert("to".into(), vec_json(&to));
                     let mut rot = Map::new();
-                    rot.insert("origin".into(), vec_json(&o));
-                    if round6(p.pitch) != 0.0 {
-                        rot.insert("x".into(), num(p.pitch));
+                    rot.insert("origin".into(), vec_json(&o.map(output_value)));
+                    if output_value(p.pitch) != 0.0 {
+                        rot.insert("x".into(), num(output_value(p.pitch)));
                     }
-                    if round6(p.yaw) != 0.0 {
-                        rot.insert("y".into(), num(p.yaw));
+                    if output_value(p.yaw) != 0.0 {
+                        rot.insert("y".into(), num(output_value(p.yaw)));
                     }
                     if rot.len() > 1 {
                         b.insert("rotation".into(), Value::Object(rot));
@@ -1458,7 +1474,7 @@ pub fn export(
             "fit": round6(part.fit),
             "spawnTick": spawn, "despawnTick": end, "exportedBrightness": brightness,
             "modelSwaps": swaps.len(), "variants": variants.len(), "transformSegments": tb.segs.len(),
-            "maxError": tb.err.json(), "maxCornerError": round6(part_corner),
+            "maxError": output_error(tb.err), "maxCornerError": round6(part_corner),
         }));
         let ent = EntitySrc {
             id: fxp_id,
@@ -1475,8 +1491,11 @@ pub fn export(
             layer: Some(layer.index),
         };
         let bake = BakeResult {
-            spawn: Some(tb.spawn_pose),
-            segments: tb.segs,
+            spawn: Some(output_pose(tb.spawn_pose)),
+            segments: tb.segs.into_iter().map(|mut seg| {
+                seg.to = output_pose(seg.to);
+                seg
+            }).collect(),
             max_t: tb.err.t,
             max_s: tb.err.s,
             max_r: tb.err.r,
@@ -1588,9 +1607,9 @@ pub fn export(
         "maxMeshPlanarity": round6(planarity),
         "resourceFiles": files.keys().collect::<Vec<_>>(),
         "subsamplesPerTick": n,
-        "maxError": total.json(),
+        "maxError": output_error(total),
         "maxCornerError": round6(corner_err),
-        "maxStartLag": start_lag.json(),
+        "maxStartLag": output_error(start_lag),
         "maxSubtickTiming": round6(subtick),
         "maxShear": round6(max_shear),
         "quantization": {

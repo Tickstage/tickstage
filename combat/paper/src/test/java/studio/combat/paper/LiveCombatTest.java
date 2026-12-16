@@ -24,6 +24,7 @@ class LiveCombatTest {
     final AtomicInteger stops = new AtomicInteger();
     final UUID player = UUID.randomUUID();
     final Port port = new Port();
+    final List<String> log = new ArrayList<>();
     final StageProbe stage = new StageProbe();
     final List<FxSink.Pose> poses = new ArrayList<>();
     final Fakes.FakeSink sink = new Fakes.FakeSink(Set.of("prism_shatter")) {
@@ -60,7 +61,7 @@ class LiveCombatTest {
     private static class Port extends Fakes.FakePort implements LivePlayerPort {
         double hp = 20, max = 20;
         int restores, moves;
-        boolean eligible = true;
+        boolean eligible = true, failReward;
         final List<Double> damage = new ArrayList<>(), heals = new ArrayList<>();
         final List<DropTable.Reward> rewards = new ArrayList<>();
         @Override public void bind(UUID id, double actorMax, LiveRules rules) { if (rules.directHp()) max = actorMax; }
@@ -78,7 +79,10 @@ class LiveCombatTest {
             moves++;
             poses.put(id, new Pose("arena_world", dest[0], dest[1], dest[2], 0, 65.62, 0, 0, 1, false));
         }
-        @Override public void reward(UUID id, DropTable.Reward reward, String world, double[] point) { rewards.add(reward); }
+        @Override public void reward(UUID id, DropTable.Reward reward, String world, double[] point) throws java.io.IOException {
+            if (failReward) throw new java.io.IOException("mailbox unavailable");
+            rewards.add(reward);
+        }
     }
 
     private Path project() { return root.resolve("projects/crystal"); }
@@ -107,7 +111,7 @@ class LiveCombatTest {
         stage.rig = new RigActor(duel().actors().entries().getFirst().rig(), 1);
         port.poses.put(player, new PlayerPort.Pose("arena_world", 0, 64, 0, 0, 65.62, 0, 0, 1, false));
         var session = CombatSession.openLive("match", duel(), 7L, "arena_world", 0, 64, 0, stage, sink,
-                Fakes.realCaps(), Fakes.cfg(0, 0), port, msg -> {});
+                Fakes.realCaps(), Fakes.cfg(0, 0), port, log::add);
         assertTrue(session.join(player, "prism").startsWith("§c"));
         assertFalse(session.hasParticipant(player));
         assertTrue(session.join(player).startsWith("§a"));
@@ -338,6 +342,49 @@ class LiveCombatTest {
         assertEquals("updated", registry.current().settings());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"area", "cue"})
+    void missingAnchorUsesPointEvenWithAnActor(String type) throws Exception {
+        install();
+        Files.writeString(project().resolve("fx-bindings.json"), """
+                {"format":"tickstage.fx-bindings","version":1,"bindings":{
+                  "fx.prism_shatter":{"effectId":"prism_shatter","on":["%s"]}
+                }}
+                """.formatted(type));
+        reload("default");
+        var recorder = new Fakes.FakeSink(Set.of("prism_shatter")) {
+            @Override public Handle play(FxMap.Entry entry, String world, Pose pose, String tag) throws PlayException {
+                poses.add(pose);
+                return super.play(entry, world, pose, tag);
+            }
+        };
+        var router = new FxRouter(recorder, duel().fx(), 32, 8, "test", log::add);
+        assertTrue(router.route("fx.prism_shatter", type, 0, "arena", new double[]{1, 64, 2}, null, new double[]{5, 64, 6}, 0));
+        assertEquals(List.of(new FxSink.Pose(5, 64, 6, 0)), poses);
+    }
+
+    @Test void vanishedSummonLeavesFxAtItsLastPoseUntilPlaybackEnds() throws Exception {
+        install();
+        var router = new FxRouter(sink, duel().fx(), 32, 8, "test", log::add);
+        var start = new FxSink.Pose(1, 64, 2, 0);
+        var stage = new Fakes.FakeStage() {
+            FxSink.Pose pose = start;
+            @Override public FxSink.Pose bone(String actor, String bone) { return pose; }
+        };
+        assertTrue(router.route("fx.prism_shatter", "cast", 0, "arena", null, null, null, 0, "summon", stage));
+        stage.pose = new FxSink.Pose(4, 64, 3, 45);
+        router.follow(stage, a -> null);
+        stage.pose = null;
+        router.follow(stage, a -> null);
+        stage.pose = start;
+        router.follow(stage, a -> null);
+        assertEquals(1, sink.running());
+        assertEquals(List.of(start.offset(0.25), new FxSink.Pose(4, 64.25, 3, 45)), poses);
+        sink.handles.getFirst().running = false;
+        router.beginTick();
+        assertEquals(0, router.active());
+    }
+
     @Test void actorlessAreaAndCueUseTheirWorldPosition() throws Exception {
         install();
         Path fx = project().resolve("fx-bindings.json");
@@ -395,6 +442,34 @@ class LiveCombatTest {
         assertEquals(10, session.simulation().actor("prism").hp());
         assertTrue(session.recordedInputs().stream().anyMatch(row -> "external_damage".equals(((Map<?, ?>) row).get("kind"))));
         session.cleanup("end");
+    }
+
+    @Test void queuedKillingBlowBelongsToDisconnectedAttacker() throws Exception {
+        install();
+        Path meta = project().resolve("encounters/duel.meta.json");
+        Files.writeString(meta, Files.readString(meta).replace("all_contributors", "killer"));
+        Path encounter = project().resolve("encounters/duel.encounter.json");
+        Files.writeString(encounter, Files.readString(encounter).replace("\"hp\": 18", "\"hp\": 6"));
+        reload("killer");
+        var session = open();
+        assertTrue(session.attack(player, "prism", 9, 1));
+        port.poses.remove(player);
+        session.tick();
+        assertEquals("party", session.outcome().winner());
+        assertEquals(1, port.rewards.size());
+    }
+
+    @Test void mailboxWriteFailureDoesNotAbortVictory() throws Exception {
+        install();
+        port.failReward = true;
+        var session = open();
+        for (int hit = 0; hit < 2; hit++) {
+            assertTrue(session.attack(player, "prism", 9, 1));
+            session.tick();
+        }
+        assertEquals("finished", session.result());
+        assertTrue(log.stream().anyMatch(msg -> msg.contains(player.toString()) && msg.contains("mailbox unavailable")));
+        checkClosed(session);
     }
 
     @Test void disconnectBeforeKillingTickRetainsEarnedReward() throws Exception {

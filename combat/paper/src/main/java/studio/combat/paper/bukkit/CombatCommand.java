@@ -161,7 +161,7 @@ final class CombatCommand implements TabExecutor {
                 plugin.registry().problems().forEach(problem -> say(s, "§e" + problem));
                 if (plugin.registry().problems().isEmpty())
                     say(s, "§a已回收进行中的局并重载配置、特效与 " + plugin.registry().projects().size() + " 个项目场景");
-                else say(s, "§e已更新有效项目，进行中的对局继续使用开局配置");
+                else say(s, "§e" + StudioCombatPlugin.PARTIAL_RELOAD);
                 // AI 配置每次开局都重新读取，无需缓存；在途的后台作业只读自己的快照，不受重载影响
                 if (plugin.jobs().pending() > 0) say(s, "§7仍有 " + plugin.jobs().pending() + " 个后台作业在跑（只读各自的快照），完成后照常回执");
             }

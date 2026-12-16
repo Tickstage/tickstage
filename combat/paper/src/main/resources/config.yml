@@ -30,6 +30,7 @@ fx:
   enabled: true
   # 仅独立场景使用，项目读取自己的 fx-bindings.json。映射文件（相对插件数据目录），首次启动时写出默认文件
   mapFile: fx-map.json
+  # 升级时旧配置不会被覆盖；原先的 8/2 可手动调整为下列值后重载。
   maxActivePerSession: 32
   maxPlaysPerTick: 8
 

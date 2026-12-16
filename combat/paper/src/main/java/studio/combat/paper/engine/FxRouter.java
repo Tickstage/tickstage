@@ -50,15 +50,15 @@ public final class FxRouter {
     }
 
     public void follow(Stage stage, Function<String, FxSink.Pose> actorPose) {
-        for (Iterator<Playing> it = handles.iterator(); it.hasNext();) {
+        for (var it = handles.listIterator(); it.hasNext();) {
             Playing p = it.next();
             if (p.actor == null || p.entry.bone() == null && !p.entry.followsActor()) continue;
             try {
                 FxSink.Pose pose = p.entry.bone() == null ? actorPose.apply(p.actor) : stage.bone(p.actor, p.entry.bone());
-                if (pose != null) {
-                    p.handle.move(pose.offset(p.entry.yOffset()));
-                    continue;
-                }
+                // 召唤物消失后保留最后一帧，直到播放完成或会话关闭。
+                if (pose == null) it.set(new Playing(p.handle, p.entry, null));
+                else p.handle.move(pose.offset(p.entry.yOffset()));
+                continue;
             } catch (RuntimeException ex) {
                 count("anchor_error", p.entry.fx(), ex.toString());
             }

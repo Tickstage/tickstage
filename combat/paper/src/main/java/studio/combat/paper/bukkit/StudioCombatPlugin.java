@@ -47,6 +47,9 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
     record Settings(SessionConfig session, int maxSessions, int keepClosed, boolean fxEnabled, String fxMapFile, List<String> extraFiles,
                     SessionAi.Ledger aiLedger, boolean aiInstallExamples, int jobsMaxPending) {}
 
+    static final String PARTIAL_RELOAD = "已更新有效项目，进行中的对局继续使用开局配置。保留的旧项目仍引用旧播放 ID，"
+            + "此时执行 /studiofx reload 若移除旧 ID，相关特效会降级为 unknown_effect。请先修复失败项目。";
+
     private SessionManager sessions;
     private final ProjectRegistry<Settings> projects = new ProjectRegistry<>();
     private AiConfigs aiConfigs;
@@ -159,7 +162,8 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
         registry().problems().forEach(this::warn);
         if (jobs != null) jobs.maxPending(settings.jobsMaxPending());
         if (aiConfigs != null) aiNames = aiConfigs.names();
-        if (sessions != null && getServer().getPluginManager().isPluginEnabled("StudioFxPlayer"))
+        if (sessions != null && !registry().problems().isEmpty()) warn(PARTIAL_RELOAD);
+        else if (sessions != null && getServer().getPluginManager().isPluginEnabled("StudioFxPlayer"))
             getLogger().info("若更换了播放文件，请同步重载 StudioFxPlayer 的效果表。");
     }
 
