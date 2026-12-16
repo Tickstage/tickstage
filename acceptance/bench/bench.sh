@@ -22,6 +22,8 @@
 # 人工恢复时对照 state.env、启动日志与实例目录，用 ps -Aww -o pid,ppid,pgid,lstart,command 和
 # lsof -a -p PID -d cwd 检查遗留进程，用 lsof -nP -iTCP -sTCP:LISTEN 核对两个端口。
 # “身份不符”指向的进程不能关闭。端口被外部进程占用时等对方释放，不要干预。
+# 若强制中断后 MCT_HOME/state/clients.lock 残留，先确认没有并发操作，并用 ps 核实 owner.json
+# 中的 PID 已不存在，再删除该 owner.json，用 rmdir 移除空锁目录。缺少 owner.json 时也必须先确认无人持锁。
 # 仅人工关闭确认属于本实例的残留后重试 bench.sh down。若记录的 PID 为 0，切勿按它操作进程。
 # 确认没有本实例进程、两端口空闲且没有并发操作后，备份记录，仅移除本实例的无效记录
 # （run/paper-12111/.mct-runtime.json 或 MCT_HOME/state/clients.json 中本实例条目及其默认选择）。
@@ -95,7 +97,7 @@ PY
 # mct 0.20 的运行记录与进程身份。一次停止只加载一份快照，mct 删除记录后仍按原快照复查。
 guard() {
   python3 - "$HOME_DIR" "$SERVER" "$CLIENT" "$@" <<'PY'
-import ctypes, errno, json, os, re, struct, subprocess, sys, time
+import ctypes, errno, json, locale, os, re, struct, subprocess, sys, time
 from datetime import datetime
 from pathlib import Path
 
@@ -110,6 +112,7 @@ server_file = paper / ".mct-runtime.json"
 clients_file = mct / "state/clients.json"
 project = home / "mct.json"
 roles = ("server", "launcher", "client")
+probe_locale = "en_US.UTF-8"
 
 def require(ok, why, kind="无法核验"):
     if not ok:
@@ -125,7 +128,8 @@ def read(path):
         return None
 
 def run(*cmd):
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=dict(os.environ, LC_ALL=probe_locale), encoding="utf-8")
     stdout, stderr = proc.communicate()
     if cmd[0] == "lsof":
         stderr = re.sub(r'(?m)^[ \t]+assuming "dev=[0-9a-f]+" from mount table(?:\n|$)', "", stderr)
@@ -280,18 +284,28 @@ def verify_rejection(role, code):
         pid = int(info["pid"])
         if identity("server", pid, table()) == info:
             known = pid
-    markers = (f" -jar {paper}/", f"--game-dir {game}", f"--gameDir {game}")
+    # 路径若被系统工具转义，未匹配到原文也不能证明没有残留进程。
+    def escaped(output):
+        return not (str(paper).isascii() and str(game).isascii()) and ("M-" in output or r"\x" in output)
+
+    markers = (f" -jar {paper}/", f"--game-dir {game} ", f"--gameDir {game} ")
     seen = set()
-    for line in run("ps", "-Aww", "-o", "pid=,command=").splitlines():
+    commands = run("ps", "-Aww", "-o", "pid=,command=")
+    if escaped(commands):
+        return False
+    for line in commands.splitlines():
         number, _, cmd = line.lstrip().partition(" ")
         pid = int(number)
         seen.add(pid)
-        if pid != known and any(marker in cmd for marker in markers):
+        if pid != known and any(marker in cmd + " " for marker in markers):
             return False
     require(os.getpid() in seen and 1 in seen, "ps 进程表不完整")
     pid = None
     seen.clear()
-    for line in run("lsof", "-nP", "-d", "cwd", "-Fpn").splitlines():
+    directories = run("lsof", "-nP", "-d", "cwd", "-Fpn")
+    if escaped(directories):
+        return False
+    for line in directories.splitlines():
         if line.startswith("p"):
             pid = int(line[1:])
         elif line.startswith("n"):
@@ -576,7 +590,10 @@ def main():
 
 s = {}
 try:
+    locale.setlocale(locale.LC_ALL, probe_locale)
     main()
+except locale.Error:
+    sys.exit(f"[bench] 无法核验：{probe_locale} 不可用，保留记录")
 except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
     sys.exit(f"[bench] 无法核验：{e}，保留记录")
 PY
