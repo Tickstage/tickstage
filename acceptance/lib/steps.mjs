@@ -43,7 +43,8 @@ export function buildEnv(source) {
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 仓库外的绝对路径（至少两级，前面不是路径、URL 或 "$PWD" 的一部分）一律写成 <external>。
-const EXTERNAL = /(?<![\w.~:/$@-])(?<!\$PWD")\/[^\s/'"`<>|;,，。；：、（）()[\]{}]+\/[^\s'"`<>|;,，。；：、（）()[\]{}]*/g;
+// 中间目录名可含空格。不能跨行，也不能把空格后另起的绝对路径当作同一个目录。
+const EXTERNAL = /(?<![\w.~:/$@-])(?<!\$PWD")(?:\/(?!\s)[^\r\n/'"`<>|;,，。；：、（）()[\]{}]+(?<!\s))+\/[^\s'"`<>|;,，。；：、（）()[\]{}]*/g;
 
 function repoRoots(repo) {
   return uniq([repo, safeRealpath(repo)]).sort((a, b) => b.length - a.length);
@@ -217,7 +218,7 @@ function decodeEntities(s) {
       if (!xmlChar(c)) throw new Error(`非法字符引用 &${e};`);
       return String.fromCodePoint(c);
     }
-    if (!(e in ENTITIES)) throw new Error(`未知实体 &${e};`);
+    if (!Object.hasOwn(ENTITIES, e)) throw new Error(`未知实体 &${e};`);
     return ENTITIES[e];
   });
 }

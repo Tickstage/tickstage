@@ -118,7 +118,7 @@ describe('surefire XML', () => {
     assert.throws(() => parseSurefireXml(suite(tc(M), { tests: 1 }).replace('<properties>', '<properties><error/>')), /直接子层级/);
   });
   test('裸 & 与非法字符引用判失败', () => {
-    for (const bad of ['a & b', '&#0;', '&#xFFFE;', '&nbsp;']) {
+    for (const bad of ['a & b', '&#0;', '&#xFFFE;', '&nbsp;', '&constructor;', '&toString;']) {
       const j = maven({ 'TEST-a.xml': suite(tc(M) + `  <testcase name="${bad}" classname="${CLS}"/>\n`, { tests: 2 }) }, { run: 2 });
       assert.equal(j.status, 'fail', bad);
       assert.match(j.note, /无法通过校验/);
@@ -336,6 +336,17 @@ test('仓库根写成相对路径，仓库外的绝对路径写成 <external>', 
   const repo = '/x/repo';
   assert.deepEqual(relativize({ a: '/x/repo/out/a.log', b: ['/x/repo', '/x/repo-other/y', 'runner=/opt/tools/skip.sh'], c: 'https://h/a/b java.base/java.lang.X /scb status' }, repo),
     { a: 'out/a.log', b: ['.', '<external>', 'runner=<external>'], c: 'https://h/a/b java.base/java.lang.X /scb status' });
+});
+test('npm ci 失败时隐藏带空格的仓外日志目录', async () => {
+  const repo = npmFixture(); // 故意不写 package-lock.json
+  const env = { ...process.env, HOME: dir('Private Folder') };
+  const run = createRunner({ repo, logs: repo, env, timeoutMs: 60_000, echo: () => {} });
+  const r = await run('ci', ['npm', 'ci', '--offline', '--ignore-scripts']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.text, /Private Folder\/\.npm\/_logs\//);
+  const report = relativize({ details: r.text.split('\n') }, repo);
+  assert.match(report.details.join('\n'), /<external>/);
+  assert.doesNotMatch(report.details.join('\n'), /Private|Folder|_logs/);
 });
 test('展示的命令在仓库根可直接复跑：仓库内绝对路径写成 "$PWD"/…', () => {
   const repo = '/x/my repo';
