@@ -1,0 +1,8 @@
+{
+  "swords": {"fx":"swords","ticks":[0,26,47,66,79,86,92,106],"views":["court","flank","zenith"],"size":"800x600"},
+  "swords-film": {"fx":"swords","ticks":[0,36,64,80,92,108],"views":["sortie"],"size":"1280x960","video":true},
+  "lightning": {"fx":"lightning","ticks":[6,23,31,44,58,64,84,99],"views":["storm","ridge","summit"],"size":"800x600"},
+  "lightning-film": {"fx":"lightning","ticks":[3,14,26,41,57,77,89,99],"views":["returnstroke"],"size":"1280x960","video":true},
+  "blackhole": {"fx":"blackhole","ticks":[8,26,47,64,79,93,102,115],"views":["eclipse","limb","pole"],"size":"800x600"},
+  "blackhole-film": {"fx":"blackhole","ticks":[4,24,46,69,82,93,105,117],"views":["infall"],"size":"1280x960","video":true}
+}
