@@ -7,6 +7,7 @@ import { ffmpeg, toolchain } from '../src/backend.ts';
 import { fileSha256, readJson, writeJson } from '../src/util.ts';
 import { readPng } from '../src/png.ts';
 import { align, correlate } from '../src/review/alignment.ts';
+import { makeSheet } from '../src/review/sheet.ts';
 
 test('motion search can abstain on a static, too short or repeating shot', () => {
   const cycle = Array.from({ length: 100 }, (_, i) => i % 8 === 0 ? 4 : 0);
@@ -15,6 +16,9 @@ test('motion search can abstain on a static, too short or repeating shot', () =>
   assert.equal(correlate([1,2,3], cycle).best, undefined);
   const unique = cycle.map((_, i) => (i * i % 89) / 9);
   assert.equal(correlate(unique, unique.slice(6)).best.offset, -6);
+  const pulse = Array.from({length: 39}, (_, i) => Number(i === 15));
+  const flash = Array.from({length: 49}, (_, i) => Number(i === 20 || i === 22));
+  assert.equal(correlate(pulse, flash).reason, 'ambiguous_motion');
 });
 
 test('capture is local explicit data and cannot select a script, URL or escaping asset', t => {
@@ -57,9 +61,28 @@ test('align real MP4 at 20 Hz while keeping marker, motion and server offsets se
     assert.equal(observed.semanticsVerified, false);
     assert.ok(readPng(observed.sheet!).width > 640);
     const timeline = readJson<any>(observed.report);
+    const sheetHash = fileSha256(observed.sheet!);
+    const images = ['preview', 'capture'].flatMap(view => timeline.samples.map((s: any, i: number) =>
+      ({ view, tick: s.tick, path: path.join(path.dirname(observed.report), view + '-' + (i + 1) + '.png') })));
+    assert.equal(fileSha256(makeSheet(dir, images, 640, 360)), sheetHash);
     assert.equal(timeline.samples.at(-1).tick, 246);
     assert.equal(timeline.samples.find((s: any) => s.relativeTick === 14).captureMs, 1050);
     assert.equal(fileSha256(recording), hash);
     writeJson(spec, { recording: 'live.mp4', anchorMs: 20000 });
     assert.throws(() => align(preview, spec, dir), { code: 'invalid_capture' });
   });
+
+test('capture markers use the original 30 fps duration before resampling', { skip: !toolchain().ffmpeg.available }, t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'capture-end-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const video = path.join(dir, 'preview.mp4'), recording = path.join(dir, 'short.mp4');
+  const spec = path.join(dir, 'capture.json');
+  assert.ok(ffmpeg(['-f', 'lavfi', '-i', 'color=black:s=192x108:r=20:d=1', video]).ok);
+  const preview = { frames: [], warnings: [], video, videoFrames: 20 };
+  for (const [frames, ms] of [[4, 145], [5, 160]]) {
+    assert.ok(ffmpeg(['-f', 'lavfi', '-i', 'color=black:s=192x108:r=30', '-frames:v', String(frames), recording]).ok);
+    writeJson(spec, { recording: 'short.mp4', anchorMs: 0, markers: [{ name: 'end', tick: 2, ms }] });
+    if (frames === 4) assert.throws(() => align(preview, spec, dir), { code: 'invalid_capture' });
+    else assert.equal(align(preview, spec, dir).markers[0].ms, ms);
+  }
+});

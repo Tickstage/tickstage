@@ -88,6 +88,10 @@ export function ffmpeg(args: string[], o: RunOpts = {}): RunResult {
   return { ...r, ok: r.exitCode === 0 };
 }
 
+export function ffprobe(args: string[], o: RunOpts = {}): RunResult {
+  return run(paths.ffprobe, ['-v', 'error', '-of', 'json', ...args], o);
+}
+
 /** 后端 JSON 失败输出 → 统一错误数组。 */
 export function backendErrors(r: RunResult, stage: string): any[] {
   if (r.json && Array.isArray(r.json.errors) && r.json.errors.length) return r.json.errors;

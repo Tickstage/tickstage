@@ -26,6 +26,14 @@ function facing([x, y, z]: Vec3, prev?: Vec3): Vec3 {
   if (!prev) return [pitch, yaw, 0];
   const a = unwrapEuler(prev, [pitch, yaw, 0]);
   const b = unwrapEuler(prev, [180 - pitch, yaw + 180, 0]);
+  // 一段内切向的水平投影沿直线变化。只有投影经过原点才可换解。
+  // 仅按角差选最近解会在擦过极点时切换分支，造成约 180 度的跳变。
+  const prevHorizontal = Math.cos(prev[0] / degrees);
+  if (horizontal >= 1e-12 && Math.abs(prevHorizontal) >= 1e-12) {
+    const delta = (yaw - prev[1]) / degrees;
+    const crossesPole = Math.abs(Math.sin(delta)) < 1e-12 && Math.cos(delta) * prevHorizontal < 0;
+    return (prevHorizontal > 0) !== crossesPole ? a : b;
+  }
   return len(sub(a, prev)) <= len(sub(b, prev)) ? a : b;
 }
 
@@ -83,6 +91,9 @@ export function arcPath(point: (u: number) => Vec3, segments = 256) {
     }
     const u = (distance - distances[lo]) / (distances[hi] - distances[lo]);
     const position: Vec3 = u === 1 ? [...points[hi]] : lerp3(points[lo], points[hi], u);
+    if (distance === length && closed && !tangents[0]) {
+      return { position, tangent: [...directions[0]], rotation: facing(directions[0], rotations[0]) };
+    }
     const tangent = unit(lerp3(tangents[lo] ?? directions[lo], tangents[hi] ?? directions[lo], u));
     return { position, tangent, rotation: facing(tangent, rotations[lo]) };
   }

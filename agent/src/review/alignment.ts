@@ -2,7 +2,7 @@ import path from 'node:path';
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { directory, requireStage } from '../revisions.ts';
 import { fileSha256, isInside, readJson, writeJson } from '../util.ts';
-import { ffmpeg } from '../backend.ts';
+import { ffmpeg, ffprobe } from '../backend.ts';
 import { makeSheet } from './sheet.ts';
 import type { ReviewResult } from './shared.ts';
 
@@ -71,6 +71,19 @@ function decode(file: string) {
   return ['-protocol_whitelist', 'file', '-f', 'mov', '-threads', '2', '-i', file];
 }
 
+// Resampling can round either side of the last frame. Validate capture
+// timestamps against the original video stream, independent of audio.
+function durationMs(movie: string) {
+  const result = ffprobe(['-protocol_whitelist', 'file', '-f', 'mov', '-select_streams', 'v:0',
+    '-show_entries', 'stream=duration_ts,time_base', movie], { timeoutMs: 30000 });
+  const stream = result.json?.streams?.[0];
+  const [num, den] = String(stream?.time_base).split('/').map(Number);
+  const ms = Number(stream?.duration_ts) * num * 1000 / den;
+  requireStage(result.ok && Number.isFinite(ms) && ms > 0, 'alignment_video',
+    result.stderr.slice(-1000) || 'Cannot determine capture duration');
+  return ms;
+}
+
 function render(args: string[]) {
   const r = ffmpeg(['-nostdin', '-xerror', ...args], { timeoutMs: 120000 });
   requireStage(r.ok, 'alignment_video', r.stderr.slice(-1000) || 'Video processing failed');
@@ -118,14 +131,20 @@ export function correlate(a: number[], b: number[], expected?: number) {
   }
   scores.sort((l, r) => r.score - l.score);
   const best = scores[0];
-  const rival = best && scores.find(v => Math.abs(v.offset - best.offset) > 2);
+  // Suppress shoulders of the same peak, but keep ties and distinct peaks
+  // separated by just one intervening low score.
+  const rival = best && scores.find(v => {
+    const d = Math.abs(v.offset - best.offset);
+    return d > 2 || d > 0 && best.score - v.score < 1e-10
+      || d === 2 && scores.some(s => s.offset === (best.offset + v.offset) / 2 && s.score < v.score);
+  });
   const reason = !best ? 'insufficient_motion_or_overlap' : best.score < .65 ? 'weak_match'
     : rival && best.score - rival.score < .10 ? 'ambiguous_motion' : null;
   return { best, rival, reason };
 }
 
 const panel = ',scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1';
-function pairs(dir: string, a: string, b: string, shift: number, begin: number, end: number, samples: number[]) {
+function pairs(dir: string, a: string, b: string, shift: number, begin: number, end: number, samples: number[], startTick: number) {
   const file = path.join(dir, 'paired.mp4');
   const row = (index: number, start: number, stop: number) => '[' + index + ':v:0]' + normalize
     + ',trim=start_frame=' + start + ':end_frame=' + stop + ',setpts=PTS-STARTPTS' + panel + '[v' + index + ']';
@@ -137,7 +156,7 @@ function pairs(dir: string, a: string, b: string, shift: number, begin: number, 
     const select = samples.map(n => 'eq(n,' + (n - begin) + ')').join('+');
     render([...decode(file), '-vf', "select='" + select + "',crop=640:360:" + left + ':0',
       '-fps_mode', 'passthrough', path.join(dir, view + '-%d.png')]);
-    for (const [i, tick] of samples.entries()) frames.push({ view, tick, path: path.join(dir, view + '-' + (i + 1) + '.png') });
+    for (const [i, frame] of samples.entries()) frames.push({ view, tick: startTick + frame, path: path.join(dir, view + '-' + (i + 1) + '.png') });
   }
   return { video: file, sheet: makeSheet(dir, frames, 640, 360) };
 }
@@ -152,13 +171,14 @@ export function align(preview: ReviewResult, capture: string, parent: string) {
   const a = motion(file, dir, spec.previewBox), b = motion(spec.recording, dir, spec.recordingBox);
   check(a.length + 1 === preview.videoFrames, 'Preview duration differs from the tick range');
   const anchor = spec.anchorMs;
-  if (anchor !== undefined) check(anchor < (b.length + 1) * 50, 'Anchor outside recording');
+  const captureMs = anchor === undefined ? undefined : durationMs(spec.recording);
+  if (anchor !== undefined) check(anchor < captureMs!, 'Anchor outside recording');
   const expected = anchor === undefined ? undefined : Math.round(anchor / 50) - zero;
   const match = correlate(a, b, expected);
   const estimate = match.reason ? undefined : match.best.offset;
   const offset = expected ?? estimate;
   const markers = (spec.markers ?? []).map(m => {
-    check(m.ms < (b.length + 1) * 50 && zero + m.tick >= 0 && zero + m.tick <= a.length,
+    check(m.ms < captureMs! && zero + m.tick >= 0 && zero + m.tick <= a.length,
       'Marker outside selected video range: ' + m.name);
     return { ...m, driftMs: m.ms - anchor! - m.tick * 50,
       serverDriftTicks: m.serverTick === undefined ? undefined : m.serverTick - spec.anchorServerTick! - m.tick };
@@ -176,7 +196,7 @@ export function align(preview: ReviewResult, capture: string, parent: string) {
     const samples = new Set([begin, end - 1, zero, ...markers.map(m => m.tick + zero)]);
     for (let i = 1; i < 4; i++) samples.add(begin + Math.round((end - 1 - begin) * i / 4));
     const indices = [...samples].filter(i => i >= begin && i < end).sort((a,b) => a-b);
-    const paired = pairs(dir, file, spec.recording, offset, begin, end, indices);
+    const paired = pairs(dir, file, spec.recording, offset, begin, end, indices, start);
     media = { ...paired, frames: end - begin, firstPreviewTick: start + begin, firstCaptureMs: (begin + offset) * 50,
       samples: indices.map(i => ({ previewFrame: i, tick: start + i, relativeTick: i - zero, captureMs: (i + offset) * 50 })) };
   }

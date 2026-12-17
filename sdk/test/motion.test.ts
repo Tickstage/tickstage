@@ -53,10 +53,22 @@ test('全静止、折返和竖直切向有确定朝向', () => {
   const turn = arcPath(u => [0, 0, Math.abs(u - 0.5)], 2);
   assert.equal(turn.at(0.499).tangent[2], -1);
   assert.equal(turn.at(0.5).tangent[2], 1);
+  assert.deepEqual(turn.at(1), turn.at(0));
   const rise = arcPath(u => [Math.max(0, u - 0.5), u, 0], 2);
   near(rise.at(0).rotation[1], rise.at(0.001).rotation[1]);
   for (const sign of [-1, 1]) {
     assert.deepEqual(arcPath(u => [0, sign * u, 0], 1).at(0.4).rotation, [-90 * sign, 0, 0]);
+  }
+});
+
+test('接近竖直但未经过极点时保持连续朝向，跨弦取样结果一致', () => {
+  const path = arcPath(u => [(u - .5) ** 2, u, .001 * u], 255);
+  let previous = path.at(.495);
+  for (let i = 1; i <= 5000; i++) {
+    const pose = path.at(.495 + i * .000002);
+    assert.ok(len(sub(pose.rotation, previous.rotation)) < 1);
+    near(len(sub(rotateVec(eulerToMatrix(pose.rotation), [0, 0, 1]), pose.tangent)), 0);
+    previous = pose;
   }
 });
 
