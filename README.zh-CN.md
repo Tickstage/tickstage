@@ -132,6 +132,12 @@ cp examples/author/mist/*.ts out/mist/src/
 
 [十二曜机关](examples/author/astrolabe/main.ts)展示像素绘制、骨骼和运镜，[雾港守钟人](examples/author/mist/main.ts)展示模型、特效与战斗共用[时序参数](examples/author/mist/timing.ts)。已有场景可用 `project({id: 'light', fx: {spark: scene(myEffect)}})` 冻结为普通数据。用 `node --test acceptance/code/authoring.test.mjs` 独立复测代码创作流程。
 
+[飞鳐](examples/author/motion/main.ts)用 `arcPath` 按弧长取样，`trail` 和 `follow` 控制拖尾和惯性，`timeline` 让动作、粒子和技能共享命中刻。用 `optimizeModel(model)` 返回的 `model` 和 `stats` 检查直角旋转优化，展示实体数以实际交付为准。[剑阵、闪电与引力场](examples/author/arcana/)和[机械飞龙](examples/author/wyvern/)都附有 `views.json`，请像十二曜示例一样复制。前者可用 `--view swords-film`，后者可用 `--view film`。
+
+- **桌面对照** 运行 `desktop/run.sh out/mist --encounter harbour`，可跟随最新成功版本、固定版本或对比上一版。模型和特效可分别用 `--model keeper` 和 `--fx noon`。独立应用查看遭遇前，先用 `stage inspect` 生成对应版本的回放。
+- **实拍对齐** 在预览命令上加 `--align capture.json`，使用 FFmpeg 和 ffprobe。示例 `{"recording":"fight.mp4","anchorMs":850,"markers":[{"name":"hit","tick":24,"ms":2050}]}` 将录像第 850 毫秒关联到指定事件，未选事件时对应第 0 刻。直接传本地 MP4 或 MOV 可估计运动偏差，匹配不可靠时返回 `unresolved`。对齐结果只用于视觉复核。
+- **独立技能模型** 参考[联合导出示例](acceptance/code/skill-model.ts)，设置 `targets.mythicMobs["x-model-fx"] = true`，使用 `--targets mythicmobs,modelengine`。先审阅 `mm.model_fx` 近似项。每次起手、释放或显式指定施法者锚点的 cue 都能生成独立载体，播放一个从第 0 刻开始的单次动画。载体固定在触发位置，到期或施法者死亡时回收。中断、转阶段不会提前回收，跟随朝向、骨骼锚点、变速或多段播放会单独报出不支持。
+
 ## 统一工程
 
 [示例工程](examples/projects)各有一份 [`tickstage.project.json`](examples/projects/prism-choir/tickstage.project.json)。`models` 和 `fx` 按 ID 注册资产，`combat` 按声明顺序列出状态、技能、怪物、掉落与遭遇文件，`targets` 配置导出目标，`preview` 保存变体、机位和策略。清单路径相对工程根目录，不能越界。可用 [JSON Schema](schemas/v1) 检查字段，或用下面的 CPU 工具一起检查跨文件引用。模拟需要先完成 Maven 依赖准备。
