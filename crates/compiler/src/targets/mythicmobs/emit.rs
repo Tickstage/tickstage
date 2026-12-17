@@ -295,13 +295,12 @@ impl Generator<'_> {
                 "variableInRange{{var=caster.res_{k};value={value}to1000000000}} true"
             ));
         }
-        lines.extend(self.stage(&a["fx"]["cast"], &a["anim"]["cast"], " @self", "cast", wind));
+        let cast = self.stage(&a["fx"]["cast"], &a["anim"]["cast"], " @self", "cast", wind);
+        let has_cast = !cast.is_empty();
+        lines.extend(cast);
         for phase in phases {
             self.phase = key(string(&phase["id"]));
             let mut release = self.effects(&a["effects"], a)?;
-            if release.is_empty() {
-                return Err(CompileError::new("nothing_to_export", id));
-            }
             let mut start = self.stage(
                 &a["fx"]["release"],
                 &a["anim"]["release"],
@@ -309,6 +308,9 @@ impl Generator<'_> {
                 "release",
                 0,
             );
+            if release.is_empty() && start.is_empty() && !has_cast {
+                return Err(CompileError::new("nothing_to_export", id));
+            }
             for (r, value) in entries(&a["cost"]) {
                 start.push(format!(
                     "variablesubtract{{var=caster.res_{};amount={value}}} @self",
@@ -316,6 +318,9 @@ impl Generator<'_> {
                 ));
             }
             start.append(&mut release);
+            if start.is_empty() {
+                continue;
+            }
             if wind > 0 {
                 let release = self.sub("Release", json!({"Skills":start}));
                 start = vec![format!("delay {wind}"), call(&release)];

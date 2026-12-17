@@ -27,6 +27,10 @@ pub struct MobClosure {
 }
 impl MobClosure {
     pub(crate) fn collect(ir: &ProjectIR, roots: impl Iterator<Item = String>) -> Self {
+        Self::walk(ir, roots, false)
+    }
+
+    fn walk(ir: &ProjectIR, roots: impl Iterator<Item = String>, playback: bool) -> Self {
         let data = json!(ir.combat);
         let mut closure = Self::default();
         let mut queue: Vec<_> = roots.map(|id| ("mobs", id)).collect();
@@ -42,7 +46,7 @@ impl MobClosure {
             };
             if set.insert(id.clone()) {
                 if let Some(node) = array(&data[table]).find(|m| m["id"] == id) {
-                    references(node, &mut queue);
+                    references(node, &mut queue, playback);
                 }
             }
         }
@@ -50,10 +54,16 @@ impl MobClosure {
     }
 }
 
-fn references(v: &Value, q: &mut Vec<(&'static str, String)>) {
+fn references(v: &Value, q: &mut Vec<(&'static str, String)>, playback: bool) {
     for (key, x) in entries(v) {
         let table = match key.as_str() {
             "ability" | "primaryAbility" | "abilities" => "skills",
+            // Conditions and cleanse reference an aura by name without
+            // installing its onTick skill. Only application can trigger it.
+            "status" if v["type"] == "status" => "statuses",
+            "status" | "targetLacksStatus" | "selfLacksStatus" | "selfHasStatus" if playback => {
+                continue
+            }
             "status" | "targetLacksStatus" | "selfLacksStatus" | "selfHasStatus" => "statuses",
             "template" | "mobRef" => "mobs",
             "drops" => "drops",
@@ -77,9 +87,9 @@ fn references(v: &Value, q: &mut Vec<(&'static str, String)>) {
             }
             k if k.starts_with("x-") => continue,
             _ => {
-                references(x, q);
+                references(x, q, playback);
                 for node in array(x) {
-                    references(node, q);
+                    references(node, q, playback);
                 }
                 continue;
             }
@@ -345,6 +355,7 @@ pub struct SharedFrontend {
     pub fx: BTreeMap<String, PreparedFx>,
     pub mob_closure: MobClosure,
     pub(crate) me_fx: BTreeMap<String, String>,
+    mm_playback: Option<MobClosure>,
     pub encounters: BTreeMap<String, MaterializedEncounter>,
     pub tracks: Vec<Track>,
     pub(crate) studio: Option<studio_combat::Prepared>,
@@ -384,6 +395,8 @@ impl SharedFrontend {
             fx,
             mob_closure,
             me_fx: BTreeMap::new(),
+            mm_playback: crate::targets::mythicmobs::model_fx::enabled(ir, plan)
+                .then(|| MobClosure::walk(ir, plan.export_mobs.iter().cloned(), true)),
             encounters,
             tracks: vec![],
             studio: None,
@@ -431,6 +444,11 @@ impl SharedFrontend {
                                 })
                     }
                     TargetId::MythicMobs => {
+                        let c = self
+                            .mm_playback
+                            .as_ref()
+                            .filter(|_| t.asset_kind == "fx_ref")
+                            .unwrap_or(c);
                         let ids = match path.split('/').nth(2).unwrap_or_default() {
                             "mobs" => &c.mobs,
                             "skills" => &c.skills,

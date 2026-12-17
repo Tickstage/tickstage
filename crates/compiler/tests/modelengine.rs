@@ -734,3 +734,51 @@ fn skill_blueprint_cannot_replace_an_actor_registration() {
         .file("plugins/ModelEngine/blueprints/tsfx_spark.bbmodel")
         .exists());
 }
+
+#[test]
+fn cast_or_release_model_can_be_the_entire_skill() {
+    for slot in ["cast", "release"] {
+        let w = Case::new();
+        let doc = skill_project(&w);
+        let mut skill = read(w.0.join("skill.json"));
+        skill["fx"] = json!({(slot):"spark"});
+        skill["effects"] = json!([]);
+        fs::write(w.0.join("skill.json"), skill.to_string()).unwrap();
+        let report = skill_compile(&w, &doc, &[("mm.model_fx", "approximate")]);
+        assert_eq!(report["ok"], true, "{report}");
+        let name = if slot == "cast" { "Cast_dawn" } else { "Run_0" };
+        let run = fs::read_to_string(w.file(&format!("../mythicmobs/Skills/TS_keeper_{name}.yml")))
+            .unwrap();
+        assert_eq!(run.matches("summon{type=TS_Fx_spark").count(), 1);
+    }
+}
+
+#[test]
+fn checking_and_cleansing_aura_does_not_play_its_tick_effect() {
+    for apply in [false, true] {
+        let w = Case::new();
+        let mut doc = skill_project(&w);
+        doc["combat"]["statuses"] = json!(["status.json"]);
+        let status = json!({"id":"hot","durationTicks":50,"tickEveryTicks":10,
+            "onTick":[{"type":"cue","on":"caster","fx":"spark"}]});
+        fs::write(w.0.join("status.json"), status.to_string()).unwrap();
+        let mut mob = read(w.0.join("mob.json"));
+        mob["brain"]["rules"][0]["when"] = json!({"selfLacksStatus":"hot"});
+        fs::write(w.0.join("mob.json"), mob.to_string()).unwrap();
+        let mut skill = read(w.0.join("skill.json"));
+        skill.as_object_mut().unwrap().remove("fx");
+        skill["effects"] =
+            json!([{"type":if apply {"status"} else {"cleanse"},"status":"hot","on":"caster"}]);
+        fs::write(w.0.join("skill.json"), skill.to_string()).unwrap();
+        let approvals = [("mm.model_fx", "approximate")];
+        let report = skill_compile(&w, &doc, &approvals[..usize::from(apply)]);
+        assert_eq!(report["ok"], true, "{report}");
+        for path in [
+            "../mythicmobs/Mobs/TS_Fx_spark.yml",
+            "../mythicmobs/Skills/TS_Fx_spark_Expire.yml",
+            "plugins/ModelEngine/blueprints/tsfx_spark.bbmodel",
+        ] {
+            assert_eq!(w.file(path).exists(), apply, "{path}");
+        }
+    }
+}

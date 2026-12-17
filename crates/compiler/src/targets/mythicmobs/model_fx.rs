@@ -5,7 +5,7 @@ use tickstage_project::MANIFEST;
 
 pub(super) const OPTION: &str = "x-model-fx";
 
-pub(super) fn enabled(ir: &ProjectIR, plan: &CompilePlan) -> bool {
+pub(crate) fn enabled(ir: &ProjectIR, plan: &CompilePlan) -> bool {
     plan.model_hook == ModelHookStrategy::ModelEngine
         && TargetId::MythicMobs.config(ir)[OPTION] == true
 }
