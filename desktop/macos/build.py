@@ -13,7 +13,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-BACKENDS = {"tickstage-viewd": "desktop/viewd", "studio-director": "combat/director",
+BACKENDS = {"tickstage-project": "crates/project", "tickstage-viewd": "desktop/viewd", "studio-director": "combat/director",
             "studio-fx": "delivery/packer"}
 BINARIES = ["Tickstage", "tickstage-desktop", *BACKENDS]
 SAMPLES = """
@@ -28,10 +28,12 @@ examples/layers/prism-ward.json examples/models/prism_ward.bbmodel examples/mode
 examples/combat/bramble-gate.replay.json examples/director/visuals.bramble_gate.json
 examples/director/stage.bramble_gate.json examples/director/shots/auto_full.json
 """.split()
-RUNTIME = ["desktop/compose.ts", "schemas/v1/project.schema.json"]
+RUNTIME = ["desktop/stage.ts", "agent/src/backend.ts", "agent/src/revisions.ts", "desktop/compose.ts", "schemas/v1/project.schema.json"]
 RUNTIME += [f"agent/src/{s}.ts" for s in "project jsonpos util".split()]
 RUNTIME += [f"sdk/src/{s}.ts" for s in
-            "builder cli delivery display effect index loader math params rig rng source types validate".split()]
+            "builder cli delivery display effect index loader math params rig rng source synchronous types validate motion/check motion/path motion/follow motion/timeline".split()]
+RUNTIME += [f"sdk/src/author/{s}.ts" for s in
+            "project atlas atlas-pack atlas-png model model-common model-animation optimize".split()]
 RUNTIME += [f"local/resources/{s}.py" for s in "__init__ __main__ assets cache official storage".split()]
 
 

@@ -46,6 +46,13 @@ func (b *bundleView) title() string {
 }
 
 func (a *App) closeViewer() {
+	if a.stage != nil {
+		a.stage.close()
+		a.stage = nil
+		if a.playing {
+			a.playFrom, a.playT0 = a.tick, time.Now()
+		}
+	}
 	if a.viewer != nil {
 		v := a.viewer
 		a.viewer = nil
@@ -57,6 +64,9 @@ func (a *App) closeViewer() {
 }
 
 func (a *App) openBundle(dir string, o OpenOpts) {
+	if a.stage != nil {
+		a.closeViewer()
+	}
 	if a.viewer == nil {
 		a.settleDrafts()
 		a.viewer = NewApp(a.env)

@@ -53,6 +53,8 @@ type App struct {
 	preparing     bool
 	viewer        *App // Independent read-only viewport, never replaces the editing document.
 	target        *bundleView
+	stage         *stageSession
+	pane          *stagePane
 	usesResources bool
 
 	// 文档
@@ -274,6 +276,9 @@ func (a *App) notify(text string, isErr bool) {
 // ---- 打开 ----
 
 func detectDoc(path string) (*Doc, error) {
+	if root, _ := stageLocation(path); root != "" {
+		return nil, fmt.Errorf("请用只读预览打开 Stage 工作区")
+	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -305,11 +310,13 @@ func detectDoc(path string) (*Doc, error) {
 
 // OpenOpts：外部命令直接指定的变体、机位与时间（都可省略）。
 type OpenOpts struct {
-	Effect  string
-	Variant string
-	Shot    string
-	Tick    float64
-	HasTick bool
+	Subject  stageSubject
+	Revision string
+	Effect   string
+	Variant  string
+	Shot     string
+	Tick     float64
+	HasTick  bool
 }
 
 func (a *App) Open(path string) error { return a.OpenWith(path, OpenOpts{}) }
@@ -342,6 +349,18 @@ func (a *App) OpenReplay(path string) {
 }
 
 func (a *App) OpenWith(path string, o OpenOpts) error {
+	if root, pin := stageLocation(path); root != "" {
+		err := a.openStage(root, pin, o)
+		if err != nil {
+			a.notify(err.Error(), true)
+		}
+		return err
+	}
+	if o.Subject.Kind != "" || o.Revision != "" {
+		err := fmt.Errorf("请打开已运行 stage make 的工作区")
+		a.notify(err.Error(), true)
+		return err
+	}
 	if dir := bundleDir(path); dir != "" {
 		a.openBundle(dir, o)
 		return nil
@@ -1113,6 +1132,9 @@ func (a *App) frameSize() (int, int) {
 }
 
 func (a *App) camPose() *CamPose {
+	if a.pane != nil && a.pane.syncedCam != nil {
+		return a.pane.syncedCam
+	}
 	if a.camMode == 1 {
 		return nil
 	}
@@ -1122,6 +1144,10 @@ func (a *App) camPose() *CamPose {
 
 func (a *App) requestFrame() {
 	if a.closed || a.accepted == 0 || len(a.pending) != 0 {
+		return
+	}
+	if a.pane != nil && a.pane.director != nil {
+		a.pane.requestReplay()
 		return
 	}
 	w, h := a.frameSize()

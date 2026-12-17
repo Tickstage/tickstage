@@ -102,6 +102,9 @@ func (a *App) startView(c *ui.Context) {
 				if m.Item("打开文件…").Chosen() {
 					a.openDialog(false)
 				}
+				if m.Item("打开 Stage 工作区…（只读）").Chosen() {
+					a.openDialog(true)
+				}
 				if m.Item("打开文件夹…").Chosen() {
 					a.openDialog(true)
 				}

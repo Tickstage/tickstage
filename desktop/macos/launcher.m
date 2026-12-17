@@ -124,7 +124,7 @@ int main(int argc, char **argv) {
         unsetenv("NODE_PATH");
         unsetenv("NODE_COMPILE_CACHE");
         NSString *bin = app.executablePath.stringByDeletingLastPathComponent;
-        NSDictionary *helpers = @{@"TICKSTAGE_VIEWD": @"tickstage-viewd",
+        NSDictionary *helpers = @{@"TICKSTAGE_PROJECT_BIN": @"tickstage-project", @"TICKSTAGE_VIEWD": @"tickstage-viewd",
                                   @"STUDIO_DIRECTOR_BIN": @"studio-director", @"STUDIO_FX_BIN": @"studio-fx"};
         NSString *desktop = join(bin, @"tickstage-desktop");
         for (NSString *name in [helpers.allValues arrayByAddingObject:@"tickstage-desktop"]) {

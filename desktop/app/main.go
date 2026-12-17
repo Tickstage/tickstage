@@ -70,7 +70,7 @@ func (a *App) root(c *ui.Context) {
 	c.SetTheme(&t)
 	a.syncWindow()
 	// 首页、观看、其它工作区及交付预览都不再使用战斗画面。
-	if a.cb.preview != nil && (a.ws != WsCombat || a.page != 1 || a.viewer != nil || a.doc != nil && !a.detail) {
+	if a.cb.preview != nil && (a.ws != WsCombat || a.page != 1 || a.viewer != nil || a.stage != nil || a.doc != nil && !a.detail) {
 		a.clearCombatPreview()
 		a.cb.lastNow, a.cb.scrub = time.Time{}, false
 	}
@@ -80,6 +80,8 @@ func (a *App) root(c *ui.Context) {
 	}
 	rootBox.Children(func() {
 		switch {
+		case a.stage != nil:
+			a.stage.view(c)
 		case a.viewer != nil:
 			a.viewer.watchView(c)
 		case a.page == 1 && a.doc != nil && !a.detail:
@@ -151,6 +153,15 @@ func parseLaunch(args []string) (string, OpenOpts, error) {
 			val = args[i]
 		}
 		switch key {
+		case "--revision":
+			o.Revision = val
+		case "--fx", "--model", "--encounter":
+			if o.Subject.Kind != "" || val == "" {
+				return "", o, fmt.Errorf("请选择一个预览对象")
+			}
+			o.Subject.Kind, o.Subject.ID = key[2:], val
+		case "--clip":
+			o.Subject.Take = val
 		case "--effect":
 			o.Effect = val
 		case "--variant":
@@ -166,6 +177,9 @@ func parseLaunch(args []string) (string, OpenOpts, error) {
 		default:
 			return "", o, fmt.Errorf("不认识的启动参数 %s", key)
 		}
+	}
+	if o.Subject.Take != "" && o.Subject.Kind != "model" {
+		return "", o, fmt.Errorf("--clip 需要 --model")
 	}
 	return path, o, nil
 }
@@ -194,6 +208,9 @@ func (a *App) syncWindow() {
 	}
 	if a.viewer != nil {
 		title = a.viewer.displayTitle() + " — Tickstage"
+	}
+	if a.stage != nil {
+		title = a.stage.title() + " — Tickstage"
 	}
 	edited := len(a.edits) > 0
 	if title != a.winTitle {

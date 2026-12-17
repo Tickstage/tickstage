@@ -104,6 +104,53 @@ func (q *QA) exec(c map[string]any) {
 	a := q.a
 	name := str(c, "cmd")
 	res := map[string]any{"cmd": name, "id": c["id"], "ok": true}
+	if s := a.stage; s != nil {
+		switch name {
+		case "state":
+			st := map[string]any{}
+			if p := s.current; p != nil {
+				st = p.stateJSON()
+			}
+			st["stage"] = s.state()
+			res["state"] = st
+			if path := str(c, "path"); path != "" {
+				b, _ := json.MarshalIndent(st, "", "  ")
+				_ = os.WriteFile(path, b, 0644)
+			}
+			q.write(res)
+			return
+		case "open", "home", "quit", "capture", "resize":
+		case "stage_compare", "stage_select", "stage_pin", "stage_retry":
+			switch name {
+			case "stage_compare":
+				s.toggleCompare()
+			case "stage_select":
+				s.load(s.selectedID(), stageSubject{Kind: str(c, "kind"), ID: str(c, "subject"), Take: str(c, "take")}, false)
+			case "stage_pin":
+				if id := str(c, "revision"); id == "" || stageID.MatchString(id) {
+					s.pin = id
+					s.load(s.selectedID(), s.want, false)
+				} else {
+					res["ok"] = false
+				}
+			case "stage_retry":
+				s.load(s.selectedID(), s.want, false)
+			}
+			q.write(res)
+			return
+		case "orbit", "pan", "zoom", "scene_camera", "free_camera", "tick", "play", "pause", "select", "pick":
+			if s.current == nil {
+				res["ok"] = false
+				q.write(res)
+				return
+			}
+			a = s.current.App
+		default:
+			res["ok"], res["error"] = false, "Stage 版本只读"
+			q.write(res)
+			return
+		}
+	}
 	if a.viewer != nil {
 		switch name {
 		case "orbit", "pan", "zoom", "scene_camera", "free_camera", "tick", "play", "pause", "state":
@@ -120,6 +167,12 @@ func (q *QA) exec(c map[string]any) {
 		a.resourceInfo() // opens the offline notice only
 	case "open":
 		o := OpenOpts{Effect: str(c, "effect"), Variant: str(c, "variant"), Shot: str(c, "shot")}
+		o.Revision = str(c, "revision")
+		for _, key := range []string{"fx", "model", "encounter"} {
+			if id := str(c, key); id != "" {
+				o.Subject = stageSubject{Kind: key, ID: id, Take: str(c, "clip")}
+			}
+		}
 		if _, ok := c["tick"]; ok {
 			o.Tick, o.HasTick = num(c, "tick"), true
 		}
@@ -444,6 +497,22 @@ func (a *App) stateJSON() map[string]any {
 			}
 			st["selDisplays"] = ds
 		}
+	}
+	return st
+}
+
+func (s *stageSession) state() map[string]any {
+	st := map[string]any{"latest": s.latest, "pin": s.pin, "problem": s.problem, "loading": s.pending != nil, "compare": s.compare, "previous": s.predecessor()}
+	if p := s.current; p != nil {
+		st["rendered"] = p.hasFrame && !p.busy && p.frame.Key == p.reqKey
+		st["revision"], st["subject"], st["evidence"], st["seed"] = p.id, p.data.Subject, p.data.Evidence, p.data.Seed
+	}
+	if len(s.runs) > 0 {
+		st["lastRun"] = s.runs[0]
+	}
+	if s.compare && s.previous != nil {
+		st["sameSize"] = s.previous.frame.Img.Bounds() == s.current.frame.Img.Bounds()
+		st["previousTick"], st["previousCamera"], st["changes"] = s.previous.frame.Tick, s.previous.frame.Cam, s.changedFiles()
 	}
 	return st
 }

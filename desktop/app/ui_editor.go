@@ -505,7 +505,7 @@ func (a *App) viewportCanvas(c *ui.Context) {
 			}
 			return true
 		case ui.InputPointerUp:
-			if a.ed.dragging && !a.ed.dragMoved && a.ed.dragBtn == 0 && a.detail {
+			if a.ed.dragging && !a.ed.dragMoved && a.ed.dragBtn == 0 && (a.detail || a.pane != nil) {
 				a.Pick(float64(ev.X), float64(ev.Y))
 			}
 			a.ed.dragging = false
@@ -531,7 +531,11 @@ func (a *App) viewportCanvas(c *ui.Context) {
 			a.requestFrame()
 		}
 		if a.hasFrame && a.bitmap != nil {
-			p.Image(a.bitmap, r, ui.FillBox)
+			if a.pane != nil {
+				p.Image(a.bitmap, r, ui.Contain)
+			} else {
+				p.Image(a.bitmap, r, ui.FillBox)
+			}
 		}
 	})
 	vp.DrawOver(func(p *ui.Painter, r ui.Rect) { a.drawOverlays(p, r) })
@@ -584,7 +588,7 @@ func (a *App) drawOverlays(p *ui.Painter, r ui.Rect) {
 			}
 		}
 	}
-	if !a.detail {
+	if !a.detail && a.pane == nil {
 		return
 	}
 	// 选中标记。
@@ -606,6 +610,9 @@ func (a *App) drawOverlays(p *ui.Painter, r ui.Rect) {
 				}
 			}
 		}
+	}
+	if !a.detail {
+		return
 	}
 	a.drawEmitterMarks(p, r)
 	// 导航 gizmo。
