@@ -1,0 +1,13 @@
+{
+  "shape": { "model": "wyvern", "ticks": [0], "views": ["face", "flank", "crown", "portrait"], "size": "960x600" },
+  "proof": { "model": "wyvern", "clip": "show", "ticks": [0, 32, 36, 46, 56, 64, 80, 90, 116, 119, 122, 128, 152, 170, 174, 184, 207], "views": ["front", "side"], "size": "960x600" },
+  "front": { "model": "wyvern", "clip": "show", "ticks": [0, 34, 56, 69, 90, 116, 119, 122, 152, 170, 174, 207], "views": ["front"], "size": "1280x800", "video": true },
+  "film": { "model": "wyvern", "clip": "show", "ticks": [0, 24, 36, 56, 76, 88, 104, 116, 119, 122, 128, 152, 170, 184, 207], "views": ["voyage"], "size": "1280x800", "video": true },
+  "idle": { "model": "wyvern", "clip": "idle", "ticks": [0, 12, 24, 36, 47], "views": ["portrait", "flank"], "size": "960x600" },
+  "takeoff": { "model": "wyvern", "clip": "takeoff", "ticks": [0, 8, 12, 20, 25, 31], "views": ["air"], "size": "960x600" },
+  "fly": { "model": "wyvern", "clip": "fly", "ticks": [0, 4, 8, 12, 32], "views": ["air", "crown"], "size": "960x600" },
+  "attack": { "model": "wyvern", "clip": "attack", "ticks": [0, 12, 15, 18, 24, 47], "views": ["air"], "size": "960x600" },
+  "land": { "model": "wyvern", "clip": "land", "ticks": [0, 8, 18, 22, 31], "views": ["air"], "size": "960x600" },
+  "walk": { "model": "wyvern", "clip": "walk", "ticks": [0, 6, 12, 18, 23], "views": ["flank"], "size": "960x600" },
+  "death": { "model": "wyvern", "clip": "death", "ticks": [0, 8, 16, 23], "views": ["flank"], "size": "960x600" }
+}
