@@ -34,17 +34,25 @@ def call(*args):
 def summarize(rows, samples, width):
     require(len(rows) == 1200, 'expected 1200 tick samples')
     start = int(rows[0]['serverTick'])
+    first_wave = int(rows[0]['wave'])
+    # Noon lasts 48 ticks. The probe leaves six idle ticks between waves
+    # and stops every third wave halfway through the animation.
     for i, row in enumerate(rows):
         require(int(row['tick']) == i and int(row['serverTick']) == start+i, 'missing tick')
         require(int(row['players']) == 2, 'expected two players throughout')
-        require(0 <= int(row['running']) <= width, 'unexpected concurrent effect count')
-    require(max(int(r['displays']) for r in rows) == width * 24, 'unexpected peak display count')
-    require({r['cancelled'] for r in rows} == {'true', 'false'}, 'missing cancellation or natural end')
+        wave, phase = divmod(i, 54)
+        cancel = (first_wave + wave) % 3 == 0
+        require(int(row['wave']) == first_wave + wave and row['cancelled'] == str(cancel).lower(),
+                f'invalid wave or cancellation at tick {i}')
+        expected = width if phase < (24 if cancel else 48) else 0
+        require(int(row['running']) == expected and int(row['displays']) == expected * 24,
+                f'unexpected playback or residue at tick {i}')
     mspt = sorted(float(r['mspt']) for r in rows)
     fps = [s['rendererFps'] for s in samples]
     require(len(fps) >= 10, 'not enough renderer samples')
     require(all(math.isfinite(x) and x >= 0 for x in mspt+fps), 'invalid timing sample')
-    return dict(clients=2, concurrent=width, ticks=len(rows), peakDisplays=width*24,
+    return dict(clients=2, requested=width, concurrent=max(int(r['running']) for r in rows),
+                ticks=len(rows), peakDisplays=max(int(r['displays']) for r in rows),
                 medianMspt=statistics.median(mspt), p95Mspt=mspt[math.ceil(.95*len(mspt))-1],
                 over50Ms=sum(x > 50 for x in mspt), observerMedianFps=statistics.median(fps),
                 observerSamples=len(fps))
