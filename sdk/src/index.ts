@@ -46,3 +46,4 @@ export type { ClipWriter } from './author/model-animation.ts';
 export { arcPath, type PathPose } from './motion/path.ts';
 export { follow, trail, type FollowOptions } from './motion/follow.ts';
 export { timeline } from './motion/timeline.ts';
+export { optimizeModel, type OptimizationStats } from './author/optimize.ts';
