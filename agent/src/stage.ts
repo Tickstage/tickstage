@@ -21,6 +21,7 @@ Review:
   --view NAME   named settings in views.json, overridden by CLI options
   --views front,side,top,orbit    up to 240 stills in total; video uses the first view
   Custom FX view: preview.shots.hero = { camera: { eye:[1,3,6], target:[0,1,0], fov:50 } }
+  --align <recording.mp4|capture.json>  compare with a local recording at 20 Hz (implies --video)
   --against ID  compare generated files and requested views against a previous revision
 
 Delivery:
@@ -36,7 +37,7 @@ const string = { type: 'string' } as const;
 const flag = { type: 'boolean' } as const;
 const options = {
   model: string, clip: string, fx: string, encounter: string, ticks: string, views: string,
-  size: string, event: string, seed: string, view: string, video: flag,
+  size: string, event: string, seed: string, view: string, video: flag, align: string,
   revision: string, against: string, repro: flag, check: flag, emit: flag, targets: string,
   'native-mm': flag, accept: { type: 'string', multiple: true },
 } as const;
@@ -88,6 +89,10 @@ async function main(argv: string[]) {
   const root = make ? entryInfo(input).root : realpathSync(input);
   const frozen = make ? undefined : openSource(root, values.revision);
   const opts = request(frozen?.entry ? path.resolve(frozen.dir, '../support') : root, values);
+  if (values.align !== undefined) {
+    requireStage(values.align, 'invalid_capture', 'Expected a capture file');
+    opts.video = true;
+  }
   requireStage(!values.check || !Object.keys(opts).length, 'usage', 'Do not combine --check with preview options');
   requireStage(!values.against || make || frozen?.entry, 'data_only', '--against requires an author workspace');
   const previous = values.against ? revision(frozen?.root ?? root, values.against) : undefined;
@@ -113,6 +118,10 @@ async function main(argv: string[]) {
     report.budget = authorBudget(dir);
     if (!values.check && (make || Object.keys(opts).length)) {
       report.preview = await preview(source, opts, dir, folder);
+      if (values.align) {
+        const { align } = await import('./review/alignment.ts');
+        report.alignment = align(report.preview, values.align, folder);
+      }
       if (previous) {
         const prior = runCopy(previous);
         validate(prior.dir);
