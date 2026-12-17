@@ -76,6 +76,7 @@ class SkillCheck(live.ModelCheck):
         base = self.observer / "data/ts_skill_probe/function"
         base.mkdir(parents=True)
         (base / "cast.mcfunction").write_text(f"gamemode survival {NAME}\n")
+        (base / "finish.mcfunction").write_text("scoreboard players set #run ts_probe 0\n")
         (base / "watch.mcfunction").write_text("""execute store result score #count ts_probe if entity @e[type=armor_stand,distance=..20]
 execute unless score #count ts_probe = #last ts_probe run function ts_skill_probe:change
 execute if score #run ts_probe matches 1 run schedule function ts_skill_probe:watch 1t replace
@@ -157,10 +158,15 @@ data modify storage ts_skill_probe:log changes append from storage ts_skill_prob
         self.server("kill @e[type=husk,x=0,y=-60,z=0,distance=..3]")
         self.shot("after-death")
         require(not self.displays("death-clean"), "死亡后仍有模型")
-        # Observe past the delayed release, including any accidental respawn.
-        end = time.monotonic() + 2.5
-        while time.monotonic() < end:
-            time.sleep(.1)
+        # Observe past the delayed release even if the test host stalls.
+        self.server("schedule function ts_skill_probe:finish 45t replace")
+        deadline = time.monotonic() + 12
+        while True:
+            reply = self.server("scoreboard players get #run ts_probe")
+            if any(re.search(r"#run has 0 ", line) for line in reply):
+                break
+            require(time.monotonic() < deadline, "死亡后未观察完整释放窗口")
+            time.sleep(.2)
         rows = self.transitions("death")
         require([r["n"] for r in rows] == [1, 0] and rows[1]["t"] - rows[0]["t"] < 40,
                 "死亡时没有清除首个载体，或延时释放仍然执行")
@@ -171,10 +177,14 @@ data modify storage ts_skill_probe:log changes append from storage ts_skill_prob
     def record_cast(self):
         # FFmpeg joins the client process group. Keep all guarded commands
         # outside recording, and let the dedicated client finish automatically.
+        status = self.mct("record", "status", name="before-recording")
+        require(status["supported"] and status["state"] != "recording", "录制不可用")
+        width, height = status["sourceWidth"], status["sourceHeight"]
         self.start_cast("film")
         folder = self.game / "recordings"
         old = set(folder.rglob("*.mp4"))
-        self.mct("record", "start", "skill-fx", "--fps", "30", "--max-duration", "11")
+        self.mct("record", "start", "skill-fx", "--width", str(width), "--height", str(height),
+                 "--fps", "30", "--max-duration", "11")
         env = dict(self.env, MCT_HOME=self.env["TICKSTAGE_BENCH_MCT_HOME"])
         def recording(command):
             raw = subprocess.check_output(["mct", "--project", HOME, "record", command,
@@ -192,7 +202,10 @@ data modify storage ts_skill_probe:log changes append from storage ts_skill_prob
         finally:
             if recording("status")["state"] == "recording":
                 recording("stop")
+        require(state["state"] == "stopped" and state["finalized"], "录制未正常结束")
+        save(self.work / "recording.json", state)
         movie, = set(folder.rglob("*.mp4")) - old
+        require(movie.resolve() == Path(state["outputPath"]).resolve(), "录制文件与回执不符")
         dest = self.work / "skill-fx.mp4"
         shutil.copyfile(movie, dest)
         self.evidence("film", dest)
@@ -212,8 +225,14 @@ data modify storage ts_skill_probe:log changes append from storage ts_skill_prob
             centers.append(sum(ys)/len(ys) if len(ys) >= 12 else None)
         active = [v for v in centers if v is not None]
         save(self.work / "film-centers.json", centers)
-        require(len(centers) >= 95 and len(active) >= 20 and max(active)-min(active) > 4
-                and all(v is None for v in centers[-5:]), "未看到独立升起和消失的技能模型")
+        # Smaller image Y is higher. Both the leading and trailing portions
+        # should show upward motion while only a single flare is visible.
+        from statistics import median
+        require(len(centers) >= 95 and len(active) >= 40
+                and median(active[:5]) - median(active[12:17]) > 4
+                and median(active[-17:-12]) - median(active[-5:]) > 4
+                and all(v is None for v in centers[:5] + centers[-5:]),
+                "未看到独立升起和消失的技能模型")
         self.result["evidence"]["visibleFrames10Hz"] = len(active)
 
 
