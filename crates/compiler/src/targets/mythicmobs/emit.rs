@@ -142,9 +142,11 @@ pub(super) fn export(
     for (id, life) in variants {
         write_mob(&id, life)?;
     }
-    Ok(TargetOutput {
-        metadata: json!({"version":"5.13","mobs":mobs,"modelHook":ctx.plan.model_hook}),
-    })
+    let mut metadata = json!({"version":"5.13","mobs":mobs,"modelHook":ctx.plan.model_hook});
+    if !ctx.frontend.me_fx.is_empty() {
+        metadata["modelFx"] = model_fx::emit(ctx, write)?;
+    }
+    Ok(TargetOutput { metadata })
 }
 
 impl Generator<'_> {
@@ -486,7 +488,15 @@ impl Generator<'_> {
                 lines.push(format!("{} @self ~{k}", call(&name)));
             }
         }
-        lines.push("remove @Children ~onDeath".into());
+        // MM filters armor stands out of @Children by default.
+        lines.push(
+            if self.ctx.frontend.me_fx.is_empty() {
+                "remove @Children ~onDeath"
+            } else {
+                "remove @Children{targetarmorstands=true} ~onDeath"
+            }
+            .into(),
+        );
         let mut bar = json!({});
         for (k, v) in entries(&m["bossBar"]) {
             if !k.starts_with("x-") {

@@ -568,3 +568,169 @@ fn default_state_progress_and_custom_clock_need_separate_decisions() {
     assert_eq!(r["ok"], true);
     assert!(!w.blueprint().to_string().contains("anim_time_update"));
 }
+
+fn skill_project(w: &Case) -> Value {
+    w.source(&input(), json!({"scale":3}));
+    let mut doc = read(w.0.join(MANIFEST));
+    doc["targets"] = json!({"mythicMobs":{"x-model-fx":true}});
+    doc["fx"] = json!({"spark":{"kind":"model","bbmodel":"unit.bbmodel","durationTicks":20,
+        "anchor":{"at":"actor","yOffset":2.5},"play":[{"animation":"rest","mode":"once"}]},
+        "unused":{"kind":"model","bbmodel":"unit.bbmodel","durationTicks":20,"play":[{"animation":"rest","mode":"once"}]}});
+    doc["combat"] = json!({"skills":["skill.json"],"mobs":["mob.json"]});
+    fs::write(w.0.join("mob.json"),json!({"id":"keeper","name":"Keeper","role":"boss","defaultTeam":"tower",
+        "hp":100,"radius":0.6,"moveSpeed":0,"abilities":["dawn"],
+        "brain":{"rangeMin":0,"rangeMax":15,"dodge":false,"rules":[{"ability":"dawn","target":"self"}]}}).to_string()).unwrap();
+    fs::write(w.0.join("skill.json"),json!({"id":"dawn","name":"Dawn","target":"self","cooldownTicks":40,
+        "fx":{"cast":"spark","release":{"ref":"spark","yOffset":1}},
+        "effects":[{"type":"cue","on":"caster","fx":"spark"},{"type":"heal","on":"caster","amount":1}]}).to_string()).unwrap();
+    doc
+}
+
+fn skill_compile(w: &Case, doc: &Value, approvals: &[(&str, &str)]) -> Value {
+    fs::write(w.0.join(MANIFEST), doc.to_string()).unwrap();
+    let project = load_project(&w.0).unwrap();
+    let plan = CompilePlan::new(
+        &project.ir,
+        BTreeSet::from([TargetId::MythicMobs, TargetId::ModelEngine]),
+        None,
+    )
+    .unwrap();
+    let mut accept = Acceptances::new();
+    accept.insert(
+        TargetId::MythicMobs,
+        approvals
+            .iter()
+            .map(|(f, a)| Acceptance {
+                feature: (*f).into(),
+                action: (*a).into(),
+                reason: "Fixed encounter effect at launch position".into(),
+            })
+            .collect(),
+    );
+    compile(&project, &plan, &accept, Some(&w.0.join("dist"))).unwrap()
+}
+
+#[test]
+fn skill_model_requires_opt_in_and_approval_and_preserves_v1() {
+    let w = Case::new();
+    let mut doc = skill_project(&w);
+    let report = skill_compile(&w, &doc, &[]);
+    assert!(
+        report["acceptTemplate"]
+            .to_string()
+            .contains("mm.model_fx:approximate"),
+        "{report}"
+    );
+    doc["targets"] = json!({});
+    let legacy = skill_compile(&w, &doc, &[("mm.fx", "omit")]);
+    assert_eq!(legacy["ok"], true, "{legacy}");
+    let mm = w.file("../mythicmobs");
+    assert!(!mm.join("Mobs/TS_Fx_spark.yml").exists());
+    assert!(fs::read_to_string(mm.join("Mobs/TS_keeper.yml"))
+        .unwrap()
+        .contains("remove @Children ~onDeath"));
+    assert!(!w
+        .file("plugins/ModelEngine/blueprints/tsfx_spark.bbmodel")
+        .exists());
+}
+
+#[test]
+fn model_fx_uses_own_scale_expiry_and_snapshot_per_trigger() {
+    let w = Case::new();
+    let mut doc = skill_project(&w);
+    doc.as_object_mut().unwrap().remove("models");
+    let report = skill_compile(&w, &doc, &[("mm.model_fx", "approximate")]);
+    assert_eq!(report["ok"], true, "{report}");
+    let mm = w.file("../mythicmobs");
+    for dir in [mm.clone(), w.file("")] {
+        assert_eq!(verify(&dir).unwrap()["ok"], true);
+    }
+    let b = read(w.file("plugins/ModelEngine/blueprints/tsfx_spark.bbmodel"));
+    assert_eq!(b["elements"][0]["from"], json!([-5., 0., -6.]));
+    assert!(!w
+        .file("plugins/ModelEngine/blueprints/tsfx_unused.bbmodel")
+        .exists());
+    let carrier = fs::read_to_string(mm.join("Mobs/TS_Fx_spark.yml")).unwrap();
+    assert!(
+        carrier.contains("state{mid=tsfx_spark;s=rest;loop=ONCE}") && !carrier.contains("Marker")
+    );
+    let expire = fs::read_to_string(mm.join("Skills/TS_Fx_spark_Expire.yml")).unwrap();
+    assert!(expire.contains("delay 20") && expire.contains("remove @self"));
+    let skills = fs::read_dir(mm.join("Skills"))
+        .unwrap()
+        .map(|e| fs::read_to_string(e.unwrap().path()).unwrap())
+        .collect::<String>();
+    assert_eq!(skills.matches("summon{type=TS_Fx_spark;").count(), 3);
+    assert_eq!(skills.matches("@SelfLocation{yOffset=2.5}").count(), 2);
+    assert_eq!(skills.matches("@SelfLocation{yOffset=1}").count(), 1);
+}
+
+#[test]
+fn unsupported_binding_is_never_emitted_with_a_shared_supported_ref() {
+    let w = Case::new();
+    let doc = skill_project(&w);
+    let mut skill = read(w.0.join("skill.json"));
+    skill["fx"]["release"]["at"] = json!("target");
+    fs::write(w.0.join("skill.json"), skill.to_string()).unwrap();
+    let approvals = [
+        ("mm.model_fx", "approximate"),
+        ("mm.model_fx_unsupported", "omit"),
+    ];
+    let report = skill_compile(&w, &doc, &approvals[..1]);
+    assert_eq!(report["ok"], false);
+    assert!(
+        report["acceptTemplate"]
+            .to_string()
+            .contains("mm.model_fx_unsupported:omit"),
+        "{report}"
+    );
+    assert_eq!(skill_compile(&w, &doc, &approvals)["ok"], true);
+    let run = fs::read_to_string(w.file("../mythicmobs/Skills/TS_keeper_Run_0.yml")).unwrap();
+    assert_eq!(run.matches("summon{type=").count(), 1);
+    assert!(!run.contains("yOffset=1"));
+}
+
+#[test]
+fn carrier_rejects_unrepresentable_timing_and_attachment() {
+    for (path, value) in [
+        ("/play/0/mode", json!("loop")),
+        ("/play/0/speed", json!(0.5)),
+        ("/play/0/startTick", json!(3)),
+        ("/play/0/stopTick", json!(10)),
+        ("/play/0/weight", json!(0.3)),
+        ("/anchor/followYaw", json!(true)),
+        ("/cooldownTicks", json!(5)),
+        ("/channel", json!("exclusive")),
+        ("/timeoutTicks", json!(10)),
+    ] {
+        let w = Case::new();
+        let mut doc = skill_project(&w);
+        let (parent, key) = path.rsplit_once('/').unwrap();
+        doc["fx"]["spark"].pointer_mut(parent).unwrap()[key] = value;
+        let report = skill_compile(&w, &doc, &[("mm.model_fx", "approximate")]);
+        assert_eq!(report["ok"], false, "{path}");
+        assert!(
+            report["acceptTemplate"]
+                .to_string()
+                .contains("mm.model_fx_unsupported:omit"),
+            "{path}: {report}"
+        );
+        assert!(!w
+            .file("plugins/ModelEngine/blueprints/tsfx_spark.bbmodel")
+            .exists());
+    }
+}
+
+#[test]
+fn skill_blueprint_cannot_replace_an_actor_registration() {
+    let w = Case::new();
+    let mut doc = skill_project(&w);
+    doc["models"]["tsfx_spark"] = doc["models"]["test"].take();
+    doc["models"].as_object_mut().unwrap().remove("test");
+    let report = skill_compile(&w, &doc, &[("mm.model_fx", "approximate")]);
+    assert_eq!(report["ok"], false, "{report}");
+    assert!(report.to_string().contains("resource_conflict"));
+    assert!(!w
+        .file("plugins/ModelEngine/blueprints/tsfx_spark.bbmodel")
+        .exists());
+}

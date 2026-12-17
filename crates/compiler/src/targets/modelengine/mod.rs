@@ -19,6 +19,7 @@ macro_rules! features {
     },)+] };
 }
 const FEATURES: &[FeatureSpec] = features! {
+    "skill_fx":Baked,"Dedicated skill blueprint for the MythicMobs carrier, playback governed by the MM binding";
     "blueprint":Baked,"Blockbench cubes, pivots, texture UVs, locators and scale in north-facing coordinates";
     "hitbox":Baked,"Square collision bounds and eye pivot in Blockbench pixels";
     "animation":Baked,"Bone clip, action binding or transformed keyframe";
@@ -37,6 +38,25 @@ const FEATURES: &[FeatureSpec] = features! {
     "unknown":Unsupported,"Unrecognized model track";
 };
 
+fn assets<'a>(
+    ctx: &'a CompileContext,
+) -> impl Iterator<Item = (&'a str, &'a PreparedModel, &'a Value)> {
+    let fields = &ctx.project.manifest.fields;
+    let actors = ctx
+        .frontend
+        .models
+        .iter()
+        .map(|(id, m)| (id.as_str(), m.as_ref(), &fields["models"][id]));
+    let effects = ctx.frontend.me_fx.iter().map(|(key, mid)| {
+        (
+            mid.as_str(),
+            ctx.frontend.fx[key].models[&0].as_ref(),
+            &fields["fx"][key],
+        )
+    });
+    actors.chain(effects)
+}
+
 impl TargetBackend for ModelEngine {
     fn id(&self) -> TargetId {
         TargetId::ModelEngine
@@ -46,14 +66,17 @@ impl TargetBackend for ModelEngine {
     }
     fn analyze(&self, ctx: &CompileContext) -> TargetAnalysis {
         let mut a = TargetAnalysis::default();
-        if ctx.frontend.models.is_empty() {
+        if assets(ctx).next().is_none() {
             a.errors.push(
                 CompileError::new("nothing_to_export", "no registered models")
                     .source(MANIFEST, "/models"),
             );
         }
-        for (id, m) in &ctx.frontend.models {
-            let spec = &ctx.project.manifest.fields["models"][id];
+        for (id, m, spec) in assets(ctx) {
+            if spec["kind"] == "model" && ctx.frontend.models.contains_key(id) {
+                a.errors
+                    .push(CompileError::new("resource_conflict", id).source(MANIFEST, "/models"));
+            }
             if let Err(e) = rig::validate(m, spec, id) {
                 a.errors.push(e);
             }
@@ -62,9 +85,14 @@ impl TargetBackend for ModelEngine {
             }
         }
         for t in ctx.tracks {
-            let m = &ctx.frontend.models[&t.asset_id];
+            let m = if t.logical.starts_with("/fx/") {
+                &ctx.frontend.fx[&t.asset_id].models[&0]
+            } else {
+                &ctx.frontend.models[&t.asset_id]
+            };
             let codes = match t.asset_kind.as_str() {
-                "model" => {
+                "fx" | "play" => vec!["me.skill_fx"],
+                "model" | "x_layer" => {
                     let mut codes = vec!["me.blueprint", "me.hitbox"];
                     if m.model
                         .elements
@@ -162,8 +190,7 @@ impl TargetBackend for ModelEngine {
         out: &mut ArtifactWriter,
     ) -> Result<TargetOutput> {
         let mut models = json!({});
-        for (id, m) in &ctx.frontend.models {
-            let spec = &ctx.project.manifest.fields["models"][id];
+        for (id, m, spec) in assets(ctx) {
             let hitbox = rig::validate(m, spec, id)?;
             let transform = Transform::new(spec);
             let mut blueprint = rig::blueprint(m, id, transform, &hitbox);

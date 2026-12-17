@@ -344,6 +344,7 @@ pub struct SharedFrontend {
     pub models: BTreeMap<String, Arc<PreparedModel>>,
     pub fx: BTreeMap<String, PreparedFx>,
     pub mob_closure: MobClosure,
+    pub(crate) me_fx: BTreeMap<String, String>,
     pub encounters: BTreeMap<String, MaterializedEncounter>,
     pub tracks: Vec<Track>,
     pub(crate) studio: Option<studio_combat::Prepared>,
@@ -382,12 +383,14 @@ impl SharedFrontend {
             models,
             fx,
             mob_closure,
+            me_fx: BTreeMap::new(),
             encounters,
             tracks: vec![],
             studio: None,
             delivery: None,
         };
         front.tracks = crate::inventory::inventory(project, &front);
+        front.me_fx = crate::targets::mythicmobs::model_fx::selected(ir, plan, &front);
         if plan
             .targets
             .iter()
@@ -410,7 +413,10 @@ impl SharedFrontend {
                 match target {
                     TargetId::StudioCombat => true,
                     TargetId::VanillaFx => path.starts_with("/fx/"),
-                    TargetId::ModelEngine => path.starts_with("/models/"),
+                    TargetId::ModelEngine => {
+                        path.starts_with("/models/")
+                            || path.starts_with("/fx/") && self.me_fx.contains_key(&t.asset_id)
+                    }
                     TargetId::Ember => {
                         // Only kind:model has a synthesized layer sourced directly
                         // from the manifest. Scene layers have their own source files.

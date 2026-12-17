@@ -4,6 +4,7 @@ mod analysis;
 mod effects;
 mod emit;
 mod hooks;
+pub(crate) mod model_fx;
 pub(crate) mod yaml;
 use crate::*;
 

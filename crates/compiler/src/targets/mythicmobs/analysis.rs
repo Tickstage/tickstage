@@ -43,6 +43,8 @@ pub(super) const FEATURES: &[FeatureSpec] = features! {
     "model":Unsupported,"No selected model provider, use vanilla entity";
     "animation_fallback":Approximate,"Use the caster model action for a missing named stage animation";
     "animation":Unsupported,"No animation hook for this model or cast stage";
+    "model_fx":Approximate,"One independent ME carrier per trigger at the actor position, fixed until expiry or owner death. No following, phase cancellation or interrupt cleanup";
+    "model_fx_unsupported":Unsupported,"Cannot bind this model FX to a one-shot actor carrier";
     "fx":Unsupported,"Requires a model or scene playback bridge";
     "fx_binding":Approximate,"Vanilla effects use the mechanic target and immediate timing";
     "unmapped":Unsupported,"Source MM extensions were preserved only as diagnostics";
@@ -55,6 +57,7 @@ fn uses_hit_fallback(e: &Value) -> bool {
 
 pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
     let mut a = TargetAnalysis::default();
+    model_fx::validate(ctx, &mut a);
     let combat = json!({"combat":ctx.project.combat});
     let closure = &ctx.frontend.mob_closure;
     if closure.mobs.is_empty() {
@@ -308,6 +311,19 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
                     // The omitted effect never fires, including any attached
                     // presentation. Do not ask to approximate an absent FX.
                     add("effect_interrupt");
+                } else if spec["kind"] == "model" && model_fx::enabled(ctx.project, ctx.plan) {
+                    match model_fx::binding(
+                        ctx.project,
+                        ctx.frontend,
+                        v,
+                        model_fx::slot(&combat, t),
+                    ) {
+                        Ok(_) => add("model_fx"),
+                        Err(reason) => {
+                            add("model_fx_unsupported");
+                            a.warnings.push(json!({"code":"mm.model_fx_unsupported","file":t.file,"pointer":t.pointer,"reason":reason}));
+                        }
+                    }
                 } else if spec["kind"] != "vanilla"
                     || t.logical.ends_with("/interrupt")
                     || t.logical.ends_with("/charge")

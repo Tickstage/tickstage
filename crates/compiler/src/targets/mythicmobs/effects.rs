@@ -25,6 +25,10 @@ impl Generator<'_> {
             return lines;
         }
         let spec = fx(self.ctx, r);
+        if spec["kind"] == "model" {
+            lines.extend(model_fx::summon(self.ctx, r, stage));
+            return lines;
+        }
         if spec["kind"] != "vanilla" {
             return lines;
         }
@@ -239,6 +243,9 @@ impl Generator<'_> {
                     &e["anim"]
                 };
                 out.extend(self.presentation(&e["fx"], anim, at));
+                if kind == "cue" {
+                    out.extend(model_fx::summon(self.ctx, &e["fx"], "cue"));
+                }
             }
             match kind {
                 "damage" | "heal" => {
