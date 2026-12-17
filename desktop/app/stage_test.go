@@ -202,9 +202,34 @@ func TestStageModelRefreshAndCompare(t *testing.T) {
 			p.frame.Tick == 13 && old.frame.Tick == 13 && old.frame.Cam == p.frame.Cam &&
 			old.frame.Img.Bounds() == p.frame.Img.Bounds()
 	}, "同刻同相机同画幅")
+	broken := filepath.Join(root, "out/revisions", first, "project/ward.bbmodel")
+	stageWrite(t, broken, "{}")
+	s.previous.release()
+	s.compare, s.previous = false, nil
+	s.load(first, subject, true)
+	h.pump(func() bool { return s.problem != "" && s.pending == nil }, "上一版损坏")
+	stageWrite(t, broken, string(model))
+	h.click("重试")
+	h.pump(func() bool { return s.compare && s.previous != nil }, "恢复上一版对照")
+	if s.previous.id != first || s.current != p || s.problem != "" {
+		t.Fatal("retry must retain the current pane and reload the failed reference")
+	}
 	h.click("返回")
 	if !old.closed || !p.closed || fileExists(old.dir) || fileExists(p.dir) || fileExists(h.a.env.Config) {
 		t.Fatal("preview left scratch files or changed user settings")
+	}
+}
+
+func TestStageReferenceUsesActiveDirectorShot(t *testing.T) {
+	// accepted=0 keeps this unit test from spawning a rendering process.
+	active := &stagePane{App: &App{hasFrame: true}, data: stageData{Shot: "new/portrait.json"}}
+	old := newCombatPreview("unused", combatSrc{}, "old/portrait.json", t.TempDir())
+	ref := &stagePane{App: &App{}, director: old, data: stageData{Replay: "old/replay.json", Shot: old.shot}}
+	s := &stageSession{current: active, previous: ref, compare: true}
+	s.syncReference()
+	defer ref.director.cancel()
+	if old.ctx.Err() == nil || ref.director.shot != active.data.Shot || ref.director.src.Replay != ref.data.Replay {
+		t.Fatal("expected the old replay with the new camera")
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 type stageSession struct {
 	host                       *App
 	root, latest, pin, problem string
+	retryReference             string
 	want                       stageSubject
 	started, compare           bool
 	start                      OpenOpts
@@ -111,6 +112,10 @@ func (s *stageSession) predecessor() string {
 }
 
 func (s *stageSession) load(id string, want stageSubject, ref bool) {
+	s.retryReference = ""
+	if ref {
+		s.retryReference = id
+	}
 	if id == "" {
 		s.problem = "未找到有效的 latest，请先运行 ./stage make"
 		return
@@ -142,8 +147,21 @@ func (s *stageSession) load(id string, want stageSubject, ref bool) {
 	}()
 }
 
+func (s *stageSession) retry() {
+	if id := s.retryReference; id != "" && s.current != nil {
+		s.load(id, s.current.data.Subject, true)
+		return
+	}
+	s.load(s.selectedID(), s.want, false)
+}
+
 func (p *stagePane) fail(msg string) {
 	s := p.session
+	if p.reference || p == s.previous {
+		s.retryReference = p.id
+	} else {
+		s.retryReference = ""
+	}
 	s.problem = p.id[:10] + " · " + msg
 	s.host.logf("stage %s: %s", p.id, msg)
 	if s.pending == p {
@@ -173,18 +191,11 @@ func (p *stagePane) ready(data stageData) {
 			return
 		}
 		p.model = &Model{Duration: data.Duration}
-		p.director = newCombatPreview(bin.Path, combatSrc{Replay: data.Replay, Stage: data.Stage, Visuals: data.Visuals}, data.Shot, p.dir)
-		go p.director.loop(previewIdle, func(r combatResult) {
-			p.post(func() {
-				p.busy = false
-				if r.err != nil {
-					p.fail(r.err.Error())
-					return
-				}
-				p.receive(FrameResult{Rev: 1, OK: true, Tick: float64(r.tick), Img: r.img, RoundMs: r.ms})
-				p.requestFrame()
-			})
-		})
+		shot := data.Shot
+		if p.reference && p.session.current != nil {
+			shot = p.session.current.data.Shot
+		}
+		p.startDirector(bin.Path, shot)
 		p.begin()
 		return
 	}
@@ -216,6 +227,29 @@ func (p *stagePane) ready(data stageData) {
 	}
 	p.vd.OnFrame = func(r FrameResult) { p.post(func() { p.receive(r) }) }
 	p.vd.Load(*p.source)
+}
+
+func (p *stagePane) startDirector(bin, shot string) {
+	if p.director != nil {
+		p.director.cancel()
+	}
+	data := p.data
+	d := newCombatPreview(bin, combatSrc{Replay: data.Replay, Stage: data.Stage, Visuals: data.Visuals}, shot, p.dir)
+	p.director, p.busy, p.hasFrame = d, false, false
+	go d.loop(previewIdle, func(r combatResult) {
+		p.post(func() {
+			if p.director != d {
+				return
+			}
+			p.busy = false
+			if r.err != nil {
+				p.fail(r.err.Error())
+				return
+			}
+			p.receive(FrameResult{Rev: 1, OK: true, Tick: float64(r.tick), Img: r.img, RoundMs: r.ms})
+			p.requestFrame()
+		})
+	})
 }
 
 func (p *stagePane) begin() {
@@ -283,6 +317,7 @@ func (p *stagePane) receive(r FrameResult) {
 		}
 	}
 	s.pending = nil
+	s.retryReference = ""
 	if p.reference {
 		s.previous.release()
 		s.previous, s.compare = p, true
@@ -319,7 +354,11 @@ func (s *stageSession) syncReference() {
 	if !s.compare || ref == nil || active == nil || !active.hasFrame {
 		return
 	}
-	if ref.director == nil {
+	if ref.director != nil && ref.director.shot != active.data.Shot {
+		// Keep the prior replay and stage, but project both through the
+		// current shot. A same-named camera can change between revisions.
+		ref.startDirector(ref.director.bin, active.data.Shot)
+	} else if ref.director == nil {
 		cam := active.frame.Cam
 		ref.syncedCam = &cam
 		size := active.frame.Img.Bounds()

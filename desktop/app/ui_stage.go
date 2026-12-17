@@ -154,7 +154,7 @@ func (s *stageSession) status(c *ui.Context) {
 			ui.Text(c, clip(msg, 136)).FontSize(12).TextColor(cRedTxt).Wrap().Shrink(1).MinWidth(0).Tooltip(msg)
 			ui.Spacer(c)
 			if s.problem != "" && flatBtn(c, "重试", false).Clicked() {
-				s.load(s.selectedID(), s.want, false)
+				s.retry()
 			}
 		})
 	}
