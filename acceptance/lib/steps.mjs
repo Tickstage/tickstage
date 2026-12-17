@@ -28,7 +28,11 @@ export const ENV_FIXED = {
   CARGO_TERM_COLOR: 'never',
 };
 // Maven 命令统一追加，锁定日志格式。
-export const MAVEN_FORMAT_ARGS = ['-B', '-Dorg.slf4j.simpleLogger.showDateTime=false'];
+export function mavenArgs(env = process.env) {
+  const args = ['-B', '-Dorg.slf4j.simpleLogger.showDateTime=false'];
+  if (env.STUDIO_LOCAL_M2) args.push('-Dmaven.repo.local=' + path.resolve(env.STUDIO_LOCAL_M2));
+  return args;
+}
 
 // 返回子进程环境与被丢弃的变量名（只记名字，不记值）。
 export function buildEnv(source) {

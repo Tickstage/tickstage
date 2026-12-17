@@ -4,7 +4,7 @@
 // 步骤执行与判定在 acceptance/lib/steps.mjs，本文件只负责编排。
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { ENV_FIXED, ENV_KEEP, MAVEN_FORMAT_ARGS, createRunner, failureOf, inventory, judgeTestStep, relativize } from '../lib/steps.mjs';
+import { ENV_FIXED, ENV_KEEP, mavenArgs, createRunner, failureOf, inventory, judgeTestStep, relativize } from '../lib/steps.mjs';
 
 const REPO = process.env.ACCEPT_REPO ?? path.resolve(import.meta.dirname, '../..');
 const WORK = process.env.ACCEPT_WORK ?? path.join(REPO, 'out/acceptance/A1');
@@ -142,10 +142,9 @@ const ACTOR_PACK_CASES = [
 ];
 const plugJar = path.join(LOCAL, 'jars/studio-fx-player-0.1.0.jar');
 const coreJar = path.join(LOCAL, 'jars/studio-combat-core-1.0.0.jar');
-const mavenRepo = process.env.STUDIO_LOCAL_M2 ? [`-Dmaven.repo.local=${path.resolve(process.env.STUDIO_LOCAL_M2)}`] : [];
 for (const [name, pom] of MAVEN) {
   const extra = pom === 'combat/paper/pom.xml' ? [`-Dstudiofx.jar=${plugJar}`, `-Dcombat.core.jar=${coreJar}`] : [];
-  await testStep(name, ['mvn', '-o', ...MAVEN_FORMAT_ARGS, ...mavenRepo, '-f', pom, 'package', ...extra], 'maven', {
+  await testStep(name, ['mvn', '-o', ...mavenArgs(), '-f', pom, 'package', ...extra], 'maven', {
     surefireDir: path.join(REPO, path.dirname(pom), 'target/surefire-reports'),
     mustPass: pom === 'combat/paper/pom.xml' ? ACTOR_PACK_CASES : [],
   });

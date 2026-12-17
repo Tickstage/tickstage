@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
-import { MAVEN_FORMAT_ARGS, buildEnv, createRunner, displayCommand, inventory, judgeInventory, judgeTestStep, parseCargo, parseSurefireConsole, parseSurefireXml, relativize } from '../lib/steps.mjs';
+import { mavenArgs, buildEnv, createRunner, displayCommand, inventory, judgeInventory, judgeTestStep, parseCargo, parseSurefireConsole, parseSurefireXml, relativize } from '../lib/steps.mjs';
 
 const TMP = mkdtempSync(path.join(tmpdir(), 'accept-selftest-'));
 after(() => rmSync(TMP, { recursive: true, force: true }));
@@ -189,7 +189,7 @@ function mavenFixture(red = true) {
 }
 async function runMaven(d, env) {
   const run = createRunner({ repo: d, logs: d, timeoutMs: 180_000, env, echo: () => {} });
-  const r = await run('mvn', ['mvn', '-o', ...MAVEN_FORMAT_ARGS, '-f', path.join(d, 'pom.xml'), 'package']);
+  const r = await run('mvn', ['mvn', '-o', ...mavenArgs(env), '-f', path.join(d, 'pom.xml'), 'package']);
   return judgeTestStep(r, 'maven', { surefireDir: path.join(d, 'target/surefire-reports'), timeoutMs: 180_000 });
 }
 

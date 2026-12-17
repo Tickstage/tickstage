@@ -6,7 +6,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JAR="$HERE/target/studio-combat-core-1.0.0.jar"
 if [[ "${COMBAT_SKIP_BUILD:-0}" != "1" ]]; then
   if [[ ! -f "$JAR" ]] || [[ -n "$(find "$HERE/src/main" "$HERE/pom.xml" -newer "$JAR" -print -quit)" ]]; then
-    mvn -o -q -f "$HERE/pom.xml" package -DskipTests 1>&2
+    args=(-o -q -f "$HERE/pom.xml" package -DskipTests)
+    if [[ -n "${STUDIO_LOCAL_M2:-}" ]]; then
+      args+=("-Dmaven.repo.local=$STUDIO_LOCAL_M2")
+    fi
+    mvn "${args[@]}" 1>&2
   fi
 fi
 exec java -jar "$JAR" "$@"
