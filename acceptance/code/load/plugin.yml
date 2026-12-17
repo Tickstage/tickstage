@@ -1,0 +1,12 @@
+name: StageLoadProbe
+version: 1.0.0
+api-version: '1.21.11'
+main: stage.bench.LoadProbe
+depend: [StudioFxPlayer]
+commands:
+  tsload:
+    usage: tsload <unique-label> <effect-id> <0|1|4|8> <20|1200>
+    permission: stageload.console
+permissions:
+  stageload.console:
+    default: op
