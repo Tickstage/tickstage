@@ -919,6 +919,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "studio-choreography",
+ "studio-delivery",
  "studio-item-fx",
  "studio-model",
  "studio-render",

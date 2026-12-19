@@ -35,6 +35,15 @@ fn parse() -> Args {
 }
 
 impl Args {
+    fn resources(&self) -> Result<Vec<PathBuf>, String> {
+        let mut files = self.all("client-jar");
+        if files.len() > 1 || self.flag("client-jar") || self.flag("resource-pack") {
+            return Err("用法：--client-jar <jar> [--resource-pack <zip>]...".into());
+        }
+        files.extend(self.all("resource-pack"));
+        Ok(files)
+    }
+
     fn get(&self, k: &str) -> Result<PathBuf, String> {
         self.kv.get(k).and_then(|v| v.first()).map(PathBuf::from).ok_or(format!("缺少 --{k}"))
     }
@@ -72,6 +81,8 @@ fn preview(a: &Args) -> Result<(), String> {
     let mut doc = shot::load_str(&std::fs::read_to_string(a.get("shot")?).map_err(|e| e.to_string())?)?;
     (doc.output.width, doc.output.height) = (960, 540);
     let mut renderer = session::Renderer::new(&p, doc.output.width, doc.output.height)?;
+    let files = a.resources()?;
+    if !files.is_empty() { renderer.gpu.load_terrain(&files)?; }
     let job = session::Job::plan(&p, doc);
     let mut request = [0; 4];
     while input.read(&mut request[..1]).map_err(|e| e.to_string())? != 0 {
@@ -125,12 +136,17 @@ fn run(a: Args) -> Result<(), String> {
             if shots.is_empty() {
                 return Err("缺少 --shot".into());
             }
+            let files = a.resources()?;
             let mut r: Option<session::Renderer> = None;
             for sh in shots {
                 let doc = shot::load_str(&std::fs::read_to_string(&sh).map_err(|e| format!("{}: {e}", sh.display()))?)?;
                 let rr = match r.as_mut() {
                     Some(x) => x,
-                    None => r.insert(session::Renderer::new(&p, doc.output.width, doc.output.height)?),
+                    None => {
+                        let mut renderer = session::Renderer::new(&p, doc.output.width, doc.output.height)?;
+                        if !files.is_empty() { renderer.gpu.load_terrain(&files)?; }
+                        r.insert(renderer)
+                    }
                 };
                 if a.cmd == "still" {
                     let tick: f64 = a.kv.get("tick").and_then(|v| v.first()).and_then(|s| s.parse().ok()).ok_or("缺少 --tick")?;
@@ -143,6 +159,7 @@ fn run(a: Args) -> Result<(), String> {
                 }
                 let name = a.kv.get("name").and_then(|v| v.first()).cloned().unwrap_or_else(|| doc.id.clone());
                 let mut inputs = BTreeMap::new();
+                for (i, file) in files.iter().enumerate() { inputs.insert(format!("terrain.{i}"), hash_file(file)); }
                 inputs.insert("replay".into(), hash_file(&rp));
                 inputs.insert("visuals".into(), hash_file(&vp));
                 inputs.insert("stage".into(), hash_file(&sp));

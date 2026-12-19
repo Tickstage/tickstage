@@ -17,6 +17,7 @@ pub mod scene;
 pub mod session;
 pub mod shot;
 pub mod stage;
+mod terrain_assets;
 pub mod visual;
 
 pub use studio_render as render;

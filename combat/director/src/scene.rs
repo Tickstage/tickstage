@@ -293,6 +293,7 @@ pub struct ModelAsset {
 pub struct Gpu {
     pub r: Renderer,
     atlas: TextureId,
+    textured: bool,
     units: HashMap<Unit, ExtMeshId>,
     pool: Vec<ExtMeshId>,
     used: usize,
@@ -320,7 +321,15 @@ impl Gpu {
             let id = r.create_ext_mesh(&geom::unit_mesh(u)).map_err(|e| e.to_string())?;
             units.insert(u, id);
         }
-        Ok(Gpu { r, atlas, units, pool: Vec::new(), used: 0, models: HashMap::new(), actor_tex: HashMap::new(), actor_stats: ActorGpuStats::default(), choreo: HashMap::new(), terrain: Vec::new(), terrain_for: String::new(), dust: Vec::new(), plates: Default::default(), glass: None, delivery: Default::default(), sprites: HashMap::new(), notes: Vec::new() })
+        Ok(Gpu { r, atlas, textured: false, units, pool: Vec::new(), used: 0, models: HashMap::new(), actor_tex: HashMap::new(), actor_stats: ActorGpuStats::default(), choreo: HashMap::new(), terrain: Vec::new(), terrain_for: String::new(), dust: Vec::new(), plates: Default::default(), glass: None, delivery: Default::default(), sprites: HashMap::new(), notes: Vec::new() })
+    }
+
+    pub fn load_terrain(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+        let image = crate::terrain_assets::atlas(paths)?;
+        self.atlas = self.r.create_texture(image.width, image.height, &image.data).map_err(|e| e.to_string())?;
+        self.textured = true;
+        self.terrain_for.clear();
+        Ok(())
     }
 
     pub fn resize(&mut self, w: u32, h: u32) -> Result<(), String> {
@@ -349,7 +358,7 @@ impl Gpu {
     fn terrain(&mut self, stage: &Stage) -> &[Cube] {
         let key = format!("{}:{}", stage.render_key(), stage.doc.sky.is_some());
         if self.terrain_for != key {
-            self.terrain = terrain_cubes(stage, self.atlas);
+            self.terrain = terrain_cubes(stage, self.atlas, self.textured);
             self.terrain_for = key;
         }
         &self.terrain
@@ -421,7 +430,7 @@ pub struct ActorGpuStats {
     pub frames: usize,
 }
 
-fn terrain_cubes(stage: &Stage, atlas: TextureId) -> Vec<Cube> {
+fn terrain_cubes(stage: &Stage, atlas: TextureId, textured: bool) -> Vec<Cube> {
     let mut cubes = Vec::new();
     let depth = stage.doc.floor_depth.max(1);
     let grass = stage::material_index("grass");
@@ -430,7 +439,7 @@ fn terrain_cubes(stage: &Stage, atlas: TextureId) -> Vec<Cube> {
     let light_brick = stage::material_index("stone_bricks");
     let daylight = sunlight(stage).daylight();
     let shade = |cube: &mut Cube| {
-        if stage.doc.sky.is_none() && cube.surface == studio_render::Surface::Model {
+        if (textured || stage.doc.sky.is_none()) && cube.surface == studio_render::Surface::Model {
             cube.surface = studio_render::Surface::Atlas;
         }
         cube.bake_occlusion(|p| stage.solid(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32));
@@ -451,28 +460,31 @@ fn terrain_cubes(stage: &Stage, atlas: TextureId) -> Vec<Cube> {
             let mut any = false;
             for (d, (dx, dy, dz)) in dirs {
                 let hidden = nb(dx, dy, dz) || (d == FaceDir::Down);
-                let m = if top_block && d == FaceDir::Up {
-                    c.top_material
-                } else if top_block && c.top_material == grass {
-                    dirt
-                } else if top_block {
-                    c.top_material
-                } else {
-                    c.material
-                };
+                let m = if top_block { c.top_material } else { c.material };
+                let m = if textured {
+                    use crate::terrain_assets::*;
+                    match (stage::MATERIALS[m], d) {
+                        ("grass", FaceDir::Up) => m,
+                        ("grass", _) => GRASS_SIDE,
+                        ("wood", FaceDir::Up) => LOG_TOP,
+                        ("basalt", FaceDir::Up) => BASALT_TOP,
+                        ("slate", FaceDir::Up) => SLATE_TOP,
+                        _ => m,
+                    }
+                } else if top_block && m == grass && d != FaceDir::Up { dirt } else { m };
                 let face = if hidden { Face::HIDDEN } else { Face::new(uv(m)) };
                 any |= !hidden;
                 cube = cube.with_face(d, face);
             }
             let v = 0.9 + 0.12 * hash01(((x as i64 as u64) << 20) ^ (z as i64 as u64) ^ (y as i64 as u64) << 40);
-            cube = cube.with_color([v, v, v, 1.0]);
+            if !textured { cube = cube.with_color([v, v, v, 1.0]); }
             if any {
-                if c.material == brick && c.top_material == brick {
+                if !textured && c.material == brick && c.top_material == brick {
                     cube.texture = None;
                     cube.surface = studio_render::Surface::Bricks;
                     let b = 0.26 + 0.018 * daylight;
                     cube.color = [b,b,b,1.];
-                } else if c.material == light_brick && c.top_material == light_brick && stage.doc.sky.is_none() {
+                } else if !textured && c.material == light_brick && c.top_material == light_brick && stage.doc.sky.is_none() {
                     cube.texture = None;
                     cube.surface = studio_render::Surface::StoneBricks;
                     cube.color = [0.48,0.48,0.48,1.];
@@ -484,7 +496,7 @@ fn terrain_cubes(stage: &Stage, atlas: TextureId) -> Vec<Cube> {
     }
     for b in &stage.extra {
         let mut cube = Cube::block(b.pos).with_texture(atlas).with_uv_all(uv(b.material));
-        if b.material == stage::material_index("leaves") {
+        if !textured && b.material == stage::material_index("leaves") {
             let v = 0.85 + 0.2 * hash01((b.pos[0] as u64).wrapping_mul(31).wrapping_add(b.pos[2] as u64));
             cube = cube.with_color([v, v, v, 1.0]);
         }
