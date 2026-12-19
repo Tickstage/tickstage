@@ -131,6 +131,10 @@ pub struct Cache {
 }
 
 impl Effects {
+    pub fn kinds(&self) -> impl Iterator<Item=&String> {
+        self.assets.iter().flat_map(|a| &a.particles.kinds)
+    }
+
     pub fn load(ix: &ReplayIndex, dir: &Path, diags: &mut Diags) -> Self {
         let mut out = Self::default();
         let root = dir.join("effects");
@@ -255,7 +259,7 @@ impl Effects {
         particles: bool,
         r: &mut Renderer,
         cache: &mut Cache,
-
+        defaults: &HashMap<String, Vec<TextureId>>,
         frame: &mut Frame,
         ext: &mut ExtFrame,
         notes: &mut Vec<String>,
@@ -264,7 +268,8 @@ impl Effects {
             for mut b in cache.bridges.drain(..) {
                 let _ = b.clear(r);
             }
-            for (_, ids) in cache.sprites.drain() {
+            for (kind, ids) in cache.sprites.drain() {
+                if defaults.get(&kind) == Some(&ids) {continue;}
                 for id in ids {
                     let _ = r.remove_texture(id);
                 }
@@ -278,6 +283,9 @@ impl Effects {
                             .collect()
                     });
                 }
+            }
+            for (kind, ids) in defaults {
+                cache.sprites.entry(kind.clone()).or_insert_with(||ids.clone());
             }
             cache.owner = Arc::downgrade(&self.key);
             cache

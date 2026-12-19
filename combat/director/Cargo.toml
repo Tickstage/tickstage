@@ -13,7 +13,7 @@ path = "src/bin/studio-director.rs"
 
 [dependencies]
 studio-item-fx.workspace = true
-studio-delivery.workspace = true
+studio-delivery = { workspace = true, features = ["preview"] }
 studio-render.workspace = true
 studio-model.workspace = true
 studio-spatial-fx.workspace = true

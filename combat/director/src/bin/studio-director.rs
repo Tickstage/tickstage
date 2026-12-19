@@ -82,7 +82,7 @@ fn preview(a: &Args) -> Result<(), String> {
     (doc.output.width, doc.output.height) = (960, 540);
     let mut renderer = session::Renderer::new(&p, doc.output.width, doc.output.height)?;
     let files = a.resources()?;
-    if !files.is_empty() { renderer.gpu.load_terrain(&files)?; }
+    if !files.is_empty() { renderer.gpu.load_terrain(&files, &p)?; }
     let job = session::Job::plan(&p, doc);
     let mut request = [0; 4];
     while input.read(&mut request[..1]).map_err(|e| e.to_string())? != 0 {
@@ -144,7 +144,7 @@ fn run(a: Args) -> Result<(), String> {
                     Some(x) => x,
                     None => {
                         let mut renderer = session::Renderer::new(&p, doc.output.width, doc.output.height)?;
-                        if !files.is_empty() { renderer.gpu.load_terrain(&files)?; }
+                        if !files.is_empty() { renderer.gpu.load_terrain(&files, &p)?; }
                         r.insert(renderer)
                     }
                 };

@@ -385,7 +385,7 @@ impl<'p> Renderer<'p> {
         let info = self.p.assemble(&mut self.gpu, t, cam, &opts, &mut self.frame, &mut self.ext, &mut self.fx);
         self.gpu.r.render_ext_into(&self.frame, &self.ext, &mut self.img).map_err(|e| format!("渲染失败：{e}"))?;
         let diag = self.diagnose(job, t, &info);
-        if hud {
+        if hud && !self.p.is_paper() {
             self.hud(job, t, &info);
         }
         Ok((info, diag))

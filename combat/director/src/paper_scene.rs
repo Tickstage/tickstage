@@ -255,7 +255,7 @@ pub fn particles(ix: &ReplayIndex, t: f64, sprites: &[TextureId], frame: &mut Fr
             }
             let mut particle =
                 Particle::new(at, (0.15 + hash01(seed ^ 43) * 0.15) * scale * growth, rgba);
-            particle.texture = Some(sprites[(f * 7.) as usize]);
+            particle.texture = Some(sprites[(f * sprites.len().saturating_sub(1) as f32) as usize]);
             frame.particles.push(particle);
         };
         if matches!(e.kind.as_str(), "telegraph" | "projectile") {
@@ -369,16 +369,14 @@ pub fn outline_transforms(cam: crate::camera::Cam, at: V3, height: u32, outer: b
     [right, mul(right, -1.), up, mul(up, -1.)].map(|d| Mat4::translation(mul(d, px)) * behind)
 }
 
-#[allow(dead_code)]
-#[path = "../../../delivery/packer/src/vparticles.rs"]
-pub(crate) mod vparticles;
+pub(crate) use studio_delivery::vparticles;
 
 use std::collections::HashMap;
 use studio_model::light::{LightEnv, LightTable};
 use studio_render::{ParticleBlend, Renderer};
 
 pub struct Bursts {
-    sim: vparticles::ParticleSim,
+    pub(crate) sim: vparticles::ParticleSim,
     table: LightTable,
 }
 impl Bursts {

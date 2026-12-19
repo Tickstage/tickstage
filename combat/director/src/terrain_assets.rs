@@ -44,8 +44,11 @@ fn pixel(image: &Image, x: u32, y: u32, size: u32) -> &[u8] {
     &image.data[i..i + 4]
 }
 
-pub fn atlas(paths: &[PathBuf]) -> Result<Image, String> {
-    let layers = paths
+pub type Layers = Vec<std::sync::Arc<Overlay>>;
+pub const CLUSTER: usize = SHORT_GRASS + 1;
+pub const SHORT_GRASS: usize = SLATE_TOP + 1;
+pub fn open(paths: &[PathBuf]) -> Result<Layers, String> {
+    paths
         .iter()
         .map(|p| {
             Overlay::new(&OverlayOptions {
@@ -54,16 +57,99 @@ pub fn atlas(paths: &[PathBuf]) -> Result<Image, String> {
             })
             .map_err(|e| format!("{}: {e}", p.display()))
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    let load = |name: &str| read(&layers, name);
+        .collect()
+}
+
+fn lookup(
+    layers: &Layers,
+    mut f: impl FnMut(&Overlay) -> Result<Option<Vec<u8>>, String>,
+) -> Result<Option<Vec<u8>>, String> {
+    for layer in layers.iter().rev() {
+        if let Some(data) = f(layer)? {
+            return Ok(Some(data));
+        }
+    }
+    Ok(None)
+}
+
+pub fn sprites(layers: &Layers, kind: &str) -> Result<Vec<Image>, String> {
+    studio_delivery::vparticles::pack_sprites(None, kind, |rel| {
+        lookup(layers, |l| l.particle_file(rel))
+    })
+}
+
+fn face_texture(layers: &Layers, block: &str, dir: usize, overlay: bool) -> Result<String, String> {
+    use studio_item_fx::model::{parse_model, RawTexture};
+    let bytes =
+        lookup(layers, |l| l.blockstate(block))?.ok_or_else(|| format!("缺少方块状态 {block}"))?;
+    let state: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let variant = ["", "axis=y", "snowy=false"]
+        .iter()
+        .find_map(|key| state["variants"].get(key))
+        .ok_or_else(|| format!("不支持的方块状态 {block}"))?;
+    let mut model = variant.get(0).unwrap_or(variant)["model"]
+        .as_str()
+        .ok_or("缺少方块模型")?
+        .to_owned();
+    let mut textures = std::collections::HashMap::new();
+    let mut face = None;
+    for _ in 0..16 {
+        let id = ResourceLocation::parse(&model)?;
+        let bytes = lookup(layers, |l| {
+            l.read(AssetKind::Model, &id).map_err(|e| e.to_string())
+        })?
+        .ok_or_else(|| format!("缺少模型 {model}"))?;
+        let raw = parse_model(&serde_json::from_slice(&bytes).map_err(|e| e.to_string())?)?;
+        for (key, value) in raw.textures {
+            textures.entry(key).or_insert(value);
+        }
+        if let Some(elements) = raw.elements {
+            let element = elements
+                .iter()
+                .filter(|el| el.from == [0.; 3] && el.to == [16.; 3])
+                .flat_map(|el| &el.faces)
+                .filter(|f| f.dir == dir)
+                .nth(overlay as usize);
+            face = Some(
+                element
+                    .ok_or_else(|| format!("缺少完整方块面 {model} {dir}"))?
+                    .texture
+                    .clone(),
+            );
+            break;
+        }
+        model = raw.parent.ok_or_else(|| format!("无法解析 {model}"))?;
+    }
+    let key = face.as_deref().ok_or("模型继承过深")?;
+    let Some(mut alias) = key.strip_prefix('#') else {
+        return Ok(key.trim_start_matches("minecraft:").to_string());
+    };
+    for _ in 0..16 {
+        match textures
+            .get(alias)
+            .ok_or_else(|| format!("缺少纹理变量 {alias}"))?
+        {
+            RawTexture::Sprite { id, .. } => {
+                return Ok(id.trim_start_matches("minecraft:").to_string())
+            }
+            RawTexture::Alias(next) => alias = next,
+        }
+    }
+    Err("循环纹理引用".into())
+}
+
+pub fn atlas(layers: &Layers) -> Result<Image, String> {
+    let load = |name: &str| read(layers, name);
     let grass = load("colormap/grass")?;
     let leaves = load("colormap/foliage")?;
-    let overlay = load("block/grass_block_side_overlay")?;
+    let overlay = load(&face_texture(layers, "grass_block", 2, true)?)?;
     let names = MATERIALS.iter().copied().chain([
         "grass_block_side",
         "oak_log_top",
         "basalt_top",
         "deepslate_top",
+        "short_grass",
+        "amethyst_cluster",
     ]);
     let tiles = names
         .map(|name| {
@@ -72,17 +158,25 @@ pub fn atlas(paths: &[PathBuf]) -> Result<Image, String> {
                 "dark_tile" => "deepslate_tiles",
                 "rune" => "chiseled_stone_bricks",
                 "mossy" => "mossy_stone_bricks",
-                "grass" => "grass_block_top",
+                "grass" | "grass_block_side" => "grass_block",
                 "slate" => "deepslate",
-                "water" => "water_still",
+                "water" => return Ok((name, load("block/water_still")?)),
+                "amethyst_cluster" => return Ok((name, load("block/amethyst_cluster")?)),
+                "short_grass" => return Ok((name, load("block/short_grass")?)),
                 "crystal" => "amethyst_block",
-                "wood" => "oak_log",
+                "wood" | "oak_log_top" => "oak_log",
+                "deepslate_top" => "deepslate",
                 "leaves" => "oak_leaves",
                 "gold" => "gold_block",
-                "basalt" => "basalt_side",
+                "basalt" | "basalt_top" => "basalt",
                 other => other,
             };
-            Ok((name, load(&format!("block/{block}"))?))
+            let dir = if matches!(name, "grass_block_side" | "wood" | "basalt" | "slate") {
+                2
+            } else {
+                1
+            };
+            Ok((name, load(&face_texture(layers, block, dir, false)?)?))
         })
         .collect::<Result<Vec<_>, String>>()?;
     assert_eq!(tiles.len().div_ceil(8), MATERIALS.len().div_ceil(8));
@@ -95,7 +189,7 @@ pub fn atlas(paths: &[PathBuf]) -> Result<Image, String> {
     let mut out = Image::new(size * 8, size * (tiles.len() as u32).div_ceil(8));
     for (i, (name, img)) in tiles.iter().enumerate() {
         let tint: &[u8] = match *name {
-            "grass" | "grass_block_side" => pixel(&grass, 50, 153, 256),
+            "grass" | "grass_block_side" | "short_grass" => pixel(&grass, 50, 153, 256),
             "leaves" => pixel(&leaves, 50, 153, 256),
             "water" => &[63, 118, 228],
             _ => &[255; 3],
@@ -126,6 +220,33 @@ pub fn atlas(paths: &[PathBuf]) -> Result<Image, String> {
 mod tests {
     use super::*;
     use studio_delivery::zip::write_zip;
+
+    #[test]
+    fn state_inherits_parent_faces_and_overrides_textures() {
+        let path = std::env::temp_dir().join(format!("director-state-{}.zip", std::process::id()));
+        let png = Image::from_rgba(1, 1, vec![12, 23, 34, 255])
+            .unwrap()
+            .encode_png()
+            .unwrap();
+        let entries=[
+            ("assets/minecraft/blockstates/log.json".into(),br##"{"variants":{"axis=y":[{"model":"block/log"}]}}"##.to_vec()),
+            ("assets/minecraft/models/block/log.json".into(),br##"{"parent":"block/base","textures":{"end":"minecraft:block/cap"}}"##.to_vec()),
+            ("assets/minecraft/models/block/base.json".into(),br##"{"textures":{"up":"#end","end":"block/default","loop":"#loop"},"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"up":{"texture":"#up"},"north":{"texture":"#loop"}}}]}"##.to_vec()),
+            ("assets/minecraft/particles/dust.json".into(),br##"{"textures":["minecraft:speck"]}"##.to_vec()),
+            ("assets/minecraft/textures/particle/speck.png".into(),png),
+        ].into();
+        std::fs::write(&path, write_zip(&entries)).unwrap();
+        let layers = open(std::slice::from_ref(&path)).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(face_texture(&layers, "log", 1, false).unwrap(), "block/cap");
+        assert!(face_texture(&layers, "log", 2, false)
+            .unwrap_err()
+            .contains("循环"));
+        assert_eq!(
+            sprites(&layers, "dust").unwrap()[0].data,
+            vec![12, 23, 34, 255]
+        );
+    }
 
     #[test]
     fn later_pack_wins_and_missing_tiles_use_the_base() {

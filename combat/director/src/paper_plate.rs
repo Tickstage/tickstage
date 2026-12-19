@@ -414,7 +414,7 @@ impl Cache {
         pos: V3,
         right: V3,
         up: V3,
-    ) -> studio_render::Result<(ExtMeshData, TextureId)> {
+    ) -> studio_render::Result<(ExtMeshData, TextureId, f32, f32)> {
         let lines = content(ix, t, &ix.actors()[a], s);
         if self.0.get(&a).is_none_or(|old| old.0 != lines) {
             let (image, w, h) = paint(&lines);
@@ -438,7 +438,7 @@ impl Cache {
             mesh.push_vertex(p, [u * w / WIDTH as f32, v * h / HEIGHT as f32], [1.; 4]);
         }
         mesh.indices.extend([0, 1, 2, 0, 2, 3]);
-        Ok((mesh, *texture))
+        Ok((mesh, *texture, w*UNIT, h*UNIT))
     }
 }
 

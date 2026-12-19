@@ -91,6 +91,12 @@ impl Overlay {
         Ok(Some(bytes))
     }
 
+    pub fn blockstate(&self, block: &str) -> Result<Option<Vec<u8>>, String> {
+        let rel = format!("assets/minecraft/blockstates/{block}.json");
+        super::safe_entry_name(&rel)?;
+        self.local_file(&rel)
+    }
+
     pub fn particle_file(&self, rel: &str) -> Result<Option<Vec<u8>>, String> {
         if !((rel.starts_with("assets/minecraft/particles/") && rel.ends_with(".json"))
             || (rel.starts_with("assets/minecraft/textures/particle/") && rel.ends_with(".png")))

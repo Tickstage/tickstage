@@ -182,6 +182,8 @@ impl Prepared {
         }
     }
 
+    pub fn is_paper(&self) -> bool { self.bursts.is_some() }
+
     pub fn world(&self) -> World<'_> {
         World { ix: &self.ix, looks: &self.cam_looks, stage: &self.stage, vis: &self.vis }
     }
@@ -324,8 +326,24 @@ impl Gpu {
         Ok(Gpu { r, atlas, textured: false, units, pool: Vec::new(), used: 0, models: HashMap::new(), actor_tex: HashMap::new(), actor_stats: ActorGpuStats::default(), choreo: HashMap::new(), terrain: Vec::new(), terrain_for: String::new(), dust: Vec::new(), plates: Default::default(), glass: None, delivery: Default::default(), sprites: HashMap::new(), notes: Vec::new() })
     }
 
-    pub fn load_terrain(&mut self, paths: &[PathBuf]) -> Result<(), String> {
-        let image = crate::terrain_assets::atlas(paths)?;
+    pub fn load_terrain(&mut self, paths: &[PathBuf], prepared: &Prepared) -> Result<(), String> {
+        let layers = crate::terrain_assets::open(paths)?;
+        let image = crate::terrain_assets::atlas(&layers)?;
+        if let Some(bursts) = &prepared.bursts {
+            let kinds = bursts.sim.kinds.iter().chain(prepared.delivery.kinds()).map(String::as_str)
+                .chain(["dust"]).collect::<std::collections::BTreeSet<_>>();
+            for kind in kinds {
+                let frames = crate::terrain_assets::sprites(&layers,kind)?;
+                if frames.is_empty() {
+                    self.notes.push(format!("使用内置粒子 {kind}"));
+                    continue;
+                }
+                let ids = frames.iter().map(|f|self.r.create_texture_from_image(f).map_err(|e|e.to_string())).collect::<Result<Vec<_>,_>>()?;
+                if kind == "dust" { self.dust = ids.clone(); }
+                self.sprites.insert(kind.to_string(),ids);
+            }
+            eprintln!("载入 {} 种资源包粒子",self.sprites.len());
+        }
         self.atlas = self.r.create_texture(image.width, image.height, &image.data).map_err(|e| e.to_string())?;
         self.textured = true;
         self.terrain_for.clear();
@@ -432,15 +450,32 @@ pub struct ActorGpuStats {
 
 fn terrain_cubes(stage: &Stage, atlas: TextureId, textured: bool) -> Vec<Cube> {
     let mut cubes = Vec::new();
-    let depth = stage.doc.floor_depth.max(1);
     let grass = stage::material_index("grass");
     let dirt = stage::material_index("dirt");
     let brick = stage::material_index("deepslate_bricks");
     let light_brick = stage::material_index("stone_bricks");
-    let daylight = sunlight(stage).daylight();
+    let sun = sunlight(stage);
+    let daylight = sun.daylight();
+    let light = sun.table();
+    let open = light.get(0,15);
+    let clusters: Vec<_> = stage.crystals.iter().filter(|c|c.count>0).map(|c|{
+        let x=c.at[0].floor() as i32;
+        let z=c.at[2].floor() as i32;
+        [x,stage.top(x,z)+1,z]
+    }).collect();
     let shade = |cube: &mut Cube| {
         if (textured || stage.doc.sky.is_none()) && cube.surface == studio_render::Surface::Model {
             cube.surface = studio_render::Surface::Atlas;
+        }
+        if textured {
+            let [x,y,z]=cube.from.map(|v|v.floor() as i32);
+            let sky=stage.skylight([x,y,z]);
+            let block = clusters.iter().map(|[a,b,c]| {
+                let distance = x.abs_diff(*a).saturating_add(y.abs_diff(*b)).saturating_add(z.abs_diff(*c));
+                5u32.saturating_sub(distance)
+            }).max().unwrap_or(0);
+            let lit=light.get(block as u8,sky);
+            for i in 0..3 { cube.color[i]*=lit[i]/open[i].max(0.001); }
         }
         cube.bake_occlusion(|p| stage.solid(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32));
     };
@@ -452,7 +487,8 @@ fn terrain_cubes(stage: &Stage, atlas: TextureId, textured: bool) -> Vec<Cube> {
     keys.sort();
     for (x, z) in keys {
         let c = stage.columns[&(x, z)];
-        for y in (c.top - depth + 1)..=c.top {
+        let bottom = stage.visible_bottom(x, z);
+        for y in bottom..=c.top {
             let top_block = y == c.top;
             let mut cube = Cube::block([x, y, z]).with_texture(atlas);
             let nb = |dx: i32, dy: i32, dz: i32| stage.solid(x + dx, y + dy, z + dz);
@@ -472,7 +508,10 @@ fn terrain_cubes(stage: &Stage, atlas: TextureId, textured: bool) -> Vec<Cube> {
                         _ => m,
                     }
                 } else if top_block && m == grass && d != FaceDir::Up { dirt } else { m };
-                let face = if hidden { Face::HIDDEN } else { Face::new(uv(m)) };
+                let mut face = if hidden { Face::HIDDEN } else { Face::new(uv(m)) };
+                if textured && d == FaceDir::Up && m == grass {
+                    face.rotation_deg = (hash01((x as u64).wrapping_mul(31) ^ z as u64) * 4.) as i32 % 4 * 90;
+                }
                 any |= !hidden;
                 cube = cube.with_face(d, face);
             }
@@ -515,18 +554,29 @@ fn terrain_cubes(stage: &Stage, atlas: TextureId, textured: bool) -> Vec<Cube> {
                 .with_blend(BlendMode::Alpha),
         );
     }
+    if textured {
+        for [x,y,z] in clusters {
+            let base = [x as f32+0.5,y as f32,z as f32+0.5];
+            for rot in [45.,-45.] {
+                cubes.push(Cube::new([-0.5,0.,0.],[0.5,1.,0.])
+                    .with_transform(Mat4::translation(base)*Mat4::rotation_y(rot))
+                    .with_texture(atlas).with_uv_all(uv(crate::terrain_assets::CLUSTER)));
+            }
+        }
+    }
     for (p, m, s) in &stage.scatter {
         if stage.columns.get(&(p[0].floor() as i32, p[2].floor() as i32)).map(|c| c.top_material) != Some(grass) {
             continue;
         }
-        let tint = [0.55 + s * 0.3, 0.85, 0.45, 1.0];
+        let plant = textured && *m == grass;
+        let tint = if plant { [1.;4] } else { [0.55 + s * 0.3, 0.85, 0.45, 1.0] };
         let base = [p[0], p[1], p[2]];
         for rot in [45.0f32, -45.0] {
             cubes.push(
                 Cube::new([-0.22, 0.0, 0.0], [0.22, *s * 1.3, 0.0])
                     .with_transform(Mat4::translation(base) * Mat4::rotation_y(rot))
                     .with_texture(atlas)
-                    .with_uv_all(uv(*m))
+                    .with_uv_all(uv(if plant { crate::terrain_assets::SHORT_GRASS } else { *m }))
                     .with_color(tint),
             );
         }
@@ -650,8 +700,8 @@ impl Prepared {
         frame.atmosphere = self.stage.doc.sky.is_none().then(|| atmosphere(&self.stage));
         frame.cubes.extend_from_slice(gpu.terrain(&self.stage));
 
-        let paper = self.bursts.is_some();
-        let mut parts: Vec<Part> = self.static_parts.clone();
+        let paper = self.is_paper();
+        let mut parts: Vec<Part> = if gpu.textured { Vec::new() } else { self.static_parts.clone() };
         let mut anchors = HashMap::new();
         let mut presence = HashMap::new();
         let mut poses: Vec<(usize, studio_model::Pose)> = Vec::new();
@@ -743,7 +793,7 @@ impl Prepared {
             visuals: &self.vis,
         };
         if let Some(bursts) = &self.bursts {
-            self.delivery.draw(t, sunlight(&self.stage), opts.particles, &mut gpu.r, &mut gpu.delivery, frame, ext, &mut gpu.notes);
+            self.delivery.draw(t, sunlight(&self.stage), opts.particles, &mut gpu.r, &mut gpu.delivery, &gpu.sprites, frame, ext, &mut gpu.notes);
             if opts.particles {
                 bursts.draw(t, &mut gpu.r, &mut gpu.sprites, frame);
                 if gpu.dust.is_empty() {
@@ -751,7 +801,7 @@ impl Prepared {
                         if let Ok(id) = gpu.r.create_texture_from_image(&sprite) { gpu.dust.push(id); }
                     }
                 }
-                if gpu.dust.len() == 8 {
+                if !gpu.dust.is_empty() {
                     crate::paper_scene::particles(&self.ix, t, &gpu.dust, frame);
                 }
             }
@@ -769,13 +819,27 @@ impl Prepared {
         self.draw_actor_models(gpu, &poses, ext, &outlines);
 
         let mut overlay = Bucket::default();
-        if paper {
-            for (a, def) in self.ix.actors().iter().enumerate() {
+        if paper && opts.hp_bars {
+            let mut occupied = Vec::new();
+            let (w,h) = gpu.r.size();
+            let aspect = w as f32/h as f32;
+            let mut order: Vec<_> = self.ix.actors().iter().enumerate().collect();
+            let principal = self.world().principal();
+            order.sort_by_key(|(i,_)| Some(*i) != principal);
+            for (a, def) in order {
                 if opts.fp_actor == Some(a) { continue; }
                 let (Some(an), Some(s)) = (anchors.get(&def.id), self.ix.sample(a, t)) else {continue;};
                 if s.present && s.alive && s.gone_age.is_none() {
+                    let Some([x,y,z])=project(&cam,aspect,an.overhead) else {continue};
+                    if z<2. || x.abs()>1. || y.abs()>1. {continue;}
                     match gpu.plates.plate(&mut gpu.r,&self.ix,a,&s,t,an.overhead,right,up) {
-                        Ok((mesh,texture)) => if let Some(id)=gpu.dyn_mesh(&mesh){
+                        Ok((mesh,texture,width,height)) => {
+                            let scale=1./(z*(cam.fov.to_radians()*0.5).tan());
+                            let dx=0.5*width*scale/aspect+0.012;
+                            let rect=[x-dx,y-0.01,x+dx,y+height*scale+0.01];
+                            if occupied.iter().any(|r:&[f32;4]|rect[0]<r[2]&&rect[2]>r[0]&&rect[1]<r[3]&&rect[3]>r[1]) {continue;}
+                            occupied.push(rect);
+                            let Some(id)=gpu.dyn_mesh(&mesh) else {continue};
                             let material=ExtMaterial::alpha().with_depth(true,false)
                                 .sorted_by_depth(true).with_phase(DrawPhase::AfterTransparent);
                             ext.draws.push(ExtDraw::new(id,Mat4::IDENTITY,material).with_texture(texture).with_order(100));
@@ -917,7 +981,7 @@ impl Prepared {
                 let cover = |x,z| self.stage.ground_y(p[0]+x,p[2]+z) > p[1]+0.1;
                 if cover(0.,0.) {
                     14 - [(1.,0.),(-1.,0.),(0.,1.),(0.,-1.)].into_iter().filter(|&(x,z)| cover(x,z)).count() as u8
-                } else { 15 }
+                } else { self.stage.skylight(p.map(|v|v.floor() as i32)) }
             } else { 15 };
             let geo = pose.geometry(&m.asset.model);
             for b in &geo.batches {

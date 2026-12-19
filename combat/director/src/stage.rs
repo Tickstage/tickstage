@@ -353,6 +353,33 @@ impl Stage {
         self.columns.get(&(x, z)).map(|c| c.top).unwrap_or(self.doc.base_y - 1)
     }
 
+    pub(crate) fn visible_bottom(&self, x: i32, z: i32) -> i32 {
+        let top = self.top(x, z);
+        let bottom = top.saturating_sub(self.doc.floor_depth.max(1) - 1);
+        [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter()
+            .map(|(dx, dz)| self.top(x + dx, z + dz).saturating_add(1))
+            .fold(bottom, i32::min)
+            .max(top.saturating_sub(63))
+    }
+
+    pub(crate) fn skylight(&self, [x,y,z]: [i32;3]) -> u8 {
+        let mut sky = 15;
+        for h in 1..=15 {
+            if let Some(&i) = self.extra_set.get(&(x,y+h,z)) {
+                if self.extra[i].material == material_index("leaves") {
+                    sky -= 1;
+                } else {
+                    sky = 0;
+                    break;
+                }
+            }
+        }
+        if sky < 14 && [(1,0),(-1,0),(0,1),(0,-1)].into_iter().any(|(dx,dz)| {
+            self.top(x+dx,z+dz) < y && !(0..=15).any(|h| self.extra_set.contains_key(&(x+dx,y+h,z+dz)))
+        }) { return 14; }
+        sky.max(12)
+    }
+
     pub fn ground_y(&self, x: f32, z: f32) -> f32 {
         (self.top(x.floor() as i32, z.floor() as i32) + 1) as f32
     }
@@ -630,4 +657,21 @@ pub fn atlas_uv(material: usize) -> [f32; 4] {
 
 pub fn to_value(doc: &StageDoc) -> Value {
     serde_json::to_value(doc).unwrap_or(Value::Null)
+}
+
+#[cfg(test)]
+mod terrain_tests {
+    use super::*;
+
+    #[test]
+    fn exposed_pillar_reaches_floor_and_arch_filters_skylight() {
+        let stage = load_str(r#"{"format":"studio.director.stage","version":1,"id":"step",
+            "baseY":64,"bounds":[-3,-3,4,4],"floorDepth":2,"features":[
+            {"kind":"pillar","at":[0,0],"height":9,"material":"stone"},
+            {"kind":"arch","from":[0,0],"to":[2,0],"y":73,"material":"stone"}]}"#).unwrap();
+        assert_eq!(stage.visible_bottom(0, 0), 64);
+        assert_eq!(stage.visible_bottom(1, 0), 62);
+        assert_eq!(stage.skylight([1, 64, 0]), 14);
+        assert_eq!(stage.skylight([1, 64, 1]), 15);
+    }
 }
