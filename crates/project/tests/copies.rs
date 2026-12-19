@@ -120,11 +120,6 @@ fn director_ai_and_encounter_copies_match_their_originals() {
             "party-warden-first.runtime.json",
         ],
     );
-    same_tree(
-        "examples/ai/core-bridge",
-        &format!("{PROJECTS}/prism-choir/profiles"),
-        &[],
-    );
     let p = |rel: &str| format!("{PROJECTS}/{rel}");
     let groups: [(&str, Vec<String>); 8] = [
         (

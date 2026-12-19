@@ -10,7 +10,7 @@ function usage({ tools: TOOLS }: typeof registry, hint: string): string {
   const entry = TOOLS === registry.tools ? 'agent/src/cli.ts' : 'agent/src/' + path.basename(process.argv[1]);
   const lines = TOOLS.map((t) => `  ${t.name.padEnd(15)} ${t.title}`);
   return [
-    'studio-agent — AI 创作工具层（CLI 与 stdio MCP 共用同一工具表）',
+    'studio-agent — AI 创作工具层',
     '',
     `用法: node ${entry} <tool> [--json JSON | --input FILE | --key value …] [--root DIR] [--trace] [--trust-scripts DIR]`,
     `      node ${entry} tools | help <tool>`,
@@ -60,7 +60,7 @@ function coerceScalar(schema: any, raw: string): unknown {
   return raw;
 }
 
-export function main(argv: string[], table = registry, hint = '先运行 capabilities，再按其 workflow 走。'): number {
+export function main(argv: string[], table = registry, hint = '从 project_schema --topic guide 开始。'): number {
   const { tools: TOOLS, call: callTool } = table;
   let trace = false;
   const roots: string[] = [];

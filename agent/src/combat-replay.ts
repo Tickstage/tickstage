@@ -22,7 +22,7 @@ export interface ReplayIndex {
   reasons: Record<string, number>;
   checkpoints: { tick: number; digest: string }[];
   summary: Record<string, unknown>;
-  arrays: { events: ArrayIndex; frames: ArrayIndex; decisions?: ArrayIndex };
+  arrays: { events: ArrayIndex; frames: ArrayIndex };
   decisions?: { file: string; sha256: string; bytes: number; count: number; byActor: Record<string, number>; chosen: Record<string, number>; rejectReasons: Record<string, number>; failures: Record<string, number> };
 }
 
@@ -133,7 +133,7 @@ function indexArray(b: Buffer, file: string, range: [number, number] | undefined
 
 const small = (b: Buffer, r?: [number, number]) => (r ? JSON.parse(b.toString('utf8', r[0], r[1])) : undefined);
 
-export function buildIndex(dir: string, replayFile: string, decisionsFile?: string): ReplayIndex {
+export function buildIndex(dir: string, replayFile: string): ReplayIndex {
   const bytes = statSync(replayFile).size;
   if (bytes > MAX_INDEX_BYTES) throw new Error(`回放 ${bytes} 字节超过索引上限 ${MAX_INDEX_BYTES}`);
   const b = readFileSync(replayFile);
@@ -166,22 +166,6 @@ export function buildIndex(dir: string, replayFile: string, decisionsFile?: stri
     summary: small(b, top.get('summary')) ?? {},
     arrays: { events, frames },
   };
-  if (decisionsFile) {
-    const db = readFileSync(decisionsFile);
-    const dtop = topLevel(db);
-    const byActor: Record<string, number> = {};
-    const chosen: Record<string, number> = {};
-    const rejectReasons: Record<string, number> = {};
-    const failures: Record<string, number> = {};
-    idx.arrays.decisions = indexArray(db, path.basename(decisionsFile), dtop.get('decisions'), (x) => {
-      inc(byActor, x.actor);
-      if (x.chosen?.option) inc(chosen, `${x.actor}:${x.chosen.option}`);
-      for (const c of x.rejected ?? []) if (c.rejectReason) inc(rejectReasons, c.rejectReason);
-      for (const f of x.failures ?? []) inc(failures, typeof f === 'string' ? f : String(f?.code ?? f?.reason ?? JSON.stringify(f)));
-      return x.tick ?? 0;
-    });
-    idx.decisions = { file: path.basename(decisionsFile), sha256: sha256(db), bytes: db.length, count: idx.arrays.decisions.count, byActor, chosen, rejectReasons, failures };
-  }
   writeJson(path.join(dir, 'index.json'), idx);
   return idx;
 }
@@ -238,35 +222,6 @@ export function* scan(dir: string, a: ArrayIndex, from: number, to: number): Gen
   } finally {
     closeSync(fd);
   }
-}
-
-export function compactDecision(x: any): Record<string, unknown> {
-  const c = x.chosen;
-  return {
-    tick: x.tick,
-    actor: x.actor,
-    policy: x.policy,
-    duty: x.duty,
-    perceivedTick: x.perceivedTick,
-    chosen: c ? { option: c.option, target: c.target, intent: c.intent, score: round(c.score) } : null,
-    runnerUp: x.ranked?.[1] ? { option: x.ranked[1].option, target: x.ranked[1].target, score: round(x.ranked[1].score) } : undefined,
-    rejected: (x.rejected ?? []).slice(0, 5).map((r: any) => ({ option: r.option, target: r.target, reason: r.rejectReason, detail: r.rejectDetail, score: round(r.score) })),
-    rejectedTotal: x.rejectedTotal,
-    counterfactuals: (x.counterfactuals ?? []).slice(0, 3),
-    failures: x.failures?.length ? x.failures : undefined,
-    perception: x.perception ? { enemiesVisible: x.perception.enemiesVisible, hazards: (x.perception.hazards ?? []).length } : undefined,
-  };
-}
-
-function round(n: unknown): unknown {
-  return typeof n === 'number' ? Math.round(n * 1000) / 1000 : n;
-}
-
-export function decisionMatches(x: any, reason: string): boolean {
-  if (x.chosen?.option === reason || x.chosen?.intent?.startsWith?.(reason)) return true;
-  if ((x.rejected ?? []).some((r: any) => r.rejectReason === reason)) return true;
-  if ((x.failures ?? []).some((f: any) => (typeof f === 'string' ? f : JSON.stringify(f)).includes(reason))) return true;
-  return (x.counterfactuals ?? []).some((c: any) => c.blockedBy === reason || c.kind === reason);
 }
 
 export function eventMatches(e: any, reason: string): boolean {

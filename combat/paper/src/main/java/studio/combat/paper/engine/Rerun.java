@@ -277,29 +277,16 @@ public final class Rerun {
             if (!SIDECAR_FORMAT.equals(side.get("format"))) return refuse(out, 2, "format 不是 " + SIDECAR_FORMAT);
             long seed = ((Number) side.get("seed")).longValue();
             int stop = ((Number) side.get("ticksProcessed")).intValue();
-            Map<String, Object> rr = side.get("rerun") instanceof Map<?, ?> m ? (Map<String, Object>) m : null;
-            String mode, base = sidecarPath.getFileName().toString().replaceFirst("\\.outcome\\.json$", "");
-            boolean natural;
-            String encFile, inputsFile, replayFile;
-            if (rr == null) {
-                if (!Boolean.TRUE.equals(side.get("pureAuto")))
-                    return refuse(out, 4, "这份导出没有 inputs.json（旧版插件只记了 controlHistory），玩家实际输入与位姿没有录下，无法重演；"
-                            + "controlHistory 只有接管/交还时刻，不能当作输入补造");
-                mode = "auto";
-                natural = "finished".equals(side.get("result"));
-                encFile = base + ".encounter.json";
-                inputsFile = null;
-                replayFile = base + ".replay.json";
-            } else {
-                mode = String.valueOf(rr.get("mode"));
-                if (mode.equals("irreproducible")) return refuse(out, 4, "本局标记为不可重现：" + rr.get("reason"));
-                natural = "natural".equals(rr.get("end"));
-                Map<String, Object> files = (Map<String, Object>) rr.get("files");
-                encFile = (String) files.get("encounter");
-                inputsFile = (String) files.get("inputs");
-                replayFile = (String) files.get("replay");
-                if (rr.get("stopTick") instanceof Number n && n.intValue() != stop) return refuse(out, 2, "rerun.stopTick 与 ticksProcessed 不一致");
-            }
+            if (!(side.get("rerun") instanceof Map<?, ?> rr)) return refuse(out, 4, "缺少 rerun，无法重演");
+            String mode = String.valueOf(rr.get("mode"));
+            if (mode.equals("irreproducible")) return refuse(out, 4, "本局标记为不可重现：" + rr.get("reason"));
+            boolean natural = "natural".equals(rr.get("end"));
+            if (!(rr.get("files") instanceof Map<?, ?> recordedFiles)
+                    || !(recordedFiles.get("encounter") instanceof String encFile)
+                    || !(recordedFiles.get("inputs") instanceof String inputsFile))
+                return refuse(out, 2, "rerun.files 缺少 encounter 或 inputs");
+            String replayFile = (String) recordedFiles.get("replay");
+            if (!(rr.get("stopTick") instanceof Number n) || n.intValue() != stop) return refuse(out, 2, "rerun.stopTick 与 ticksProcessed 不一致");
             if (ticksArg != null) {
                 int want;
                 try { want = Integer.parseInt(ticksArg); } catch (NumberFormatException e) { return usage(out, "--ticks 必须是整数"); }
@@ -335,12 +322,12 @@ public final class Rerun {
             } else if ("ai".equals(side.get("policy"))) {
                 return refuse(out, 2, "outcome.json 标明本局使用 AI 策略，但缺少 ai 块：拒绝按内置策略复演");
             }
-            String inputsText = inputsFile == null ? "[]" : Files.readString(safe(dir, inputsFile), StandardCharsets.UTF_8);
+            String inputsText = Files.readString(safe(dir, inputsFile), StandardCharsets.UTF_8);
             Path replayPath = replayFile == null ? null : safe(dir, replayFile);
             String replayText = replayPath != null && Files.isRegularFile(replayPath) ? Files.readString(replayPath, StandardCharsets.UTF_8) : null;
             Map<String, Object> replay = replayText == null ? null : (Map<String, Object>) Json.parse(replayText);
             List<String> trail = null;
-            if (rr != null && rr.get("digestTrail") instanceof List<?> l) {
+            if (rr.get("digestTrail") instanceof List<?> l) {
                 trail = new ArrayList<>();
                 for (Object o : l) trail.add(String.valueOf(o));
             }

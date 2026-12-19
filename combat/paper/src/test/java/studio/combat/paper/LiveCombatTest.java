@@ -111,7 +111,7 @@ class LiveCombatTest {
         stage.rig = new RigActor(duel().actors().entries().getFirst().rig(), 1);
         port.poses.put(player, new PlayerPort.Pose("arena_world", 0, 64, 0, 0, 65.62, 0, 0, 1, false));
         var session = CombatSession.openLive("match", duel(), 7L, "arena_world", 0, 64, 0, stage, sink,
-                Fakes.realCaps(), Fakes.cfg(0, 0), port, log::add);
+                Fakes.cfg(0, 0), port, log::add);
         assertTrue(session.join(player, "prism").startsWith("§c"));
         assertFalse(session.hasParticipant(player));
         assertTrue(session.join(player).startsWith("§a"));

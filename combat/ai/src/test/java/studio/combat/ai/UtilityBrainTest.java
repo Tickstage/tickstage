@@ -19,7 +19,8 @@ import studio.combat.ai.api.SelfState;
 import studio.combat.ai.geom.GridMap;
 import studio.combat.ai.geom.Vec3;
 import studio.combat.ai.json.J;
-import studio.combat.ai.json.Json;
+import studio.combat.json.Json;
+import studio.combat.json.JsonWriter;
 import studio.combat.ai.perception.Perceiver;
 import studio.combat.ai.team.Blackboard;
 import studio.combat.ai.utility.Behavior;
@@ -132,7 +133,7 @@ class UtilityBrainTest {
         assertEquals("evade", d.trace().chosen().optionId());
         Intent.MoveTo mv = assertInstanceOf(Intent.MoveTo.class, d.intent());
         assertFalse(h.contains(mv.destination(), 0.3), "destination must be outside the hazard");
-        assertTrue(Json.write(d.trace().perception()).contains("hz1"));
+        assertTrue(JsonWriter.write(d.trace().perception()).contains("hz1"));
         Observation calm = observe(me, List.of(boss), self, BoardView.EMPTY, List.of(), 20);
         assertEquals("poke", decide(b, calm, 1).trace().chosen().optionId());
     }
@@ -201,7 +202,7 @@ class UtilityBrainTest {
                   {"id":"worse","weight":0.8,"targets":"visibleEnemies","action":{"type":"cast","skill":"b"}}]}""";
         UtilityBrain master = new UtilityBrain(Fixtures.profile(tpl.formatted("master")), Registry.withBuiltins());
         UtilityBrain novice = new UtilityBrain(Fixtures.profile(tpl.formatted("novice")), Registry.withBuiltins());
-        assertEquals(Json.write(decide(novice, o, 42).trace().toJson()), Json.write(decide(novice, o, 42).trace().toJson()));
+        assertEquals(JsonWriter.write(decide(novice, o, 42).trace().toJson()), JsonWriter.write(decide(novice, o, 42).trace().toJson()));
         int masterWorse = 0, noviceWorse = 0;
         for (long seed = 0; seed < 200; seed++) {
             if (decide(master, o, seed).trace().chosen().optionId().equals("worse")) masterWorse++;

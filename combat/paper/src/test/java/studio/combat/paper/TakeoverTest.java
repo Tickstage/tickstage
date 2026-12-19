@@ -1,11 +1,9 @@
 package studio.combat.paper;
 
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import studio.combat.json.Json;
 import studio.combat.model.Vec3;
 import studio.combat.paper.engine.CombatSession;
-import studio.combat.paper.engine.CoreCaps;
 import studio.combat.paper.engine.FxMap;
 import studio.combat.paper.engine.FxSink;
 import studio.combat.paper.engine.PlayerPort;
@@ -29,10 +27,10 @@ class TakeoverTest {
 
     record Rig(CombatSession s, Fakes.FakeStage stage, Fakes.FakePort port, List<CombatEvent> events) {}
 
-    static Rig rig(CoreCaps caps) throws Exception {
+    static Rig rig() throws Exception {
         Fakes.FakeStage stage = new Fakes.FakeStage();
         Fakes.FakePort port = new Fakes.FakePort();
-        CombatSession s = Fakes.open("tk", Fakes.builtin("prism-choir"), null, stage, FxSink.absent("none"), FxMap.empty("none"), caps,
+        CombatSession s = Fakes.open("tk", Fakes.builtin("prism-choir"), null, stage, FxSink.absent("none"), FxMap.empty("none"),
                 Fakes.cfg(0, 0), port, new ArrayList<>());
         List<CombatEvent> events = new ArrayList<>();
         s.simulation().addListener(new CombatListener() { @Override public void onEvent(CombatEvent e) { events.add(e); } });
@@ -42,57 +40,20 @@ class TakeoverTest {
     static void ticks(CombatSession s, int n) { for (int k = 0; k < n; k++) s.tick(); }
 
     @Test
-    void probeFindsPlannedSignaturesOnlyWhenPresent() {
-        CoreCaps none = CoreCaps.probe(Object.class);
-        assertFalse(none.pose());
-        assertFalse(none.close());
-        assertThrows(UnsupportedOperationException.class, () -> none.submitPose(new Object(), 0, "a", Vec3.ZERO, 0));
-        none.close(new Object());
-
-        CoreCaps caps = CoreCaps.probe(StubSim.class);
-        assertTrue(caps.pose());
-        assertTrue(caps.close());
-        StubSim stub = new StubSim();
-        caps.submitPose(stub, 12, "starcaller", new Vec3(1, 64, 2), 90);
-        caps.close(stub);
-        assertEquals(1, stub.poses.size());
-        assertEquals(12, stub.poses.get(0)[0]);
-        assertEquals("starcaller", stub.poses.get(0)[1]);
-        assertEquals(1, stub.closes);
-
-        CoreCaps real = Fakes.realCaps();
-        boolean hasPose = false, hasClose = false;
-        for (var m : studio.combat.sim.Simulation.class.getMethods()) {
-            if (m.getName().equals("submitPose") && m.getParameterCount() == 4) hasPose = true;
-            if (m.getName().equals("close") && m.getParameterCount() == 0) hasClose = true;
-        }
-        assertEquals(hasPose, real.pose());
-        assertEquals(hasClose, real.close());
-    }
-
-    @Test
-    void poseTakeoverRefusedWithoutCoreSupportAndAiKeepsFighting() throws Exception {
-        CoreCaps caps = Fakes.realCaps();
-        Assumptions.assumeFalse(caps.pose(), "当前核心已有 submitPose，本用例只针对缺失时");
-        Rig r = rig(caps);
-        r.port.poses.put(U, at(2, -6, 0));
-        ticks(r.s, 20);
-        assertTrue(r.s.join(U).startsWith("§a"));
-        String msg = r.s.take(U, "starcaller", false);
-        assertTrue(msg.contains("submitPose") && msg.contains("拒绝"), msg);
-        assertNull(r.s.controlledBy(U));
-        assertTrue(r.s.pureAuto(), "拒绝的接管不产生任何输入");
-        Fakes.runToEnd(r.s);
-        assertEquals(Runs.light(r.s.encounter(), 7).digest(), r.s.simulation().digest(), "AI 对战不受影响");
-    }
-
-    @Test
     void poseTakeoverDrivesCoreEachTickAndReturnsToAi() throws Exception {
-        Fakes.RecordingCaps caps = new Fakes.RecordingCaps();
-        Rig r = rig(caps);
+        Rig r = rig();
+        List<studio.combat.sim.Pose> poses = new ArrayList<>();
+        r.s.simulation().addListener(new CombatListener() {
+            @Override public void onPose(studio.combat.sim.Pose pose, boolean fromEncounter) {
+                if (!fromEncounter) {
+                    assertEquals(r.s.simulation().tick(), pose.tick());
+                    poses.add(pose);
+                }
+            }
+        });
         r.port.poses.put(U, at(3, -5, 45));
         ticks(r.s, 10);
-        assertTrue(caps.calls.isEmpty(), "未接管前不提交位姿");
+        assertTrue(poses.isEmpty(), "未接管前不提交位姿");
         assertTrue(r.s.cast(U, "star_bolt", null).contains("join"), "未加入者不能施放");
         r.s.join(U);
         assertTrue(r.s.take(U, "colossus.none", false).contains("没有角色"));
@@ -103,20 +64,19 @@ class TakeoverTest {
         assertEquals("scripted", r.s.simulation().actor("starcaller").control());
         assertTrue(r.events.stream().anyMatch(e -> e.type().equals("control") && e.tick() == takeTick && "starcaller".equals(e.actor())));
 
-        assertTrue(caps.calls.isEmpty(), "控制切换在 take 后的那次 step 才生效，此前角色仍是 auto，不提交位姿");
+        assertTrue(poses.isEmpty(), "控制切换在 take 后的那次 step 才生效，此前角色仍是 auto，不提交位姿");
 
         ticks(r.s, 1);
-        assertEquals(1, caps.calls.size());
-        Fakes.RecordingCaps.Call c = caps.calls.get(0);
+        assertEquals(1, poses.size());
+        var c = poses.get(0);
         assertEquals(takeTick + 1, c.tick());
-        assertEquals(c.tick(), c.simTick());
         assertEquals("starcaller", c.actor());
         assertEquals(3.0, c.pos().x(), 1e-9);
         assertEquals(64.0, c.pos().y(), 1e-9);
         assertEquals(-5.0, c.pos().z(), 1e-9);
         assertEquals(45.0, c.yaw(), 1e-9);
         ticks(r.s, 4);
-        assertEquals(5, caps.calls.size());
+        assertEquals(5, poses.size());
 
         var frame = r.stage.actors.get("starcaller");
         assertTrue(frame.bodyHidden(), "位置接管时隐藏身体，只留名牌");
@@ -142,9 +102,9 @@ class TakeoverTest {
         ticks(r.s, 1);
         assertEquals("auto", r.s.simulation().actor("starcaller").control());
         assertFalse(r.stage.actors.get("starcaller").bodyHidden());
-        int n = caps.calls.size();
+        int n = poses.size();
         ticks(r.s, 3);
-        assertEquals(n, caps.calls.size(), "交还后不再提交位姿");
+        assertEquals(n, poses.size(), "交还后不再提交位姿");
 
         r.s.take(U, "starcaller", false);
         ticks(r.s, 1);
@@ -165,7 +125,7 @@ class TakeoverTest {
 
         assertFalse(r.s.pureAuto());
         r.s.stop(true);
-        assertEquals(1, caps.closes, "强停后调用一次 Simulation.close()");
+        assertTrue(r.s.simulation().closed());
         @SuppressWarnings("unchecked")
         Map<String, Object> side = (Map<String, Object>) Json.parse(r.s.exportDocuments().get("tk.prism-choir.s7.outcome.json"));
         assertEquals(Boolean.FALSE, side.get("pureAuto"));
@@ -177,9 +137,7 @@ class TakeoverTest {
 
     @Test
     void realCorePoseTakeoverMovesTheActorAndCloses() throws Exception {
-        CoreCaps caps = Fakes.realCaps();
-        Assumptions.assumeTrue(caps.pose() && caps.close(), "当前核心还没有 submitPose/close");
-        Rig r = rig(caps);
+        Rig r = rig();
         ticks(r.s, 10);
         Vec3 sp = r.s.simulation().actor("starcaller").pos();
         r.port.poses.put(U, at(sp.x(), sp.z(), 30));
@@ -210,25 +168,24 @@ class TakeoverTest {
 
         assertFalse(r.s.pureAuto());
         r.s.stop(true);
-        assertEquals(Boolean.TRUE, studio.combat.sim.Simulation.class.getMethod("closed").invoke(r.s.simulation()), "强停后核心已 close");
-        assertNotNull(studio.combat.sim.Simulation.class.getMethod("closeReport").invoke(r.s.simulation()));
+        assertEquals(Boolean.TRUE, r.s.simulation().closed(), "强停后核心已 close");
+        assertNotNull(r.s.simulation().closeReport());
         assertFalse(r.s.exportDocuments().isEmpty(), "close 之后仍可从快照导出");
     }
 
     @Test
-    void naturalEndCallsCloseOnce() throws Exception {
-        Fakes.RecordingCaps caps = new Fakes.RecordingCaps();
-        Rig r = rig(caps);
+    void naturalEndClosesCore() throws Exception {
+        Rig r = rig();
         Fakes.runToEnd(r.s);
-        assertEquals(1, caps.closes);
+        assertTrue(r.s.simulation().closed());
         assertEquals(CombatSession.State.CLOSED, r.s.state());
         assertTrue(r.s.pureAuto());
-        assertEquals(Runs.light(r.s.encounter(), 7).digest(), r.s.simulation().digest(), "纯自动局用替身能力也与 CLI 一致");
+        assertEquals(Runs.light(r.s.encounter(), 7).digest(), r.s.simulation().digest(), "纯自动局与 CLI 一致");
     }
 
     @Test
     void skillsOnlyTakeoverIsExplicitAndUsesMixed() throws Exception {
-        Rig r = rig(Fakes.realCaps());
+        Rig r = rig();
         r.port.poses.put(U, at(0, -6, 0));
         ticks(r.s, 30);
         r.s.join(U);

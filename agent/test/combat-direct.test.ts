@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { before, describe, test } from 'node:test';
 import { combatToolchain, probeDirector } from '../src/combat-backend.ts';
-import { replaySource } from '../src/combat-direct.ts';
-import { COMBAT_EXAMPLES_DIR } from '../src/combat-tools.ts';
+import { directorDeps, replaySource } from '../src/combat-direct.ts';
+import { CombatProject } from '../src/combat-project.ts';
+import { applyOps } from '../src/combat-tools.ts';
 import { readPng } from '../src/png.ts';
 import { STUDIO, tmpWorkspace, tool } from './helpers.ts';
 
@@ -21,8 +22,7 @@ const T = (project: string) => (name: string, args: Record<string, unknown> = {}
 const sha = (f: string) => createHash('sha256').update(readFileSync(f)).digest('hex');
 
 function create(dir: string, example = 'prism-choir') {
-  const r = tool(ws, 'encounter_create', { dir, example });
-  assert.equal(r.exitCode, 0, JSON.stringify(r.data));
+  cpSync(path.join(STUDIO, 'examples/projects', example), path.join(ws, dir), { recursive: true });
   return T(dir);
 }
 
@@ -50,21 +50,17 @@ before(() => {
 describe('导演依赖', () => {
   test('范例的导演依赖闭包都在范例目录内，且与仓库原件逐字节一致', { skip: skipPlan }, () => {
     for (const ex of ['prism-choir', 'bramble-gate']) {
-      const r = tool(ws, 'encounter_create', { dir: `closure-${ex}`, example: ex });
-      assert.equal(r.exitCode, 0, JSON.stringify(r.data));
-      const deps = r.data.director.deps;
+      const root = path.join(STUDIO, 'examples/projects', ex);
+      const deps = directorDeps(CombatProject.open(root, { roots: [root], trustedScriptRoots: [] }));
       assert.equal(deps.ok, true, `${ex}: ${JSON.stringify(deps.diagnostics)}`);
       for (const f of deps.files) {
-        const inExample = path.join(COMBAT_EXAMPLES_DIR, ex, f.path);
+        const inExample = path.join(root, f.path);
         assert.ok(existsSync(inExample), `${ex}/${f.path} 应随范例提供`);
         const original = ['examples/models', 'examples/choreography'].map((d) => path.join(STUDIO, d, path.basename(f.path))).find(existsSync);
         assert.ok(original, `${f.path} 应能在仓库原件里找到`);
         assert.equal(sha(inExample), sha(original!), `${f.path} 与原件不一致`);
-        assert.equal(sha(path.join(ws, `closure-${ex}`, f.path)), sha(original!), `encounter_create 应原样复制 ${f.path}`);
       }
     }
-    const pt = tool(ws, 'encounter_create', { dir: 'closure-check', example: 'prism-choir' }).data.director.deps.files.map((f: any) => f.path);
-    assert.deepEqual(pt, ['choreography/star_rite.json', 'models/prism_ward.bbmodel']);
   });
 
   test('丢失 / 错名 / 隐藏 / 越界 / 产物目录 / 绝对路径 / 类型不符 / 贴图未内嵌：拒绝出片并定位到 visuals 行列', { skip: skipPlan }, () => {
@@ -73,6 +69,11 @@ describe('导演依赖', () => {
     const visuals = JSON.parse(readFileSync(path.join(ws, 'deps-bad/director/visuals.json'), 'utf8'));
     const ptr = modelPathPointer(visuals);
     const original = '../models/prism_ward.bbmodel';
+    const setModel = (value: string) => {
+      const result = applyOps(visuals, [{ op: 'set', pointer: ptr, value }]);
+      assert.ok('doc' in result);
+      writeFileSync(path.join(ws, 'deps-bad/director/visuals.json'), JSON.stringify(result.doc, null, 2));
+    };
     mkdirSync(path.join(ws, 'deps-bad/.cache'), { recursive: true });
     writeFileSync(path.join(ws, 'deps-bad/.cache/prism_ward.bbmodel'), readFileSync(path.join(ws, 'deps-bad/models/prism_ward.bbmodel')));
     const flat = JSON.parse(readFileSync(path.join(ws, 'deps-bad/models/prism_ward.bbmodel'), 'utf8'));
@@ -90,7 +91,7 @@ describe('导演依赖', () => {
       ['../models/flat.bbmodel', ['dep_texture_not_embedded']],
     ];
     for (const [value, codes] of cases) {
-      assert.equal(P('encounter_write', { path: 'director/visuals.json', ops: [{ op: 'set', pointer: ptr, value }] }).data.status, 'written');
+      setModel(value);
       const d = P('encounter_direct', { run, mode: 'render', dryRun: true });
       assert.equal(d.data.status, 'invalid', `${value}: ${JSON.stringify(d.data).slice(0, 400)}`);
       const got = d.data.deps.diagnostics.filter((x: any) => x.severity === 'error').map((x: any) => x.code);
@@ -104,14 +105,14 @@ describe('导演依赖', () => {
       assert.equal(plan.data.deps.ok, false);
     }
     const missing = (() => {
-      P('encounter_write', { path: 'director/visuals.json', ops: [{ op: 'set', pointer: ptr, value: '../models/prism_wrd.bbmodel' }] });
+      setModel('../models/prism_wrd.bbmodel');
       return P('encounter_direct', { run, mode: 'render', dryRun: true }).data.deps.diagnostics.find((x: any) => x.code === 'dep_missing');
     })();
     assert.match(missing.hint, /models\/prism_ward\.bbmodel/, '错名给出项目内的近似文件');
-    P('encounter_write', { path: 'director/visuals.json', ops: [{ op: 'set', pointer: ptr, value: '../assets/prism_ward.bbmodel' }] });
+    setModel('../assets/prism_ward.bbmodel');
     const d2 = P('encounter_direct', { run, mode: 'render', dryRun: true });
     assert.ok(d2.data.deps.diagnostics.some((x: any) => x.code === 'dep_missing' && /prism_ward/.test(x.hint)));
-    P('encounter_write', { path: 'director/visuals.json', ops: [{ op: 'set', pointer: ptr, value: original }] });
+    setModel(original);
     assert.equal(P('encounter_direct', { run, mode: 'render', dryRun: true }).data.status, 'planned');
   });
 
@@ -235,12 +236,15 @@ describe('出片（GPU）', () => {
     assert.equal(swap.exitCode, 0, JSON.stringify(swap.data).slice(0, 1500));
     assert.deepEqual(swap.data.takes.map((t: any) => [t.take, t.cache]), [['auto', 'hit'], ['auto-third_person-starcaller', 'miss']]);
     assert.equal(P('encounter_simulate', { seed: 342 }).data.cache, 'hit');
-    assert.equal(P('encounter_write', { path: 'choreography/star_rite.json', ops: [{ op: 'set', pointer: '/meta/note', value: '依赖变更测试' }] }).data.status, 'written');
+    const file = path.join(ws, 'render/choreography/star_rite.json');
+    const choreography = JSON.parse(readFileSync(file, 'utf8'));
+    choreography.meta.note = '依赖变更测试';
+    writeFileSync(file, JSON.stringify(choreography, null, 2));
     const dep = P('encounter_direct', { ...base, camera: { mode: 'auto' } });
     assert.deepEqual(dep.data.takes.map((t: any) => t.cache), ['miss']);
     assert.notEqual(dep.data.takes[0].key, again.data.takes[0].key);
     const sim = P('encounter_simulate', { seed: 342 });
-    assert.equal(sim.data.cache, 'hit', '改资产不重算战斗');
+    assert.equal(sim.data.cache, 'hit', JSON.stringify(sim.data).slice(0, 500));
     assert.equal(sim.data.runId, run);
     const mp4 = path.join(ws, 'render', dep.data.takes[0].video.file);
     writeFileSync(mp4, Buffer.from('not a video'));
@@ -269,14 +273,10 @@ describe('出片（GPU）', () => {
 describe('作品说明的回放来源（纯函数，不需要后端）', () => {
   const BUILTIN_NOTE = /combat\/core simulate（内置数据驱动策略）/;
 
-  test('builtin / utility / studio-ai 各写各的来源，studio-ai 带配置、绑定、指纹、后端与账本', () => {
+  test('builtin / studio-ai 各写各的来源，studio-ai 带配置、绑定、指纹、后端与账本', () => {
     const b = replaySource({ policyKind: 'builtin' });
     assert.deepEqual([b.policyKind, b.backend, b.runtime], ['builtin', 'combat/core simulate', undefined]);
     assert.match(b.note, BUILTIN_NOTE);
-    const u = replaySource({ policyKind: 'utility' });
-    assert.deepEqual([u.policyKind, u.backend, u.runtime], ['utility', 'bridge-core BridgeMain run', undefined]);
-    assert.match(u.note, /BridgeMain/);
-    assert.doesNotMatch(u.note, BUILTIN_NOTE);
     const bindings = { actors: { warden: 'warden-first/warden.json', colossus: 'core' }, templates: { lumen_sprite: 'profiles/lumen-sprite.json' }, defaultPolicy: 'none' };
     const s = replaySource({
       policyKind: 'studio-ai',
@@ -288,28 +288,15 @@ describe('作品说明的回放来源（纯函数，不需要后端）', () => {
     assert.equal(s.backend, 'StudioAi run');
     assert.match(s.note, /StudioAi run，配置 ai\/x\/x\.runtime\.json/);
     assert.doesNotMatch(s.note, BUILTIN_NOTE);
-    assert.doesNotMatch(s.note, /BridgeMain/);
     const { ledger, ...rest } = s.runtime as any;
     assert.deepEqual(rest, { config: 'ai/x/x.runtime.json', bindings, fingerprint: 'b95770bfb93e599d', backendSha256: '9b4ca233d1c9e1ea', backendSource: 'env', set: ['warden.options.x.weight=1'] });
     assert.deepEqual([ledger.file, ledger.sha256], ['decisions.json', 'f'.repeat(16)]);
   });
 
-  test('旧记录缺 runtime / versions / 账本：不抛错，仍标 studio-ai，字段为 null', () => {
-    const s = replaySource({ policyKind: 'studio-ai' });
-    assert.equal(s.policyKind, 'studio-ai');
-    assert.equal(s.backend, 'StudioAi run');
-    assert.doesNotMatch(s.note, BUILTIN_NOTE);
-    assert.deepEqual(s.runtime, { config: null, bindings: null, fingerprint: null, backendSha256: null, backendSource: null, set: undefined, ledger: null });
-  });
-
-  test('未知或缺失的 policyKind：如实写未核实，不兜底成内置策略', () => {
+  test('拒绝缺少账本、策略缺失或策略未知的回放', () => {
+    assert.throws(() => replaySource({ policyKind: 'studio-ai' }), /账本/);
     for (const rec of [{ policyKind: 'future-kind' }, {}, undefined]) {
-      const x = replaySource(rec);
-      assert.equal(x.backend, 'unknown');
-      assert.match(x.note, /来源未核实/);
-      assert.doesNotMatch(x.note, BUILTIN_NOTE);
+      assert.throws(() => replaySource(rec), /策略/);
     }
-    assert.equal(replaySource({ policyKind: 'future-kind' }).policyKind, 'future-kind');
-    assert.equal(replaySource({}).policyKind, 'unknown');
   });
 });

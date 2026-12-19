@@ -168,7 +168,7 @@ export function parseCargo(stdout, text = stdout) {
 }
 
 
-export function parseSurefireConsole(text) {
+export function parseSurefireConsole(text, expected = 1) {
   const lines = text.split(/\r?\n/);
   const results = [];
   const summaries = [];
@@ -178,14 +178,14 @@ export function parseSurefireConsole(text) {
     if (m) summaries.push({ line: i, run: +m[2], failures: +m[3], errors: +m[4], skipped: +m[5], flakes: +(m[6] ?? 0) });
   });
   const problems = [];
-  if (results.length !== 1) problems.push(results.length ? `控制台有 ${results.length} 个 Results 段，应为 1 个` : '控制台没有测试汇总（Results）');
-  if (summaries.length !== 1) problems.push(`控制台有 ${summaries.length} 条最终测试汇总，应为 1 条`);
-  else if (results.length === 1 && summaries[0].line < results[0]) problems.push('最终测试汇总出现在 Results 之前');
+  if (results.length !== expected) problems.push(results.length ? `控制台有 ${results.length} 个 Results 段，应为 ${expected} 个` : '控制台没有测试汇总（Results）');
+  if (summaries.length !== expected) problems.push(`控制台有 ${summaries.length} 条最终测试汇总，应为 ${expected} 条`);
+  else if (summaries.some((s, i) => s.line < results[i] || s.line > results[i + 1])) problems.push('最终测试汇总出现在 Results 之前');
   const ok = !problems.length;
   const failed = uniq(lines.filter((l) => /<<< (FAILURE|ERROR)!/.test(l)).map((l) => l.replace(/^\[\w+\]\s*/, '')));
   const errors = uniq(lines.filter((l) => /^\[ERROR\] (Failed to execute|.*BUILD FAILURE|COMPILATION ERROR|\/.*\.java)/.test(l)));
-  const t = ok ? summaries[0] : null;
-  return { totals: t && { run: t.run, failures: t.failures, errors: t.errors, skipped: t.skipped, flakes: t.flakes }, problems, details: [...failed, ...errors].slice(0, 30) };
+  const t = ok ? Object.fromEntries(['run', 'failures', 'errors', 'skipped', 'flakes'].map(k => [k, sum(summaries.map(s => s[k]))])) : null;
+  return { totals: t, problems, details: [...failed, ...errors].slice(0, 30) };
 }
 
 const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
@@ -338,7 +338,7 @@ export function parseNodeTest(text) {
 }
 
 
-export function judgeTestStep(r, kind, { timeoutMs, surefireDir, mustPass = [] } = {}) {
+export function judgeTestStep(r, kind, { timeoutMs, surefireDir, surefireDirs = [surefireDir], suites = 1, mustPass = [] } = {}) {
   const problems = [];
   const why = failureOf(r, timeoutMs);
   if (why) problems.push(why);
@@ -349,8 +349,10 @@ export function judgeTestStep(r, kind, { timeoutMs, surefireDir, mustPass = [] }
     problems.push(...p.problems);
     passed = counts.passed;
   } else if (kind === 'maven') {
-    const con = parseSurefireConsole(r.text);
-    const xml = readSurefireReports(surefireDir);
+    const con = parseSurefireConsole(r.text, suites);
+    const reports = surefireDirs.map(readSurefireReports);
+    const xml = { files: sum(reports.map(r => r.files)), cases: reports.flatMap(r => r.cases), problems: reports.flatMap(r => r.problems) };
+    for (const [i, report] of reports.entries()) if (!report.files) problems.push('缺少测试报告 ' + surefireDirs[i]);
     const by = (st) => xml.cases.filter((x) => x.state === st);
     const x = { files: xml.files, cases: xml.cases.length, passed: by('pass').length, failures: by('failure').length, errors: by('error').length, skipped: by('skipped').length, flaky: by('flaky').length };
     counts = { ...(con.totals ?? {}), xml: x };

@@ -97,6 +97,18 @@ describe('surefire XML', () => {
     assert.throws(() => parseSurefireXml(`<!DOCTYPE x>${suite(tc(M), { tests: 1 })}`), /DOCTYPE/);
     assert.throws(() => parseSurefireXml(`${suite(tc(M), { tests: 1 })}junk`), /根元素之外/);
   });
+  test('聚合构建逐模块检查统计，拒绝缺失汇总和空报告目录', () => {
+    const text = consoleText({ run: 1 }) + consoleText({ run: 2 });
+    assert.equal(parseSurefireConsole(text, 2).totals.run, 3);
+    assert.ok(parseSurefireConsole(text, 3).problems.length);
+    const a = dir('module-a'), b = dir('module-b');
+    writeFileSync(path.join(a, 'TEST-a.xml'), suite(tc('one'), { tests: 1 }));
+    const opts = { surefireDirs: [a, b], suites: 2 };
+    assert.equal(judgeTestStep(ok(text), 'maven', opts).status, 'fail');
+    writeFileSync(path.join(b, 'TEST-b.xml'), suite(tc('two') + tc('three'), { tests: 2 }));
+    assert.equal(judgeTestStep(ok(text), 'maven', opts).status, 'pass');
+  });
+
   test('同一 Results 段里有第二条汇总时判失败，不只看第一条', () => {
     const d = dir('surefire');
     writeFileSync(path.join(d, 'TEST-a.xml'), suite(tc(M) + tc('o'), { tests: 2 }));

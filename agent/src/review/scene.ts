@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as be from '../backend.ts';
-import { measureTick } from '../iterate-metrics.ts';
+import { foreground } from './metrics.ts';
 import { readPng } from '../png.ts';
 import { EXIT, ToolError, readJson } from '../util.ts';
 import { checkTicks, diagnostics, type Request, type ReviewResult } from './shared.ts';
@@ -164,7 +164,7 @@ export function sceneFrames(r: Request): ReviewResult {
         const ref = fixedRef ?? readPng(refs.files.get(tick)!.path);
         const img = readPng(f.path);
         if (img.width !== r.width || img.height !== r.height) throw new ToolError('bad_output', '静帧尺寸不符');
-        const { coverage, border, bbox } = measureTick(tick, img, ref, ref);
+        const { coverage, border, bbox } = foreground(img, ref);
         if (f.blank || !coverage) r.warnings.add(view + ' T' + tick + ' 疑似空白帧，未检测到明显前景');
         if (border > 0) r.warnings.add(view + ' T' + tick + ' 前景进入画面边缘 3%，可能切边');
         const dest = path.join(r.dir, index + '-t' + tick + '.png');

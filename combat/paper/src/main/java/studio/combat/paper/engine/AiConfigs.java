@@ -2,7 +2,8 @@ package studio.combat.paper.engine;
 
 import studio.combat.ai.bridge.runtime.RuntimeConfig;
 import studio.combat.ai.json.J;
-import studio.combat.ai.json.Json;
+import studio.combat.json.Json;
+import studio.combat.json.JsonWriter;
 import studio.combat.model.Diagnostic;
 
 import java.io.IOException;
@@ -117,7 +118,7 @@ public final class AiConfigs {
             String text = files.get(rel);
             String h;
             try {
-                h = RuntimeConfig.hash(Json.writeCompact(J.obj(Json.parse(text), rel)));
+                h = RuntimeConfig.hash(JsonWriter.write(J.obj(Json.parse(text), rel)));
             } catch (RuntimeException e) {
                 h = "unparseable";
             }

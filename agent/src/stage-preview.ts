@@ -10,7 +10,7 @@ import type { ReviewOptions, ReviewResult } from './review/frames.ts';
 
 function cacheKey(source: Revision, request: ReviewOptions) {
   const binaries = combatPaths();
-  const files = [paths.project, paths.studio, binaries.director, binaries.coreJar, binaries.bridgeJar];
+  const files = [paths.project, paths.studio, binaries.director, binaries.coreJar, binaries.aiRuntime ?? binaries.aiJar];
   for (const folder of [import.meta.dirname, path.join(import.meta.dirname, 'review')]) {
     for (const name of readdirSync(folder).sort()) if (name.endsWith('.ts')) files.push(path.join(folder, name));
   }

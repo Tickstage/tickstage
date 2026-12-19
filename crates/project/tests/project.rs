@@ -381,6 +381,23 @@ fn basic() -> Value {
     json!({"format":"tickstage.project","version":1,"id":"test","packageVersion":"1.0.0","namespace":"tests","minecraft":"1.21.11"})
 }
 #[test]
+fn studio_ai_requires_kind_and_config() {
+    let p = temp("policy");
+    for key in ["kind", "config"] {
+        let mut root = basic();
+        let mut policy = json!({"kind":"studio-ai","config":"ai.json"});
+        policy.as_object_mut().unwrap().remove(key);
+        root["preview"] = json!({"policies":{"party":policy}});
+        put(p.join(MANIFEST), &root);
+        let report = validate_project(&p, false);
+        assert!(report.errors.iter().any(|e| {
+            e.code == "missing_field"
+                && e.source.pointer == format!("/preview/policies/party/{key}")
+        }));
+    }
+}
+
+#[test]
 fn extensions_strict_mode_and_scripts() {
     let p = temp("strict");
     let mut root = basic();
@@ -473,7 +490,7 @@ fn every_manifest_path_is_reported_once() {
             checked.push(pointer);
         }
     }
-    assert!(checked.len() >= 69, "{checked:#?}");
+    assert!(checked.len() >= 65, "{checked:#?}");
     assert!(!checked.iter().any(|p| p == "/preview/encounter"));
 }
 

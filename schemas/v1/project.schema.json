@@ -603,48 +603,6 @@
                 "type": "object",
                 "properties": {
                   "kind": {
-                    "const": "utility"
-                  },
-                  "profiles": {
-                    "type": "object",
-                    "propertyNames": {
-                      "pattern": "^[a-z0-9][a-z0-9_.-]*$",
-                      "maxLength": 64
-                    },
-                    "additionalProperties": {
-                      "type": "string",
-                      "pattern": "^(?!\\.{1,2}(?:/|$))[^/\\\\:\\u0000]+(?:/(?!\\.{1,2}(?:/|$))[^/\\\\:\\u0000]+)*$"
-                    }
-                  },
-                  "teams": {
-                    "type": "object",
-                    "propertyNames": {
-                      "pattern": "^[a-z0-9][a-z0-9_.-]*$",
-                      "maxLength": 64
-                    },
-                    "additionalProperties": {
-                      "type": "string",
-                      "pattern": "^(?!\\.{1,2}(?:/|$))[^/\\\\:\\u0000]+(?:/(?!\\.{1,2}(?:/|$))[^/\\\\:\\u0000]+)*$"
-                    }
-                  },
-                  "note": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "additionalProperties": false,
-                "patternProperties": {
-                  "^x-": {}
-                },
-                "required": [
-                  "kind",
-                  "profiles"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
                     "const": "studio-ai"
                   },
                   "config": {
@@ -661,7 +619,8 @@
                   "^x-": {}
                 },
                 "required": [
-                  "kind"
+                  "kind",
+                  "config"
                 ]
               }
             ]

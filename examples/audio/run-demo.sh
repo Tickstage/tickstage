@@ -13,7 +13,7 @@ fi
 rm -rf "$tmp"
 echo "demo_pack: 可复现"
 
-CHOREO=crates/choreography/target/debug/studio-choreo
+CHOREO="${CARGO_TARGET_DIR:-target}/debug/studio-choreo"
 if [ -x "$CHOREO" ]; then
   "$CHOREO" events examples/choreography/star_rite.json --from 0 --to 141 --viewer spectator > examples/audio/star_rite.events.json
 fi

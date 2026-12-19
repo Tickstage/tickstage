@@ -82,7 +82,6 @@ export interface RunCtx {
   rec: any;
 }
 
-
 export interface DepFile { path: string; kind: string; sha256: string; bytes: number; refs: string[] }
 export interface DepReport { ok: boolean; files: DepFile[]; diagnostics: Diag[]; actors: ActorDepInfo[] }
 
@@ -226,7 +225,7 @@ export function directorDeps(p: CombatProject): DepReport {
       const sameBase = sameExt.filter((f) => path.basename(f).toLowerCase() === base.toLowerCase());
       const near = sameBase[0] ?? nearest(lexRel, sameExt, 6);
       const original = ['examples/models', 'examples/choreography', 'examples/director/actors'].map((x) => `${x}/${base}`).find((x) => isFile(path.join(STUDIO_ROOT, x)));
-      const how = want === '.bbmodel' ? 'encounter_write 可写 .bbmodel（严格 JSON、贴图内嵌 PNG、有大小上限）' : 'encounter_write 写入';
+      const how = want === '.bbmodel' ? '工程内的 .bbmodel（严格 JSON、贴图内嵌 PNG、有大小上限）' : '工程内的资源文件';
       err('dep_missing', `${K} 文件不存在：${lexRel}（visuals 里写的是 "${raw}"）`, {
         hint: near ? `项目里有 ${near}；改 path 为 "${rel(visDir, path.join(p.root, near))}"` : original ? `仓库原件在仓库根的 ${original}；把它的内容写到项目的 ${lexRel}（${how}；不要用占位文件代替）` : `把真实资产写进项目后再出片（${how}）`,
       });
@@ -325,7 +324,6 @@ export function depsView(dep: DepReport) {
     counts: { errors: dep.diagnostics.filter((x) => x.severity === 'error').length, warnings: dep.diagnostics.filter((x) => x.severity === 'warning').length },
   };
 }
-
 
 interface Take {
   name: string;
@@ -452,7 +450,6 @@ export function composeTakes(p: CombatProject, idx: ReplayIndex, args: DirectArg
   return { shotName, base, takes };
 }
 
-
 interface Artifact { file: string; sha256: string; bytes: number }
 
 function art(dir: string, relFile: string): Artifact {
@@ -568,7 +565,6 @@ function nonInfo(rep: any): any[] {
   return (Array.isArray(rep.diagnostics) ? rep.diagnostics : []).filter((x: any) => x.level !== 'info');
 }
 
-
 interface WorkCtx { p: CombatProject; run: RunCtx; take: Take; rep: any; replayKind: 'simulation' | 'director-fixture'; actors: ActorCheck }
 
 export interface ReplaySource { policyKind: string; backend: string; note: string; runtime?: Record<string, unknown> }
@@ -577,28 +573,29 @@ export function replaySource(rec: any): ReplaySource {
   switch (rec?.policyKind) {
     case 'builtin':
       return { policyKind: 'builtin', backend: 'combat/core simulate', note: '真实模拟回放：combat/core simulate（内置数据驱动策略），不是手写夹具' };
-    case 'utility':
-      return { policyKind: 'utility', backend: 'bridge-core BridgeMain run', note: '真实模拟回放：combat-ai 档案经 bridge-core BridgeMain 驱动 combat/core 规则，不是手写夹具' };
     case 'studio-ai': {
-      const v = rec.versions ?? {};
-      const config = rec.runtime?.config ?? null;
+      const v = rec.versions;
+      const config = rec.runtime?.config;
+      if (!config || !v?.fingerprint || !v.aiRuntime || !rec.artifacts?.ledger?.sha256) {
+        throw new ToolError('invalid_run', 'studio-ai 回放缺少运行配置、指纹或决策账本', EXIT.INVALID);
+      }
       return {
         policyKind: 'studio-ai',
         backend: 'StudioAi run',
-        note: `真实模拟回放：studio-ai 运行时（StudioAi run${config ? `，配置 ${config}` : ''}）按配置逐项绑定：绑到档案的角色 / Boss 阶段 / 召唤模板由 combat-ai 档案决策，绑为 core 的仍由 core 内置策略驱动（见 runtime.bindings）；combat/core 唯一结算，不是手写夹具`,
+        note: `真实模拟回放：studio-ai 运行时（StudioAi run，配置 ${config}）按配置逐项绑定：绑到档案的角色 / Boss 阶段 / 召唤模板由 combat-ai 档案决策，绑为 core 的仍由 core 内置策略驱动（见 runtime.bindings）；combat/core 唯一结算，不是手写夹具`,
         runtime: {
           config,
           bindings: rec.runtime?.bindings ?? null,
-          fingerprint: v.fingerprint ?? null,
-          backendSha256: v.aiRuntime ?? null,
+          fingerprint: v.fingerprint,
+          backendSha256: v.aiRuntime,
           backendSource: v.aiRuntimeSource ?? null,
           set: Array.isArray(rec.runtime?.set) && rec.runtime.set.length ? rec.runtime.set : undefined,
-          ledger: rec.artifacts?.ledger ? { file: rec.artifacts.ledger.file, sha256: String(rec.artifacts.ledger.sha256).slice(0, 16), note: '决策账本留在运行目录，不随作品复制；encounter_query source=decisions 可查' } : null,
+          ledger: { file: rec.artifacts.ledger.file, sha256: String(rec.artifacts.ledger.sha256).slice(0, 16), note: '决策账本留在运行目录，不随作品复制；encounter_query source=decisions 可查' },
         },
       };
     }
     default:
-      return { policyKind: String(rec?.policyKind ?? 'unknown'), backend: 'unknown', note: `模拟回放，但运行记录的策略种类「${rec?.policyKind ?? '缺失'}」本工具不认识：来源未核实（不按内置策略标注）` };
+      throw new ToolError('invalid_run', '回放缺少有效策略', EXIT.INVALID);
   }
 }
 
@@ -606,14 +603,6 @@ function appearance(a: ActorCheck): string {
   if (!a.actors.length) return `${a.procedural} 个演员由 visuals 绑定的程序化原型绘制（本局没有演员走 archetype=model 绑定）；事件级 model/choreography 基元加载项目内的真实资产`;
   const models = [...new Set(a.actors.map((r) => r.model))];
   return `${a.actors.length} 个演员由项目内 .bbmodel 模型绘制（${models.join('、')}；${a.evidence} 确认载入、哈希与依赖核对一致、无 actor.model.fallback），${a.procedural} 个由程序化原型绘制；事件级 model/choreography 基元加载项目内的真实资产`;
-}
-
-function supersededNotes(rep: any, a: ActorCheck): string[] {
-  const nc: string[] = Array.isArray(rep.notConnected) ? rep.notConnected.map(String) : [];
-  const out: string[] = [];
-  const stale = nc.find((x) => /程序化原型/.test(x) && /未加载/.test(x));
-  if (stale && a.actors.length) out.push(`director.report.json 的 notConnected 写着「${stale}」，这是 director 的固定旧文案；本片有 ${a.actors.length} 个演员实际加载了模型（见 render.actors）`);
-  return out;
 }
 
 function buildWork(takeDir: string, ctx: WorkCtx): { dir: string; report: any; artifacts: Record<string, Artifact> } {
@@ -668,7 +657,7 @@ function buildWork(takeDir: string, ctx: WorkCtx): { dir: string; report: any; a
       replay: { file: 'replay.json', sha256: rec.artifacts.replay.sha256, digest: rec.outcome.digest, winner: rec.outcome.winner, reason: rec.outcome.reason, durationTicks: rec.outcome.durationTicks },
       replayRange: rep.range,
       reproduce: Array.isArray(rec.reproduce?.argv) ? scrub(rec.reproduce.argv.map((a: string) => a.split(rel(STUDIO_ROOT, p.root)).join('<project>')), roots) : undefined,
-      reproduceCwd: typeof rec.reproduce?.cwd === 'string' ? rec.reproduce.cwd : 'studio/',
+      reproduceCwd: rec.reproduce.cwd,
       params: {
         seed: rec.seed, policy: rec.policy, variant: rec.variant, take: take.name, camera: cam.mode, actor: cam.actor ?? null,
         fromTick: rep.range.fromTick, toTick: rep.range.toTick,
@@ -683,8 +672,7 @@ function buildWork(takeDir: string, ctx: WorkCtx): { dir: string; report: any; a
       director: String(cb.combatToolchain().director.sha256 ?? '').slice(0, 16),
       appearance: appearance(ctx.actors),
       actors: ctx.actors.actors.length ? ctx.actors.actors.map((r) => ({ ...r, sha256: r.sha256.slice(0, 16), sidecarSha256: r.sidecarSha256?.slice(0, 16) ?? null })) : undefined,
-      directorNotesSuperseded: supersededNotes(rep, ctx.actors).length ? supersededNotes(rep, ctx.actors) : undefined,
-      videoSha256: { file: 'preview.mp4', sha256: fileSha256(path.join(work, 'preview.mp4')), recordedByDirector: typeof rep.video?.sha256 === 'string' ? rep.video.sha256 === fileSha256(path.join(work, 'preview.mp4')) : null },
+      videoSha256: { file: 'preview.mp4', sha256: fileSha256(path.join(work, 'preview.mp4')), recordedByDirector: rep.video.sha256 === fileSha256(path.join(work, 'preview.mp4')) },
       offline: true,
       exported: false,
       inGame: false,
@@ -715,7 +703,6 @@ function buildWork(takeDir: string, ctx: WorkCtx): { dir: string; report: any; a
   for (const [k, f] of Object.entries({ ...files, report: 'report.json' })) arts[`work.${k}`] = art(takeDir, `work/${f}`);
   return { dir: work, report, artifacts: arts };
 }
-
 
 function relArgv(argv: string[], p: CombatProject, run: RunCtx): string[] {
   return argv.map((a) => (a.startsWith(run.dir) ? `<runDir>${a.slice(run.dir.length)}` : a.startsWith(p.root) ? `<project>${a.slice(p.root.length)}` : a.startsWith(STUDIO_ROOT) ? rel(STUDIO_ROOT, a) : a));
@@ -778,7 +765,7 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
   const composed = composeTakes(p, idx, args, mode);
   const backendId = { platform: process.platform, arch: process.arch, director: tc.director.sha256 };
   const takes: Take[] = composed.takes.map((t) => {
-    const key = keyOf({ stage: 'encounter-direct', direct: DIRECT_VERSION, work: mode === 'render' ? DIRECT_WORK_VERSION : undefined, mode, replay: replaySha, visuals: visSha, stage: stageSha, deps: deps.files.map((f) => [f.path, f.sha256]), shot: t.doc, tick: t.tick ?? null, backend: backendId });
+    const key = keyOf({ direct: DIRECT_VERSION, work: mode === 'render' ? DIRECT_WORK_VERSION : undefined, mode, replay: replaySha, visuals: visSha, stage: stageSha, deps: deps.files.map((f) => [f.path, f.sha256]), shot: t.doc, tick: t.tick ?? null, backend: backendId });
     const id = `${t.name}-${key.slice(0, 10)}`;
     const shotFile = p.stateDir('director-shots', `${t.name}-${key.slice(0, 20)}.json`);
     const dir = p.outDir('director', run.runId, `${mode}.${t.name}@${key.slice(0, 10)}`);
@@ -869,7 +856,7 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
       const unavailable = gpuUnavailable(r.stderr);
       return {
         exitCode: EXIT.RUNTIME,
-        data: { ok: false, status: unavailable ? 'unavailable' : 'error', ...common, errors: [{ code: unavailable ? 'gpu_unavailable' : 'director_error', message: (r.stderr || r.stdout).trim().slice(-1500), exitCode: r.exitCode, evidenceDir: rel(p.root, failed) }], reproduce: { cwd: 'studio/', argv: relArgv(r.argv, p, run) } },
+        data: { ok: false, status: unavailable ? 'unavailable' : 'error', ...common, errors: [{ code: unavailable ? 'gpu_unavailable' : 'director_error', message: (r.stderr || r.stdout).trim().slice(-1500), exitCode: r.exitCode, evidenceDir: rel(p.root, failed) }], reproduce: { cwd: '<STUDIO_ROOT>', argv: relArgv(r.argv, p, run) } },
       };
     }
     for (const t of misses) {
@@ -988,7 +975,7 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
       diagnostics: { warnings: res.warnings.length, top: res.warnings.slice(0, 6) },
       evidence: { report: r(`${t.id}.report.json`), keyframes: r(`${t.id}_keyframes`), contact: res.artifacts.contact ? r(res.artifacts.contact.file) : null },
       actors: res.actors ?? undefined,
-      videoSha256: { recordedByDirector: res.video.sha256Recorded ? true : res.video.sha256Recorded === null ? false : 'unknown（缓存来自旧版本工具）', file: res.artifacts.video.sha256.slice(0, 16) },
+      videoSha256: { recordedByDirector: res.video.sha256Recorded === res.artifacts.video.sha256, file: res.artifacts.video.sha256.slice(0, 16) },
       sound: soundView(t),
     };
   };
@@ -1053,7 +1040,8 @@ function commitRender(p: CombatProject, run: RunCtx, t: Take, tmp: string, plan:
   if (rep.replay?.isDirectorFixture) return fail('fixture_replay', 'director 把这份回放识别为导演夹具；encounter_direct 只接真实模拟回放');
   const videoSha = fileSha256(mp4);
   const recorded = typeof rep.video.sha256 === 'string' ? rep.video.sha256 : null;
-  if (recorded && recorded !== videoSha) return fail('video_mismatch', `director 报告记录的视频 sha256 ${recorded.slice(0, 16)} 与实际文件 ${videoSha.slice(0, 16)} 不一致`);
+  if (!recorded) return fail('video_mismatch', 'director 报告缺少视频 sha256');
+  if (recorded !== videoSha) return fail('video_mismatch', `director 报告记录的视频 sha256 ${recorded.slice(0, 16)} 与实际文件 ${videoSha.slice(0, 16)} 不一致`);
   const actors = verifyActors(rep.diagnostics ?? [], actx.looks, actx.infos, 'director render 报告', rep.replay?.actors);
   if (!actors.ok) return fail('actor_assets', `模型演员没有按核对过的资产画出（回退外观不当作模型作品交付）：${actors.errors.map((e) => `${e.code} ${e.binding ?? e.actor ?? ''} ${e.message}`).join('；').slice(0, 800)}`, { actorErrors: actors.errors.slice(0, 12) });
   if (!actx.depsUnchanged()) return fail('deps_changed', '出片期间导演依赖（模型 / sidecar / 编排）被改动，这段视频不对应任何一版资产，不提交；重新请求即可');
@@ -1069,7 +1057,7 @@ function commitRender(p: CombatProject, run: RunCtx, t: Take, tmp: string, plan:
   const res = {
     ok: true as const, mode: 'render', take: t.name, key: t.key, id, camera: t.camera, createdAt: new Date().toISOString(),
     range: rep.range, plannedFrames: plan?.frames,
-    video: { frames: rep.video.frames, ffprobeFrames: Number.isFinite(probeFrames) ? probeFrames : null, verified, seconds: r2(rep.video.frames / rep.video.fps), codec: rep.video.codec, width: rep.video.width, height: rep.video.height, sha256Recorded: recorded, sha256Note: recorded ? 'director 报告记录的视频 sha256 与文件一致' : '旧版 director 报告不记录视频 sha256（只核对帧数）；文件哈希见 artifacts.video' },
+    video: { frames: rep.video.frames, ffprobeFrames: Number.isFinite(probeFrames) ? probeFrames : null, verified, seconds: r2(rep.video.frames / rep.video.fps), codec: rep.video.codec, width: rep.video.width, height: rep.video.height, sha256Recorded: recorded, sha256Note: 'director 报告记录的视频 sha256 与文件一致' },
     actors: actorView(actors),
     frames: rep.timeMap.frames, seconds: r2(rep.timeMap.seconds), shots: (rep.shots ?? []).length,
     visibility: { ratio: r2(rep.visibility?.ratio ?? 0), blankFrames: rep.visibility?.blankFrames, subjectChecks: rep.visibility?.subjectChecks },

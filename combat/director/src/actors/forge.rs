@@ -677,16 +677,18 @@ impl Builder {
             }
         }
         let (rw, rh) = self.atlases.first().map(|a| (a.width, a.height())).unwrap_or((16, 16));
-        let doc = json!({
+        let mut doc = json!({
             "meta": {"format_version": "4.10", "model_format": "free", "box_uv": false},
             "name": self.name, "model_identifier": self.name, "visible_box": [4, 4, 1],
             "variable_placeholders": "", "variable_placeholder_buttons": [], "timeline_setups": [], "unhandled_root_fields": {},
             "resolution": {"width": rw, "height": rh},
             "elements": elements, "outliner": outliner, "textures": textures, "animations": animations
         });
+        doc.sort_all_objects();
         let bb = serde_json::to_string(&doc).unwrap() + "\n";
-        let sidecar = sidecar_text(&json!({"format": "studio-model/material-tracks", "version": 1, "animations": side}));
-        (bb, sidecar)
+        let mut tracks = json!({"format": "studio-model/material-tracks", "version": 1, "animations": side});
+        tracks.sort_all_objects();
+        (bb, sidecar_text(&tracks))
     }
 }
 

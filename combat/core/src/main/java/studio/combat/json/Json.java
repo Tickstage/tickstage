@@ -1,5 +1,8 @@
 package studio.combat.json;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,10 +14,15 @@ public final class Json {
 
     private Json(String s) { this.s = s; }
 
+    public static Object read(Path file) throws IOException {
+        if (Files.size(file) > 8L * 1024 * 1024) throw new IOException("input too large: " + file);
+        return parse(Files.readString(file));
+    }
+
     public static Object parse(String text) {
         Json p = new Json(text);
         p.ws();
-        Object v = p.value();
+        Object v = p.value(0);
         p.ws();
         if (p.i != p.s.length()) throw p.err("trailing characters after JSON value");
         return v;
@@ -45,12 +53,13 @@ public final class Json {
         }
     }
 
-    private Object value() {
+    private Object value(int depth) {
+        if (depth > 64) throw err("nesting too deep");
         if (i >= s.length()) throw err("unexpected end of input");
         char c = s.charAt(i);
         switch (c) {
-            case '{': return object();
-            case '[': return array();
+            case '{': return object(depth);
+            case '[': return array(depth);
             case '"': return string();
             case 't': lit("true"); return Boolean.TRUE;
             case 'f': lit("false"); return Boolean.FALSE;
@@ -66,7 +75,7 @@ public final class Json {
         i += w.length();
     }
 
-    private Map<String, Object> object() {
+    private Map<String, Object> object(int depth) {
         i++;
         Map<String, Object> m = new LinkedHashMap<>();
         ws();
@@ -80,7 +89,7 @@ public final class Json {
             i++;
             ws();
             if (m.containsKey(k)) throw err("duplicate key \"" + k + "\"");
-            m.put(k, value());
+            m.put(k, value(depth + 1));
             ws();
             char c = peek();
             i++;
@@ -89,14 +98,14 @@ public final class Json {
         }
     }
 
-    private List<Object> array() {
+    private List<Object> array(int depth) {
         i++;
         List<Object> a = new ArrayList<>();
         ws();
         if (peek() == ']') { i++; return a; }
         while (true) {
             ws();
-            a.add(value());
+            a.add(value(depth + 1));
             ws();
             char c = peek();
             i++;

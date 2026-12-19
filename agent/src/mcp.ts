@@ -6,18 +6,20 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { tracedCall } from './trace.ts';
-import { registry, toolEnv } from './tools.ts';
+import { TOOLS, toolRegistry, toolEnv } from './tools.ts';
 import { AGENT_VERSION, realish, isInside } from './util.ts';
 
 const INSTRUCTIONS = [
-  '从零创作统一工程请先调 project_schema(topic=guide)，然后 project_create → project_apply → project_validate → encounter_simulate → encounter_query → encounter_direct(mode=still) → project_balance → 改稿 → project_balance(against) → project_compile。用 fx 参数选择单个特效。未确认的降级保留 blocked。',
-  '面向 AI 的方块风特效创作工具。先调用 capabilities 了解可用后端、模块与目标限制，再按其 workflow 走：',
-  'schema/examples → create_project → validate（诊断带文件:行、字段、tick、fix）→ patch_json 修正 → render（变体×机位×输出，按哈希只重跑变化部分）',
-  '→ report/compare → select → export（能力检查 + 交付包）→ verify_package。',
-  '迭代：iterate_start（目标与可改参数表，返回真实帧度量与联系表）→ iterate_step（带理由修改）/ iterate_auto（有界自动）→ iterate_apply 写回最佳或回退；iterate_status 增量读事件，iterate_control 暂停/恢复/取消。',
-  '状态区分：invalid（校验失败）、unavailable（未接入/缺后端）、preview（离线预览）、blocked（导出能力被拦）、exported（包已复核，未实机验证）。',
-  '本服务器不执行任意命令、不部署、不联网外发。',
+  '用宿主的文件工具直接编辑 tickstage.project.json 及引用的文件。project_schema(topic=guide) 返回最小工程 files。',
+  'project_validate 检查工程，render 渲染指定 fx。战斗用 encounter_simulate → encounter_query → encounter_direct，project_balance 做多种子对比。',
+  '先 project_compile(mode=check)，仅在明确接受降级后编译。预览不代表实机验收。',
 ].join('\n');
+
+const exposed = new Set([
+  'project_schema', 'project_validate', 'render', 'encounter_simulate',
+  'encounter_query', 'encounter_direct', 'project_balance', 'project_compile',
+]);
+const registry = toolRegistry(TOOLS.filter(tool => exposed.has(tool.name)));
 
 export function createServer(argv: string[] = process.argv.slice(2), table = registry, name = 'studio-agent', instructions = INSTRUCTIONS): Server {
   const { tools: TOOLS, call: callTool } = table;

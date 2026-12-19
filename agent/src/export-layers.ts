@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { isDir, tryReadJson } from './util.ts';
 
-export type LayerMode = 'reported' | 'legacy' | 'unknown';
+export type LayerMode = 'reported' | 'unknown';
 
 export interface KindSupport {
   kind: string;
@@ -18,7 +18,6 @@ export interface LayerSupport {
   kinds: KindSupport[];
   other?: KindSupport;
   doc?: string;
-  features?: string[];
 }
 
 export const layerFeature = (kind: string) => `layer.${kind.replace(/[^a-z_]/g, '_')}`;
@@ -29,14 +28,6 @@ const EXPORTED = new Set(['exported', 'approximated']);
 export function layerSupport(caps: unknown): LayerSupport {
   const c = caps as Record<string, any> | undefined;
   if (!c || typeof c !== 'object') return { mode: 'unknown', source: 'studio-fx capabilities', reason: 'studio-fx capabilities 不可用（后端缺失或输出不是 JSON）', kinds: [] };
-  if (c.layers === undefined) {
-    if (!Array.isArray(c.features)) return { mode: 'unknown', source: 'studio-fx capabilities', reason: 'capabilities 既没有 layers 也没有 features：不认识的后端', kinds: [] };
-    return {
-      mode: 'legacy', kinds: [], features: c.features.map((f: any) => String(f?.feature)),
-      source: 'studio-fx capabilities（无 layers 字段：旧版二进制，from-scene 只读 core 场景）',
-      reason: '旧版打包器不读取 x-layers：任何分层都不会进包，需要 layer.<kind>:omit 显式确认',
-    };
-  }
   const L = c.layers;
   if (!L || typeof L !== 'object' || !Array.isArray(L.kinds)) return { mode: 'unknown', source: 'studio-fx capabilities.layers', reason: 'capabilities.layers 结构不认识（缺 kinds 数组）', kinds: [] };
   const kinds: KindSupport[] = [];
@@ -54,7 +45,6 @@ export function layerSupport(caps: unknown): LayerSupport {
 }
 
 export function kindStatus(s: LayerSupport, kind: string): { status: 'exportable' | 'not_exportable' | 'unknown'; source: string } {
-  if (s.mode === 'legacy') return { status: 'not_exportable', source: s.source };
   if (s.mode !== 'reported') return { status: 'unknown', source: s.source };
   const f = layerFeature(kind);
   const hit = s.kinds.find((k) => k.kind === kind || k.feature === f);
@@ -140,14 +130,8 @@ export function planLayers(scene: Record<string, any>, accept: AcceptEntry[], su
       }
     }
   }
-  if (support.mode === 'legacy') {
-    for (const a of accept) {
-      if (a.feature.startsWith('layer.') || support.features!.includes(a.feature)) continue;
-      problems.push({ code: 'accept_unknown_to_backend', severity: 'warning', kind: 'warning', feature: a.feature, message: `旧版打包器不认识 ${a.feature}（capabilities.features 没有它），不转交（转交会被旧版以 unknown_reference 拒绝）；内容若真用到它，旧版会在 from-scene/check 阶段自己报出`, hint: '保持旧版时这条确认不起作用；需要它（例如导出 item-fx 分层）就换用新版 studio-fx' });
-    }
-  }
   const forward = accept
-    .filter((a) => (support.mode === 'reported' ? true : !a.feature.startsWith('layer.') && (support.mode !== 'legacy' || support.features!.includes(a.feature))))
+    .filter(a => support.mode === 'reported' || !a.feature.startsWith('layer.'))
     .map((a) => (support.mode === 'reported' && a.reason ? `${a.feature}:${a.action}:${cleanReason(a.reason)}` : `${a.feature}:${a.action}`));
   return { support, items, problems, forward };
 }
@@ -174,7 +158,7 @@ export function reconcileReport(scene: Record<string, any>, plan: LayerPlan, fro
   const sceneLayers: any[] = Array.isArray(scene['x-layers']) ? scene['x-layers'] : [];
   if (plan.support.mode !== 'reported') {
     if (Array.isArray(fromScene?.layers) && fromScene.layers.length) {
-      problems.push({ code: 'layer_report_mismatch', severity: 'error', kind: 'invalid', message: `capabilities 显示是不报告分层的旧版打包器，但 from-scene 返回了 ${fromScene.layers.length} 条分层结论：能力报告与实际后端不一致`, hint: '确认 STUDIO_FX_BIN 指向的二进制与 capabilities 来自同一构建后重试' });
+      problems.push({ code: 'layer_report_mismatch', severity: 'error', kind: 'invalid', message: `capabilities 显示是未报告分层能力，但 from-scene 返回了 ${fromScene.layers.length} 条分层结论：能力报告与实际后端不一致`, hint: '确认 STUDIO_FX_BIN 指向的二进制与 capabilities 来自同一构建后重试' });
     }
     return { records: [], problems };
   }
@@ -276,7 +260,7 @@ export function packageFacts(pkgRoot: string): PackageFacts | undefined {
   return facts;
 }
 
-export function checkPackage(facts: PackageFacts, records: LayerRecord[], displayCount: number | undefined, mode: LayerMode): LayerProblem[] {
+export function checkPackage(facts: PackageFacts, records: LayerRecord[], displayCount: number | undefined): LayerProblem[] {
   const problems: LayerProblem[] = [];
   const displays = displayCount ?? facts.draftEntities?.length;
   const layerIds = records.filter((r) => EXPORTED.has(r.decision)).flatMap((r) => r.entities);
@@ -285,7 +269,7 @@ export function checkPackage(facts: PackageFacts, records: LayerRecord[], displa
   if (displays !== undefined) {
     const expect = displays + layerIds.length;
     if (facts.entities.length !== expect) {
-      const why = mode === 'legacy' ? '旧版打包器按约定不带出分层，但包里多出了实体：后端实际行为与能力报告不符' : '包内实体与「展示体 + 已导出分层实例」对不上：可能有被记为省略的分层仍然进包';
+      const why = '包内实体与「展示体 + 已导出分层实例」对不上：可能有被记为省略的分层仍然进包';
       problems.push({ code: 'layer_export_mismatch', severity: 'error', kind: 'invalid', message: `包内实体 ${facts.entities.length} 个（${facts.entities.slice(0, 8).join(', ')}${facts.entities.length > 8 ? ' …' : ''}），应为展示体 ${displays} + 分层实例 ${layerIds.length} = ${expect}：${why}`, hint: '不能交付：同一份交付说明不能既写「省略」又把它打进包。检查 targets.vanillaFx.accept 的 layer.* 条目与 studio-fx 版本' });
     }
   }
@@ -296,89 +280,17 @@ export function checkPackage(facts: PackageFacts, records: LayerRecord[], displa
 }
 
 
-const EXAMPLE_ACCEPT: AcceptEntry[] = [
-  { feature: 'item_fx.brightness_pair', action: 'approximate', reason: '范例：echo 实体 block≠sky，插件取较大值' },
-  { feature: 'item_fx.spawn_lag', action: 'approximate', reason: '范例：亮度变化重生实体的首 tick 滞后可接受' },
-  { feature: 'item_fx.texture_animation', action: 'approximate', reason: '范例：动画贴图按客户端时钟播放可接受' },
-  { feature: 'particle.alpha_fade', action: 'omit', reason: '范例：粒子透明度渐变需要 Mod' },
-  { feature: 'particle.color_end', action: 'approximate', reason: '范例：颜色渐变用 dust_color_transition 近似' },
-  { feature: 'particle.lifetime', action: 'approximate', reason: '范例：粒子寿命由原版类型决定' },
-  { feature: 'particle.motion', action: 'approximate', reason: '范例：粒子物理由原版决定' },
-  { feature: 'scene.blocks', action: 'omit', reason: '范例：石台只用于预览' },
-];
-
-export const EXAMPLE_LAYERS = [
-  { kind: 'item-fx', id: 'ripple', pack: '../assets/pack', timeline: '../assets/ripple.timeline.json' },
-  { kind: 'item-fx', id: 'late', pack: '../assets/pack', timeline: '../assets/ripple.timeline.json', startTick: 40 },
-];
-
-export function exampleSteps(project: string, studioRoot: string): { tool?: string; args?: Record<string, unknown>; shell?: string[]; note?: string }[] {
-  const src = path.join(studioRoot, 'examples', 'item-fx');
-  return [
-    { tool: 'create_project', args: { dir: project, example: 'lantern-orbit' } },
-    { shell: ['mkdir', '-p', `${project}/assets`], note: '工具层不复制二进制资源，由宿主执行；分层引用必须在项目目录内' },
-    { shell: ['cp', '-R', path.join(src, 'crystal_ripple_pack'), `${project}/assets/pack`] },
-    { shell: ['cp', path.join(src, 'crystal_ripple.timeline.json'), `${project}/assets/ripple.timeline.json`] },
-    { tool: 'patch_json', args: { project, file: 'scene/base.json', ops: [{ op: 'set', pointer: '/x-layers', value: EXAMPLE_LAYERS }] } },
-    { tool: 'patch_json', args: { project, file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/targets/vanillaFx/accept', value: EXAMPLE_ACCEPT }] } },
-    { tool: 'export', args: { project } },
-    { tool: 'verify_package', args: { project, package: '<export 返回的 package>' } },
-  ];
-}
-
-const shq = (s: string) => (/^[\w./@:+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
-
-export function layerExportGuide(caps: unknown, studioRoot: string): Record<string, unknown> {
-  const s = layerSupport(caps);
-  const out: Record<string, unknown> = {
-    mode: s.mode,
-    source: s.source,
-    ...(s.reason ? { reason: s.reason } : {}),
-    kinds: s.kinds.map((k) => ({ kind: k.kind, feature: k.feature, exported: k.exported, level: k.level })),
-    ...(s.other ? { otherKinds: { exported: false, source: `capabilities.layers.kinds[${s.other.kind}]` } } : {}),
-    omit: 'targets.vanillaFx.accept 的 {"feature":"layer.<kind>","action":"omit","reason":"…"} 表示交付包里没有该类分层（实体、模型、资源都没有）。export 把它转交后端并核对后端 decision=omitted 与包内实体；后端仍把它打进包时拒绝交付',
-    rules: [
-      '后端报告可导出（exported=true）且没有 omit 的分层会进包：实体按时间线的亮度段/循环轮次生成，计入实体总额；所需近似项由 export 以 blocked + acceptTemplate 给出',
-      '后端报告不能导出、没有报告的种类、capabilities 读不到：默认阻断，只能 omit 或换种类',
-      '旧版打包器（capabilities 无 layers 字段）：分层一律不进包，必须 omit；export 核对包内实体只来自展示体',
-      '没有 displays 的纯分层作品可以导出（只要至少一层被导出）',
-      'delivery.json.layers[] 记录每层的请求、后端 decision、inputSha256（层 JSON + 资源内容）、资源、实体与模型；verify_package 逐项复核',
-      'report 只在包与该版本的导出视图、当前 export 配置（含 omit 意图与原因）、逐层依赖哈希、目录键、包内实际实体/模型都对得上且独立复核通过时才标 exported/packageVerified；对不上或依据不足时 packageBinding 给出逐包原因，不标绿、不自动导出',
-    ],
-  };
-  const st = kindStatus(s, 'item-fx');
-  const assets = path.join(studioRoot, 'examples', 'item-fx');
-  if (st.status !== 'exportable') {
-    out.example = { available: false, reason: `当前 studio-fx 不导出 item-fx 分层（${st.source}）：没有可实跑的分层导出范例` };
-  } else if (!isDir(path.join(assets, 'crystal_ripple_pack'))) {
-    out.example = { available: false, reason: `范例资源 ${assets}/crystal_ripple_pack 不存在` };
-  } else {
-    const steps = exampleSteps('lp', studioRoot);
-    out.example = {
-      available: true,
-      what: 'lantern-orbit 范例 + 2 条 item-fx 分层（ripple、late）：交付包含 1 个展示体实体 lantern 与每层 3 个分层实例',
-      expect: { entities: ['lantern', 'ripple_ripple', 'ripple_echo', 'ripple_ripple_2', 'late_ripple', 'late_echo', 'late_ripple_2'], layers: { ripple: 'approximated', late: 'approximated' } },
-      steps,
-      cli: steps.map((x) => (x.shell ? x.shell.map(shq).join(' ') : `node ${shq(path.join(studioRoot, 'agent/src/cli.ts'))} ${x.tool} --json ${shq(JSON.stringify(x.args))}`)),
-      cwd: '在要建项目的工作区目录下逐行执行（--root 缺省为当前目录）；verify_package 的 package 取 export 输出的 package',
-      verifiedBy: 'agent/.layer-export-test/layer-export.test.ts「capabilities 给出的范例按步骤实跑可导出」',
-      omitVariant: '想要交付里没有分层：在 targets.vanillaFx.accept 追加 {"feature":"layer.item_fx","action":"omit","reason":"…"}，包内只剩 lantern',
-    };
-  }
-  return out;
-}
-
 export interface DegradeRecord {
   applied: AcceptEntry[];
   unused: AcceptEntry[];
   source: string;
 }
 
-export function splitDegrade(accept: AcceptEntry[], facts: PackageFacts, mode: LayerMode): DegradeRecord {
+export function splitDegrade(accept: AcceptEntry[], facts: PackageFacts): DegradeRecord {
   if (!facts.applied) return { applied: [], unused: [], source: '播放文件没有 notes：无法确认实际应用了哪些降级' };
   const set = new Set(facts.applied);
-  const isApplied = (a: AcceptEntry) => set.has(a.feature) || (mode === 'legacy' && a.feature.startsWith('layer.') && a.action === 'omit');
-  return { applied: accept.filter(isApplied), unused: accept.filter((a) => !isApplied(a)), source: mode === 'legacy' ? 'package/effects/*.fxp.json notes（layer.* omit 由 agent 按旧版约定执行）' : 'package/effects/*.fxp.json notes' };
+  const isApplied = (a: AcceptEntry) => set.has(a.feature);
+  return { applied: accept.filter(isApplied), unused: accept.filter((a) => !isApplied(a)), source: 'package/effects/*.fxp.json notes' };
 }
 
 
@@ -402,8 +314,7 @@ export function packageContents(pkgRel: string, d: any, facts?: PackageFacts): R
   const layerIds = new Set(layers.flatMap((l) => l.entities ?? []));
   const models: string[] = facts?.models ?? (Array.isArray(d?.models) ? d.models : []);
   const LIMIT = 32;
-  const mode = d?.layerSupport?.mode as LayerMode | undefined;
-  const dg = facts?.applied ? splitDegrade(normAccept(d?.accepted), facts, mode ?? 'reported') : d?.degrade;
+  const dg = facts?.applied ? splitDegrade(normAccept(d?.accepted), facts) : d?.degrade;
   const fmt = (a: AcceptEntry) => `${a.feature}:${a.action}`;
   return {
     source: facts ? '包内实际内容（package/effects/*.fxp.json 与 source/*.fx.json）' : 'delivery.json',

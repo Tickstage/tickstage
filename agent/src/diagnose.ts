@@ -17,7 +17,7 @@ export interface Diagnostic {
   ticks?: [number, number];
   hint?: string;
   suggestion?: string;
-  fix?: { tool: string; args: Record<string, unknown>; effect: string };
+  fix?: { args: Record<string, unknown>; effect: string };
   [k: string]: unknown;
 }
 
@@ -126,7 +126,7 @@ export function enrich(raw: Record<string, any>, ctx: DiagContext): Diagnostic {
 
 function patchFix(ctx: DiagContext, file: string, pointer: string, value: unknown, effect: string): Diagnostic['fix'] {
   if (!file.endsWith('.json')) return undefined;
-  return { tool: 'patch_json', args: { project: ctx.projectArg ?? ctx.project.root, file, ops: [{ op: 'set', pointer, value }] }, effect };
+  return { args: { project: ctx.projectArg ?? ctx.project.root, file, ops: [{ op: 'set', pointer, value }] }, effect };
 }
 
 function suggest(d: Diagnostic, raw: Record<string, any>, ctx: DiagContext): void {
@@ -180,7 +180,7 @@ function suggest(d: Diagnostic, raw: Record<string, any>, ctx: DiagContext): voi
         d.suggestion = `补上必填字段 ${field}（常用值 ${JSON.stringify(DEFAULTS[field])}）`;
         const parent = src?.nearestPointer ?? src?.pointer?.slice(0, src.pointer.lastIndexOf('/'));
         if (src?.file && parent !== undefined && src.file.endsWith('.json')) {
-          d.fix = { tool: 'patch_json', args: { project: ctx.projectArg ?? ctx.project.root, file: src.file, ops: [{ op: 'set', pointer: `${parent}/${field}`, value: DEFAULTS[field] }] }, effect: `补 ${field}` };
+          d.fix = { args: { project: ctx.projectArg ?? ctx.project.root, file: src.file, ops: [{ op: 'set', pointer: `${parent}/${field}`, value: DEFAULTS[field] }] }, effect: `补 ${field}` };
         }
       } else d.suggestion = `补上必填字段 ${field}（schema 工具 topic=scene）`;
       break;
@@ -200,16 +200,16 @@ function suggest(d: Diagnostic, raw: Record<string, any>, ctx: DiagContext): voi
         d.suggestion = `字段名 "${leaf}" 可能是 "${near}" 的笔误；若是有意的扩展字段请加 x- 前缀`;
         if (src?.file && src.pointer && src.file.endsWith('.json')) {
           const val = getAt(ctx.scene, scenePtr);
-          d.fix = { tool: 'patch_json', args: { project: ctx.projectArg ?? ctx.project.root, file: src.file, ops: [{ op: 'remove', pointer: src.pointer }, { op: 'set', pointer: src.pointer.replace(/[^/]+$/, near), value: val }] }, effect: `${leaf} → ${near}` };
+          d.fix = { args: { project: ctx.projectArg ?? ctx.project.root, file: src.file, ops: [{ op: 'remove', pointer: src.pointer }, { op: 'set', pointer: src.pointer.replace(/[^/]+$/, near), value: val }] }, effect: `${leaf} → ${near}` };
         }
       } else d.suggestion = '该字段不会被渲染：删掉它，或加 x- 前缀表明是扩展';
       break;
     }
     case 'unrendered_extension':
-      d.suggestion = 'x- 扩展字段没有渲染层接入：预览里看不到它。若想要可见效果，改用 capabilities 列出的已接通能力';
+      d.suggestion = 'x- 扩展字段没有渲染层接入：预览里看不到它。若想要可见效果，换用已接入的轨道';
       break;
     case 'unrendered_layer':
-      d.suggestion = '该轨道类型在当前后端未接通（capabilities.modules 有可用列表），本项不会渲染';
+      d.suggestion = '该轨道类型在当前后端未接通，本项不会渲染';
       break;
     case 'duplicate_id': {
       const v = getAt(ctx.scene, scenePtr);
@@ -234,10 +234,10 @@ function suggest(d: Diagnostic, raw: Record<string, any>, ctx: DiagContext): voi
       limitExceeded(d, raw, ctx);
       break;
     case 'patch_failed':
-      d.suggestion = '检查 set/remove 的 pointer：段 @<id> 匹配元素 id，数字段是下标；先用 read_file 看合成前的片段';
+      d.suggestion = '检查 set/remove 的 pointer：段 @<id> 匹配元素 id，数字段是下标；先读取合成前的片段';
       break;
     case 'file_missing':
-      d.suggestion = d.suggestion ?? '创建该文件（write_file），或修改引用它的字段';
+      d.suggestion = d.suggestion ?? '创建该文件，或修改引用它的字段';
       break;
     case 'json_syntax':
       d.suggestion = `在 ${src?.file}:${src?.line}:${src?.column} 附近修正 JSON 语法`;
@@ -487,7 +487,7 @@ function limitExceeded(d: Diagnostic, raw: Record<string, any>, ctx: DiagContext
   if (ptr === '/displays' && arrayLen) {
     setLimit('displays', '/displays');
     d.contributors = groupBySource(ctx.scene, 'displays', ctx.map, where);
-    d.suggestion = `展示体数超过预览上限 ${max ?? '?'}（导出上限更低，见 capabilities）：合并一起运动的部件，减少展示体`;
+    d.suggestion = `展示体数超过预览上限 ${max ?? '?'}（导出上限更低）：合并一起运动的部件，减少展示体`;
   } else if (ptr === '/emitters' && /peak|同屏/.test(msg)) {
     setLimit('particles.peak', '/emitters');
     d.contributors = topEmitters(ctx, peakCost);
@@ -576,7 +576,7 @@ export const ERROR_CATALOG: Record<string, string> = {
   portable_outside_root: '渲染（便携包）：x-layers 引用解析到受控目录外；引用放在项目内',
   cache_damaged: '缓存命中前核对失败：产物被改动或缺失，旧目录已改名为 .damaged-<时间戳> 保留，并重新生成',
   stale_dependencies: '旧版本渲染后其 x-layers 引用的文件已修改：不能再按该版本补帧/比较帧，只能读已有产物',
-  layer_not_exportable: '导出：studio-fx 报告该种类分层不能导出（capabilities.layers.kinds[].exported=false 或旧版打包器）；需在 targets.vanillaFx.accept 用 layer.<kind>:omit 显式确认交付里没有它',
+  layer_not_exportable: '导出：studio-fx 报告该种类分层不能导出（capabilities.layers.kinds[].exported=false）；需在 targets.vanillaFx.accept 用 layer.<kind>:omit 显式确认交付里没有它',
   layer_capability_unknown: '导出：studio-fx 没有报告（或无法读取）该分层种类能否导出；默认阻断，不按猜测导出',
   layer_accept_invalid: '导出：targets.vanillaFx.accept 对 layer.* 用了 omit 以外的动作；分层只能整类省略',
   layer_accept_unused: '导出警告：targets.vanillaFx.accept 确认省略的分层种类在场景里不存在',
@@ -584,7 +584,6 @@ export const ERROR_CATALOG: Record<string, string> = {
   layer_report_mismatch: '导出：from-scene 的分层报告与场景或能力报告对不上（缺条目、未知 decision、未确认却被省略等）；拒绝交付',
   layer_export_mismatch: '导出/复核：包内实际实体或模型与「展示体 + 已导出分层实例」对不上；拒绝交付',
   export_contents: '导出成功时的 info：包内实体（展示体/各分层）、模型与各层结论，与 delivery.json 同源',
-  accept_unknown_to_backend: '导出警告：旧版打包器不认识这条 targets.vanillaFx.accept 能力名，不转交给它',
   accept_unused: '导出警告：targets.vanillaFx.accept 里的确认在这次交付里没有用上（后端 degrade_unused）；交付说明的 degrade.unused 单独列出，不记为已降级',
   delivery_claim_mismatch: 'verify_package：delivery.json 的说明（如「已省略」）与包内实际内容不一致',
   delivery_format_legacy: 'report 绑定：包的 delivery.json 为 formatVersion 1（旧版 studio-agent），没有逐层记录与导出视图，无法确认它对应哪个版本',

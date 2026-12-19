@@ -7,9 +7,6 @@ license.workspace = true
 rust-version.workspace = true
 publish = false
 
-[lib]
-name = "studio_cli"
-
 [[bin]]
 name = "studio"
 path = "src/main.rs"
@@ -19,12 +16,12 @@ name = "tickstage"
 path = "src/bin/tickstage.rs"
 
 [dependencies]
-studio-core = { workspace = true }
-studio-render = { workspace = true }
-studio-model = { workspace = true }
-studio-item-fx = { workspace = true }
-studio-spatial-fx = { workspace = true }
-studio-choreography = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-sha2 = "0.10"
+studio-core.workspace = true
+studio-render.workspace = true
+studio-model.workspace = true
+studio-item-fx.workspace = true
+studio-spatial-fx.workspace = true
+studio-choreography.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true

@@ -1,6 +1,5 @@
 package studio.combat.ai;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -15,7 +14,7 @@ import studio.combat.ai.api.SkillView;
 import studio.combat.ai.geom.GridMap;
 import studio.combat.ai.geom.Vec3;
 import studio.combat.ai.json.J;
-import studio.combat.ai.json.Json;
+import studio.combat.json.Json;
 import studio.combat.ai.perception.Perceiver;
 import studio.combat.ai.perception.PerceptionConfig;
 import studio.combat.ai.perception.WorldFrame;
@@ -24,13 +23,6 @@ import studio.combat.ai.utility.Registry;
 
 public final class Fixtures {
     private Fixtures() {}
-
-    public static Path examples() {
-        String p = System.getProperty("studio.examples");
-        return p != null ? Path.of(p) : Path.of("../../examples/ai");
-    }
-
-    public static Path scenarioPath() { return examples().resolve("crystal_colossus.json"); }
 
     public static GridMap openMap(int w, int d) {
         List<String> rows = new ArrayList<>();

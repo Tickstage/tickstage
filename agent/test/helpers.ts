@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync } from 'node:fs';
+import { cpSync, writeFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { callTool, defaultWorkspace } from '../src/tools.ts';
+import { applyOps } from '../src/combat-tools.ts';
 import { toolchain } from '../src/backend.ts';
 
 export const STUDIO = path.resolve(import.meta.dirname, '../..');
@@ -161,4 +162,15 @@ export async function openMcp(t: { after: (fn: () => Promise<void>) => void }, o
 
 export function cacheOf(items: any[]): Record<string, string> {
   return Object.fromEntries(items.map((x) => [x.target, x.cache]));
+}
+
+export function fixture(ws: string, dir: string, example = 'lantern-orbit') {
+  cpSync(path.join(STUDIO, 'examples/projects', example), path.join(ws, dir), { recursive: true, errorOnExist: true, force: false });
+}
+
+export function edit(ws: string, { project, file, ops }: { project: string; file: string; ops: Parameters<typeof applyOps>[1] }) {
+  const target = path.join(ws, project, file);
+  const result = applyOps(JSON.parse(readFileSync(target, 'utf8')), ops);
+  if ('error' in result) throw new Error(result.error);
+  writeFileSync(target, JSON.stringify(result.doc, null, 2) + '\n');
 }

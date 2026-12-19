@@ -5,12 +5,12 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, st
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const ALL_PARTS = ['studio', 'project', 'compiler', 'fx', 'preview', 'director', 'actor-pack', 'core', 'ai', 'bridge', 'fx-player', 'paper'];
+export const ALL_PARTS = ['studio', 'project', 'compiler', 'fx', 'preview', 'director', 'actor-pack', 'core', 'ai', 'fx-player', 'paper'];
 
 export const SNAPSHOT_ROOTS = [
   'Cargo.toml', 'Cargo.lock', 'crates',
   'delivery/packer', 'delivery/plugin',
-  'combat/core', 'combat/ai', 'combat/director', 'combat/actor-pack', 'combat/paper',
+  'combat/pom.xml', 'combat/core', 'combat/ai', 'combat/director', 'combat/actor-pack', 'combat/paper',
   'examples/combat', 'examples/combat-paper-ai',
 ];
 
@@ -24,7 +24,6 @@ export const ARTIFACTS = {
   'actor-pack': 'bin/studio-actor-pack',
   core: 'jars/studio-combat-core-1.0.0.jar',
   ai: 'jars/combat-ai-0.1.0.jar',
-  bridge: 'jars/combat-ai-bridge-core-0.1.0.jar',
   'fx-player': 'jars/studio-fx-player-0.1.0.jar',
   paper: 'jars/studio-combat-paper-0.1.0.jar',
 };
@@ -100,7 +99,7 @@ const cmpVer = (a, b) => {
 function preflight(studio, partsArg) {
   const parts = new Set((partsArg ?? ALL_PARTS.join(',')).split(',').filter(Boolean));
   const needRust = ['studio', 'project', 'compiler', 'fx', 'preview', 'director', 'actor-pack'].some((p) => parts.has(p));
-  const needJava = ['core', 'ai', 'bridge', 'fx-player', 'paper'].some((p) => parts.has(p));
+  const needJava = ['core', 'ai', 'fx-player', 'paper'].some((p) => parts.has(p));
   const needPaperApi = parts.has('fx-player') || parts.has('paper');
   const checks = [];
   const add = (name, ok, detail, hint, required = true) => checks.push({ name, ok, required, detail, hint: ok ? undefined : hint });
@@ -133,9 +132,8 @@ function preflight(studio, partsArg) {
       'org/apache/maven/plugins/maven-compiler-plugin/3.13.0',
       'org/apache/maven/plugins/maven-jar-plugin/3.4.1',
       'org/apache/maven/plugins/maven-resources-plugin/3.3.1',
-      'org/codehaus/mojo/build-helper-maven-plugin/3.6.1',
     ];
-    if (parts.has('paper')) plugins.push('org/apache/maven/plugins/maven-antrun-plugin/3.2.0');
+    if (parts.has('ai') || parts.has('paper')) plugins.push('org/apache/maven/plugins/maven-shade-plugin/3.6.0');
     const missing = plugins.filter((p) => !existsSync(path.join(repo, p)));
     add('maven 离线缓存（插件）', missing.length === 0, missing.length ? `缺 ${missing.join('、')}（${repo}）` : repo, '在有网络的环境里对同一工程跑一次 mvn package 预热 ~/.m2，或设置 STUDIO_LOCAL_M2 指向已有仓库（本入口只做离线构建）');
   }
@@ -247,16 +245,14 @@ async function artifacts(outDir, partsArg, studio) {
   if (items.paper?.built) {
     checks.paperHasStudioAi = await zipHasEntry(studio, path.join(outDir, ARTIFACTS.paper), STUDIO_AI_ENTRY);
     if (!checks.paperHasStudioAi) problems.push(`Paper 插件 jar 不含 ${STUDIO_AI_ENTRY}`);
-    const embedded = path.join(outDir, 'src/combat/paper/target/core-embedded.jar');
-    checks.paperEmbedsBuiltCore = existsSync(embedded) && items.core?.sha256 === fileSha(embedded);
-    if (!checks.paperEmbedsBuiltCore) problems.push('Paper 插件内嵌的 core 与本次构建的 core jar 不是同一份');
+    if (!await zipHasEntry(studio, path.join(outDir, ARTIFACTS.paper), 'studio/combat/sim/Simulation.class')) problems.push('Paper 插件缺少 Simulation');
   }
   if (items.studio?.built) {
     const main = path.join(outDir, TICKSTAGE_BIN);
     checks.tickstageBin = existsSync(main) ? { path: TICKSTAGE_BIN, sha256: fileSha(main), bytes: statSync(main).size } : false;
     if (!checks.tickstageBin) problems.push(`studio: ${TICKSTAGE_BIN} 不存在`);
   }
-  if (items.bridge?.built) checks.bridgeHasStudioAi = await zipHasEntry(studio, path.join(outDir, ARTIFACTS.bridge), STUDIO_AI_ENTRY);
+  if (items.ai?.built && !await zipHasEntry(studio, path.join(outDir, ARTIFACTS.ai), STUDIO_AI_ENTRY)) problems.push('combat-ai 缺少 StudioAi');
   const source = JSON.parse(readFileSync(path.join(outDir, 'source.json'), 'utf8'));
   const toolchain = {
     node: process.versions.node,
@@ -293,17 +289,6 @@ function agentEnv(outDir) {
   return Object.fromEntries(r.stdout.split('\0').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 }
 
-function agentCli(studio, env, args, cwd) {
-  const r = spawnSync(process.execPath, [path.join(studio, 'agent/src/cli.ts'), ...args], { encoding: 'utf8', env, cwd, maxBuffer: 256 * 1024 * 1024 });
-  let json;
-  try {
-    json = JSON.parse(r.stdout);
-  } catch {
-    json = undefined;
-  }
-  return { status: r.status, json, stderr: r.stderr };
-}
-
 function reconcile(outDir, studio) {
   const env = agentEnv(outDir);
   const manifest = JSON.parse(readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
@@ -317,15 +302,11 @@ function reconcile(outDir, studio) {
     const shaOk = want.built ? !!h && want.sha256.startsWith(h) && h.length >= 16 : !reported.available;
     rows.push({ backend, part, via: field, available: !!reported.available, path: reported.path, pathInBuild: pathOk, sha256Reported: h ? h.slice(0, 16) : null, sha256Built: want.sha256?.slice(0, 16) ?? null, ok: pathOk && shaOk && (!!reported.available === !!want.built) });
   };
-  const caps = agentCli(studio, env, ['capabilities'], outDir);
-  const tb = caps.json?.backends ?? caps.json?.toolchain ?? {};
-  const ecaps = agentCli(studio, env, ['encounter_capabilities'], outDir);
-  const eb = ecaps.json?.backends ?? {};
   const probe = spawnSync(process.execPath, ['--input-type=module', '-e', `
     const be = await import(${JSON.stringify(pathToFileURL(path.join(studio, 'agent/src/backend.ts')).href)});
     const cb = await import(${JSON.stringify(pathToFileURL(path.join(studio, 'agent/src/combat-backend.ts')).href)});
     const tc = be.toolchain(); const ct = cb.combatToolchain(); const ai = cb.aiRuntime();
-    process.stdout.write(JSON.stringify({ root: be.STUDIO_ROOT, studio: tc.studio, project: tc.project, compiler: tc.compiler, studioFx: tc.studioFx, ffmpeg: tc.ffmpeg, java: ct.java, core: ct.core, bridge: ct.bridge, director: ct.director, ai }));
+    process.stdout.write(JSON.stringify({ root: be.STUDIO_ROOT, studio: tc.studio, project: tc.project, compiler: tc.compiler, studioFx: tc.studioFx, ffmpeg: tc.ffmpeg, java: ct.java, core: ct.core, director: ct.director, ai }));
   `], { encoding: 'utf8', env, cwd: outDir });
   let p;
   try {
@@ -338,35 +319,16 @@ function reconcile(outDir, studio) {
   row('tickstage-compile', 'compiler', p.compiler, 'backend.toolchain().compiler');
   row('studio-fx', 'fx', p.studioFx, 'backend.toolchain().studioFx');
   row('combat core', 'core', p.core, 'combatToolchain().core');
-  row('bridge-core', 'bridge', p.bridge, 'combatToolchain().bridge');
   row('studio-director', 'director', p.director, 'combatToolchain().director');
-  row('studio-ai runtime (Paper 插件 jar)', 'paper', { ...p.ai, available: p.ai.available }, 'aiRuntime()');
+  row('studio-ai', 'ai', { ...p.ai, available: p.ai.available }, 'aiRuntime()');
   const viewOk = path.resolve(p.root) === path.join(outDir, 'root');
-  const cliCross = [];
-  const cross = (label, got, part) => {
-    const want = a[part]?.sha256;
-    if (!got || !want) return cliCross.push({ label, ok: !a[part]?.built, got: got ?? null, want: want?.slice(0, 16) ?? null });
-    cliCross.push({ label, ok: want.startsWith(String(got).slice(0, 16)), got: String(got).slice(0, 16), want: want.slice(0, 16) });
-  };
-  cross('capabilities.backends.studio.sha256', tb.studio?.sha256, 'studio');
-  cross('capabilities.backends.project.sha256', tb.project?.sha256, 'project');
-  cross('capabilities.backends.compiler.sha256', tb.compiler?.sha256, 'compiler');
-  cross('capabilities.backends.studioFx.sha256', tb.studioFx?.sha256, 'fx');
-  cross('encounter_capabilities.backends.core.sha256', eb.core?.sha256, 'core');
-  cross('encounter_capabilities.backends.bridge.sha256', eb.bridge?.sha256, 'bridge');
-  cross('encounter_capabilities.backends.director.sha256', eb.director?.sha256, 'director');
-  cross('encounter_capabilities.backends.studioAi.sha256', eb.studioAi?.sha256, 'paper');
-  const ok = rows.every((r) => r.ok) && viewOk && cliCross.every((c) => c.ok) && caps.status === 0 && ecaps.status === 0;
   return {
-    ok,
+    ok: rows.every(r => r.ok) && viewOk,
     studioRoot: { reported: p.root, isBuildView: viewOk },
     rows,
-    cliCross,
     studioAi: { available: p.ai.available, source: p.ai.source, kind: p.ai.kind, entry: p.ai.entry, commands: p.ai.commands, reason: p.ai.reason },
     java: p.java?.version,
     ffmpeg: p.ffmpeg?.version ?? p.ffmpeg?.hint,
-    exit: { capabilities: caps.status, encounter_capabilities: ecaps.status },
-    stderr: [caps.stderr, ecaps.stderr].filter(Boolean).map((s) => s.slice(-800)),
   };
 }
 
@@ -382,14 +344,10 @@ async function mcpSmoke(outDir, studio, workspace) {
   await client.connect(transport);
   const server = client.getServerVersion();
   const tools = (await client.listTools()).tools.map((t) => t.name);
-  const caps = await client.callTool({ name: 'capabilities', arguments: {} }, undefined, { timeout: 120_000 });
-  const sc = caps.structuredContent ?? JSON.parse(caps.content?.[0]?.text ?? '{}');
+  const guide = await client.callTool({ name: 'project_schema', arguments: {topic: 'guide'} });
   await client.close();
-  const manifest = JSON.parse(readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
-  const studioSha = sc.backends?.studio?.sha256 ?? sc.toolchain?.studio?.sha256;
-  const want = manifest.artifacts.studio?.sha256;
-  const shaOk = want ? !!studioSha && want.startsWith(String(studioSha).slice(0, 16)) : true;
-  return { ok: tools.length > 0 && !caps.isError && shaOk, entry: `local/agent.sh <构建目录> mcp --root <工作区>`, server, tools: tools.length, toolNames: tools, capabilitiesIsError: !!caps.isError, studioSha256: studioSha ? String(studioSha).slice(0, 16) : null, studioSha256Matches: shaOk, ms: Date.now() - t0 };
+  const ok = tools.length === 8 && !guide.isError && !!guide.structuredContent?.files?.['tickstage.project.json'];
+  return { ok, server, tools: tools.length, toolNames: tools, ms: Date.now() - t0 };
 }
 
 

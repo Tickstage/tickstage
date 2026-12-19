@@ -1,27 +1,22 @@
-import { native, toolchain } from './backend.ts';
+import { native } from './backend.ts';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import Ajv from 'ajv';
-import { runtimeRefs } from './combat-runtime-config.ts';
 import { JsonSyntaxError, joinPointer, locate, parseWithPositions } from './jsonpos.ts';
 import type { Pos } from './jsonpos.ts';
 import { MANIFEST, PROJECT_SCHEMA, type Workspace } from './project.ts';
 import { EXIT, ToolError, ensureDir, nearest, isFile, isInside, readJson, realish, rel, sha256, stableStringify, writeAtomic } from './util.ts';
 
-export const COMBAT_MANIFEST = MANIFEST;
 export const COMBAT_STATE = '.studio-agent/encounter';
 export const COMBAT_OUT = 'out/encounter';
 
-export const COMBAT_PROJECT_SCHEMA = PROJECT_SCHEMA;
-
 const ajv = new Ajv({ allErrors: true, strict: false });
-const validateManifest = ajv.compile(COMBAT_PROJECT_SCHEMA);
+const validateManifest = ajv.compile(PROJECT_SCHEMA);
 
 export type Policy =
   | { kind: 'builtin'; note?: string }
-  | { kind: 'utility'; profiles: Record<string, string>; teams?: Record<string, string>; note?: string }
-  | { kind: 'studio-ai'; config?: string; note?: string };
+  | { kind: 'studio-ai'; config: string; note?: string };
 
 export interface CombatManifest {
   format: string;
@@ -75,23 +70,23 @@ export class CombatProject {
 
   static openRaw(dir: string, ws: Workspace): CombatProject {
     const root = CombatProject.locate(dir, ws);
-    if (!isFile(path.join(root, COMBAT_MANIFEST))) {
-      throw new ToolError('not_an_encounter_project', `${dir} 下没有 ${COMBAT_MANIFEST}`, EXIT.USAGE, { hint: '先用 encounter_create 创建' });
+    if (!isFile(path.join(root, MANIFEST))) {
+      throw new ToolError('not_an_encounter_project', `${dir} 下没有 ${MANIFEST}`, EXIT.USAGE, { hint: '请指定统一工程目录' });
     }
     return new CombatProject(root);
   }
 
   static open(dir: string, ws: Workspace, encounter?: string): CombatProject {
     const p = CombatProject.openRaw(dir, ws);
-    const m = p.loadJson(COMBAT_MANIFEST);
+    const m = p.loadJson(MANIFEST);
     if (!validateManifest(m.value)) {
       const diags: Diag[] = (validateManifest.errors ?? []).map((e) => {
         const ptr = e.instancePath;
         const loc = locate(m.positions!, ptr);
         const extra = e.params && 'additionalProperty' in e.params ? `：${(e.params as any).additionalProperty}` : '';
-        return { code: 'manifest_invalid', severity: 'error', stage: 'manifest', message: `${ptr || '/'} ${e.message}${extra}`, source: { file: COMBAT_MANIFEST, pointer: loc.pointer, line: loc.pos?.line, column: loc.pos?.column } };
+        return { code: 'manifest_invalid', severity: 'error', stage: 'manifest', message: `${ptr || '/'} ${e.message}${extra}`, source: { file: MANIFEST, pointer: loc.pointer, line: loc.pos?.line, column: loc.pos?.column } };
       });
-      throw new ToolError('manifest_invalid', `${COMBAT_MANIFEST} 不符合 schema（encounter_schema {"topic":"project"}）`, EXIT.INVALID, { diagnostics: diags });
+      throw new ToolError('manifest_invalid', `${MANIFEST} 不符合 schema`, EXIT.INVALID, { diagnostics: diags });
     }
     const doc = m.value as any;
     const preview = doc.preview ?? {};
@@ -166,41 +161,13 @@ export class CombatProject {
     return path.join(this.root, COMBAT_OUT, ...p);
   }
 
-  sourceFiles(): string[] {
-    const m = this.manifest;
-    const s = new Set<string>([COMBAT_MANIFEST, ...Object.values(m.combat).flat(), ...(m.inputs ?? [])]);
-    const doc = this.loadJson(COMBAT_MANIFEST).value as any;
-    for (const spec of [...Object.values<any>(doc.models ?? {}), ...Object.values<any>(doc.fx ?? {})]) {
-      for (const key of ['bbmodel', 'materialTracks', 'source', 'base', 'script']) if (spec[key]) s.add(spec[key]);
-      for (const name of [...(spec.deps ?? []), ...(spec.include ?? [])]) s.add(name);
+  sourcesSha(): { sha256: string; files: Record<string, string> } {
+    if (!this.hashes) {
+      const result = native('project', ['describe', this.root]);
+      if (!result.ok) throw new ToolError('invalid_project', '无法读取工程摘要', EXIT.INVALID, { diagnostics: projectDiagnostics(this, result.errors) });
+      this.hashes = result.inputHashes;
     }
-    for (const v of Object.values(m.variants ?? {})) (v.inputs ?? []).forEach((f) => s.add(f));
-    for (const p of Object.values(m.policies)) if (p.kind === 'utility') [...Object.values(p.profiles), ...Object.values(p.teams ?? {})].forEach((f) => s.add(f));
-    for (const p of Object.values(m.policies)) if (p.kind === 'studio-ai' && p.config) this.runtimeFiles(p.config).forEach((f) => s.add(f));
-    if (m.director) [m.director.visuals, m.director.stage, ...Object.values(m.director.shots)].forEach((f) => s.add(f));
-    return [...s].sort();
-  }
-
-  runtimeFiles(configRel: string): string[] {
-    const out = [configRel];
-    try {
-      for (const r of runtimeRefs(this.loadJson(configRel).value, configRel)) if (r.rel) out.push(r.rel);
-    } catch {
-    }
-    return out;
-  }
-
-  sourcesSha(): { sha256: string; files: Record<string, string | null> } {
-    if (!this.hashes && toolchain().project.available) this.hashes = native('project', ['describe', this.root]).inputHashes;
-    if (this.hashes) return { sha256: sha256(stableStringify(this.hashes)), files: this.hashes };
-    const files: Record<string, string | null> = {};
-    for (const f of this.sourceFiles()) {
-      try {
-        files[f] = this.read(f).sha256;
-      } catch {
-        files[f] = null;
-      }
-    }
+    const files = this.hashes!;
     return { sha256: sha256(stableStringify(files)), files };
   }
 
@@ -240,7 +207,6 @@ export class CombatProject {
   }
 }
 
-
 export const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function splitPath(p: string): string[] {
@@ -279,46 +245,12 @@ function indexOf(l: unknown[], seg: string, p: string): number {
   return k;
 }
 
-export function applyOverride(tree: any, rawPath: string, value: unknown): string {
-  const p = rawPath.trim().replace(/^\$\./, '');
-  const segs = splitPath(p);
-  const ptr: (string | number)[] = [];
-  let cur = tree;
-  for (let k = 0; k < segs.length - 1; k++) {
-    const s = segs[k];
-    if (s.startsWith('[')) {
-      if (!Array.isArray(cur)) throw new Error(`not an array at ${s} in ${p}`);
-      const i = indexOf(cur, s, p);
-      ptr.push(i);
-      cur = cur[i];
-    } else {
-      if (FORBIDDEN_KEYS.has(s) || !cur || typeof cur !== 'object' || Array.isArray(cur) || !Object.hasOwn(cur, s)) throw new Error(`no field "${s}" in ${p}`);
-      ptr.push(s);
-      cur = cur[s];
-    }
-  }
-  const last = segs[segs.length - 1];
-  if (last.startsWith('[')) {
-    if (!Array.isArray(cur)) throw new Error(`not an array at ${last} in ${p}`);
-    const i = indexOf(cur, last, p);
-    cur[i] = value;
-    ptr.push(i);
-  } else {
-    if (!cur || typeof cur !== 'object' || Array.isArray(cur)) throw new Error(`not an object before .${last} in ${p}`);
-    if (FORBIDDEN_KEYS.has(last)) throw new Error(`forbidden key "${last}" in ${p}`);
-    cur[last] = value;
-    ptr.push(last);
-  }
-  return joinPointer(ptr);
-}
-
 export function corePathToPointer(p: string): string {
   if (!p || p === '$') return '';
   const segs: string[] = [];
   for (const s of splitPath(p.replace(/^\$\.?/, ''))) segs.push(s.startsWith('[') ? s.slice(1, -1) : s);
   return joinPointer(segs);
 }
-
 
 export interface Materialized {
   variant: string;
@@ -364,7 +296,7 @@ export function materialize(p: CombatProject, variant: string, applyVariant = tr
   const sets: Materialized['sets'] = [];
   const inputRanges: Materialized['inputRanges'] = [];
   const tmp = p.stateDir('materialized', randomUUID() + '.tmp');
-  const sources = [...new Set([COMBAT_MANIFEST, ...Object.values(m.combat).flat(), ...(m.inputs ?? []), ...(v?.inputs ?? [])])];
+  const sources = [...new Set([MANIFEST, ...Object.values(m.combat).flat(), ...(m.inputs ?? []), ...(v?.inputs ?? [])])];
   try {
     const result = native('project', ['materialize', p.root, '--encounter', m.encounterId, ...(v ? ['--variant', variant] : []), '--out', tmp]);
     if (!result.ok) return { variant, file: '', sha256: '', encounter: selected.value, sets, inputRanges, baseInputs, sources, diagnostics: projectDiagnostics(p, result.errors) };
@@ -415,8 +347,8 @@ export function mapToSource(p: CombatProject, mat: Materialized, backendPath: st
   }
   const s = mat.sets.find((x) => ptr === x.pointer || ptr.startsWith(x.pointer + '/'));
   if (s) {
-    const loc = locate(p.loadJson(COMBAT_MANIFEST).positions!, s.manifestPointer);
-    return { file: COMBAT_MANIFEST, pointer: s.manifestPointer, line: loc.pos?.line, column: loc.pos?.column, via: `variant set ${s.path}` };
+    const loc = locate(p.loadJson(MANIFEST).positions!, s.manifestPointer);
+    return { file: MANIFEST, pointer: s.manifestPointer, line: loc.pos?.line, column: loc.pos?.column, via: `variant set ${s.path}` };
   }
   const m = p.manifest;
   let file = m.encounter;

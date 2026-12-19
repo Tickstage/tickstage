@@ -1,27 +1,22 @@
 [package]
 name = "studio-actor-pack"
 description = "把带骨骼的 .bbmodel 角色离线编译为 Minecraft Java 1.21.11 原版物品模型资源包 + 中立骨骼/动作数据（Paper ItemDisplay 回放）。"
-version = "0.1.0"
-edition = "2021"
-license = "MIT OR Apache-2.0"
-rust-version = "1.80"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
 publish = false
-
-[workspace]
-
-[lib]
-name = "studio_actor_pack"
 
 [[bin]]
 name = "studio-actor-pack"
 path = "src/bin/studio-actor-pack.rs"
 
 [dependencies]
-serde_json = { version = "1", features = ["preserve_order"] }
-studio-model = { path = "../../crates/model" }
-studio-delivery = { path = "../../delivery/packer" }
-studio-item-fx = { path = "../../crates/item-fx" }
+serde_json = { workspace = true, features = ["preserve_order"] }
+studio-model.workspace = true
+studio-delivery.workspace = true
+studio-item-fx.workspace = true
 
 [dev-dependencies]
-tickstage-project = { path = "../../crates/project" }
-studio-director = { path = "../director" }
+tickstage-project.workspace = true
+studio-director.workspace = true

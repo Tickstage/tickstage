@@ -302,7 +302,7 @@ export function stats(run: Run, c: ContentResult, s: SceneResult, inputsSha256?:
         message: `最后可见粒子在 tick ${lastActive}，之后 ${dur - lastActive} tick 是空白`, ticks: [lastActive, dur],
         suggestion: `把 durationTicks 缩短到 ${to} 左右`,
         source: ref ? { ...run.project.where(ref.file, ref.pointer), via: ref.via } as Diagnostic['source'] : undefined,
-        fix: ref && ref.file.endsWith('.json') ? { tool: 'patch_json', args: { project: run.projectArg, file: ref.file, ops: [{ op: 'set', pointer: ref.pointer, value: to }] }, effect: `durationTicks → ${to}` } : undefined,
+        fix: ref && ref.file.endsWith('.json') ? { args: { project: run.projectArg, file: ref.file, ops: [{ op: 'set', pointer: ref.pointer, value: to }] }, effect: `durationTicks → ${to}` } : undefined,
       });
     }
   }
@@ -560,7 +560,7 @@ export function exportPackage(run: Run, c: ContentResult): ExportResult {
     const targets = (p.load(MANIFEST).value as any).targets ?? {};
     return {
       ok: false, status: 'unavailable', key: '', cache: 'miss',
-      diagnostics: [{ code: 'export_not_configured', severity: 'error', stage: 'export', message: 'tickstage.project.json 未启用 targets.vanillaFx', suggestion: '启用 targets.vanillaFx', fix: { tool: 'patch_json', args: { project: run.projectArg, file: MANIFEST, ops: [{ op: 'set', pointer: '/targets', value: { ...targets, vanillaFx: { ...targets.vanillaFx, enabled: true } } }] }, effect: '添加导出配置' } }],
+      diagnostics: [{ code: 'export_not_configured', severity: 'error', stage: 'export', message: 'tickstage.project.json 未启用 targets.vanillaFx', suggestion: '启用 targets.vanillaFx', fix: { args: { project: run.projectArg, file: MANIFEST, ops: [{ op: 'set', pointer: '/targets', value: { ...targets, vanillaFx: { ...targets.vanillaFx, enabled: true } } }] }, effect: '添加导出配置' } }],
     };
   }
   const fx = be.requireBackend('studioFx');
@@ -651,9 +651,9 @@ export function exportPackage(run: Run, c: ContentResult): ExportResult {
   if (!r3.ok) return fail(key, 'invalid', be.backendErrors(r3, 'export').map((e) => enrich(e, ctx)), [], 'verify failed', tmp);
   const facts = packageFacts(tmp);
   const nDisplays = Array.isArray(scene.displays) ? scene.displays.length : 0;
-  const pkgProblems = facts ? checkPackage(facts, rec.records, nDisplays, plan.support.mode) : [{ code: 'layer_export_mismatch', severity: 'error' as const, kind: 'invalid' as const, message: '读不到包内播放文件（package/effects/*.fxp.json 应恰好 1 个）', hint: '后端产物结构与约定不符' }];
+  const pkgProblems = facts ? checkPackage(facts, rec.records, nDisplays) : [{ code: 'layer_export_mismatch', severity: 'error' as const, kind: 'invalid' as const, message: '读不到包内播放文件（package/effects/*.fxp.json 应恰好 1 个）', hint: '后端产物结构与约定不符' }];
   if (pkgProblems.length) return fail(key, 'invalid', pkgProblems.map(layerDiag), [], 'package mismatch', tmp);
-  const degrade = splitDegrade(accept, facts!, plan.support.mode);
+  const degrade = splitDegrade(accept, facts!);
   const unused = unusedDegradeProblem(degrade, rec.records);
   ensureDir(path.dirname(pkgRoot));
   renameSync(tmp, pkgRoot);
@@ -693,7 +693,6 @@ export function exportPackage(run: Run, c: ContentResult): ExportResult {
       { what: 'shots（机位与相机动画）', reason: '导出目标没有镜头控制（camera.control 需要客户端 Mod，静态相机属 preview_only）；导出视图使用规范机位，包内 preview 场景的相机不是作品机位' },
       { what: 'environment.sky/ground 颜色', reason: 'preview.environment：只在预览中生效' },
       ...rec.records.filter((r) => r.decision === 'omitted' || r.decision === 'empty').map((r) => ({ what: `x-layers ${r.kind}（${r.id}）`, reason: layerNote(r) })),
-      ...(plan.support.mode === 'legacy' ? plan.items.map((it) => ({ what: `x-layers ${it.kind}（${it.ids.join(', ')}）`, reason: `旧版打包器不读取分层（${plan.support.source}），已按 targets.vanillaFx.accept 的 ${it.feature}:omit 省略；包内实体已核对只含展示体` })) : []),
     ],
     resourcePack: r2.json.resourcePack,
     verify: r3.json.summary,
@@ -796,13 +795,13 @@ function deliveryClaims(pkgRoot: string, delivery: any): { checks: Record<string
   const sort = (a: string[]) => [...a].sort().join('\n');
   if (delivery.formatVersion >= 2 && Array.isArray(delivery.layers)) {
     const recs = delivery.layers as LayerRecord[];
-    for (const q of checkPackage(facts, recs, delivery.entities?.displays?.length, delivery.layerSupport?.mode)) problems.push(q);
+    for (const q of checkPackage(facts, recs, delivery.entities?.displays?.length)) problems.push(q);
     const recorded = [...(delivery.entities?.displays ?? []), ...Object.values<string[]>(delivery.entities?.layers ?? {}).flat()];
     if (sort(recorded) !== sort(facts.entities)) problems.push({ code: 'delivery_claim_mismatch', message: `delivery.json 记录的实体（${recorded.length}）与包内实际实体（${facts.entities.length}：${facts.entities.slice(0, 8).join(', ')}）不一致`, hint: '交付说明与包不符，重新 export' });
     if (sort(delivery.models ?? []) !== sort(facts.models)) problems.push({ code: 'delivery_claim_mismatch', message: '交付说明记录的模型与包内播放文件的 models 不一致', hint: '重新 export' });
     const dg = delivery.degrade;
     if (dg && Array.isArray(dg.applied) && facts.applied) {
-      const claimed = dg.applied.filter((a: any) => !(delivery.layerSupport?.mode === 'legacy' && String(a.feature).startsWith('layer.'))).map((a: any) => a.feature);
+      const claimed = dg.applied.map((a: any) => a.feature);
       if (sort(claimed) !== sort(facts.applied)) problems.push({ code: 'delivery_claim_mismatch', message: `交付说明记录的已应用降级（${claimed.join(', ') || '无'}）与播放文件 notes（${facts.applied.join(', ') || '无'}）不一致`, hint: '说明与实际不符，重新 export' });
     }
     for (const rc of recs) {
@@ -947,40 +946,34 @@ function bindScene(run: Run, rec: BindingScene, current?: string[]): PackageBind
       if (curFx && d.toolchain?.studioFx !== curFx) add('toolchain_mismatch', `包由另一份 studio-fx 构建（${short12(d.toolchain?.studioFx)} ≠ 当前 ${short12(curFx)}）：重新 export 后再核对`);
       if (d.layerSupport?.mode !== curMode) add('toolchain_mismatch', `包的分层能力模式 ${d.layerSupport?.mode} ≠ 当前 studio-fx 的 ${curMode}`);
       const recs: LayerRecord[] = d.layers;
-      if (d.layerSupport?.mode === 'legacy') {
-        if (recs.length) add('layer_record_mismatch', 'legacy 包不应有逐层结论');
-        const kept = sceneLayers.map((l) => layerFeature(String(l?.kind ?? 'unknown'))).filter((f) => !omitSet.has(f));
-        if (kept.length) add('layer_record_mismatch', `旧版打包器不带出分层，但当前意图没有省略 ${[...new Set(kept)].join(', ')}`);
-      } else {
-        sceneLayers.forEach((l, i) => {
-          const ptr = `/x-layers/${i}`;
-          const r = recs.filter((x) => x.scenePointer === ptr);
-          if (r.length !== 1) return add('layer_record_mismatch', `版本场景的分层 ${ptr}（${l?.id}）在包里有 ${r.length} 条记录`);
-          const x = r[0];
-          const want = omitSet.has(layerFeature(String(l?.kind))) ? 'omit' : 'export';
-          if (x.id !== String(l?.id ?? i) || x.kind !== String(l?.kind)) add('layer_record_mismatch', `${ptr} 记录为 ${x.kind}/${x.id}，版本场景是 ${l?.kind}/${l?.id}`);
-          if (x.requested !== want) add('intent_mismatch', `分层 ${x.id}：包按 ${x.requested} 导出，当前意图是 ${want}`);
-          if (x.decision === 'omitted' ? x.requested !== 'omit' : EXPORTED_DECISIONS.has(x.decision) ? x.requested !== 'export' : x.decision !== 'empty') add('layer_record_mismatch', `分层 ${x.id}：请求 ${x.requested} 与结论 ${x.decision} 矛盾`);
-          if (EXPORTED_DECISIONS.has(x.decision)) {
-            const res: Dep[] = (x.resources ?? []).map((q) => ({ layer: x.id, role: q.role, sha256: q.sha256 }));
-            if (!vDeps) add('dependencies_unknown', `分层 ${x.id} 已导出，但版本渲染时的依赖无从确认（${depSource}）`);
-            else if (!sameDeps(res, vDeps.filter((v) => v.layer === x.id))) add('dependency_mismatch', `分层 ${x.id} 的资源 ${res.map((q) => `${q.role}=${short12(q.sha256)}`).join(', ') || '无'} ≠ 版本渲染时 ${vDeps.filter((v) => v.layer === x.id).map((q) => `${q.role}=${short12(q.sha256)}`).join(', ') || '无'}`);
-          } else if (depState !== 'same') {
-            add('dependencies_unverifiable', `分层 ${x.id} 为 ${x.decision}，包只记录了后端 inputSha256；${depState === 'changed' ? '版本渲染后依赖已改' : '依赖状态无法确认'}，无法复算版本当时的值`);
-          }
-        });
-        const extra = recs.filter((x) => !sceneLayers.some((_, i) => x.scenePointer === `/x-layers/${i}`));
-        if (extra.length) add('layer_record_mismatch', `包记录了版本场景里没有的分层 ${extra.map((x) => x.scenePointer).join(', ')}`);
-      }
+      sceneLayers.forEach((l, i) => {
+        const ptr = `/x-layers/${i}`;
+        const r = recs.filter((x) => x.scenePointer === ptr);
+        if (r.length !== 1) return add('layer_record_mismatch', `版本场景的分层 ${ptr}（${l?.id}）在包里有 ${r.length} 条记录`);
+        const x = r[0];
+        const want = omitSet.has(layerFeature(String(l?.kind))) ? 'omit' : 'export';
+        if (x.id !== String(l?.id ?? i) || x.kind !== String(l?.kind)) add('layer_record_mismatch', `${ptr} 记录为 ${x.kind}/${x.id}，版本场景是 ${l?.kind}/${l?.id}`);
+        if (x.requested !== want) add('intent_mismatch', `分层 ${x.id}：包按 ${x.requested} 导出，当前意图是 ${want}`);
+        if (x.decision === 'omitted' ? x.requested !== 'omit' : EXPORTED_DECISIONS.has(x.decision) ? x.requested !== 'export' : x.decision !== 'empty') add('layer_record_mismatch', `分层 ${x.id}：请求 ${x.requested} 与结论 ${x.decision} 矛盾`);
+        if (EXPORTED_DECISIONS.has(x.decision)) {
+          const res: Dep[] = (x.resources ?? []).map((q) => ({ layer: x.id, role: q.role, sha256: q.sha256 }));
+          if (!vDeps) add('dependencies_unknown', `分层 ${x.id} 已导出，但版本渲染时的依赖无从确认（${depSource}）`);
+          else if (!sameDeps(res, vDeps.filter((v) => v.layer === x.id))) add('dependency_mismatch', `分层 ${x.id} 的资源 ${res.map((q) => `${q.role}=${short12(q.sha256)}`).join(', ') || '无'} ≠ 版本渲染时 ${vDeps.filter((v) => v.layer === x.id).map((q) => `${q.role}=${short12(q.sha256)}`).join(', ') || '无'}`);
+        } else if (depState !== 'same') {
+          add('dependencies_unverifiable', `分层 ${x.id} 为 ${x.decision}，包只记录了后端 inputSha256；${depState === 'changed' ? '版本渲染后依赖已改' : '依赖状态无法确认'}，无法复算版本当时的值`);
+        }
+      });
+      const extra = recs.filter((x) => !sceneLayers.some((_, i) => x.scenePointer === `/x-layers/${i}`));
+      if (extra.length) add('layer_record_mismatch', `包记录了版本场景里没有的分层 ${extra.map((x) => x.scenePointer).join(', ')}`);
     }
     return { c, problems };
   });
 
-  const needRecompute = results.some((x) => !x.problems.length && x.c.d.layerSupport?.mode !== 'legacy' && x.c.d.layers.length) && depState === 'same';
+  const needRecompute = results.some((x) => !x.problems.length && x.c.d.layers.length) && depState === 'same';
   if (needRecompute) {
     const re = recomputeLayers(run, sceneFile, scene, ex!);
     for (const x of results) {
-      if (x.problems.length || x.c.d.layerSupport?.mode === 'legacy') continue;
+      if (x.problems.length) continue;
       for (const r of x.c.d.layers as LayerRecord[]) {
         const now = re.layers?.find((q: any) => q?.scenePointer === r.scenePointer);
         if (!now) x.problems.push({ code: 'dependencies_unverifiable', message: `无法由 studio-fx 重新计算分层 ${r.id}：${re.reason ?? '后端没有给出该层结论'}` });
@@ -995,7 +988,7 @@ function bindScene(run: Run, rec: BindingScene, current?: string[]): PackageBind
     if (!problems.length) {
       const i = inspectPackage(run, c.root, c.d);
       for (const d of i.diagnostics.filter((q) => q.severity === 'error')) problems.push({ code: d.code, message: `独立复核失败：${d.message.slice(0, 200)}` });
-      if (i.facts) for (const q of checkPackage(i.facts, c.d.layers, nDisplays, c.d.layerSupport?.mode)) problems.push({ code: q.code, message: `按版本场景核对：${q.message.slice(0, 200)}` });
+      if (i.facts) for (const q of checkPackage(i.facts, c.d.layers, nDisplays)) problems.push({ code: q.code, message: `按版本场景核对：${q.message.slice(0, 200)}` });
       if (!problems.length) contents = packageContents(c.rel, c.d, i.facts);
     }
     return { package: c.rel, ok: !problems.length, problems, contents };
@@ -1032,7 +1025,7 @@ function recomputeLayers(run: Run, sceneFile: string, scene: Record<string, any>
 }
 
 
-export function listVersions(p: Project): VersionRecord[] {
+function listVersions(p: Project): VersionRecord[] {
   const d = p.outDir('versions');
   if (!isDir(d)) return [];
   return readdirSync(d)
@@ -1044,16 +1037,11 @@ export function listVersions(p: Project): VersionRecord[] {
 
 export function findVersion(p: Project, ref: string): VersionRecord {
   const all = listVersions(p);
-  if (ref === 'selected') {
-    const sel = tryReadJson<{ selected?: string }>(p.outDir('selection.json'));
-    if (!sel?.selected) throw new ToolError('nothing_selected', '还没有选定版本：先用 select', EXIT.USAGE);
-    ref = sel.selected;
-  }
   const exact = all.find((v) => v.versionId === ref);
   if (exact) return exact;
   const pref = all.filter((v) => v.versionId.startsWith(ref) || v.label === ref);
   if (pref.length === 1) return pref[0];
-  throw new ToolError(pref.length ? 'ambiguous_version' : 'unknown_version', pref.length ? `"${ref}" 匹配多个版本：${pref.map((v) => v.versionId).join(', ')}` : `找不到版本 "${ref}"（versions 工具列出全部）`, EXIT.USAGE, { candidates: (pref.length ? pref : all).map((v) => v.versionId).slice(0, 20) });
+  throw new ToolError(pref.length ? 'ambiguous_version' : 'unknown_version', pref.length ? `"${ref}" 匹配多个版本：${pref.map((v) => v.versionId).join(', ')}` : `找不到版本 "${ref}"（查看 out/versions 目录）`, EXIT.USAGE, { candidates: (pref.length ? pref : all).map((v) => v.versionId).slice(0, 20) });
 }
 
 export { existsSync };

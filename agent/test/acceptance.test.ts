@@ -1,3 +1,4 @@
+import { fixture, edit } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -92,11 +93,11 @@ test('独立最终验收 CLI / stdio MCP（离线协议替身）', { skip: !canE
     t.after(() => client.close());
     return client;
   };
-  assert.equal(tool(cwd, 'create_project', { dir: 'p' }).exitCode, 0);
+  fixture(cwd, 'p');
   const blocked = tool(cwd, 'export', { project: 'p' }).data;
   const accepted = blocked.acceptTemplate.args;
   for (const x of accepted.ops[0].value) x.reason = '协议测试夹具允许近似和省略';
-  assert.equal(tool(cwd, 'patch_json', accepted).exitCode, 0);
+  edit(cwd, accepted);
   const pkg = tool(cwd, 'export', { project: 'p' }).data;
   assert.equal(pkg.status, 'exported');
   assert.equal(tool(cwd, 'final_start').data.errors[0].code, 'unknown_tool');
@@ -176,7 +177,7 @@ test('独立最终验收 CLI / stdio MCP（离线协议替身）', { skip: !canE
   const frame = path.join(p, complete.frames[0].path);
   renameSync(frame, frame + '.old');
   symlinkSync(path.join(scriptDir, 'fixture.png'), frame);
-  assert.equal((await data('final_status', { runId, images: true })).errors[0].code, 'unsafe_path');
+  assert.equal((await data('final_status', { runId, images: true })).errors[0].code, 'unsafe_output');
   renameSync(frame + '.old', frame);
   writeFileSync(frame, 'not PNG');
   assert.equal((await data('final_status', { runId })).errors[0].code, 'invalid_frame');
@@ -194,7 +195,7 @@ test('独立最终验收 CLI / stdio MCP（离线协议替身）', { skip: !canE
   assert.equal((await data('final_plan')).errors[0].code, 'unsafe_path');
   assert.equal((await data('final_status', { runId })).errors[0].code, 'stale_capture');
   writeFileSync(delivery, orig);
-  assert.equal(tool(cwd, 'patch_json', { project: 'p', file: 'scene/base.json', ops: [{ op: 'set', pointer: '/seed', value: 999 }] }).exitCode, 0);
+  edit(cwd, { project: 'p', file: 'scene/base.json', ops: [{ op: 'set', pointer: '/seed', value: 999 }] });
   assert.equal((await data('final_start', plan.startArgs)).errors[0].code, 'stale_export');
   assert.equal((await data('final_status', { runId })).errors[0].code, 'stale_export');
   assert.ok(readdirSync(path.join(p, 'out/final-acceptance')).length >= 3);

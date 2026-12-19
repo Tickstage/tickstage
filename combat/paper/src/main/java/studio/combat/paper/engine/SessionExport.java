@@ -36,7 +36,6 @@ public final class SessionExport {
     final List<String> trail, players;
     final boolean replayRecorded;
     final Map<String, Object> replay;
-    final String coreDescribe;
     final boolean coreClosed;
     final Map<String, Object> perf;
     final long createdAtMillis;
@@ -48,7 +47,7 @@ public final class SessionExport {
 
     SessionExport(String id, ScenarioSource source, String encounterId, long seed, SceneTransform tf, String result, String closeReason, int ticks,
                   String digest, Outcome outcome, boolean done, int externalInputs, int poseSubmits, int inputsSkipped, List<Object> controlHistory,
-                  List<Object> inputs, List<String> trail, List<String> players, boolean replayRecorded, Map<String, Object> replay, String coreDescribe,
+                  List<Object> inputs, List<String> trail, List<String> players, boolean replayRecorded, Map<String, Object> replay,
                   boolean coreClosed, Map<String, Object> perf, long createdAtMillis, String irreproducible, SessionAi ai,
                   AtomicReference<Map<String, Object>> verifyMemo) {
         this.id = id;
@@ -71,7 +70,6 @@ public final class SessionExport {
         this.players = List.copyOf(players);
         this.replayRecorded = replayRecorded;
         this.replay = replay;
-        this.coreDescribe = coreDescribe;
         this.coreClosed = coreClosed;
         this.perf = perf;
         this.createdAtMillis = createdAtMillis;
@@ -314,7 +312,6 @@ public final class SessionExport {
         if (ai != null) m.put("policy", "ai");
         m.put("rerun", rerunManifest(base, v));
         if (ai != null) m.put("ai", aiBlock());
-        m.put("core", coreDescribe);
         m.put("coreClosed", coreClosed);
         m.putAll(perf);
         m.put("createdAtMillis", createdAtMillis);

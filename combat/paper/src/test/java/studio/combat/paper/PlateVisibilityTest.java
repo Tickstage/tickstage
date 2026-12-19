@@ -100,7 +100,7 @@ class PlateVisibilityTest {
             this.vis = new PlateVisibility<>(viewers);
             this.stage = new PlateStage(id, vis);
             this.s = CombatSession.open(id, Fakes.builtin("prism-choir"), null, "arena_world", 1000.5, 70, -200.5, stage,
-                    FxSink.absent("none"), FxMap.empty("none"), new Fakes.RecordingCaps(), cfg, port, m -> {});
+                    FxSink.absent("none"), FxMap.empty("none"), cfg, port, m -> {});
             s.onClosed(vis::releaseAll);
         }
 

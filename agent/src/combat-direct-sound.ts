@@ -43,7 +43,7 @@ export interface SoundProbe {
 export function probeSound(): SoundProbe {
   const base = { binary: rel(STUDIO_ROOT, BIN), defaultMap: rel(STUDIO_ROOT, DEFAULT_SOUNDMAP) };
   const miss = (reason: string, hint: string): SoundProbe => ({ available: false, reason, hint, ...base });
-  if (!isFile(BIN) || !isDir(PKG)) return miss(`studio-combat-sound 不存在（${base.binary}）`, '确认 studio/combat/sound 完整');
+  if (!isFile(BIN) || !isDir(PKG)) return miss(`studio-combat-sound 不存在（${base.binary}）`, '确认 combat/sound 完整');
   if (!isFile(AUDIO_BIN) || !isDir(AUDIO_PKG)) return miss('studio-audio 不存在（audio/bin/studio-audio）', '确认仓库的 audio/ 目录完整');
   const python = firstLine('python3', ['--version']);
   if (!python) return miss('python3 不可用', '安装 Python 3.10+');
@@ -171,15 +171,13 @@ export function renderSound(p: CombatProject, runDir: string, runId: string, t: 
   const vFrames = Number(verify.tracks?.video?.frames);
   if (!verify.tracks?.audio || vFrames !== t.res.video?.frames) return fail('sound_track_mismatch', `有声视频的视频帧数 ${vFrames} 与无声 take 的 ${t.res.video?.frames} 不一致，或没有音轨`);
   if (fileSha256(video) !== silentSha || fileSha256(report) !== reportSha) return fail('sound_input_changed', '配音期间无声视频或导演报告被改动');
-  const recorded = t.res.video?.sha256Recorded ?? null;
+  if (t.res.video?.sha256Recorded !== silentSha) return fail('sound_input_changed', '无声视频与导演记录的 sha256 不一致');
   const toolStrength = String(diag.correspondence?.video?.strength ?? '');
   const binding = {
     strength: /^strong/.test(toolStrength) ? 'strong' : 'weak',
     tool: toolStrength || null,
-    directorRecordedVideoSha256: recorded ? true : false,
-    note: recorded
-      ? 'director 报告记录了视频 sha256，提交 take 时已核对与文件一致'
-      : '旧版 director 报告不记录视频 sha256：配音工具只能核对帧数、帧率、分辨率；本工具另以 take 缓存记录的视频哈希核对输入未被替换',
+    directorRecordedVideoSha256: true,
+    note: 'director 报告记录了视频 sha256，提交 take 时已核对与文件一致',
   };
 
   const preview = art(work, 'preview.mp4');

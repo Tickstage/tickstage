@@ -231,7 +231,7 @@ func (a *App) mcpConfig() string {
 func (a *App) startConnect(c *ui.Context) {
 	ui.Column(c).Padding(16, 20).Gap(10).MaxWidth(760).Children(func() {
 		ui.Text(c, "外部 AI 接入").FontSize(16).Bold().TextColor(cBright)
-		ui.Text(c, "客户端不内置 AI 对话。让外部 agent 直接编辑作品文件，或通过 Tickstage MCP 的 write_file / patch_json 修改项目；保存后这里的视口、大纲、属性和时间轴立即反映变化，你的相机、选中和播放头保持不变。").FontSize(12).TextColor(cText).Wrap()
+		ui.Text(c, "客户端不内置 AI 对话。让外部 agent 直接编辑作品文件，通过 Tickstage MCP 校验、预览和编译；保存后这里的视口、大纲、属性和时间轴立即反映变化，你的相机、选中和播放头保持不变。").FontSize(12).TextColor(cText).Wrap()
 		ui.Text(c, "MCP 服务器配置（来自仓库 README，路径已替换为本机仓库）：").FontSize(12).TextColor(cMuted)
 		cfg := a.mcpConfig()
 		ui.Box(c).Padding(10).Background(cField).Border(1, cEdge).Radius(3).Children(func() {

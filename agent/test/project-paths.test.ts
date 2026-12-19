@@ -1,3 +1,4 @@
+import { fixture, edit } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PROJECT_SCHEMA } from '../src/project.ts';
@@ -30,9 +31,8 @@ test('项目 schema 的路径规则与 tickstage-project 一致', () => {
 
 test('validate 拒绝非规范路径 scene//base.json，并定位到 fx.base', () => {
   const ws = tmpWorkspace('paths-');
-  assert.equal(tool(ws, 'create_project', { dir: 'p', example: 'lantern-orbit' }).exitCode, 0);
-  const patch = tool(ws, 'patch_json', { project: 'p', file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/fx/lantern-orbit/base', value: 'scene//base.json' }] });
-  assert.equal(patch.exitCode, 0, JSON.stringify(patch.data));
+  fixture(ws, 'p', 'lantern-orbit');
+  edit(ws, { project: 'p', file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/fx/lantern-orbit/base', value: 'scene//base.json' }] });
   const r = tool(ws, 'validate', { project: 'p' });
   assert.notEqual(r.exitCode, 0);
   const [err] = r.data.errors;

@@ -10,7 +10,7 @@ import studio.combat.ai.api.PerceivedActor;
 import studio.combat.ai.api.PerceivedHazard;
 import studio.combat.ai.geom.GridMap;
 import studio.combat.ai.geom.Vec3;
-import studio.combat.ai.json.Json;
+import studio.combat.json.JsonWriter;
 import studio.combat.ai.perception.Perceiver;
 import studio.combat.ai.team.Blackboard;
 
@@ -135,7 +135,7 @@ class PerceptionTest {
         for (int t = 0; t <= 25; t++) {
             Observation oa = a.observe(pa, t, Fixtures.self(me, List.of()), BoardView.EMPTY);
             Observation ob = b.observe(pb, t, Fixtures.self(me, List.of()), BoardView.EMPTY);
-            assertEquals(Json.write(oa.toJson()), Json.write(ob.toJson()), "tick " + t);
+            assertEquals(JsonWriter.write(oa.toJson()), JsonWriter.write(ob.toJson()), "tick " + t);
             assertFalse(ob.knownEnemySkills().contains("secret_skill"));
         }
     }

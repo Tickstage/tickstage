@@ -177,7 +177,7 @@ class ActorPerfTest {
         ActorPack pack = ActorPack.load(ActorPackTest.packDir());
         PerfStage stage = new PerfStage(pack);
         CombatSession s = CombatSession.open("perf", Fakes.builtin("prism-choir"), null, "arena_world", 1000.5, 70, -200.5, stage,
-                new Fakes.FakeSink(Set.of()), Fakes.mapOf(CleanupTest.MAP), Fakes.realCaps(), Fakes.cfg(0, 0), new Fakes.FakePort(), m -> {});
+                new Fakes.FakeSink(Set.of()), Fakes.mapOf(CleanupTest.MAP), Fakes.cfg(0, 0), new Fakes.FakePort(), m -> {});
         Fakes.runToEnd(s);
         Map<String, Object> r = stage.perf.report(0, 0, Map.of("partMovesSkipped", stage.models.movesSkipped(),
                 "platesSkipped", stage.models.platesSkipped(), "transformsSent", stage.models.transformsSent()));
@@ -192,7 +192,7 @@ class ActorPerfTest {
 
         Fakes.FakeStage plain = new Fakes.FakeStage();
         CombatSession b = CombatSession.open("pp", Fakes.builtin("prism-choir"), null, "arena_world", 1000.5, 70, -200.5, plain,
-                new Fakes.FakeSink(Set.of()), Fakes.mapOf(CleanupTest.MAP), Fakes.realCaps(), Fakes.cfg(0, 0), new Fakes.FakePort(), m -> {});
+                new Fakes.FakeSink(Set.of()), Fakes.mapOf(CleanupTest.MAP), Fakes.cfg(0, 0), new Fakes.FakePort(), m -> {});
         Fakes.runToEnd(b);
         assertEquals(b.digest(), s.digest());
     }

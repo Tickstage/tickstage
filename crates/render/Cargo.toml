@@ -1,8 +1,9 @@
 [package]
 name = "studio-render"
-version = "0.1.0"
-edition = "2021"
-rust-version = "1.87"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
 description = "无窗口 GPU 离屏渲染 Minecraft 风格 3D 特效预览（wgpu），输出 RGBA/PNG/MP4"
 publish = false
 
@@ -10,4 +11,4 @@ publish = false
 wgpu = { version = "24.0", default-features = false, features = ["wgsl", "metal", "dx12"] }
 pollster = "0.4"
 bytemuck = { version = "1.16", features = ["derive"] }
-png = "0.17"
+png.workspace = true

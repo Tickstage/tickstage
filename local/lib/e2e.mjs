@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -20,7 +20,7 @@ const WORK = path.resolve(workArg);
 const SEEDS = opt('--seeds', '7,11').split(',').map(Number);
 const FILM = argv.includes('--no-film') ? [] : opt('--film-seeds', '7,11').split(',').map(Number);
 const DO_FX = !argv.includes('--no-fx');
-const REFERENCE = { 11: { durationTicks: 1714, digest: '741a7ee1b897edf8', winner: 'party', fingerprint: 'ff41660926b98e69' } };
+const REFERENCE = { 11: { durationTicks: 1561, digest: '9a6c816910f67e9e', winner: 'party', fingerprint: 'ff41660926b98e69' } };
 
 if (existsSync(WORK) && readdirSync(WORK).length) {
   console.error(`${WORK} 已存在且非空：端到端只写新目录`);
@@ -72,23 +72,21 @@ function backendsSeen(v) {
 }
 function sharedTargetRefs(v) {
   const s = JSON.stringify(v);
-  return [...new Set(s.match(/[^"\s]*\/(?:combat\/(?:core|director|paper|ai\/bridge-core)|delivery\/packer)\/target[^"\s]*/g) ?? [])].filter((p) => !p.includes(BUILD));
+  return [...new Set(s.match(/[^"\s]*\/(?:combat\/(?:core|director|paper|ai)|delivery\/packer)\/target[^"\s]*/g) ?? [])].filter((p) => !p.includes(BUILD));
 }
 
 const t0 = Date.now();
 const summary = { build: BUILD, work: WORK, manifestTree: manifest.source.tree, fx: {}, combat: {} };
 
 if (DO_FX) {
-  const caps = call('capabilities', {}, '能力与后端身份');
-  check('capabilities 成功', caps.exit === 0, caps.data?.status);
-  check('capabilities 不引用共享 target', sharedTargetRefs(caps.data).length === 0, sharedTargetRefs(caps.data));
-  const ex = call('examples', {}, '找特效范例');
-  const exName = ex.data?.examples?.[0]?.name ?? ex.data?.examples?.[0]?.id ?? 'lantern-orbit';
-  const created = call('create_project', { dir: 'fx', example: exName, id: 'frost-halo', title: '霜环' }, '空目录建项目');
-  check('create_project', created.exit === 0, created.data?.status);
-  const man = JSON.parse(call('read_file', { project: 'fx', path: 'tickstage.project.json' }, '读清单').data?.content ?? '{}');
-  const fxId = Object.keys(man.fx ?? {})[0];
-  const includePtr = Array.isArray(man.fx?.[fxId]?.include) ? `/fx/${fxId}/include` : undefined;
+  const exName = 'lantern-orbit';
+  const fx = path.join(WORK, 'fx');
+  cpSync(path.join(STUDIO, 'examples/projects', exName), fx, { recursive: true });
+  const file = path.join(fx, 'tickstage.project.json');
+  const man = JSON.parse(readFileSync(file, 'utf8'));
+  man.id = 'frost-halo';
+  man.namespace = 'frost_halo';
+  man.title = '霜环';
   const frag = {
     note: '霜环：贴地冷色双臂螺旋，两道交错上升的光迹在顶端汇合',
     emitters: [
@@ -97,28 +95,23 @@ if (DO_FX) {
       { id: 'rime-b', kind: 'trail', start: 18, end: 100, position: [-1.2, 0.4, 0], color: [0.6, 0.8, 1.0], alphaEnd: 0, count: 1.5, radius: 0.15, speed: 0.01, lifetime: 22, size: 0.07, gravity: 0, motion: [{ tick: 18, offset: [0, 0, 0] }, { tick: 60, offset: [1.2, 1.4, -1.2] }, { tick: 100, offset: [1.2, 2.8, 0] }] },
     ],
   };
-  call('write_file', { project: 'fx', path: 'scene/frost-halo.json', content: JSON.stringify(frag, null, 2) + '\n' }, '写原创片段');
-  if (includePtr) call('patch_json', { project: 'fx', file: 'tickstage.project.json', ops: [{ op: 'append', pointer: includePtr, value: 'scene/frost-halo.json' }] }, '接入清单');
-  let v = call('validate', { project: 'fx', variants: '*' }, '校验');
-  for (let i = 0; i < 3 && v.data?.status === 'invalid'; i++) {
-    const fixes = (v.data?.diagnostics ?? []).filter((d) => d.fix?.tool);
-    if (!fixes.length) break;
-    for (const d of fixes) call(d.fix.tool, d.fix.args, `按诊断 ${d.code} 修正`);
-    v = call('validate', { project: 'fx', variants: '*' }, '复校');
-  }
+  writeFileSync(path.join(fx, 'scene/frost-halo.json'), JSON.stringify(frag));
+  man.fx[exName].include.push('scene/frost-halo.json');
+  writeFileSync(file, JSON.stringify(man));
+  const v = call('validate', { project: 'fx', variants: '*' }, '校验');
   check('validate 通过', v.data?.status === 'valid', v.data?.status);
   const r = call('render', { project: 'fx', variants: '*', shots: '*', outputs: 'draft' }, '离线 GPU 预览（变体×机位）');
   const items = r.data?.items ?? [];
   check('render 出预览', r.exit === 0 && items.length > 0 && items.every((x) => x.status === 'preview'), `${items.length} 个版本，状态 ${[...new Set(items.map((x) => x.status))].join('/')}`);
   const pick = items[0]?.versionId;
-  if (pick) call('select', { project: 'fx', version: pick, note: '本机端到端：第一版' }, '选定');
-  let e = call('export', { project: 'fx', version: 'selected' }, '导出检查');
+  let e = call('export', { project: 'fx', version: pick }, '导出检查');
   const blockedFirst = e.data?.status === 'blocked';
   if (blockedFirst && e.data?.acceptTemplate?.args) {
     const args = structuredClone(e.data.acceptTemplate.args);
     for (const a of args.ops?.[0]?.value ?? []) if (String(a.reason ?? '').startsWith('<')) a.reason = `原版里这一项只能${a.action === 'omit' ? '省略' : '近似'}；霜环的主体（贴地螺旋与上升光迹）仍可辨认`;
-    call('patch_json', args, '显式确认降级（逐条写理由）');
-    e = call('export', { project: 'fx', version: 'selected' }, '确认后导出');
+    man.targets.vanillaFx.accept = args.ops[0].value;
+    writeFileSync(file, JSON.stringify(man));
+    e = call('export', { project: 'fx', version: pick }, '确认后导出');
   }
   check('export 生成交付包', e.data?.status === 'exported' && !!e.data?.package, e.data?.status);
   const vp = e.data?.package ? call('verify_package', { project: 'fx', package: e.data.package }, '独立复核交付包') : undefined;
@@ -126,19 +119,14 @@ if (DO_FX) {
   const vjson = pick ? path.join(WORK, 'fx/out/versions', pick, 'version.json') : '';
   const vSeen = existsSync(vjson) ? backendsSeen(readFileSync(vjson, 'utf8')) : {};
   check('选定版本由本构建的 studio 渲染（version.json）', !!vSeen.studio, { version: pick, seen: Object.keys(vSeen) });
-  const fxSha = String(caps.data?.backends?.studioFx?.sha256 ?? '');
-  check('导出用的 studio-fx 是本构建的（capabilities 报告；交付包本身不记录打包器哈希）', fxSha.length >= 16 && !!builtShas.fx?.startsWith(fxSha.slice(0, 16)), fxSha.slice(0, 16));
+  const reconciliation = JSON.parse(readFileSync(path.join(BUILD, 'reconcile.json'), 'utf8'));
+  check('导出后端身份与构建产物一致', reconciliation.rows.some(row => row.part === 'fx' && row.ok && row.available));
   summary.fx = { example: exName, versions: items.length, selected: pick, exportFirst: blockedFirst ? 'blocked' : e.data?.status, export: e.data?.status, package: e.data?.package, verify: vp?.data?.status ?? vp?.data?.ok, inGameVerified: false };
 }
 
-const ecaps = call('encounter_capabilities', {}, '战斗后端身份');
-const sai = ecaps.data?.backends?.studioAi;
-check('studio-ai 后端可用且就是本构建的 Paper 插件 jar', sai?.available && builtShas.paper?.startsWith(String(sai.sha256 ?? '').slice(0, 16)), { available: sai?.available, sha256: sai?.sha256, path: sai?.path });
-check('encounter_capabilities 不引用共享 target', sharedTargetRefs(ecaps.data).length === 0, sharedTargetRefs(ecaps.data));
-const ec = call('encounter_create', { dir: 'party', example: 'paper-party-ai' }, '空目录建 paper-party-ai');
-check('encounter_create paper-party-ai', ec.exit === 0, ec.data?.status);
-const ev = call('encounter_validate', { project: 'party' }, '物化并校验（含 StudioAi validate）');
-check('encounter_validate', ev.exit === 0, ev.data?.status);
+cpSync(path.join(STUDIO, 'examples/projects/paper-party-ai'), path.join(WORK, 'party'), { recursive: true });
+const ev = call('project_validate', { project: 'party' }, '校验工程与 StudioAi');
+check('project_validate', ev.exit === 0, ev.data?.status);
 const runs = {};
 for (const seed of SEEDS) {
   const s = call('encounter_simulate', { project: 'party', seed }, `studio-ai 单局 seed ${seed}`);
@@ -146,11 +134,11 @@ for (const seed of SEEDS) {
   const fp = s.data?.versions?.fingerprint ?? s.data?.runtime?.fingerprint?.combined ?? s.data?.runtime?.fingerprint;
   runs[seed] = { runId: s.data?.runId ?? s.data?.run, winner: o.winner, reason: o.reason, durationTicks: o.durationTicks, digest: o.digest, fingerprint: typeof fp === 'string' ? fp : undefined, aiRuntime: s.data?.versions?.aiRuntime, coreJar: s.data?.versions?.coreJar, cache: s.data?.cache, file: s.file };
   check(`seed ${seed} 模拟成功`, s.exit === 0 && !!runs[seed].runId, { status: s.data?.status, winner: o.winner, ticks: o.durationTicks, digest: o.digest });
-  check(`seed ${seed} 用的是本构建的 StudioAi（Paper jar）`, !!runs[seed].aiRuntime && builtShas.paper?.startsWith(runs[seed].aiRuntime), runs[seed].aiRuntime);
+  check(`seed ${seed} 用的是本构建的 StudioAi（combat-ai jar）`, !!runs[seed].aiRuntime && builtShas.ai?.startsWith(runs[seed].aiRuntime), runs[seed].aiRuntime);
   const ref = REFERENCE[seed];
   if (ref) {
     const same = runs[seed].durationTicks === ref.durationTicks && runs[seed].digest === ref.digest && runs[seed].winner === ref.winner && (!runs[seed].fingerprint || runs[seed].fingerprint.startsWith(ref.fingerprint));
-    check(`seed ${seed} 战斗结果与 Paper 对照值一致且物化指纹匹配`, same, { got: { durationTicks: runs[seed].durationTicks, digest: runs[seed].digest, winner: runs[seed].winner, fingerprint: runs[seed].fingerprint }, reference: ref });
+    check(`seed ${seed} 战斗结果与 Paper 内嵌 core-v2 对照值一致且物化指纹匹配`, same, { got: { durationTicks: runs[seed].durationTicks, digest: runs[seed].digest, winner: runs[seed].winner, fingerprint: runs[seed].fingerprint }, reference: ref });
   }
 }
 summary.combat.runs = runs;

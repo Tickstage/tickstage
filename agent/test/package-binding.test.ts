@@ -1,3 +1,4 @@
+import { fixture, edit } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -30,18 +31,18 @@ function must(r: { exitCode: number; data: any }): any {
 }
 
 function lantern(ws: string, accept: unknown[]): { dir: string; T: (name: string, args?: Record<string, unknown>) => any } {
-  must(tool(ws, 'create_project', { dir: 'lp', example: 'lantern-orbit' }));
+  fixture(ws, 'lp', 'lantern-orbit');
   const dir = path.join(ws, 'lp');
   mkdirSync(path.join(dir, 'assets'), { recursive: true });
   cpSync(path.join(ITEM_FX, 'crystal_ripple_pack'), path.join(dir, 'assets/pack'), { recursive: true });
   cpSync(path.join(ITEM_FX, 'crystal_ripple.timeline.json'), path.join(dir, 'assets/ripple.timeline.json'));
   const T = (name: string, args: Record<string, unknown> = {}) => tool(ws, name, { project: 'lp', ...args });
-  must(T('patch_json', { file: 'scene/base.json', ops: [{ op: 'set', pointer: '/x-layers', value: [{ kind: 'item-fx', id: 'ripple', pack: '../assets/pack', timeline: '../assets/ripple.timeline.json' }] }] }));
-  setAccept(T, accept);
+  edit(ws, { project: 'lp', file: 'scene/base.json', ops: [{ op: 'set', pointer: '/x-layers', value: [{ kind: 'item-fx', id: 'ripple', pack: '../assets/pack', timeline: '../assets/ripple.timeline.json' }] }] });
+  setAccept(ws, accept);
   return { dir, T };
 }
 
-const setAccept = (T: (n: string, a?: Record<string, unknown>) => any, accept: unknown[]) => must(T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/targets/vanillaFx/accept', value: accept }] }));
+const setAccept = (ws: string, accept: unknown[]) => edit(ws, { project: 'lp', file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/targets/vanillaFx/accept', value: accept }] });
 const render = (T: (n: string, a?: Record<string, unknown>) => any, args: Record<string, unknown> = {}) => must(T('render', args)).items[0].versionId as string;
 const report = (T: (n: string, a?: Record<string, unknown>) => any, version: string) => must(T('report', { version }));
 const problemCodes = (rep: any, pkg: string) => rep.packageBinding.candidates.find((c: any) => c.package === pkg)?.problems.map((q: any) => q.code) ?? [];
@@ -85,7 +86,7 @@ describe('report 只把逐项对上的包绑定到版本', { skip }, () => {
     assert.ok(o.contents.degrade.applied.includes('layer.item_fx:omit'));
     const unused = o.diagnostics.find((d: any) => d.code === 'accept_unused');
     assert.match(unused.suggestion, /想让分层进包就删掉 omit；确实要省略就删掉这些确认/);
-    setAccept(T, KEEP);
+    setAccept(ws, KEEP);
     const k = must(T('export'));
     assert.deepEqual(k.contents.layers.map((l: any) => [l.id, l.requested, l.decision]), [['ripple', 'export', 'approximated']]);
     assert.deepEqual([...k.contents.entities.displays, ...k.contents.entities.layerInstances], RIPPLE_ENTITIES);
@@ -108,20 +109,20 @@ describe('report 只把逐项对上的包绑定到版本', { skip }, () => {
     assert.deepEqual(r1.packageBinding.contents.layers.map((l: any) => [l.id, l.decision, l.entities]), [['ripple', 'approximated', RIPPLE_ENTITIES.slice(1)]]);
     assert.ok(JSON.stringify(r1).length < 64 * 1024, '返回保持精简');
 
-    setAccept(T, OMIT_INTENT);
+    setAccept(ws, OMIT_INTENT);
     const r2 = report(T, v);
     assertBound(r2, o.package);
     assert.ok(problemCodes(r2, k.package).includes('intent_mismatch'));
-    setAccept(T, [...ACCEPT_BASE, ...ACCEPT_ITEM_FX, OMIT]);
+    setAccept(ws, [...ACCEPT_BASE, ...ACCEPT_ITEM_FX, OMIT]);
     const r2b = report(T, v);
     assertNotBound(r2b);
     assert.ok(r2b.packageBinding.candidates.find((c: any) => c.package === o.package).problems.some((q: any) => q.code === 'intent_mismatch' && /顺序不同/.test(q.message)));
-    setAccept(T, [{ ...OMIT, reason: '测试：换了理由' }, ...ACCEPT_BASE, ...ACCEPT_ITEM_FX]);
+    setAccept(ws, [{ ...OMIT, reason: '测试：换了理由' }, ...ACCEPT_BASE, ...ACCEPT_ITEM_FX]);
     const r3 = report(T, v);
     assertNotBound(r3);
     assert.ok(problemCodes(r3, o.package).includes('intent_mismatch'));
-    setAccept(T, KEEP);
-    must(T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/namespace', value: 'other_ns' }] }));
+    setAccept(ws, KEEP);
+    edit(ws, { project: 'lp', file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/namespace', value: 'other_ns' }] });
     const r4 = report(T, v);
     assertNotBound(r4);
     assert.ok(problemCodes(r4, k.package).includes('target_mismatch'));
@@ -129,9 +130,6 @@ describe('report 只把逐项对上的包绑定到版本', { skip }, () => {
     assert.deepEqual(packages(dir), before.pk, 'report 不导出、不建包');
     for (const [n, h] of Object.entries(before.hashes)) assert.equal(dirHash(path.join(dir, 'out/packages', n)), h, `${n} 不被改动`);
     assert.deepEqual(tmpEntries(dir), [], '复算用的临时草稿已清理');
-    const listed = must(T('versions')).packages.find((x: any) => x.package === bad);
-    assert.equal(listed.checked, false);
-    assert.equal(listed.levels, undefined);
   });
 
   test('纯改镜头共用同一个包；别的内容版本不绑定当前包，旧内容版本也不绑定新包', () => {
@@ -143,11 +141,11 @@ describe('report 只把逐项对上的包绑定到版本', { skip }, () => {
     const v2 = render(T, { shots: 'orbit' });
     assert.notEqual(v2, v1);
     assertBound(report(T, v2), k1);
-    must(T('patch_json', { file: 'cameras/front.json', ops: [{ op: 'set', pointer: '/eye', value: [3, 5, 9] }] }));
+    edit(ws, { project: 'lp', file: 'cameras/front.json', ops: [{ op: 'set', pointer: '/eye', value: [3, 5, 9] }] });
     const v3 = render(T);
     assert.ok(![v1, v2].includes(v3));
     assertBound(report(T, v3), k1);
-    must(T('patch_json', { file: 'scene/pulse.json', ops: [{ op: 'set', pointer: '/emitters/0/count', value: 40 }] }));
+    edit(ws, { project: 'lp', file: 'scene/pulse.json', ops: [{ op: 'set', pointer: '/emitters/0/count', value: 40 }] });
     const v4 = render(T);
     const r4 = report(T, v4);
     assertNotBound(r4);
@@ -186,7 +184,7 @@ describe('report 只把逐项对上的包绑定到版本', { skip }, () => {
     const c = report(T, v1);
     assertBound(c, k1);
     assert.ok(problemCodes(c, k2).includes('dependency_mismatch'));
-    setAccept(T, OMIT_INTENT);
+    setAccept(ws, OMIT_INTENT);
     const o2 = must(T('export')).package;
     assertBound(report(T, v2), o2);
     const d = report(T, v1);

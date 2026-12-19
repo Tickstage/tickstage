@@ -33,7 +33,7 @@ class FxAndPackagingTest {
     void withoutStudioFxPlayerDegradesVisiblyAndCombatIsUnchanged() throws Exception {
         List<String> log = new ArrayList<>();
         CombatSession s = Fakes.open("nofx", Fakes.builtin("prism-choir"), null, new Fakes.FakeStage(),
-                FxSink.absent("未安装 StudioFxPlayer，使用内置粒子"), Fakes.mapOf(MAP), Fakes.realCaps(), Fakes.cfg(0, 0), new Fakes.FakePort(), log);
+                FxSink.absent("未安装 StudioFxPlayer，使用内置粒子"), Fakes.mapOf(MAP), Fakes.cfg(0, 0), new Fakes.FakePort(), log);
         Fakes.runToEnd(s);
         assertTrue(s.fx().counter("plugin_missing") > 10);
         assertEquals(0, s.fx().counter("played"));
@@ -47,7 +47,7 @@ class FxAndPackagingTest {
         List<String> log = new ArrayList<>();
         Fakes.FakeSink sink = new Fakes.FakeSink(Set.of("rune_crystal"));
         SessionConfig cfg = new SessionConfig(0, 0, true, "scripted", 8, 2, 0.5, 5, 1, 1);
-        CombatSession s = Fakes.open("fx", Fakes.builtin("prism-choir"), null, new Fakes.FakeStage(), sink, Fakes.mapOf(MAP), Fakes.realCaps(), cfg,
+        CombatSession s = Fakes.open("fx", Fakes.builtin("prism-choir"), null, new Fakes.FakeStage(), sink, Fakes.mapOf(MAP), cfg,
                 new Fakes.FakePort(), log);
         int maxRunning = 0;
         while (s.state() == CombatSession.State.RUNNING) {

@@ -1,6 +1,9 @@
 package studio.combat.json;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Map;
 
@@ -9,7 +12,12 @@ public final class JsonWriter {
 
     public static String write(Object v) { StringBuilder b = new StringBuilder(); write(b, v, -1, 0); return b.toString(); }
 
-    public static String pretty(Object v) { StringBuilder b = new StringBuilder(); write(b, v, 0, 0); b.append('\n'); return b.toString(); }
+    public static String pretty(Object v) { return pretty(v, 0); }
+
+    public static void writeFile(Path path, Object value) throws IOException {
+        if (path.getParent() != null) Files.createDirectories(path.getParent());
+        Files.writeString(path, pretty(value));
+    }
 
     public static String pretty(Object v, int compactDepth) {
         StringBuilder b = new StringBuilder(); write(b, v, 0, compactDepth); b.append('\n'); return b.toString();
@@ -46,7 +54,7 @@ public final class JsonWriter {
             b.append('[');
             boolean first = true;
             for (Object x : c) {
-                if (!first) b.append(n2 >= 0 ? "," : ",");
+                if (!first) b.append(',');
                 first = false;
                 nl(b, n2);
                 write(b, x, n2, compactDepth);

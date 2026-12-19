@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { before, describe, test } from 'node:test';
 import { STUDIO_AI_ENTRY, aiRuntime, combatPaths, combatToolchain, probeDirector, zipHasEntry } from '../src/combat-backend.ts';
-import { DIRECT_VERSION, DIRECT_WORK_VERSION } from '../src/combat-direct.ts';
+import { DIRECT_WORK_VERSION } from '../src/combat-direct.ts';
 import { runtimeRefs } from '../src/combat-runtime-config.ts';
-import { TOOLS } from '../src/tools.ts';
-import { keyOf } from '../src/util.ts';
-import { AGENT, STUDIO, openMcp, tmpWorkspace, tool } from './helpers.ts';
+import { defaultWorkspace } from '../src/tools.ts';
+import { validateTool } from '../src/combat-tools.ts';
+import { STUDIO, tmpWorkspace, tool } from './helpers.ts';
 
-const ACCEPT = { seed: 11, durationTicks: 1714, digest: '741a7ee1b897edf8', winner: 'party', fingerprint: 'ff41660926b98e69' };
+const ACCEPT = { seed: 11, durationTicks: 1561, digest: '9a6c816910f67e9e', winner: 'party', fingerprint: 'ff41660926b98e69' };
 const EXAMPLE = path.join(STUDIO, 'examples/projects/paper-party-ai');
 const PAPER_EXAMPLE = path.join(STUDIO, 'examples/combat-paper-ai/party-warden-first');
 const CONFIG = 'ai/party-warden-first/party-warden-first.runtime.json';
@@ -54,8 +53,7 @@ function evidence(name: string, v: unknown): void {
 }
 const T = (project: string) => (name: string, args: Record<string, unknown> = {}) => tool(ws, name, { project, ...args });
 function create(dir: string) {
-  const r = tool(ws, 'encounter_create', { dir, example: 'paper-party-ai' });
-  assert.equal(r.exitCode, 0, JSON.stringify(r.data));
+  cpSync(path.join(STUDIO, 'examples/projects', 'paper-party-ai'), path.join(ws, dir), { recursive: true });
   return T(dir);
 }
 
@@ -76,7 +74,7 @@ before(() => {
 });
 
 describe('后端身份（按内容判定，不看文件名）', () => {
-  test('不存在的路径、空 classes 目录、伪装成 jar 的文件、旧 bridge jar 都不算 studio-ai runtime', () => {
+  test('不存在的路径、空 classes 目录、伪装成 jar 的文件、缺少 StudioAi 的 jar 都不算 studio-ai runtime', () => {
     const missing = withRuntimeEnv(path.join(ws, 'nope.jar'), () => aiRuntime());
     assert.equal(missing.available, false);
     assert.equal(missing.kind, 'missing');
@@ -92,16 +90,9 @@ describe('后端身份（按内容判定，不看文件名）', () => {
     const f = withRuntimeEnv(fake, () => aiRuntime());
     assert.equal(f.available, false);
     assert.match(f.reason!, /无法按 jar 读取/);
-    const bridge = combatPaths().bridgeJar;
-    if (existsSync(bridge) && !zipHasEntry(bridge, STUDIO_AI_ENTRY)) {
-      assert.equal(zipHasEntry(bridge, 'studio/combat/ai/bridge/BridgeMain.class'), true, '中央目录解析正确');
-      const old = withRuntimeEnv(undefined, () => aiRuntime());
-      assert.equal(old.source, 'bridge-jar');
-      assert.equal(old.available, false);
-      assert.equal(old.entry, false);
-      assert.match(old.reason!, /旧版/);
-      const explicit = withRuntimeEnv(bridge, () => aiRuntime());
-      assert.equal(explicit.available, false, '显式指定旧 bridge jar 也拒绝');
+    if (ctc.core.available) {
+      assert.equal(zipHasEntry(combatPaths().coreJar, STUDIO_AI_ENTRY), false);
+      assert.equal(withRuntimeEnv(combatPaths().coreJar, aiRuntime).available, false);
     }
     if (canCore) {
       const P = create('identity');
@@ -110,10 +101,6 @@ describe('后端身份（按内容判定，不看文件名）', () => {
       assert.equal(s.data.status, 'unavailable');
       assert.equal(s.data.diagnostics[0].code, 'runtime_unavailable');
       assert.equal(s.data.diagnostics[0].detail.available, false);
-      const caps = withRuntimeEnv(fake, () => tool(ws, 'encounter_capabilities').data);
-      assert.equal(caps.policies['studio-ai'].available, false);
-      assert.equal(caps.backends.studioAi.source, 'env');
-      evidence('identity-refused', { missing, dir, fake: f, simulate: s.data, capabilities: caps.policies['studio-ai'] });
     }
   });
 });
@@ -149,22 +136,26 @@ describe('范例自包含（创建即得可运行档案，不依赖父目录）'
 });
 
 describe('静态检查（调后端之前拒绝，定位到 配置文件:行:列）', () => {
-  test('绝对路径、越出项目、缺文件、encounter 与清单不一致、旧占位写法', { skip: skipCore }, () => {
+  test('绝对路径、越出项目、缺文件、encounter 与清单不一致', { skip: skipCore }, () => {
     const P = create('static');
+    const root = path.join(ws, 'static');
+    const file = path.join(root, 'tickstage.project.json');
+    const manifest = JSON.parse(readFileSync(file, 'utf8'));
     const cfg = JSON.parse(readFileSync(path.join(EXAMPLE, CONFIG), 'utf8'));
     const write = (name: string, mut: (c: any) => void) => {
       const c = structuredClone(cfg);
       mut(c);
-      assert.equal(P('encounter_write', { path: `ai/party-warden-first/${name}.runtime.json`, content: JSON.stringify(c, null, 2) }).exitCode, 0);
-      assert.equal(P('encounter_write', { path: 'tickstage.project.json', ops: [{ op: 'set', pointer: `/preview/policies/${name}`, value: { kind: 'studio-ai', config: `ai/party-warden-first/${name}.runtime.json` } }] }).exitCode, 0);
+      const config = `ai/party-warden-first/${name}.runtime.json`;
+      writeFileSync(path.join(root, config), JSON.stringify(c, null, 2));
+      manifest.preview.policies[name] = { kind: 'studio-ai', config };
     };
     write('abs', (c) => (c.actors.warden.profile = '/etc/passwd'));
     write('escape', (c) => (c.actors.mender.profile = '../../../outside.json'));
     write('missing', (c) => (c.templates.lumen_sprite.profile = 'profiles/nope.json'));
-    P('encounter_write', { path: 'other.encounter.json', content: '{"format":"studio.encounter","version":1,"id":"prism-choir"}\n' });
+    writeFileSync(path.join(root, 'other.encounter.json'), JSON.stringify({ format: 'studio.encounter', version: 1, id: 'prism-choir' }));
     write('otherenc', (c) => (c.encounter.path = '../../other.encounter.json'));
-    P('encounter_write', { path: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/policies/legacy', value: { kind: 'studio-ai' } }] });
-    const v = P('encounter_validate', { policies: ['abs', 'escape', 'missing', 'otherenc', 'legacy'] });
+    writeFileSync(file, JSON.stringify(manifest, null, 2));
+    const v = validateTool({ project: 'static', policies: ['abs', 'escape', 'missing', 'otherenc'] }, { cwd: ws, ws: defaultWorkspace(ws, [ws], []) });
     evidence('static-diagnostics', v.data);
     assert.equal(v.data.status, 'invalid');
     const by = (pol: string, code: string) => v.data.diagnostics.find((d: any) => d.policy === pol && d.code === code);
@@ -175,14 +166,9 @@ describe('静态检查（调后端之前拒绝，定位到 配置文件:行:列�
       assert.equal(d.source.pointer, ptr);
       assert.ok(d.source.line > 1);
     }
-    assert.equal(v.data.policies.legacy, 'unavailable');
     assert.equal(v.data.policies.abs, 'invalid');
     assert.equal(P('encounter_simulate', { policy: 'escape' }).data.status, 'invalid');
-    P('encounter_write', { path: 'tickstage.project.json', ops: ['abs', 'escape', 'missing', 'otherenc'].map((k) => ({ op: 'remove', pointer: '/preview/policies/' + k })) });
-    const s = P('encounter_simulate', { policy: 'legacy' });
-    assert.equal(s.exitCode, 3);
-    assert.equal(s.data.diagnostics[0].code, 'policy_unavailable');
-    assert.ok(s.data.diagnostics[0].detail.adapterPoint);
+    cpSync(path.join(EXAMPLE, 'tickstage.project.json'), file);
     assert.equal(P('encounter_simulate', { policy: 'escape' }).data.status, 'usage');
     assert.equal(P('encounter_simulate', { policy: 'builtin', set: ['mender.options.mend.weight=1'] }).data.errors[0].code, 'unsupported');
     assert.equal(P('encounter_simulate', { set: ['nonsense'] }).data.diagnostics[0].code, 'bad_set');
@@ -197,10 +183,7 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
   });
 
   test(`seed 11：${ACCEPT.durationTicks} tick、digest ${ACCEPT.digest}、${ACCEPT.winner} 胜、指纹 ${ACCEPT.fingerprint}；命中缓存；身份与产物`, { skip: skipRuntime }, () => {
-    const caps = tool(ws, 'encounter_capabilities').data;
-    assert.equal(caps.policies['studio-ai'].available, true);
-    assert.equal(caps.backends.studioAi.sha256, sha(rtFp.path).slice(0, 16));
-    const v = P('encounter_validate', { variants: '*', policies: '*' });
+    const v = validateTool({ project: 'accept', variants: '*', policies: '*' }, { cwd: ws, ws: defaultWorkspace(ws, [ws], []) });
     assert.equal(v.data.status, 'valid', JSON.stringify(v.data.diagnostics));
     const s = P('encounter_simulate', { seed: ACCEPT.seed });
     evidence('simulate-seed11', s.data);
@@ -247,7 +230,7 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     assert.match(JSON.stringify(bad.data), /mender/, '给出最近的角色名');
   });
 
-  test('批测 + 失败种子取回 + 拒绝原因（账本与 core reject 事件互证）', { skip: skipRuntime }, () => {
+  test('批测 + 指定种子取回 + 拒绝原因（账本与 core reject 事件互证）', { skip: skipRuntime }, () => {
     const sw = P('encounter_sweep', { seeds: '9..12', expect: 'party' });
     evidence('sweep-9-12', sw.data);
     assert.equal(sw.exitCode, 0, JSON.stringify(sw.data));
@@ -257,11 +240,11 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     assert.ok(sw.data.runtime.baseline.winners, '带同种子 core 对照');
     assert.equal(sw.data.runtime.fingerprint, ACCEPT.fingerprint);
     assert.equal(P('encounter_sweep', { seeds: '9..12', expect: 'party' }).data.cache, 'hit');
-    const rr = P('encounter_replay', { sweep: sw.data.sweepId, seed: 9 });
+    const rr = P('encounter_replay', { sweep: sw.data.sweepId, seed: ACCEPT.seed });
     assert.equal(rr.exitCode, 0, JSON.stringify(rr.data));
     assert.equal(rr.data.fromSweep.digestMatchesSweep, true);
     const rej = P('encounter_query', { run: rr.data.runId, source: 'decisions', types: ['rejected'] });
-    evidence('query-rejections-seed9', rej.data);
+    evidence('query-rejections-seed11', rej.data);
     assert.ok(rej.data.returned >= 1);
     for (const x of rej.data.items) assert.equal(x.verdict.status, 'rejected');
     const byCode = P('encounter_query', { run: rr.data.runId, source: 'decisions', reason: 'invalid_target' });
@@ -307,7 +290,7 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     try {
       const bad = JSON.parse(before);
       bad.bogusKey = 1;
-      P('encounter_write', { path: f, content: JSON.stringify(bad, null, 2) + '\n' });
+      writeFileSync(path.join(ws, 'accept', f), JSON.stringify(bad, null, 2) + '\n');
       const inv = P('encounter_simulate', { seed: 11 });
       evidence('profile-invalid', inv.data);
       assert.equal(inv.data.status, 'invalid', JSON.stringify(inv.data));
@@ -317,14 +300,14 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
       assert.match(pd.source.via, /#\/actors\/mender\/profile$/);
       const prof = JSON.parse(before);
       prof.options.find((o: any) => o.id === 'mend').weight = 1.0;
-      P('encounter_write', { path: f, content: JSON.stringify(prof, null, 2) + '\n' });
+      writeFileSync(path.join(ws, 'accept', f), JSON.stringify(prof, null, 2) + '\n');
       const changed = P('encounter_simulate', { seed: 11 });
       assert.equal(changed.data.cache, 'miss', JSON.stringify(changed.data));
       assert.notEqual(changed.data.runtime.fingerprint, ACCEPT.fingerprint);
       const viaSet = P('encounter_simulate', { seed: 11, set: ['mender.options.mend.weight=1.0'] });
       assert.equal(changed.data.outcome.digest, viaSet.data.outcome.digest);
     } finally {
-      P('encounter_write', { path: f, content: before });
+      writeFileSync(path.join(ws, 'accept', f), before);
     }
     const back = P('encounter_simulate', { seed: 11 });
     assert.equal(back.data.cache, 'hit');
@@ -344,7 +327,7 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     evidence('direct-plan-camera', { plan: a.data.summary, camera: b.data.simulation, simulateAfter: { runId: s.data.runId, cache: s.data.cache } });
   });
 
-  test('导演出片：studio-ai 回放的作品说明如实写 StudioAi 来源（不写成内置策略）；修复前键的旧缓存不命中；builtin 对照', { skip: skipRender }, async (t) => {
+  test('导演出片：studio-ai 回放的作品说明如实写 StudioAi 来源（不写成内置策略）；builtin 对照', { skip: skipRender }, async (t) => {
     const proj = path.join(ws, 'accept');
     const run = run11.runId;
     const runDir = path.join(proj, path.dirname(run11.replay.file));
@@ -363,37 +346,11 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     const dry = P('encounter_direct', { ...params, dryRun: true });
     assert.equal(dry.exitCode, 0, JSON.stringify(dry.data));
     const take = dry.data.takes[0];
-    const doc = JSON.parse(readFileSync(path.join(proj, take.shotRequest), 'utf8'));
-    delete doc.id;
-    const textSha = (rel: string) => createHash('sha256').update(readFileSync(path.join(proj, rel), 'utf8')).digest('hex');
-    const manifest = JSON.parse(readFileSync(path.join(proj, 'tickstage.project.json'), 'utf8')).preview;
-    const parts = {
-      stage: 'encounter-direct', direct: DIRECT_VERSION, mode: 'render', replay: sha(path.join(runDir, 'replay.json')),
-      visuals: textSha(manifest.director.visuals), stage: textSha(manifest.director.stage),
-      deps: dry.data.deps.files.map((f: any) => [f.path, sha(path.join(proj, f.path))]), shot: doc, tick: null,
-      backend: { platform: process.platform, arch: process.arch, director: combatToolchain().director.sha256 },
-    };
-    assert.equal(keyOf({ ...parts, work: DIRECT_WORK_VERSION }).slice(0, 16), take.key, '键公式与工具一致（只差 work 字段）');
-    const oldKey = keyOf(parts);
-    const directorDir = path.join(proj, 'out/encounter/director', run);
-    const oldDir = path.join(directorDir, `render.${take.take}@${oldKey.slice(0, 10)}`);
-    cpSync(path.dirname(path.join(proj, first.data.takes[0].work)), oldDir, { recursive: true });
-    const stale = JSON.parse(readFileSync(path.join(oldDir, 'work/report.json'), 'utf8'));
-    stale.source = { ...stale.source, replayKindNote: '真实模拟回放：combat/core simulate（内置数据驱动策略），不是手写夹具', reproduceCwd: 'studio/' };
-    for (const k of ['policyKind', 'backend', 'runtime']) delete stale.source[k];
-    writeFileSync(path.join(oldDir, 'work/report.json'), JSON.stringify(stale, null, 2) + '\n');
-    const oldRes = JSON.parse(readFileSync(path.join(oldDir, 'result.json'), 'utf8'));
-    oldRes.key = oldKey;
-    oldRes.artifacts['work.report'] = { file: 'work/report.json', sha256: sha(path.join(oldDir, 'work/report.json')), bytes: statSync(path.join(oldDir, 'work/report.json')).size };
-    writeFileSync(path.join(oldDir, 'result.json'), JSON.stringify(oldRes, null, 2) + '\n');
-    const oldReportSha = sha(path.join(oldDir, 'work/report.json'));
-
     const r = P('encounter_direct', { ...params, outDir: 'gallery-sai' });
     evidence('direct-render-studio-ai', r.data);
     assert.equal(r.exitCode, 0, JSON.stringify(r.data).slice(0, 2000));
-    assert.deepEqual(r.data.cache, { hit: 0, rendered: 1 }, '修复前键的旧 take 不会被命中');
+    assert.deepEqual(r.data.cache, { hit: 0, rendered: 1 });
     assert.equal(r.data.takes[0].key, take.key);
-    assert.equal(sha(path.join(oldDir, 'work/report.json')), oldReportSha, '旧缓存原样保留，不改写');
 
     const work = path.join(ws, 'gallery-sai', take.take);
     const rep = JSON.parse(readFileSync(path.join(work, 'report.json'), 'utf8'));
@@ -403,7 +360,7 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     assert.equal(rep.source.backend, 'StudioAi run');
     assert.match(rep.source.replayKindNote, /StudioAi run/);
     assert.match(rep.source.replayKindNote, /绑为 core 的仍由 core 内置策略驱动/);
-    assert.doesNotMatch(rep.source.replayKindNote, /combat\/core simulate|内置数据驱动|BridgeMain/);
+    assert.doesNotMatch(rep.source.replayKindNote, /combat\/core simulate|内置数据驱动/);
     assert.equal(rep.source.runtime.config, CONFIG);
     assert.deepEqual(rep.source.runtime.bindings, run11.runtime.bindings);
     assert.equal(rep.source.runtime.bindings.actors.colossus, 'core');
@@ -440,36 +397,5 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     assert.equal(crep.source.runtime, undefined);
     assert.equal(crep.source.reproduceCwd, '<STUDIO_ROOT>');
     evidence('work-report-builtin', crep.source);
-  });
-});
-
-describe('CLI 与 stdio MCP', () => {
-  test('CLI：encounter_simulate 的 JSON 与退出码', { skip: skipRuntime }, () => {
-    tool(ws, 'encounter_create', { dir: 'cli-p', example: 'paper-party-ai' });
-    const r = spawnSync(process.execPath, [path.join(AGENT, 'src/cli.ts'), '--root', ws, 'encounter_simulate', '--project', 'cli-p', '--seed', '11'], { cwd: ws, env: process.env, encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-    const j = JSON.parse(r.stdout);
-    evidence('cli-simulate', j);
-    assert.equal(j.outcome.digest, ACCEPT.digest);
-    assert.equal(j.runtime.fingerprint, ACCEPT.fingerprint);
-  });
-
-  test('MCP 工具表与 CLI 一致，建范例 → 模拟 → 查账本 → whatif', { skip: skipRuntime }, async (t) => {
-    const { client } = await openMcp(t, { root: ws, cwd: path.dirname(AGENT), name: 'runtime-test' });
-    const listed = await client.listTools();
-    assert.deepEqual(listed.tools.map((t) => t.name), TOOLS.map((t) => t.name));
-    const sim = listed.tools.find((t) => t.name === 'encounter_simulate')!;
-    assert.ok((sim.inputSchema as any).properties.set, 'simulate 有可选 set');
-    const call = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })) as any;
-    assert.equal((await call('encounter_create', { dir: 'mcp-p', example: 'paper-party-ai' })).isError, false);
-    const s = await call('encounter_simulate', { project: 'mcp-p' });
-    assert.equal(s.isError, false, JSON.stringify(s.structuredContent));
-    assert.equal(s.structuredContent.outcome.digest, ACCEPT.digest, '清单 defaults 即 Paper 默认种子 11');
-    const q = await call('encounter_query', { project: 'mcp-p', run: s.structuredContent.runId, source: 'decisions', types: ['landed'], limit: 2 });
-    assert.equal(q.structuredContent.returned, 2);
-    const d = await call('encounter_diff', { project: 'mcp-p', a: { run: s.structuredContent.runId }, b: { seed: 11, set: ['mender.options.mend.weight=1.0'] } });
-    assert.equal(d.structuredContent.whatif.ok, true);
-    evidence('mcp-session', { tools: listed.tools.length, simulate: s.structuredContent, query: q.structuredContent, diff: { a: d.structuredContent.a, b: d.structuredContent.b, whatif: { consistentWithRuns: d.structuredContent.whatif.consistentWithRuns, firstDecisionDivergence: { tick: d.structuredContent.whatif.firstDecisionDivergence.tick, cause: d.structuredContent.whatif.firstDecisionDivergence.cause } } } });
-    await client.close();
   });
 });

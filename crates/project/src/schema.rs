@@ -209,8 +209,7 @@ fn project(d: &mut Value) {
     );
     let policy = json!({"oneOf":[
         obj(&["kind"],json!({"kind":{"const":"builtin"},"note":text()})),
-        obj(&["kind","profiles"],json!({"kind":{"const":"utility"},"profiles":registry(file()),"teams":registry(file()),"note":text()})),
-        obj(&["kind"],json!({"kind":{"const":"studio-ai"},"config":file(),"note":text()}))
+        obj(&["kind","config"],json!({"kind":{"const":"studio-ai"},"config":file(),"note":text()}))
     ]});
     let preview = obj(
         &[],

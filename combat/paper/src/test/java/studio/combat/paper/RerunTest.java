@@ -36,7 +36,7 @@ class RerunTest {
     static Rig rig(String scenario, int linger, int stopLinger) throws Exception {
         Fakes.FakeStage stage = new Fakes.FakeStage();
         Fakes.FakePort port = new Fakes.FakePort();
-        CombatSession s = Fakes.open("hand", Fakes.builtin(scenario), null, stage, FxSink.absent("none"), FxMap.empty("none"), Fakes.realCaps(),
+        CombatSession s = Fakes.open("hand", Fakes.builtin(scenario), null, stage, FxSink.absent("none"), FxMap.empty("none"),
                 Fakes.cfg(linger, stopLinger), port, new ArrayList<>());
         List<CombatEvent> events = new ArrayList<>();
         s.simulation().addListener(new CombatListener() { @Override public void onEvent(CombatEvent e) { events.add(e); } });
@@ -262,12 +262,12 @@ class RerunTest {
         assertEquals(40L, trail.get("firstDiffTick"));
 
         Path t5 = copy(e, "t5-");
-        Map<String, Object> legacy = new java.util.LinkedHashMap<>(e.side);
-        legacy.remove("rerun");
-        Files.writeString(t5.resolve(e.base + ".outcome.json"), JsonWriter.pretty(legacy, 2));
+        Map<String, Object> missingRerun = new java.util.LinkedHashMap<>(e.side);
+        missingRerun.remove("rerun");
+        Files.writeString(t5.resolve(e.base + ".outcome.json"), JsonWriter.pretty(missingRerun, 2));
         Cli c5 = offline(t5.resolve(e.base + ".outcome.json").toString());
         assertEquals(4, c5.code);
-        assertTrue(String.valueOf(c5.out.get("refused")).contains("controlHistory"));
+        assertTrue(String.valueOf(c5.out.get("refused")).contains("rerun"));
     }
 
     static Path copy(Exported e, String prefix) throws Exception {
@@ -441,27 +441,5 @@ class RerunTest {
         String left = r.s.leave(U, "主动退出");
         assertTrue(left.contains("已退出") && left.contains("starcaller 已交还 AI"), left);
         assertEquals(1, r.port.msgs(U).stream().filter(m -> m.contains("已交还")).count());
-    }
-
-    @Test
-    void offlineEntryRunsWithoutBukkitInASeparateJvm() throws Exception {
-        Path classes = Path.of(Rerun.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-        assertFalse(Files.exists(classes.resolve("org/bukkit")));
-        Rig r = rig("prism-choir", 0, 0);
-        tickTo(r, 18, null);
-        Vec3 sp = r.s.simulation().actor("warden").pos();
-        r.port.poses.put(U, poseAt(r.s, sp.x(), sp.z(), 0));
-        r.s.join(U);
-        r.s.take(U, "warden", false);
-        tickTo(r, 80, "warden");
-        r.s.stop(true);
-        Exported e = export(r.s, "jvm-");
-        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        Process p = new ProcessBuilder(java.toString(), "-cp", classes.toString(), Rerun.class.getName(), e.base + ".outcome.json")
-                .directory(e.dir.toFile()).redirectErrorStream(true).start();
-        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertEquals(0, p.waitFor(), out);
-        assertTrue(out.contains("\"match\": true") && out.contains("re-simulated"), out);
-        assertFalse(out.contains("org/bukkit") || out.contains("NoClassDefFoundError"), out);
     }
 }

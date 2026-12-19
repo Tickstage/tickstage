@@ -33,14 +33,14 @@ class ScenariosTest {
         assertEquals(64, mine.sha256().length());
         assertThrows(IllegalArgumentException.class, () -> sc.resolve("nope"));
 
-        CombatSession s = Fakes.open("u1", mine, 5L, new Fakes.FakeStage(), FxSink.absent("none"), FxMap.empty("none"), Fakes.realCaps(),
+        CombatSession s = Fakes.open("u1", mine, 5L, new Fakes.FakeStage(), FxSink.absent("none"), FxMap.empty("none"),
                 Fakes.cfg(0, 0), new Fakes.FakePort(), new ArrayList<>());
         Fakes.runToEnd(s);
         assertEquals(5, s.seed());
         assertEquals(CombatSession.State.CLOSED, s.state());
 
         EncounterException ex = assertThrows(EncounterException.class, () -> Fakes.open("u2", sc.resolve("broken"), null, new Fakes.FakeStage(),
-                FxSink.absent("none"), FxMap.empty("none"), Fakes.realCaps(), Fakes.cfg(0, 0), new Fakes.FakePort(), new ArrayList<>()));
+                FxSink.absent("none"), FxMap.empty("none"), Fakes.cfg(0, 0), new Fakes.FakePort(), new ArrayList<>()));
         assertTrue(ex.diagnostics().size() > 1, "一次列出全部错误");
     }
 
@@ -48,7 +48,7 @@ class ScenariosTest {
     void takeRequiresStandingInTheArena() throws Exception {
         Fakes.FakePort port = new Fakes.FakePort();
         CombatSession s = Fakes.open("far", Fakes.builtin("prism-choir"), null, new Fakes.FakeStage(), FxSink.absent("none"), FxMap.empty("none"),
-                new Fakes.RecordingCaps(), Fakes.cfg(0, 0), port, new ArrayList<>());
+                Fakes.cfg(0, 0), port, new ArrayList<>());
         UUID u = UUID.randomUUID();
         port.poses.put(u, TakeoverTest.at(60, 0, 0));
         s.tick();

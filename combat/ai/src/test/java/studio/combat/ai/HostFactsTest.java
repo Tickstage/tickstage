@@ -16,7 +16,7 @@ import studio.combat.ai.api.SelfState;
 import studio.combat.ai.api.SkillView;
 import studio.combat.ai.geom.Vec3;
 import studio.combat.ai.json.J;
-import studio.combat.ai.json.Json;
+import studio.combat.json.Json;
 import studio.combat.ai.utility.AgentProfile;
 import studio.combat.ai.utility.Condition;
 import studio.combat.ai.utility.EvalContext;
@@ -58,9 +58,9 @@ class HostFactsTest {
     void rangeUsesTheTargetsBodyOnlyWhenTheHostProvidesIt() {
         PerceivedActor sprite = new PerceivedActor("me.sprite.1", "party", "summon", "s", new Vec3(9, 0, 10), 0, 10, 10, "idle",
                 null, true, true, 0, "sight", 0.3, "me", List.of());
-        Observation legacy = obs(100, boss(0, null), sprite, Map.of()), body = obs(100, boss(1.4, List.of()), sprite, Map.of());
+        Observation hidden = obs(100, boss(0, null), sprite, Map.of()), body = obs(100, boss(1.4, List.of()), sprite, Map.of());
         Condition inRange = Condition.fromJson(Map.of("inRange", true), REG);
-        assertFalse(inRange.test(ctx(legacy, "hit", legacy.actor("boss"))).pass());
+        assertFalse(inRange.test(ctx(hidden, "hit", hidden.actor("boss"))).pass());
         assertTrue(inRange.test(ctx(body, "hit", body.actor("boss"))).pass());
         assertEquals(2.1, ctx(body, "hit", body.actor("boss")).fact("target.edgeDistance"), 1e-9);
         assertEquals(3.5, ctx(body, "hit", body.actor("boss")).fact("target.distance"), 1e-9, "target.distance stays centre-to-centre");
@@ -68,7 +68,7 @@ class HostFactsTest {
     }
 
     @Test
-    void ownSummonsFollowTheOwnerFieldElseTheArenaSimNaming() {
+    void ownSummonsRequireExplicitOwner() {
         PerceivedActor withOwner = new PerceivedActor("me.sprite.1", "party", "summon", "s", new Vec3(9, 0, 10), 0, 10, 10, "idle",
                 null, true, true, 0, "sight", 0, "me", null);
         PerceivedActor noOwner = new PerceivedActor("me.sprite.1", "party", "summon", "s", new Vec3(9, 0, 10), 0, 10, 10, "idle",
@@ -76,8 +76,8 @@ class HostFactsTest {
         PerceivedActor arena = new PerceivedActor("me#sprite1", "party", "summon", "s", new Vec3(9, 0, 10), 0, 10, 10, "idle",
                 null, true, true, 0, "sight");
         assertEquals(1.0, ctx(obs(1, boss(0, null), withOwner, Map.of()), "hold", null).fact("self.ownSummons"));
-        assertEquals(0.0, ctx(obs(1, boss(0, null), noOwner, Map.of()), "hold", null).fact("self.ownSummons"), "historical value kept");
-        assertEquals(1.0, ctx(obs(1, boss(0, null), arena, Map.of()), "hold", null).fact("self.ownSummons"));
+        assertEquals(0.0, ctx(obs(1, boss(0, null), noOwner, Map.of()), "hold", null).fact("self.ownSummons"));
+        assertEquals(0.0, ctx(obs(1, boss(0, null), arena, Map.of()), "hold", null).fact("self.ownSummons"));
     }
 
     @Test
@@ -110,10 +110,10 @@ class HostFactsTest {
     }
 
     @Test
-    void publicFieldsRoundTripAndStayOutOfLegacyJson() {
-        PerceivedActor legacy = Fixtures.actor("a", "t", "r", 1, 2, 0, 5);
-        assertFalse(legacy.toJson().containsKey("radius"));
-        assertFalse(legacy.toJson().containsKey("statuses"));
+    void publicFieldsRoundTripAndStayOutOfMinimalJson() {
+        PerceivedActor hidden = Fixtures.actor("a", "t", "r", 1, 2, 0, 5);
+        assertFalse(hidden.toJson().containsKey("radius"));
+        assertFalse(hidden.toJson().containsKey("statuses"));
         PerceivedActor full = new PerceivedActor("a", "t", "r", "a", new Vec3(1, 0, 2), 0, 5, 10, "idle", null, true, true, 3,
                 "sight", 0.5, "o", List.of("x"));
         assertEquals(full, PerceivedActor.fromJson(full.toJson()));

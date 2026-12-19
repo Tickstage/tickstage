@@ -10,7 +10,7 @@ FRAME_RULE="${STUDIO_FX_FRAME_RULE:-nearest}"
 HALF_FRAME="${STUDIO_FX_HALF_FRAME:-later}"
 LEGACY_COMPARE="${STUDIO_FX_LEGACY_COMPARE:-1}"
 REUSE="${STUDIO_FX_REUSE:-}"
-BIN="$DELIVERY/packer/target/release"
+BIN="${CARGO_TARGET_DIR:-$STUDIO/target}/release"
 ACC="${STUDIO_FX_ACCEPTANCE:-$STUDIO/out/acceptance}"
 JAR=()
 MODE="no-jar"
@@ -55,7 +55,7 @@ if [[ "$MODE" == "reuse" ]]; then
   echo "== 1–3/4 跳过构建与渲染：只读复用 ${PV}"
 else
   echo "== 1/4 构建（离线）"
-  cargo build --offline --quiet --release --manifest-path packer/Cargo.toml --features preview --bin studio-fx --bin studio-fx-preview
+  cargo build --offline --quiet --release --locked -p studio-delivery --features preview --bin studio-fx --bin studio-fx-preview
 
   echo "== 2/4 打包验证路径：frost_lantern 源 → build → verify → 预览"
   "$BIN/studio-fx" build examples/frost_lantern/frost_lantern.fx.json --out "$OUT/package-check/bundle" > /dev/null

@@ -4,8 +4,6 @@ import org.junit.jupiter.api.Test;
 import studio.combat.json.Json;
 import studio.combat.paper.engine.ActorFrame;
 import studio.combat.paper.engine.CombatSession;
-import studio.combat.paper.engine.FxMap;
-import studio.combat.paper.engine.FxSink;
 import studio.combat.paper.engine.ScenarioSource;
 
 import java.util.ArrayList;
@@ -26,7 +24,7 @@ class CleanupTest {
     static Rig rig(String id, ScenarioSource src, int linger, int stopLinger) {
         Fakes.FakeStage stage = new Fakes.FakeStage();
         Fakes.FakeSink sink = new Fakes.FakeSink(Set.of("rune_crystal"));
-        CombatSession s = Fakes.open(id, src, null, stage, sink, Fakes.mapOf(MAP), Fakes.realCaps(), Fakes.cfg(linger, stopLinger),
+        CombatSession s = Fakes.open(id, src, null, stage, sink, Fakes.mapOf(MAP), Fakes.cfg(linger, stopLinger),
                 new Fakes.FakePort(), new ArrayList<>());
         int[] closed = {0};
         s.onClosed(() -> closed[0]++);

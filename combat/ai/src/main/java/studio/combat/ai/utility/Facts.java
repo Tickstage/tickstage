@@ -133,7 +133,7 @@ public final class Facts {
     }
 
     public static boolean ownedBy(PerceivedActor a, String selfId) {
-        return a.owner() != null ? a.owner().equals(selfId) : a.id().startsWith(selfId + "#");
+        return selfId.equals(a.owner());
     }
 
     public static List<PerceivedActor> alliesAndSelf(Observation obs) {

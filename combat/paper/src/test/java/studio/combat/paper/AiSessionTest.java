@@ -1,6 +1,5 @@
 package studio.combat.paper;
 
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -47,14 +46,14 @@ class AiSessionTest {
     static AiBundle bundle() throws Exception { return new AiConfigs(examplesDir()).load(NAME); }
 
     record Rig(CombatSession s, Fakes.FakeStage stage, Fakes.FakePort port, List<CombatEvent> events) {
-        RerunTest.Rig legacy() { return new RerunTest.Rig(s, stage, port, events); }
+        RerunTest.Rig asRerunRig() { return new RerunTest.Rig(s, stage, port, events); }
     }
 
     static Rig rig(String id, AiBundle b, Long seed, SessionAi.Ledger ledger) {
         Fakes.FakeStage stage = new Fakes.FakeStage();
         Fakes.FakePort port = new Fakes.FakePort();
         CombatSession s = CombatSession.open(id, b.scenario(), seed, "arena_world", 1000.5, 70, -200.5, stage, FxSink.absent("none"),
-                FxMap.empty("none"), Fakes.realCaps(), Fakes.cfg(0, 0), port, new ArrayList<String>()::add, b, ledger);
+                FxMap.empty("none"), Fakes.cfg(0, 0), port, new ArrayList<String>()::add, b, ledger);
         List<CombatEvent> events = new ArrayList<>();
         s.simulation().addListener(new CombatListener() { @Override public void onEvent(CombatEvent e) { events.add(e); } });
         return new Rig(s, stage, port, events);
@@ -116,7 +115,7 @@ class AiSessionTest {
         }
 
         CombatSession core = Fakes.open("core", b.scenario(), seed, new Fakes.FakeStage(), FxSink.absent("none"), FxMap.empty("none"),
-                Fakes.realCaps(), Fakes.cfg(0, 0), new Fakes.FakePort(), new ArrayList<>());
+                Fakes.cfg(0, 0), new Fakes.FakePort(), new ArrayList<>());
         Fakes.runToEnd(core);
         assertNotEquals(core.outcome().digest(), r.s.outcome().digest());
         assertNull(core.ai());
@@ -244,7 +243,7 @@ class AiSessionTest {
     void takeoverMixesWithAiAndReplaysOffline() throws Exception {
         AiBundle b = bundle();
         Rig r = rig("hand", b, null, SessionAi.Ledger.SUMMARY);
-        RerunTest.Rig lr = r.legacy();
+        RerunTest.Rig lr = r.asRerunRig();
         RerunTest.tickTo(lr, 14, null);
         Vec3 sp = r.s.simulation().actor("starcaller").pos();
         r.port.poses.put(U, RerunTest.poseAt(r.s, sp.x(), sp.z(), 0));
@@ -345,7 +344,7 @@ class AiSessionTest {
 
         AiBundle ok = bundle();
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> CombatSession.open("x", Fakes.builtin("bramble-gate"), null,
-                "w", 0, 70, 0, new Fakes.FakeStage(), FxSink.absent("none"), FxMap.empty("none"), Fakes.realCaps(), Fakes.cfg(0, 0),
+                "w", 0, 70, 0, new Fakes.FakeStage(), FxSink.absent("none"), FxMap.empty("none"), Fakes.cfg(0, 0),
                 new Fakes.FakePort(), s -> {}, ok, SessionAi.Ledger.NONE));
         assertTrue(e.getMessage().contains("不是同一份文本"));
         assertEquals(Fakes.builtin("prism-choir").json(), ok.encounterText());
@@ -515,22 +514,10 @@ class AiSessionTest {
     }
 
     @Test
-    void oldAcceptanceRecordingsStillReplay() {
-        Path rec = Fakes.examples().resolve("../../out/acceptance/ripple-01.DnI3N2/lotus/recorded").normalize();
-        Assumptions.assumeTrue(Files.isDirectory(rec), "旧验收目录不在");
-        for (String h : List.of("hand2", "hand3", "hand4")) {
-            Path side = rec.resolve(h + ".prism-choir.s7.outcome.json");
-            Assumptions.assumeTrue(Files.isRegularFile(side));
-            RerunTest.Cli c = RerunTest.offline(side.toString());
-            assertEquals(0, c.code(), h + "：" + JsonWriter.pretty(c.out()));
-        }
-    }
-
-    @Test
     @SuppressWarnings("unchecked")
     void noConfigSessionExportIsUnchanged() throws Exception {
         ScenarioSource src = Fakes.builtin("prism-choir");
-        CombatSession s = Fakes.open("plain", src, null, new Fakes.FakeStage(), FxSink.absent("none"), FxMap.empty("none"), Fakes.realCaps(),
+        CombatSession s = Fakes.open("plain", src, null, new Fakes.FakeStage(), FxSink.absent("none"), FxMap.empty("none"),
                 Fakes.cfg(0, 0), new Fakes.FakePort(), new ArrayList<>());
         Fakes.runToEnd(s);
         Map<String, String> docs = s.exportDocuments();

@@ -14,9 +14,9 @@ serde.workspace = true
 serde_json.workspace = true
 studio-model.workspace = true
 studio-core.workspace = true
-tickstage-project = { path = "../project" }
-studio-delivery = { path = "../../delivery/packer" }
-studio-actor-pack = { path = "../../combat/actor-pack" }
+tickstage-project.workspace = true
+studio-delivery.workspace = true
+studio-actor-pack.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

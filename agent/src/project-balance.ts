@@ -127,7 +127,7 @@ function balance(args: any, env: ToolEnv): ToolOutput {
 
 export const BALANCE_TOOL: ToolDef = {
   name: 'project_balance', title: '多种子平衡分析与配对对比', writes: 'outputs',
-  description: '逐种子运行真实模拟，保留回放，汇总胜率、时长、DPS/HPS、阶段与技能。against 复用旧报告的种子并计算改稿差值，variant 可换。大量样本用 encounter_sweep。',
+  description: '逐种子运行真实模拟，保留回放，汇总胜率、时长、DPS/HPS、阶段与技能。against 复用旧报告的种子并计算改稿差值，variant 可换。单次最多 32 个种子。',
   inputSchema: { type: 'object', additionalProperties: false, required: ['project'], properties: {
     project: { type: 'string', minLength: 1 }, encounter: { type: 'string' }, variant: { type: 'string' }, policy: { type: 'string' },
     team: { type: 'string', description: '统计胜率的队伍，默认第一个角色的队伍' },

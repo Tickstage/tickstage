@@ -6,9 +6,6 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-[lib]
-name = "studio_model"
-
 [dependencies]
-serde_json = { workspace = true }
-png = "0.17"
+serde_json.workspace = true
+png.workspace = true

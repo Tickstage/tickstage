@@ -11,15 +11,15 @@ import { CheckFailure, digest, directory, inside, json, png, read, repo, require
 const TRACE = 'tickstage.calls.jsonl';
 const REVISIONS = '.studio-agent/encounter/revisions.jsonl';
 const allowed = new Set([
-  'capabilities', 'schema', 'project_schema', 'project_create', 'project_apply', 'project_validate',
-  'read_file', 'validate', 'render', 'project_compile', 'project_balance', 'encounter_schema',
-  'encounter_capabilities', 'encounter_read', 'encounter_validate', 'encounter_simulate', 'encounter_sweep',
+  'project_schema', 'project_create', 'project_apply', 'project_validate',
+  'validate', 'render', 'project_compile', 'project_balance',
+  'encounter_simulate', 'encounter_sweep',
   'encounter_replay', 'encounter_query', 'encounter_diff', 'encounter_direct',
 ]);
 const lines = bytes => bytes.toString('utf8').trimEnd().split('\n').map(line => JSON.parse(line));
 const hash = /^[a-f0-9]{64}$/;
 const traceFields = new Set(['at', 'via', 'name', 'args', 'exitCode', 'status', 'runId', 'revision', 'id', 'delivery', 'sources']);
-const discovery = new Set(['capabilities', 'schema', 'project_schema', 'encounter_schema', 'encounter_capabilities']);
+const discovery = new Set(['project_schema']);
 
 function sourceName(file) {
   check(typeof file === 'string' && /\.(json|bbmodel)$/.test(file) && file.split('/').every(part =>

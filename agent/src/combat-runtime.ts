@@ -2,7 +2,8 @@ import { readFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { STUDIO_ROOT } from './backend.ts';
 import * as cb from './combat-backend.ts';
-import { COMBAT_MANIFEST, corePathToPointer, readJsonSafe } from './combat-project.ts';
+import { MANIFEST } from './project.ts';
+import { corePathToPointer, readJsonSafe } from './combat-project.ts';
 import type { CombatProject, Diag, Materialized, Policy } from './combat-project.ts';
 import { RUNTIME_FORMAT, resolveRuntimeRef, runtimeRefs } from './combat-runtime-config.ts';
 import type { RuntimeRef } from './combat-runtime-config.ts';
@@ -20,7 +21,7 @@ type SaiPolicy = Extract<Policy, { kind: 'studio-ai' }>;
 const SET_RE = /^(team:[^.=\s]+|[^.=\s@]+(@[^.=\s]+)?|projection)\.[^=\s]+=.+$/s;
 
 export interface RuntimeCheck {
-  status: 'ok' | 'invalid' | 'unavailable';
+  status: 'ok' | 'invalid';
   diagnostics: Diag[];
   config?: string;
   value?: any;
@@ -40,8 +41,8 @@ export interface Bundle {
 interface RunOut { record?: RunRecord; cache: 'hit' | 'miss' | 'damaged-rerun'; diagnostics: Diag[]; status: string; dir?: string }
 
 function manifestAt(p: CombatProject, ptr: string): Diag['source'] {
-  const loc = locate(p.loadJson(COMBAT_MANIFEST).positions!, ptr);
-  return { file: COMBAT_MANIFEST, pointer: loc.pointer, line: loc.pos?.line, column: loc.pos?.column };
+  const loc = locate(p.loadJson(MANIFEST).positions!, ptr);
+  return { file: MANIFEST, pointer: loc.pointer, line: loc.pos?.line, column: loc.pos?.column };
 }
 
 function configAt(p: CombatProject, configRel: string, ptr: string): Diag['source'] {
@@ -69,18 +70,8 @@ function runtimeUnavailable(p: CombatProject, name: string): Diag {
   return { code: 'runtime_unavailable', severity: 'error', stage: 'policy', message: `studio-ai 后端不可用：${probe.reason}`, hint: String(probe.hint ?? ''), detail: probe, source: manifestAt(p, joinPointer(['preview', 'policies', name, 'kind'])) };
 }
 
-
 export function checkRuntimeStatic(p: CombatProject, name: string, pol: SaiPolicy): RuntimeCheck {
   const ds: Diag[] = [];
-  if (!pol.config) {
-    ds.push({
-      code: 'policy_unavailable', severity: 'error', stage: 'policy',
-      message: `策略 ${name} 没有 config：studio-ai 需要 config 指向项目内的 studio.combat.ai.runtime 配置（不带 config 的旧占位写法不可运行）`,
-      hint: '例：{"kind":"studio-ai","config":"ai/party-warden-first/party-warden-first.runtime.json"}；范例 encounter_create {"example":"paper-party-ai"}',
-      detail: cb.probeStudioAi(), source: manifestAt(p, joinPointer(['preview', 'policies', name])),
-    });
-    return { status: 'unavailable', diagnostics: ds };
-  }
   const configRel = pol.config;
   let value: any;
   try {
@@ -129,7 +120,6 @@ export function checkRuntimeStatic(p: CombatProject, name: string, pol: SaiPolic
   return { status: ds.some((d) => d.severity === 'error') ? 'invalid' : 'ok', diagnostics: ds, config: configRel, value, refs };
 }
 
-
 export function stageBundle(p: CombatProject, chk: RuntimeCheck, mat: Materialized): Bundle {
   const configRel = chk.config!;
   const enc = chk.refs!.find((r) => r.role === 'encounter')!.rel!;
@@ -177,7 +167,6 @@ function stagedIntact(p: CombatProject, rec: RunRecord): string | undefined {
   }
   return dir;
 }
-
 
 function backendDiag(p: CombatProject, configRel: string, stageDir: string, e: any, stage: string): Diag {
   const pth = typeof e.path === 'string' ? e.path : undefined;
@@ -241,34 +230,17 @@ function backendValidate(p: CombatProject, b: Bundle, set: string[] | undefined,
   return { ...res, cache: 'miss' };
 }
 
-export function checkRuntimePolicy(p: CombatProject, name: string, pol: SaiPolicy, mat: Materialized, o: { backend?: boolean; set?: string[] } = {}): RuntimeCheck & { bundle?: Bundle; fingerprint?: any; bindings?: any; fp?: cb.AiRuntimeFp } {
+export function checkRuntimePolicy(p: CombatProject, name: string, pol: SaiPolicy, mat: Materialized): Diag[] {
   const chk = checkRuntimeStatic(p, name, pol);
-  const setDs = checkSet(o.set);
-  if (setDs.length) return { ...chk, status: 'invalid', diagnostics: [...chk.diagnostics, ...setDs] };
-  if (chk.status !== 'ok' || !o.backend || mat.diagnostics.length) return chk;
+  if (chk.status !== 'ok' || mat.diagnostics.length) return chk.diagnostics;
   const fp = cb.aiRuntime();
   if (!fp.available) {
     const d = runtimeUnavailable(p, name);
-    return { ...chk, diagnostics: [...chk.diagnostics, { ...d, severity: 'warning', message: `${d.message}；配置只做了静态检查，未经 StudioAi validate` }], fp };
+    return [...chk.diagnostics, { ...d, severity: 'warning', message: `${d.message}；配置只做了静态检查，未经 StudioAi validate` }];
   }
   const bundle = stageBundle(p, chk, mat);
-  const v = backendValidate(p, bundle, o.set, fp, chk.refs!);
-  const diagnostics = [...chk.diagnostics, ...v.diagnostics];
-  return { ...chk, status: diagnostics.some((d) => d.severity === 'error') ? 'invalid' : 'ok', diagnostics, bundle, fingerprint: v.fingerprint, bindings: v.bindings, fp };
+  return [...chk.diagnostics, ...backendValidate(p, bundle, undefined, fp, chk.refs!).diagnostics];
 }
-
-export function policyDescriptor(p: CombatProject, pol: SaiPolicy): Record<string, unknown> {
-  if (!pol.config) return { kind: 'studio-ai', config: null };
-  const files = p.runtimeFiles(pol.config);
-  return { kind: 'studio-ai', config: pol.config, files: Object.fromEntries(files.map((f) => {
-    try {
-      return [f, p.read(f).sha256];
-    } catch {
-      return [f, null];
-    }
-  })) };
-}
-
 
 export interface LedgerIndex {
   format: 'studio-agent.ledger-index';
@@ -397,7 +369,6 @@ export function explainLedger(p: CombatProject, rec: RunRecord, dir: string, ite
   }, p, staged);
 }
 
-
 function verify(dir: string, rec: RunRecord): boolean {
   for (const a of Object.values<any>(rec.artifacts)) {
     if (!a?.file || !a.sha256) continue;
@@ -411,13 +382,12 @@ function verify(dir: string, rec: RunRecord): boolean {
 }
 
 function runtimeArgvView(fp: cb.AiRuntimeFp): string[] {
-  const cp = fp.source === 'env' ? '<STUDIO_COMBAT_AI_RUNTIME>' : rel(STUDIO_ROOT, fp.path);
+  const cp = fp.source === 'env' ? '<STUDIO_COMBAT_AI_RUNTIME>' : `<STUDIO_ROOT>/${rel(STUDIO_ROOT, fp.path)}`;
   return ['java', '-cp', cp, cb.STUDIO_AI_MAIN];
 }
 
 export function runStudioAi(p: CombatProject, variant: string, policyName: string, pol: SaiPolicy, seed: number, set: string[] | undefined, mat: Materialized, runsDir: string): RunOut {
   const chk = checkRuntimeStatic(p, policyName, pol);
-  if (chk.status === 'unavailable') return { cache: 'miss', diagnostics: chk.diagnostics, status: 'unavailable' };
   const setDs = checkSet(set);
   if (chk.status === 'invalid' || setDs.length) return { cache: 'miss', diagnostics: [...chk.diagnostics, ...setDs], status: 'invalid' };
   const fp = cb.aiRuntime();
@@ -480,8 +450,6 @@ export function runStudioAi(p: CombatProject, variant: string, policyName: strin
       cwd: `<project>/${rel(p.root, bundle.dir)}`,
       argv: [...runtimeArgvView(fp), 'run', bundle.configRel, '--seed', String(seed), '--record', 'full', '--out', '<runDir>', ...setArgs(set)],
       runtime: { source: fp.source, sha256: fp.sha256 },
-      equivalentFromSources: ['studio-agent', 'encounter_simulate', '--project', '<project>', '--encounter', p.manifest.encounterId,
-        '--variant', variant, '--policy', policyName, '--seed', String(seed), ...(set?.length ? ['--set', JSON.stringify(set)] : [])],
       note: '暂存目录按内容哈希命名；配置、档案和协调器逐字节复制，encounter 总由拆分定义物化',
     },
     artifacts: {
@@ -534,17 +502,15 @@ export function runtimeView(rec: RunRecord): Record<string, unknown> | undefined
     backend: { source: r.backend?.source, kind: r.backend?.kind, sha256: r.backend?.sha256?.slice(0, 16), stale: r.backend?.stale },
     ledger: rec.artifacts.ledger ? { file: rec.artifacts.ledger.file, format: rec.artifacts.ledger.format, bytes: rec.artifacts.ledger.bytes } : undefined,
     staged: r.staged,
-    settlement: 'core Simulation 唯一结算（StudioAi run）；不使用 ArenaSim',
+    settlement: 'core Simulation 唯一结算（StudioAi run）',
   };
 }
-
 
 export function sweepStudioAi(
   p: CombatProject, variant: string, policyName: string, pol: SaiPolicy, seeds: number[],
   o: { expect?: string; threads: number; set?: string[]; baseline?: 'core' | 'none' }, mat: Materialized, outDir: string,
 ): { rec?: any; cache?: 'hit' | 'miss'; diagnostics?: Diag[]; status?: string } {
   const chk = checkRuntimeStatic(p, policyName, pol);
-  if (chk.status === 'unavailable') return { diagnostics: chk.diagnostics, status: 'unavailable' };
   const setDs = checkSet(o.set);
   if (chk.status === 'invalid' || setDs.length) return { diagnostics: [...chk.diagnostics, ...setDs], status: 'invalid' };
   const fp = cb.aiRuntime();
@@ -593,7 +559,6 @@ export function sweepStudioAi(
   return { rec, cache: 'miss' };
 }
 
-
 export interface WhatifOpts { mode?: 'rerun' | 'observation'; actor?: string; tick?: number; max?: number }
 
 export function whatifFor(p: CombatProject, A: RunRecord, B: RunRecord, o: WhatifOpts = {}): Record<string, unknown> {
@@ -631,7 +596,7 @@ export function whatifFor(p: CombatProject, A: RunRecord, B: RunRecord, o: Whati
   const consistent = mode === 'rerun' ? { a: j.outcomeA?.digest === A.outcome.digest, b: j.outcomeB?.digest === B.outcome.digest, note: 'whatif 里两边的 digest 与这两局记录的 digest 一致，说明解释的是同一场结算' } : undefined;
   const trimEvents = (fe: any) => fe && { ...fe, eventsOnlyInA: (fe.eventsOnlyInA ?? []).slice(0, max), eventsOnlyInB: (fe.eventsOnlyInB ?? []).slice(0, max), causes: (fe.causes ?? []).slice(0, max) };
   return {
-    ran: true, ok: true, cache, mode: j.mode, backend: 'StudioAi whatif（两份配置同种子，core 逐 tick 同步结算；不用 ArenaSim）',
+    ran: true, ok: true, cache, mode: j.mode, backend: 'StudioAi whatif（两份配置同种子，core 逐 tick 同步结算）',
     against: sameCfg ? { set: B.runtime!.set } : { config: B.runtime!.config, policy: B.policy, variant: B.variant },
     identical: j.identical, outcomeA: j.outcomeA, outcomeB: j.outcomeB, consistentWithRuns: consistent,
     firstDecisionDivergence: j.firstDecisionDivergence, firstEventDivergence: trimEvents(j.firstEventDivergence), firstStateDivergenceTick: j.firstStateDivergenceTick,
@@ -640,63 +605,3 @@ export function whatifFor(p: CombatProject, A: RunRecord, B: RunRecord, o: Whati
     file: rel(p.root, file), perf: { ms },
   };
 }
-
-
-export const RUNTIME_UNSUPPORTED = [
-  { feature: 'studio-ai 策略的 checkpointEvery / noExplain', reason: 'StudioAi run 没有这两个选项（检查点与决策账本由它自己决定）' },
-  { feature: 'studio-ai 的 Paper 外部玩家输入 / 截断局', reason: 'StudioAi run 没有外部输入通道与截断模式；这类 Paper 局只能用插件 jar 的 Rerun 离线复演（docs/paper-ai.md）' },
-  { feature: 'studio-ai whatif 的 a 带 set、或 b 同时换配置又带 set', reason: 'StudioAi whatif 以 a 的配置为基线，--against 与 --set 互斥；encounter_diff 如实报 whatif.ran=false 与原因' },
-];
-
-export function policyCapability(): Record<string, unknown> {
-  const probe = cb.probeStudioAi();
-  return {
-    available: probe.available, reason: probe.available ? undefined : probe.reason, hint: probe.available ? undefined : probe.hint,
-    backend: 'StudioAi validate / run / sweep / explain --ledger / whatif（java -cp <含 StudioAi 的 jar 或 classes> 固定 argv；不执行 studio-ai 启动脚本、不构建）',
-    identity: { source: probe.source, kind: probe.kind, path: probe.path, sha256: probe.sha256, stale: probe.stale, commands: probe.commands },
-    config: 'policies.<名>.config → 项目内 studio.combat.ai.runtime v1（与 Paper 插件 ai:<名> 同一种文件，可原样互换）',
-    drives: '按配置绑定任意角色、Boss 各阶段（phases）与召唤模板（templates，召唤物生成当 tick 起由档案决策）；未绑定的交给 core（defaultPolicy:"core"）',
-    tools: {
-      encounter_validate: '静态依赖检查（项目内、无绝对路径、encounter 与清单一致）+ StudioAi validate，错误定位到 配置文件:行:列',
-      encounter_simulate: 'run --record full：studio.replay（导演/查询共用）+ studio.combat.ai.ledger 账本；可选 set',
-      encounter_sweep: '原生 sweep --per-seed（并行、轻量），带同种子 core 对照与配对统计；失败种子可经 encounter_replay 取回',
-      encounter_query: 'source=decisions 读真实账本（计划/提交/core 判定/执行/效果/结局分开）；reason 过滤拒绝码等；explain:true 走 explain --ledger',
-      encounter_diff: 'core diff 两份回放 + whatif（同种子、AI 层首个决策分歧与结算分歧的原因）',
-      encounter_direct: '同一份 studio.replay 交给导演；换镜头不重算战斗',
-    },
-    caching: '按内容哈希暂存配置、物化遭遇和其余依赖；run/sweep/validate/whatif 的键 = 暂存文件哈希 + 种子/种子集 + set + 后端实际 sha256 + java 版本 + 适配器版本',
-  };
-}
-
-export function runtimeTopic(): Record<string, unknown> {
-  return {
-    policy: { kind: 'studio-ai', config: '<项目内 *.runtime.json>', note: '可选' },
-    configFormat: `${RUNTIME_FORMAT} v1（权威说明 docs/ai-runtime.md「运行时配置」，Paper 用法 docs/paper-ai.md）`,
-    configKeys: {
-      encounter: '{path,id} 或路径；必须与清单 encounter 是同一份（变体 set/inputs 作用于它，暂存时替换）',
-      seed: '默认种子（encounter_simulate 的 seed 优先）',
-      defaultPolicy: '"core" 或省略；省略时每个能决策的角色/模板都必须绑定',
-      teams: '<team>.coordinator（路径或内联对象）、infoDelayTicks 0..200',
-      actors: '<actor>.profile | .policy:"ai"|"core" | .phases{<阶段>|"*": 档案|"core"} | .forcedTarget obey|ignore | .allowRoleMismatch',
-      templates: '<召唤模板> 同 actors（core 生成的实例 id 为 owner.template.N）',
-      projection: '"legacy"（缺省）| "core-v2" | {preset, bodyRadius, summonOwner, statuses, skillShape}',
-    },
-    paths: '配置里的路径相对配置所在目录；绝对路径（absolute_path）、越出项目（path_outside_project）、指向 out/ 或 .studio-agent/（path_reserved）都在调用后端前拒绝',
-    set: '<actor|template>[@phase].<path>=<json>、team:<team>.<path>=<json>、projection.<开关>=<bool>；列表元素可按 id（mender.options.mend.weight=1.0）或下标取。encounter_simulate / encounter_sweep 的 set、encounter_diff 的 a/b.set',
-    ledger: {
-      format: `${LEDGER_FORMAT} v1（每局 decisions.json，按 seq 排序）`,
-      fields: 'id(actor@tick#n) perceivedTick plan{option,target,label,intent,score,claims,perceivedTarget} forcedFocus constraint submitted verdict{status,code,message} execution{castTick,releaseTick,interrupt} effects claimsReleased diagnosis outcome',
-      outcomes: 'rejected | interrupted | landed | released_no_effect | released_cancelled | in_progress | unfinished | moved | held | accepted | pending',
-      query: 'encounter_query source=decisions：actor、from/to、types=结局数组（如 ["rejected","interrupted"]）、reason 匹配 core 拒绝码（invalid_target、out_of_range…）、结局、diagnosis（stale_perception…）、打断原因、constraint.applied、plan.option/label、技能 id',
-    },
-    whatif: 'encounter_diff：a、b 都是 studio-ai 且同种子时自动跑（whatif:false 关闭；{mode:"observation",actor,tick} 冻结观察只比打分）。a 为基线；b 同策略同变体时用 b.set，否则 --against b 的暂存配置',
-    errors: {
-      policy_unavailable: '没有 config 的占位写法', runtime_unavailable: '后端缺失、不含 StudioAi 或命令不全（detail 是探测结果）', runtime_format: '不是 runtime v1',
-      missing_file: '配置引用的文件不存在', absolute_path: '配置里写了绝对路径', path_outside_project: '依赖越出项目', path_reserved: '依赖指向工具产物目录',
-      runtime_encounter_mismatch: '配置 encounter 与清单 encounter 不是同一份', bad_set: 'set 写法不对', runtime_changed_during_load: '读取期间文件被改',
-      backend: 'StudioAi validate/run 的错误码原样保留（unknown_actor、unbound_phase、profile_schema、bad_override…），$.路径映射到配置文件行列',
-    },
-    unsupported: RUNTIME_UNSUPPORTED,
-  };
-}
-

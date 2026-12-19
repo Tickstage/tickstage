@@ -57,7 +57,6 @@ public final class CombatSession {
     private final Presenter presenter;
     private final Stage stage;
     private final FxRouter fx;
-    private final CoreCaps caps;
     private final SessionConfig cfg;
     private final PlayerPort port;
     private final LiveCombat live;
@@ -90,14 +89,13 @@ public final class CombatSession {
                          int inputsSkipped, List<String> trail) {}
 
     private CombatSession(String id, ScenarioSource source, Encounter enc, long seed, SceneTransform tf, Stage stage, FxSink sink, FxMap map,
-                          CoreCaps caps, SessionConfig cfg, PlayerPort port, Consumer<String> log, AiBundle aiBundle, SessionAi.Ledger ledger, LiveRules rules) {
+                          SessionConfig cfg, PlayerPort port, Consumer<String> log, AiBundle aiBundle, SessionAi.Ledger ledger, LiveRules rules) {
         this.id = id;
         this.source = source;
         this.enc = enc;
         this.seed = seed;
         this.tf = tf;
         this.stage = stage;
-        this.caps = caps;
         this.cfg = cfg;
         this.port = port;
         this.log = log;
@@ -123,12 +121,12 @@ public final class CombatSession {
     }
 
     public static CombatSession open(String id, ScenarioSource source, Long seed, String world, double ox, double oy, double oz, Stage stage,
-                                     FxSink sink, FxMap map, CoreCaps caps, SessionConfig cfg, PlayerPort port, Consumer<String> log) {
-        return open(id, source, seed, world, ox, oy, oz, stage, sink, map, caps, cfg, port, log, null, SessionAi.Ledger.NONE);
+                                     FxSink sink, FxMap map, SessionConfig cfg, PlayerPort port, Consumer<String> log) {
+        return open(id, source, seed, world, ox, oy, oz, stage, sink, map, cfg, port, log, null, SessionAi.Ledger.NONE);
     }
 
     public static CombatSession open(String id, ScenarioSource source, Long seed, String world, double ox, double oy, double oz, Stage stage,
-                                     FxSink sink, FxMap map, CoreCaps caps, SessionConfig cfg, PlayerPort port, Consumer<String> log,
+                                     FxSink sink, FxMap map, SessionConfig cfg, PlayerPort port, Consumer<String> log,
                                      AiBundle ai, SessionAi.Ledger ledger) {
         if (ai != null && !source.json().equals(ai.encounterText()))
             throw new IllegalArgumentException("场景 " + source.name() + " 与 AI 配置 " + ai.name() + " 引用的 encounter（" + ai.encounterPath()
@@ -136,14 +134,14 @@ public final class CombatSession {
         Encounter enc = EncounterLoader.load(source.json());
         long s = seed != null ? seed : ai != null ? ai.cfg().seed : enc.seed();
         SceneTransform tf = new SceneTransform(world, ox, oy, oz, enc.arena().center());
-        return new CombatSession(id, source, enc, s, tf, stage, sink, map, caps, cfg, port, log, ai, ledger == null ? SessionAi.Ledger.NONE : ledger, null);
+        return new CombatSession(id, source, enc, s, tf, stage, sink, map, cfg, port, log, ai, ledger == null ? SessionAi.Ledger.NONE : ledger, null);
     }
 
     public static CombatSession openLive(String id, ProjectRegistry.Project project, Long seed, String world, double x, double y,
-                                         double z, Stage stage, FxSink sink, CoreCaps caps, SessionConfig cfg, LivePlayerPort port, Consumer<String> log) {
+                                         double z, Stage stage, FxSink sink, SessionConfig cfg, LivePlayerPort port, Consumer<String> log) {
         Encounter enc = EncounterLoader.load(project.source().json());
         return new CombatSession(id, project.source(), enc, seed == null ? enc.seed() : seed, new SceneTransform(world, x, y, z, enc.arena().center()),
-                stage, sink, project.fx(), caps, cfg, port, log, null, SessionAi.Ledger.NONE, project.rules());
+                stage, sink, project.fx(), cfg, port, log, null, SessionAi.Ledger.NONE, project.rules());
     }
 
     public boolean live() { return live != null; }
@@ -223,10 +221,10 @@ public final class CombatSession {
     }
 
     private void closeCore() {
-        if (coreClosed || !caps.close()) return;
+        if (coreClosed) return;
         coreClosed = true;
         try {
-            caps.close(sim);
+            sim.close();
         } catch (RuntimeException ex) {
             coreCloseError = ex.toString();
             log.accept("[" + id + "] Simulation.close() 失败：" + ex);
@@ -347,9 +345,6 @@ public final class CombatSession {
         if (!v.alive()) return "§c" + actorId + " 已倒下";
         Participant other = controllerOf(actorId);
         if (other != null && other != p) return "§c" + actorId + " 已被 " + other.name + " 接管";
-        if (!skillsOnly && !caps.pose())
-            return "§c当前核心没有 Simulation.submitPose，无法用玩家位置驱动角色，接管已拒绝（AI 继续战斗）。"
-                    + "可用 /scb take " + actorId + " skills 仅接管技能选择（位置仍由 AI 控制）。";
         PlayerPort.Pose pose = port.pose(u);
         if (pose == null || !pose.world().equals(tf.world()) || !enc.arena().contains(tf.toScene(pose.x(), pose.y(), pose.z()), -cfg.leaveDistance()))
             return String.format("§c请先走进场地再接管（世界 %s，原点 %.1f %.1f %.1f）", tf.world(), tf.ox(), tf.oy(), tf.oz());
@@ -470,7 +465,7 @@ public final class CombatSession {
             p.poseHold = null;
             p.lastPoseNotice = null;
             try {
-                caps.submitPose(sim, t, p.actor, scene, pose.yaw());
+                sim.submitPose(t, p.actor, scene, pose.yaw());
                 poseSubmits++;
             } catch (RuntimeException ex) {
                 untakeAndNotify(p.id, "核心拒绝位姿：" + ex.getMessage());
@@ -675,7 +670,6 @@ public final class CombatSession {
     public long seed() { return seed; }
     public SceneTransform transform() { return tf; }
     public ScenarioSource source() { return source; }
-    public CoreCaps caps() { return caps; }
     public FxRouter fx() { return fx; }
     public Stage stage() { return stage; }
     public SessionStats stats() { return stats; }
@@ -735,7 +729,7 @@ public final class CombatSession {
         for (Participant p : participants.values()) ps.add(p.name + (p.actor != null ? "→" + p.actor : ""));
         m.put("participants", ps);
         if (ai != null) m.put("ai", ai.status(sim));
-        m.put("core", caps.describe() + (coreClosed ? ", close() called" : ""));
+        m.put("coreClosed", coreClosed);
         if (coreCloseError != null) m.put("coreCloseError", coreCloseError);
         if (error != null) m.put("error", error);
         return m;
@@ -795,7 +789,7 @@ public final class CombatSession {
         List<String> tr = done ? ended.trail : trail.digests();
         return new SessionExport(id, source, enc.id(), seed, tf, result, closeReason, ticksProcessed(), digest(), outcome(), done, externalInputs,
                 poseSubmits, done ? ended.inputsSkipped : inputRecorder.skipped(), controlHistory, in, tr, new ArrayList<>(aliases.values()),
-                recorder != null, replay, caps.describe(), coreClosed, perf(), createdAtMillis, irreproducibleReason(), ai, verifyMemo);
+                recorder != null, replay, coreClosed, perf(), createdAtMillis, irreproducibleReason(), ai, verifyMemo);
     }
 
     private static Map<String, Object> detach(Map<String, Object> m) {

@@ -27,7 +27,7 @@ function simple(name, r, okNote = '', extra = '') {
   return !why;
 }
 async function testStep(name, cmd, kind, opts = {}) {
-  if (opts.surefireDir) rmSync(opts.surefireDir, { recursive: true, force: true });
+  for (const dir of opts.surefireDirs ?? []) rmSync(dir, { recursive: true, force: true });
   const r = await run(name, cmd, opts);
   const j = judgeTestStep(r, kind, { ...opts, timeoutMs: STEP_TIMEOUT_MS });
   record(name, r, j.status, j.note, { counts: j.counts, details: j.details });
@@ -37,17 +37,12 @@ record('env', null, 'pass', `传入白名单 ${ENV_KEEP.filter((k) => process.en
   details: [`白名单：${ENV_KEEP.filter((k) => process.env[k] != null).join(' ')}`, `固定：${Object.entries(ENV_FIXED).map(([k, v]) => `${k}=${v}`).join(' ')}`, ...(run.droppedEnv.length ? [`丢弃：${run.droppedEnv.join(' ')}`] : [])],
 });
 
-const CARGO_TESTS = [
-  ['cargo:workspace', 'Cargo.toml'],
-  ['cargo:delivery/packer', 'delivery/packer/Cargo.toml'],
-  ['cargo:combat/director', 'combat/director/Cargo.toml'],
-  ['cargo:combat/actor-pack', 'combat/actor-pack/Cargo.toml'],
-];
+const CARGO_TESTS = [['cargo:workspace', 'Cargo.toml']];
 const CARGO_COMPILE = [['compile:desktop/viewd', 'desktop/viewd/Cargo.toml']];
 const MAVEN = [
   ['mvn:combat/core', 'combat/core/pom.xml'],
   ['mvn:combat/ai', 'combat/ai/pom.xml'],
-  ['mvn:combat/ai/bridge-core', 'combat/ai/bridge-core/pom.xml'],
+  ['mvn:reactor', 'combat/pom.xml'],
   ['mvn:delivery/plugin', 'delivery/plugin/pom.xml'],
   ['mvn:combat/paper', 'combat/paper/pom.xml'],
 ];
@@ -59,15 +54,15 @@ const EXCLUDED = {};
   record('inventory', { seconds: Math.round((Date.now() - t0) / 100) / 10, command, log: path.relative(REPO, path.join(LOGS, 'inventory.log')), timedOut: inv.timedOut }, inv.status, inv.note, { details: inv.details });
 }
 
-let pre = await run('prereq', ['local/build.sh', '--check']);
+let pre = await run('prereq', ['local/build.sh', '--all', '--check']);
 if (pre.code !== 0 && !pre.timedOut && /node_modules/.test(pre.text)) {
   simple('npm-ci-agent', await run('npm-ci-agent', ['npm', 'ci', '--prefix', 'agent']));
-  pre = await run('prereq', ['local/build.sh', '--check']);
+  pre = await run('prereq', ['local/build.sh', '--all', '--check']);
 }
 simple('prereq', pre);
 
 rmSync(LOCAL, { recursive: true, force: true });
-const built = simple('local-build', await run('local-build', ['local/build.sh', '--out', LOCAL]));
+const built = simple('local-build', await run('local-build', ['local/build.sh', '--all', '--out', LOCAL]));
 
 const local = path.relative(REPO, LOCAL).startsWith('..') ? LOCAL : path.relative(REPO, LOCAL);
 if (built) {
@@ -108,7 +103,7 @@ if (built && existsSync(path.join(FIXTURE, 'resourcepack.zip'))) {
 }
 
 for (const [name, manifest] of CARGO_TESTS) {
-  const extra = manifest === 'Cargo.toml' ? ['--workspace'] : [];
+  const extra = manifest === 'Cargo.toml' ? ['--workspace', '--all-features'] : [];
   await testStep(name, ['cargo', 'test', '--locked', '--manifest-path', manifest, ...extra], 'cargo');
 }
 for (const [name, manifest] of CARGO_COMPILE) simple(name, await run(name, ['cargo', 'test', '--locked', '--no-run', '--manifest-path', manifest]), '工程没有测试，只检查能编译');
@@ -118,15 +113,11 @@ const ACTOR_PACK_CASES = [
   ['studio.combat.paper.ActorPackTest', 'fullEncounterUsesModelsWithinBudgetReclaimsAndKeepsOutcome'],
   ['studio.combat.paper.ActorPerfTest', 'fullEncounterReportsFirstSpawnAndKeepsOutcome'],
 ];
-const plugJar = path.join(LOCAL, 'jars/studio-fx-player-0.1.0.jar');
-const coreJar = path.join(LOCAL, 'jars/studio-combat-core-1.0.0.jar');
-for (const [name, pom] of MAVEN) {
-  const extra = pom === 'combat/paper/pom.xml' ? [`-Dstudiofx.jar=${plugJar}`, `-Dcombat.core.jar=${coreJar}`] : [];
-  await testStep(name, ['mvn', '-o', ...mavenArgs(), '-f', pom, 'package', ...extra], 'maven', {
-    surefireDir: path.join(REPO, path.dirname(pom), 'target/surefire-reports'),
-    mustPass: pom === 'combat/paper/pom.xml' ? ACTOR_PACK_CASES : [],
-  });
-}
+const surefireDirs = MAVEN.filter(([, p]) => p !== 'combat/pom.xml')
+  .map(([, pom]) => path.join(REPO, path.dirname(pom), 'target/surefire-reports'));
+await testStep('mvn:reactor', ['mvn', '-o', ...mavenArgs(), '-f', 'combat/pom.xml', 'clean', 'verify'], 'maven', {
+  surefireDirs, mustPass: ACTOR_PACK_CASES, suites: surefireDirs.length + 1,
+});
 
 if (built) {
   await testStep('agent', ['bash', '-c', 'source "$1/env.sh" && npm test --prefix agent', 'agent', local], 'node');

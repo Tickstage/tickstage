@@ -90,7 +90,7 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
         Objects.requireNonNull(getCommand("studiocombat")).setExecutor(cmd);
         Objects.requireNonNull(getCommand("studiocombat")).setTabCompleter(cmd);
         getServer().getPluginManager().registerEvents(this, this);
-        getLogger().info("核心能力：" + sessions.caps.describe() + "；特效：" + FxSinks.create(this, settings.fxEnabled()).status());
+        getLogger().info("特效：" + FxSinks.create(this, settings.fxEnabled()).status());
     }
 
     @Override

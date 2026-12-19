@@ -13,7 +13,7 @@ export const paths = {
   project: process.env.TICKSTAGE_PROJECT_BIN ?? path.join(nativeDir, 'tickstage-project'),
   compiler: process.env.TICKSTAGE_COMPILE_BIN ?? path.join(nativeDir, 'tickstage-compile'),
   studio: process.env.STUDIO_BIN ?? path.join(process.env.CARGO_TARGET_DIR ?? path.join(STUDIO_ROOT, 'target'), 'release/studio'),
-  studioFx: process.env.STUDIO_FX_BIN ?? path.join(STUDIO_ROOT, 'delivery/packer/target/release/studio-fx'),
+  studioFx: process.env.STUDIO_FX_BIN ?? path.join(nativeDir, 'studio-fx'),
   sdkCli: path.join(STUDIO_ROOT, 'sdk/src/cli.ts'),
   sdkSrc: path.join(STUDIO_ROOT, 'sdk/src'),
   node: process.env.STUDIO_NODE ?? process.execPath,

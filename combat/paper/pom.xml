@@ -1,29 +1,16 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0"
-         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>studio.combat</groupId>
+  <parent>
+    <groupId>studio.combat</groupId>
+    <artifactId>combat</artifactId>
+    <version>0.1.0</version>
+  </parent>
   <artifactId>studio-combat-paper</artifactId>
-  <version>0.1.0</version>
-  <packaging>jar</packaging>
-  <name>StudioCombat</name>
-  <description>Paper 1.21.11 adapter for studio-combat-core: one server tick drives one Simulation.step().</description>
-
   <properties>
-    <maven.compiler.release>21</maven.compiler.release>
-    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+    <embedded.artifact>combat-ai</embedded.artifact>
     <paper.api.version>1.21.11-R0.1-SNAPSHOT</paper.api.version>
-    <junit.version>5.11.4</junit.version>
-    <combat.core.jar>${project.basedir}/../core/target/studio-combat-core-1.0.0.jar</combat.core.jar>
-    <studiofx.jar>${project.basedir}/../../delivery/dist/plugin/studio-fx-player-0.1.0.jar</studiofx.jar>
-    <combat.examples>${project.basedir}/../../examples/combat</combat.examples>
-    <combat.ai.dir>${project.basedir}/../ai</combat.ai.dir>
     <paper.ai.examples>${project.basedir}/../../examples/combat-paper-ai</paper.ai.examples>
-    <paper.build.dir>${project.basedir}/target</paper.build.dir>
   </properties>
-
   <repositories>
     <repository>
       <id>papermc</id>
@@ -40,17 +27,14 @@
     </dependency>
     <dependency>
       <groupId>studio.combat</groupId>
-      <artifactId>studio-combat-core</artifactId>
-      <version>1.0.0</version>
-      <scope>system</scope>
-      <systemPath>${combat.core.jar}</systemPath>
+      <artifactId>combat-ai</artifactId>
+      <version>${project.version}</version>
     </dependency>
     <dependency>
       <groupId>studio.fx</groupId>
       <artifactId>studio-fx-player</artifactId>
       <version>0.1.0</version>
-      <scope>system</scope>
-      <systemPath>${studiofx.jar}</systemPath>
+      <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>org.mockito</groupId>
@@ -58,16 +42,8 @@
       <version>5.20.0</version>
       <scope>test</scope>
     </dependency>
-    <dependency>
-      <groupId>org.junit.jupiter</groupId>
-      <artifactId>junit-jupiter</artifactId>
-      <version>${junit.version}</version>
-      <scope>test</scope>
-    </dependency>
   </dependencies>
-
   <build>
-    <directory>${paper.build.dir}</directory>
     <resources>
       <resource>
         <directory>src/main/resources</directory>
@@ -93,10 +69,6 @@
         </includes>
       </resource>
       <resource>
-        <directory>${combat.ai.dir}/src/main/resources</directory>
-        <filtering>false</filtering>
-      </resource>
-      <resource>
         <directory>${paper.ai.examples}</directory>
         <targetPath>ai-examples</targetPath>
         <filtering>false</filtering>
@@ -107,98 +79,31 @@
     </resources>
     <plugins>
       <plugin>
-        <groupId>org.codehaus.mojo</groupId>
-        <artifactId>build-helper-maven-plugin</artifactId>
-        <version>3.6.1</version>
-        <executions>
-          <execution>
-            <id>add-ai-sources</id>
-            <phase>generate-sources</phase>
-            <goals><goal>add-source</goal></goals>
-            <configuration>
-              <sources>
-                <source>${combat.ai.dir}/src/main/java</source>
-                <source>${combat.ai.dir}/bridge-core/src/main/java</source>
-              </sources>
-            </configuration>
-          </execution>
-        </executions>
-      </plugin>
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-resources-plugin</artifactId>
-        <version>3.3.1</version>
-      </plugin>
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-compiler-plugin</artifactId>
-        <version>3.13.0</version>
+        <artifactId>maven-shade-plugin</artifactId>
         <configuration>
-          <excludes>
-            <exclude>studio/combat/ai/sim/**</exclude>
-            <exclude>studio/combat/ai/cli/**</exclude>
-            <exclude>studio/combat/ai/bridge/BridgeMain.java</exclude>
-            <exclude>studio/combat/ai/bridge/CoreBridge.java</exclude>
-          </excludes>
+          <artifactSet>
+            <includes><include>studio.combat:combat-ai</include></includes>
+          </artifactSet>
         </configuration>
       </plugin>
       <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>3.5.3</version>
         <configuration>
           <systemPropertyVariables>
-            <combat.examples>${combat.examples}</combat.examples>
-            <combat.core.jar>${combat.core.jar}</combat.core.jar>
-            <combat.ai.dir>${combat.ai.dir}</combat.ai.dir>
             <paper.ai.examples>${paper.ai.examples}</paper.ai.examples>
-            <java.io.tmpdir>${project.build.directory}/test-tmp</java.io.tmpdir>
+            <paper.jar>${project.build.directory}/${project.build.finalName}.jar</paper.jar>
           </systemPropertyVariables>
         </configuration>
-      </plugin>
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-antrun-plugin</artifactId>
-        <version>3.2.0</version>
         <executions>
           <execution>
-            <id>embed-core</id>
-            <phase>process-classes</phase>
-            <goals><goal>run</goal></goals>
+            <id>verify-plugin</id>
+            <phase>verify</phase>
+            <goals><goal>test</goal></goals>
             <configuration>
-              <target>
-                <unzip src="${combat.core.jar}" dest="${project.build.outputDirectory}">
-                  <patternset>
-                    <include name="studio/combat/**"/>
-                    <exclude name="studio/combat/paper/**"/>
-                  </patternset>
-                </unzip>
-                <copy file="${combat.core.jar}" tofile="${project.build.directory}/core-embedded.jar" overwrite="true"/>
-              </target>
-            </configuration>
-          </execution>
-          <execution>
-            <id>test-tmp</id>
-            <phase>process-test-resources</phase>
-            <goals><goal>run</goal></goals>
-            <configuration>
-              <target>
-                <mkdir dir="${project.build.directory}/test-tmp"/>
-              </target>
+              <includes><include>**/PluginJarIT.java</include></includes>
             </configuration>
           </execution>
         </executions>
-      </plugin>
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-jar-plugin</artifactId>
-        <version>3.4.1</version>
-      </plugin>
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-install-plugin</artifactId>
-        <version>3.1.2</version>
-        <configuration><skip>true</skip></configuration>
       </plugin>
     </plugins>
   </build>

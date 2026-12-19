@@ -1,10 +1,10 @@
+import { fixture, edit } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { before, describe, test } from 'node:test';
 import { AGENT, STUDIO, cacheOf, canExport, canRender, dirHash, sourceHashes, tmpWorkspace, tool } from './helpers.ts';
-import { combatToolchain, probeDirector } from '../src/combat-backend.ts';
 import { paths as backendPaths } from '../src/backend.ts';
 
 let ws: string;
@@ -13,30 +13,10 @@ const T = (name: string, args: Record<string, unknown> = {}) => tool(ws, name, {
 
 before(() => {
   ws = tmpWorkspace();
-  const r = tool(ws, 'create_project', { dir: P });
-  assert.equal(r.exitCode, 0, JSON.stringify(r.data));
+  fixture(ws, P);
 });
 
-describe('能力发现', () => {
-  test('capabilities 列出未接入模块与三个目标的差异', () => {
-    const r = tool(ws, 'capabilities');
-    assert.equal(r.exitCode, 0);
-    const ctc = combatToolchain();
-    assert.equal(r.data.modules.combat.available, ctc.java.available && ctc.core.available);
-    assert.equal(r.data.modules.director.available, !!probeDirector().available);
-    assert.ok(r.data.modules.combat.adapterPoint);
-    assert.ok(r.data.modules.director.adapterPoint);
-    assert.equal(r.data.targets.inGame.status, 'unavailable');
-    assert.ok(r.data.statuses.preview && r.data.statuses.exported && r.data.statuses.unavailable);
-    assert.equal(r.data.inputs.ts.trustedRoots.length, 0);
-  });
-  test('schema 与 examples 自描述', () => {
-    assert.ok(tool(ws, 'schema').data.topics.includes('project'));
-    assert.equal(tool(ws, 'schema', { topic: 'project' }).data.content.schema.properties.format.const, 'tickstage.project');
-    const ex = tool(ws, 'examples').data.examples;
-    assert.ok(ex.length >= 1);
-    assert.ok(tool(ws, 'examples', { name: ex[0].name }).data.files['tickstage.project.json']);
-  });
+describe('参数校验', () => {
   test('参数校验：未知参数与缺参在 handler 之前被拒', () => {
     const r = tool(ws, 'render', { project: P, bogus: 1 });
     assert.equal(r.exitCode, 2);
@@ -44,29 +24,7 @@ describe('能力发现', () => {
   });
 });
 
-describe('写入边界', () => {
-  test('不能越出项目、不能写产物目录、不能写 ts、不能覆盖非空目录', () => {
-    assert.equal(T('write_file', { path: '../evil.json', content: '{}' }).data.errors[0].code, 'path_outside_project');
-    assert.equal(T('write_file', { path: 'out/x.json', content: '{}' }).data.errors[0].code, 'path_reserved');
-    assert.equal(T('write_file', { path: '.studio-agent/x.json', content: '{}' }).data.errors[0].code, 'path_reserved');
-    assert.equal(T('write_file', { path: 'evil.ts', content: '' }).data.errors[0].code, 'write_denied');
-    assert.equal(T('write_file', { path: 'run.sh', content: '' }).data.errors[0].code, 'write_denied');
-    assert.equal(tool(ws, 'create_project', { dir: P }).data.errors[0].code, 'dir_not_empty');
-    assert.equal(tool(ws, 'create_project', { dir: '/' }).data.errors[0].code, 'outside_workspace');
-  });
-});
-
-describe('patch_json 与变体隔离', () => {
-  test('remove 数组下标非数字或越界：报错且文件不变', () => {
-    const f = path.join(ws, P, 'scene/embers.json');
-    const before = readFileSync(f, 'utf8');
-    for (const idx of ['x', '99']) {
-      const r = T('patch_json', { file: 'scene/embers.json', ops: [{ op: 'remove', pointer: `/emitters/${idx}` }] });
-      assert.equal(r.exitCode, 1, idx);
-      assert.equal(r.data.errors[0].code, 'patch_failed');
-    }
-    assert.equal(readFileSync(f, 'utf8'), before);
-  });
+describe('变体隔离', () => {
   test('同一次调用里各变体的 set 互不串改（回归：共享对象被改写）', () => {
     const v = T('validate', { variants: '*', shots: 'front' });
     const sky = Object.fromEntries(v.data.targets.map((t: any) => {
@@ -84,7 +42,7 @@ describe('错误定位与修复', () => {
   test('片段里的越界、拼写、缺字段 → 文件:行 + 字段 + tick + 可调用 fix；应用后通过', () => {
     const f = path.join(ws, P, 'scene/bad.json');
     writeFileSync(f, JSON.stringify({ emitters: [{ id: 'oops', kind: 'ring', start: 30, end: 150, position: [0, 2, 0], color: [1, 1, 1], count: 2, radius: 1, speed: 0.1, lifetme: 20, size: 0.1, gravity: 0 }] }, null, 2));
-    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'append', pointer: '/fx/lantern-orbit/include', value: 'scene/bad.json' }] });
+    edit(ws, { project: P, file: 'tickstage.project.json', ops: [{ op: 'append', pointer: '/fx/lantern-orbit/include', value: 'scene/bad.json' }] });
     const v = T('validate');
     assert.equal(v.exitCode, 1);
     const byCode = Object.fromEntries(v.data.diagnostics.map((d: any) => [d.code, d]));
@@ -94,10 +52,10 @@ describe('错误定位与修复', () => {
     assert.equal(byCode.out_of_range.tick, 150);
     assert.equal(byCode.unknown_field.fix.args.ops[1].pointer, '/emitters/0/lifetime');
     assert.equal(byCode.missing_field.fix, undefined, '缺字段由拼写引起时只保留改名修复');
-    for (const d of v.data.diagnostics) if (d.fix) assert.equal(tool(ws, d.fix.tool, d.fix.args).exitCode, 0);
+    for (const d of v.data.diagnostics) if (d.fix) edit(ws, d.fix.args);
     const v2 = T('validate');
     assert.equal(v2.exitCode, 0, JSON.stringify(v2.data.diagnostics));
-    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'remove', pointer: '/fx/lantern-orbit/include/2' }] });
+    edit(ws, { project: P, file: 'tickstage.project.json', ops: [{ op: 'remove', pointer: '/fx/lantern-orbit/include/2' }] });
   });
 
   test('JSON 语法错误给出行列；变体 set 的错误定位到清单里的那条覆盖', () => {
@@ -109,14 +67,14 @@ describe('错误定位与修复', () => {
     assert.equal(d.source.file, 'cameras/front.json');
     assert.equal(d.source.line, 3);
     writeFileSync(f, good);
-    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/fxVariants/dusk/set/~1emitters~1@embers~1count', value: 5000 }] });
+    edit(ws, { project: P, file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/fxVariants/dusk/set/~1emitters~1@embers~1count', value: 5000 }] });
     const v2 = T('validate', { variants: 'dusk' });
     const e = v2.data.diagnostics.find((x: any) => x.code === 'out_of_range');
     assert.equal(e.source.file, 'tickstage.project.json');
     assert.equal(e.source.pointer, '/preview/fxVariants/dusk/set/~1emitters~1@embers~1count');
     assert.equal(e.fix.args.ops[0].value, 1000);
-    assert.equal(tool(ws, e.fix.tool, e.fix.args).exitCode, 0);
-    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'remove', pointer: '/preview/fxVariants/dusk/set/~1emitters~1@embers~1count' }] });
+    edit(ws, e.fix.args);
+    edit(ws, { project: P, file: 'tickstage.project.json', ops: [{ op: 'remove', pointer: '/preview/fxVariants/dusk/set/~1emitters~1@embers~1count' }] });
     assert.equal(T('validate', { variants: '*' }).exitCode, 0);
   });
 
@@ -159,7 +117,7 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
   });
 
   test('只换机位：内容与仿真统计命中，只重渲该机位', () => {
-    T('patch_json', { file: 'cameras/orbit.json', ops: [{ op: 'set', pointer: '/keyframes/1/fov', value: 40 }] });
+    edit(ws, { project: P, file: 'cameras/orbit.json', ops: [{ op: 'set', pointer: '/keyframes/1/fov', value: 40 }] });
     const r = T('render', { variants: '*', shots: '*' });
     const c = cacheOf(r.data.items);
     for (const v of ['default', 'dusk', 'storm']) {
@@ -172,18 +130,18 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
   });
 
   test('只换输出格式：只重渲，不重跑内容与校验', () => {
-    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/outputs/draft/size', value: '480x270' }] });
+    edit(ws, { project: P, file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/outputs/draft/size', value: '480x270' }] });
     const r = T('render', { variants: '*', shots: 'front' });
     assert.ok(r.data.items.every((x: any) => x.cache === 'miss'));
     assert.equal(r.data.stages.byStage.content.miss, 0);
     assert.equal(r.data.stages.byStage.validate.miss, 0);
-    T('patch_json', { file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/outputs/draft/size', value: '640x360' }] });
+    edit(ws, { project: P, file: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/outputs/draft/size', value: '640x360' }] });
     const back = T('render', { variants: '*', shots: 'front' });
     assert.ok(back.data.items.every((x: any) => x.cache === 'hit'), '改回原设置后命中原来的版本');
   });
 
   test('修改单个依赖（storm 独有片段）：只重渲 storm；旧版本目录逐字节不变', () => {
-    T('patch_json', { file: 'variants/storm-spiral.json', ops: [{ op: 'set', pointer: '/emitters/@storm-spiral/count', value: 7 }] });
+    edit(ws, { project: P, file: 'variants/storm-spiral.json', ops: [{ op: 'set', pointer: '/emitters/@storm-spiral/count', value: 7 }] });
     const r = T('render', { variants: '*', shots: 'front' });
     const c = cacheOf(r.data.items);
     assert.deepEqual(c, { 'default.front.draft': 'hit', 'dusk.front.draft': 'hit', 'storm.front.draft': 'miss' });
@@ -192,7 +150,7 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
   });
 
   test('修改共享片段：所有变体重跑', () => {
-    T('patch_json', { file: 'scene/pulse.json', ops: [{ op: 'set', pointer: '/emitters/0/count', value: 40 }] });
+    edit(ws, { project: P, file: 'scene/pulse.json', ops: [{ op: 'set', pointer: '/emitters/0/count', value: 40 }] });
     const r = T('render', { variants: '*', shots: 'front' });
     assert.ok(r.data.items.every((x: any) => x.cache === 'miss'));
     assert.equal(r.data.stages.byStage.content.miss, 3);
@@ -209,8 +167,9 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
     assert.ok(existsSync(path.join(ws, P, c.data.items[0].clip)));
   });
 
-  test('report / compare / select', () => {
-    const vs = T('versions').data.versions;
+  test('report / compare', () => {
+    const vs = readdirSync(path.join(ws, P, 'out/versions')).map(id =>
+      JSON.parse(readFileSync(path.join(ws, P, 'out/versions', id, 'version.json'), 'utf8')));
     const a = vs.find((v: any) => v.variant === 'default' && v.shot === 'front').versionId;
     const b = vs.find((v: any) => v.variant === 'storm' && v.shot === 'front').versionId;
     const rep = T('report', { version: a, keyframes: true });
@@ -224,25 +183,24 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
     assert.ok(existsSync(path.join(ws, P, cmp.data.pixel[0].heatmap)));
     const same = T('compare', { a, b: a, ticks: [10] });
     assert.equal(same.data.pixel[0].identical, true);
-    assert.equal(T('select', { version: b }).data.selected, b);
   });
 
   test('导出：blocked → 显式确认 → exported → 复核；换机位后导出命中；篡改后复核失败', { skip: !canExport && '缺 studio-fx' }, () => {
-    const e1 = T('export', { version: 'selected' });
+    const version = T('render', { variants: 'storm', shots: 'front' }).data.items[0].versionId;
+    const e1 = T('export', { version });
     assert.equal(e1.data.status, 'blocked');
     assert.equal(e1.exitCode, 1);
     const tpl = structuredClone(e1.data.acceptTemplate.args);
-    const placeholder = tool(ws, 'patch_json', tpl);
-    assert.equal(placeholder.exitCode, 0);
-    assert.equal(T('export', { version: 'selected' }).data.errors[0].code, 'manifest_invalid', '占位理由不能通过');
+    edit(ws, tpl);
+    assert.equal(T('export', { version }).data.errors[0].code, 'manifest_invalid', '占位理由不能通过');
     for (const a of tpl.ops[0].value) a.reason = '测试：原版近似即可';
-    tool(ws, 'patch_json', tpl);
-    const e2 = T('export', { version: 'selected' });
+    edit(ws, tpl);
+    const e2 = T('export', { version });
     assert.equal(e2.data.status, 'exported', JSON.stringify(e2.data));
     assert.equal(e2.data.delivery.levels.inGameVerified, false);
     const v = T('verify_package', { package: e2.data.package });
     assert.equal(v.data.ok, true);
-    T('patch_json', { file: 'cameras/front.json', ops: [{ op: 'set', pointer: '/eye', value: [3, 5, 9] }] });
+    edit(ws, { project: P, file: 'cameras/front.json', ops: [{ op: 'set', pointer: '/eye', value: [3, 5, 9] }] });
     const e3 = T('export', { variant: 'storm' });
     assert.equal(e3.data.cache, 'hit');
     assert.equal(e3.data.package, e2.data.package);
@@ -271,7 +229,7 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
     assert.ok(r2.data.diagnostics.some((d: any) => d.code === 'cache_damaged'), JSON.stringify(r2.data.diagnostics));
     assert.notEqual(readFileSync(video, 'utf8').slice(0, 6), 'broken');
     assert.equal(T('render', { variants: 'default', shots: 'orbit' }).data.items[0].cache, 'hit');
-    assert.equal(T('versions').data.versions.filter((v: any) => v.versionId === r1.data.items[0].versionId).length, 1);
+    assert.equal(readdirSync(path.join(ws, P, 'out/versions')).filter(id => id === r1.data.items[0].versionId).length, 1);
   });
 
   test('后端工具版本进入缓存键：换一个（行为相同、哈希不同的）studio 可执行文件 → 校验与渲染键全部变化', () => {
@@ -298,18 +256,18 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
 
   test('纯粒子场景导出后核对每个发射帧，真正的空场景仍然失败', { skip: !canExport && '缺 studio-fx' }, () => {
     const w = tmpWorkspace();
-    assert.equal(tool(w, 'create_project', { dir: P }).exitCode, 0);
+    fixture(w, P);
     const call = (name: string, args: Record<string, unknown>) => tool(w, name, { project: P, ...args });
     const remove = ['/displays/@lantern', '/emitters/@halo'];
-    assert.equal(call('patch_json', { file: 'tickstage.project.json', ops: [
+    edit(w, { project: P, file: 'tickstage.project.json', ops: [
       { op: 'set', pointer: '/preview/fxVariants/bare', value: { remove } },
       { op: 'set', pointer: '/preview/fxVariants/empty', value: { remove: [...remove, '/emitters/@embers', '/emitters/@pulse'] } },
-    ] }).exitCode, 0);
+    ] });
     const first = call('export', { variant: 'bare' });
     assert.equal(first.data.status, 'blocked', JSON.stringify(first.data));
     const ack = structuredClone(first.data.acceptTemplate.args);
     for (const a of ack.ops[0].value) a.reason = '本例仅验证原版粒子的发射时间与数量，允许客户端决定轨迹和寿命';
-    assert.equal(tool(w, 'patch_json', ack).exitCode, 0);
+    edit(w, ack);
     const e = call('export', { variant: 'bare' });
     assert.equal(e.exitCode, 0, JSON.stringify(e.data));
     assert.equal(e.data.status, 'exported');
@@ -341,13 +299,13 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
 describe('x-layers 依赖进入缓存键', { skip: !canRender && '缺 studio' }, () => {
   test('改分层引用的文件（场景字节不变）→ inputsSha256 变化 → 渲染键变化', (t) => {
     const w = tmpWorkspace();
-    assert.equal(tool(w, 'create_project', { dir: 'lp' }).exitCode, 0);
+    fixture(w, 'lp');
     const assets = path.join(w, 'lp/assets');
     mkdirSync(assets);
     const fxDir = path.join(STUDIO, 'examples/item-fx');
     cpSync(path.join(fxDir, 'crystal_ripple_pack'), path.join(assets, 'pack'), { recursive: true });
     cpSync(path.join(fxDir, 'crystal_ripple.timeline.json'), path.join(assets, 'ripple.timeline.json'));
-    tool(w, 'patch_json', { project: 'lp', file: 'scene/base.json', ops: [{ op: 'set', pointer: '/x-layers', value: [{ kind: 'item-fx', id: 'ripple', pack: '../assets/pack', timeline: '../assets/ripple.timeline.json' }] }] });
+    edit(w, { project: 'lp', file: 'scene/base.json', ops: [{ op: 'set', pointer: '/x-layers', value: [{ kind: 'item-fx', id: 'ripple', pack: '../assets/pack', timeline: '../assets/ripple.timeline.json' }] }] });
     const v1 = tool(w, 'validate', { project: 'lp' });
     if (v1.exitCode !== 0) {
       t.skip(`后端不接受该分层：${JSON.stringify(v1.data.diagnostics?.[0] ?? v1.data.errors)}`);
@@ -382,7 +340,7 @@ describe('x-layers 依赖进入缓存键', { skip: !canRender && '缺 studio' },
     assert.ok(!e1.data.blocked.some((b: any) => b.feature === 'layer.item_fx'), '可导出的分层不要求 omit');
     const tpl = structuredClone(e1.data.acceptTemplate.args);
     for (const a of tpl.ops[0].value) a.reason = '测试：交付只要粒子部分';
-    tool(w, 'patch_json', tpl);
+    edit(w, tpl);
     const e2 = tool(w, 'export', { project: 'lp' });
     assert.equal(e2.data.status, 'exported', JSON.stringify(e2.data.diagnostics));
     assert.ok(!e2.data.delivery.notExported.some((x: any) => x.what.includes('item-fx')), '分层已进包，不能写成省略');

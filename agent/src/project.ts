@@ -124,7 +124,7 @@ export class Project {
       throw new ToolError('outside_workspace', `项目目录 ${dir} 不在允许的工作区内（${ws.roots.join(', ')}）`, EXIT.USAGE, { hint: '启动 CLI/MCP 时用 --root 指定工作区' });
     }
     if (!isFile(path.join(root, MANIFEST))) {
-      throw new ToolError('not_a_project', `${dir} 下没有 ${MANIFEST}`, EXIT.USAGE, { hint: '先用 create_project 创建，或传入正确的 project 目录' });
+      throw new ToolError('not_a_project', `${dir} 下没有 ${MANIFEST}`, EXIT.USAGE, { hint: '请创建，或传入正确的 project 目录' });
     }
     return new Project(root, ws);
   }
@@ -135,7 +135,7 @@ export class Project {
       throw new ToolError('outside_workspace', `项目目录 ${dir} 不在允许的工作区内（${ws.roots.join(', ')}）`, EXIT.USAGE, { hint: '启动 CLI/MCP 时用 --root 指定工作区' });
     }
     if (!isFile(path.join(root, MANIFEST))) {
-      throw new ToolError('not_a_project', `${dir} 下没有 ${MANIFEST}`, EXIT.USAGE, { hint: '先用 create_project 创建，或传入正确的 project 目录' });
+      throw new ToolError('not_a_project', `${dir} 下没有 ${MANIFEST}`, EXIT.USAGE, { hint: '请创建，或传入正确的 project 目录' });
     }
     const p = new Project(root, ws);
     p.loadManifest(fx);

@@ -1,6 +1,5 @@
 [workspace]
 resolver = "2"
-exclude = ["delivery/packer", "combat/actor-pack"]
 members = [
     "crates/core",
     "crates/project",
@@ -11,6 +10,9 @@ members = [
     "crates/item-fx",
     "crates/spatial-fx",
     "crates/choreography",
+    "delivery/packer",
+    "combat/actor-pack",
+    "combat/director",
 ]
 
 [workspace.package]
@@ -28,6 +30,12 @@ studio-model = { path = "crates/model" }
 studio-item-fx = { path = "crates/item-fx" }
 studio-spatial-fx = { path = "crates/spatial-fx" }
 studio-choreography = { path = "crates/choreography" }
+studio-delivery = { path = "delivery/packer" }
+studio-actor-pack = { path = "combat/actor-pack" }
+studio-director = { path = "combat/director" }
+tickstage-project = { path = "crates/project" }
+png = "0.17"
+sha2 = "0.10"
 
 [profile.release]
 debug = 1

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+export const RELEASE_DIR = path.resolve(process.env.CARGO_TARGET_DIR ?? path.join(import.meta.dirname, '../../../target'), 'release');
 export const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 export const sha1 = (b) => createHash('sha1').update(b).digest('hex');
 export const HEX64 = /^[0-9a-f]{64}$/;

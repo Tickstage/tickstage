@@ -3,11 +3,9 @@ package studio.combat.paper;
 import studio.combat.json.Json;
 import studio.combat.json.JsonWriter;
 import studio.combat.model.Overrides;
-import studio.combat.model.Vec3;
 import studio.combat.paper.engine.ActorFrame;
 import studio.combat.paper.engine.ActorLook;
 import studio.combat.paper.engine.CombatSession;
-import studio.combat.paper.engine.CoreCaps;
 import studio.combat.paper.engine.FxMap;
 import studio.combat.paper.engine.FxSink;
 import studio.combat.paper.engine.PlayerPort;
@@ -15,7 +13,6 @@ import studio.combat.paper.engine.ScenarioSource;
 import studio.combat.paper.engine.Scenarios;
 import studio.combat.paper.engine.SessionConfig;
 import studio.combat.paper.engine.Stage;
-import studio.combat.sim.Simulation;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -50,12 +47,11 @@ final class Fakes {
         return new ScenarioSource(s.name() + "+set", "test", JsonWriter.pretty(tree));
     }
 
-    static CombatSession open(String id, ScenarioSource src, Long seed, FakeStage stage, FxSink sink, FxMap map, CoreCaps caps,
+    static CombatSession open(String id, ScenarioSource src, Long seed, FakeStage stage, FxSink sink, FxMap map,
                               SessionConfig cfg, FakePort port, List<String> log) {
-        return CombatSession.open(id, src, seed, "arena_world", 1000.5, 70, -200.5, stage, sink, map, caps, cfg, port, log::add);
+        return CombatSession.open(id, src, seed, "arena_world", 1000.5, 70, -200.5, stage, sink, map, cfg, port, log::add);
     }
 
-    static CoreCaps realCaps() { return CoreCaps.probe(Simulation.class); }
 
     static class FakeStage implements Stage {
         final Map<String, ActorFrame> actors = new LinkedHashMap<>();
@@ -142,22 +138,6 @@ final class Fakes {
         }
 
         long running() { return handles.stream().filter(h -> h.running).count(); }
-    }
-
-    static final class RecordingCaps implements CoreCaps {
-        record Call(int tick, int simTick, String actor, Vec3 pos, double yaw) {}
-
-        final List<Call> calls = new ArrayList<>();
-        int closes;
-
-        @Override public boolean pose() { return true; }
-        @Override public boolean close() { return true; }
-
-        @Override public void submitPose(Object sim, int tick, String actorId, Vec3 pos, double yawDeg) {
-            calls.add(new Call(tick, ((Simulation) sim).tick(), actorId, pos, yawDeg));
-        }
-
-        @Override public void close(Object sim) { closes++; }
     }
 
     static FxMap mapOf(String json) { return FxMap.parse(json, "test"); }

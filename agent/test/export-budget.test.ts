@@ -1,3 +1,4 @@
+import { edit } from './helpers.ts';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -361,12 +362,8 @@ function packageEntities(projectDir: string, pkgRel: string): number {
 
 describe('真实后端：capabilities 与 validate 预检', { skip: !canValidate && '缺 studio 二进制' }, () => {
   test('capabilities 分别给出预览与交付预算、来源和适用范围', () => {
-    const ws = workspace();
-    const r = tool(ws, 'capabilities');
-    assert.equal(r.data.limits.maxDisplays, 256);
-    assert.match(r.data.limitsScope, /不是导出上限/);
-    assert.equal(r.data.targets.preview.budget.limits.displays.max, 256);
-    const b = r.data.targets[EXPORT_TARGET].budget;
+    assert.equal(previewBudget().limits.displays.max, 256);
+    const b = deliveryBudget(EXPORT_TARGET, undefined);
     const e = b.limits.find((x: any) => x.key === 'entities');
     assert.equal(e.max, 64);
     assert.ok(['backend', 'versioned-default'].includes(e.source.kind));
@@ -494,7 +491,7 @@ describe('真实后端：其他交付预算、多变体与 x-layers', { skip: !c
     if (x.data.status === 'blocked') {
       const tpl = structuredClone(x.data.acceptTemplate.args);
       for (const a of tpl.ops[0].value) if (String(a.reason).startsWith('<')) a.reason = '测试：核对分层是否占用实体总额';
-      assert.equal(tool(ws, 'patch_json', tpl).exitCode, 0);
+      edit(ws, tpl);
       x = tool(ws, 'export', { project: 'p' });
     }
     assert.equal(x.data.ok, true, `export ${x.data.status}：${JSON.stringify(x.data.diagnostics?.map((d: any) => d.code))}`);

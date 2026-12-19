@@ -48,7 +48,7 @@ class CliParityTest {
 
         Fakes.FakeStage stage = new Fakes.FakeStage();
         List<String> log = new ArrayList<>();
-        CombatSession s = Fakes.open("p1", src, seed, stage, FxSink.absent("test: no StudioFxPlayer"), FxMap.empty("none"), Fakes.realCaps(),
+        CombatSession s = Fakes.open("p1", src, seed, stage, FxSink.absent("test: no StudioFxPlayer"), FxMap.empty("none"),
                 Fakes.cfg(0, 0), new Fakes.FakePort(), log);
         int[] steps = {0};
         s.simulation().addListener(new CombatListener() {
@@ -90,7 +90,7 @@ class CliParityTest {
     void matchesGoldenExampleWhenCoreUnchanged(String scenario) throws Exception {
         Map<String, Object> golden = (Map<String, Object>) Json.parse(Files.readString(Fakes.examples().resolve(scenario + ".replay.json")));
         ScenarioSource src = Fakes.builtin(scenario);
-        CombatSession s = Fakes.open("g", src, null, new Fakes.FakeStage(), FxSink.absent("none"), FxMap.empty("none"), Fakes.realCaps(),
+        CombatSession s = Fakes.open("g", src, null, new Fakes.FakeStage(), FxSink.absent("none"), FxMap.empty("none"),
                 Fakes.cfg(0, 0), new Fakes.FakePort(), new ArrayList<>());
         Fakes.runToEnd(s);
         String goldenDigest = (String) ((Map<String, Object>) golden.get("summary")).get("digest");

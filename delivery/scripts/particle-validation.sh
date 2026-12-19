@@ -35,7 +35,7 @@ if [[ -n "${PV_RENDERS:-}" ]]; then
   mkdir -p "$RES"
   echo "只读复用渲染 ${RENDERS}（二进制 ${BIN}，sha256 ${BINSHA}）；校准参照 ${CAL}；结果 ${RES}"
 else
-  BIN="${STUDIO_FX_PREVIEW_BIN:-$DELIVERY/packer/target/release/studio-fx-preview}"
+  BIN="${STUDIO_FX_PREVIEW_BIN:-${CARGO_TARGET_DIR:-$STUDIO/target}/release/studio-fx-preview}"
   JAR="${STUDIO_FX_CLIENT_JAR:?需要 STUDIO_FX_CLIENT_JAR（1.21.11 client.jar），或用 PV_RENDERS 复用已有渲染}"
   [[ -x "$BIN" ]] || { echo "找不到预览二进制 ${BIN}" >&2; exit 1; }
   [[ -f "$JAR" ]] || { echo "找不到 client.jar ${JAR}" >&2; exit 1; }

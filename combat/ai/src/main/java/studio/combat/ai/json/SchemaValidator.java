@@ -1,5 +1,6 @@
 package studio.combat.ai.json;
 
+import studio.combat.json.Json;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -8,41 +9,24 @@ import java.util.List;
 import java.util.Map;
 
 public final class SchemaValidator {
-    public static final List<String> NAMES = List.of("profile", "scenario", "decisions", "replay", "summary", "experiment");
     private static final int MAX_ERRORS = 50;
 
     private SchemaValidator() {}
 
-    public static String schemaText(String name) {
-        try (InputStream in = SchemaValidator.class.getResourceAsStream("/schema/" + name + ".schema.json")) {
-            if (in == null) throw new JsonException("no schema '" + name + "'");
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    private static final Map<String, Object> PROFILE = loadProfile();
+
+    private static Map<String, Object> loadProfile() {
+        try (InputStream in = SchemaValidator.class.getResourceAsStream("/schema/profile.schema.json")) {
+            if (in == null) throw new JsonException("missing profile schema");
+            return J.obj(Json.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8)), "schema");
         } catch (IOException e) {
-            throw new JsonException("cannot read schema " + name + ": " + e.getMessage());
+            throw new JsonException("cannot read profile schema: " + e.getMessage());
         }
     }
 
-    public static Map<String, Object> schema(String name) {
-        return J.obj(Json.parse(schemaText(name)), "schema");
-    }
-
-    public static String nameForFormat(String format) {
-        if (format == null) return null;
-        return switch (format) {
-            case "studio.combat.ai.profile" -> "profile";
-            case "studio.combat.ai.scenario" -> "scenario";
-            case "studio.combat.ai.decisions" -> "decisions";
-            case "studio.combat.replay" -> "replay";
-            case "studio.combat.ai.summary" -> "summary";
-            case "studio.combat.ai.experiment" -> "experiment";
-            default -> null;
-        };
-    }
-
-    public static List<String> validate(Object instance, String schemaName) {
-        Map<String, Object> root = schema(schemaName);
+    public static List<String> validateProfile(Object instance) {
         List<String> errors = new ArrayList<>();
-        check(instance, root, root, "$", errors);
+        check(instance, PROFILE, PROFILE, "$", errors);
         return errors;
     }
 

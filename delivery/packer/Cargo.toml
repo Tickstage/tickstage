@@ -1,15 +1,10 @@
 [package]
 name = "studio-delivery"
 description = "Compile studio effects into a Minecraft Java 1.21.11 resource pack + Paper playback bundle, with capability checks."
-version = "0.1.0"
-edition = "2021"
-license = "MIT OR Apache-2.0"
-rust-version = "1.80"
-
-[workspace]
-
-[lib]
-name = "studio_delivery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
 
 [[bin]]
 name = "studio-fx"
@@ -24,12 +19,12 @@ required-features = ["preview"]
 preview = ["dep:studio-render"]
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
-studio-core = { path = "../../crates/core" }
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+studio-core.workspace = true
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-studio-item-fx = { path = "../../crates/item-fx" }
-studio-model = { path = "../../crates/model" }
-studio-render = { path = "../../crates/render", optional = true }
-studio-choreography = { path = "../../crates/choreography" }
-studio-spatial-fx = { path = "../../crates/spatial-fx" }
+studio-item-fx.workspace = true
+studio-model.workspace = true
+studio-render = { workspace = true, optional = true }
+studio-choreography.workspace = true
+studio-spatial-fx.workspace = true

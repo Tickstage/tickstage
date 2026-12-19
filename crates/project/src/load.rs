@@ -158,11 +158,6 @@ impl Reader {
         );
         for (name, policy) in entries(&p["policies"]) {
             let loc = at.child("policies").child(name);
-            for key in ["profiles", "teams"] {
-                for (id, file) in entries(&policy[key]) {
-                    self.asset(file, &loc.child(key).child(id));
-                }
-            }
             if let Some(file) = policy["config"].as_str() {
                 if let Some(v) = self.json(file, &loc.child("config")) {
                     self.nested(

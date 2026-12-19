@@ -18,13 +18,11 @@ import studio.combat.model.Encounter;
 import studio.combat.model.EncounterLoader;
 import studio.combat.paper.engine.AiBundle;
 import studio.combat.paper.engine.CombatSession;
-import studio.combat.paper.engine.CoreCaps;
 import studio.combat.paper.engine.FxMap;
 import studio.combat.paper.engine.FxSink;
 import studio.combat.paper.engine.PlateVisibility;
 import studio.combat.paper.engine.ScenarioSource;
 import studio.combat.paper.engine.SessionConfig;
-import studio.combat.sim.Simulation;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -53,7 +51,6 @@ final class SessionManager {
     private final Map<String, Entry> sessions = new LinkedHashMap<>();
     private final BukkitPlayerPort port;
     private final ChunkTickets chunkTickets;
-    final CoreCaps caps = CoreCaps.probe(Simulation.class);
 
     SessionManager(StudioCombatPlugin plugin) {
         this.plugin = plugin;
@@ -114,9 +111,9 @@ final class SessionManager {
         SessionConfig cfg = st.session();
         CombatSession s;
         try {
-            s = live ? CombatSession.openLive(id, project, seed, world.getName(), x, y, z, stage, sink, caps, cfg, port, plugin::warn)
-                    : ai == null ? CombatSession.open(id, src, seed, world.getName(), x, y, z, stage, sink, map, caps, cfg, port, plugin::warn)
-                    : CombatSession.open(id, src, seed, world.getName(), x, y, z, stage, sink, map, caps, cfg, port, plugin::warn, ai, st.aiLedger());
+            s = live ? CombatSession.openLive(id, project, seed, world.getName(), x, y, z, stage, sink, cfg, port, plugin::warn)
+                    : ai == null ? CombatSession.open(id, src, seed, world.getName(), x, y, z, stage, sink, map, cfg, port, plugin::warn)
+                    : CombatSession.open(id, src, seed, world.getName(), x, y, z, stage, sink, map, cfg, port, plugin::warn, ai, st.aiLedger());
         } catch (RuntimeException ex) {
             stage.dispose();
             throw ex;
@@ -144,7 +141,7 @@ final class SessionManager {
         }
         out.add("§a开局 " + id + (live ? " [live]" : " [sandbox]") + "：" + src.name() + "（" + enc.id() + "）seed " + s.seed() + "，世界 " + world.getName()
                 + String.format(" 原点 (%.2f, %.2f, %.2f)", x, y, z));
-        out.add("§7核心能力：" + caps.describe() + "；特效：" + sink.status() + "；区块票据 " + stage.chunkTickets());
+        out.add("§7特效：" + sink.status() + "；区块票据 " + stage.chunkTickets());
         if (ai != null) {
             out.add("§bAI 配置 " + ai.name() + "（" + ai.cfg().id + "）指纹 #" + ai.combined() + "，encounter #" + ai.cfg().encounterHash
                     + "，账本 " + st.aiLedger().name().toLowerCase() + "；/scb status " + id + " 查看每个角色实际使用的策略");

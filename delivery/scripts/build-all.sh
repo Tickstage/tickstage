@@ -2,15 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DELIVERY="$(pwd)"
-FX="$DELIVERY/packer/target/release/studio-fx"
+FX="${CARGO_TARGET_DIR:-$DELIVERY/../target}/release/studio-fx"
 
 VANILLA=()
 [[ -n "${STUDIO_FX_CLIENT_JAR:-}" ]] && VANILLA+=(--client-jar "$STUDIO_FX_CLIENT_JAR")
 [[ -n "${STUDIO_FX_VANILLA_SOUNDS:-}" ]] && VANILLA+=(--vanilla-sounds "$STUDIO_FX_VANILLA_SOUNDS")
 
 echo "== 1/5 打包器测试"
-cargo test --offline --quiet --manifest-path packer/Cargo.toml
-cargo build --offline --quiet --release --manifest-path packer/Cargo.toml
+cargo test --offline --quiet --locked -p studio-delivery
+cargo build --offline --quiet --release --locked -p studio-delivery
 
 echo "== 2/5 构建示例 rune_crystal"
 mkdir -p dist

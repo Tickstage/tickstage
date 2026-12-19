@@ -20,6 +20,9 @@ func (e *Env) findBackend(name, envVar string, rel []string, build string) Backe
 	if v := os.Getenv(envVar); v != "" {
 		cands = append(cands, v)
 	}
+	if dir := os.Getenv("CARGO_TARGET_DIR"); dir != "" {
+		cands = append(cands, filepath.Join(dir, "release", name))
+	}
 	if e.Root != "" {
 		for _, r := range rel {
 			cands = append(cands, filepath.Join(e.Root, r))
@@ -41,12 +44,12 @@ func (e *Env) findBackend(name, envVar string, rel []string, build string) Backe
 
 func (e *Env) StudioFx() Backend {
 	return e.findBackend("studio-fx", "STUDIO_FX_BIN", []string{
-		"delivery/packer/target/release/studio-fx", "target/release/studio-fx",
+		"target/release/studio-fx",
 	}, "cargo build --release --offline --manifest-path delivery/packer/Cargo.toml")
 }
 
 func (e *Env) Director() Backend {
 	return e.findBackend("studio-director", "STUDIO_DIRECTOR_BIN", []string{
-		"combat/director/target/release/studio-director", "target/release/studio-director",
+		"target/release/studio-director",
 	}, "cargo build --release --offline --manifest-path combat/director/Cargo.toml")
 }

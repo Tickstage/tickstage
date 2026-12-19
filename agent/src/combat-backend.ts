@@ -11,19 +11,17 @@ export const combatPaths = () => ({
   java: process.env.STUDIO_JAVA ?? 'java',
   coreJar: process.env.STUDIO_COMBAT_CORE_JAR ?? path.join(STUDIO_ROOT, 'combat/core/target/studio-combat-core-1.0.0.jar'),
   coreSrc: path.join(STUDIO_ROOT, 'combat/core/src/main'),
-  bridgeJar: process.env.STUDIO_COMBAT_BRIDGE_JAR ?? path.join(STUDIO_ROOT, 'combat/ai/bridge-core/target/combat-ai-bridge-core-0.1.0.jar'),
-  bridgeSrc: [path.join(STUDIO_ROOT, 'combat/ai/bridge-core/src/main'), path.join(STUDIO_ROOT, 'combat/ai/src/main'), path.join(STUDIO_ROOT, 'combat/core/src/main')],
-  studioAi: process.env.STUDIO_COMBAT_STUDIO_AI ?? path.join(STUDIO_ROOT, 'combat/ai/bridge-core/studio-ai'),
+  aiJar: path.join(STUDIO_ROOT, 'combat/ai/target/combat-ai-0.1.0.jar'),
+  studioAi: process.env.STUDIO_COMBAT_STUDIO_AI ?? path.join(STUDIO_ROOT, 'combat/ai/studio-ai'),
   aiRuntime: process.env.STUDIO_COMBAT_AI_RUNTIME,
-  aiRuntimeSrc: [path.join(STUDIO_ROOT, 'combat/ai/bridge-core/src/main'), path.join(STUDIO_ROOT, 'combat/ai/src/main'), path.join(STUDIO_ROOT, 'combat/core/src/main')],
-  director: process.env.STUDIO_DIRECTOR_BIN ?? path.join(STUDIO_ROOT, 'combat/director/target/release/studio-director'),
+  aiRuntimeSrc: [path.join(STUDIO_ROOT, 'combat/ai/src/main'), path.join(STUDIO_ROOT, 'combat/core/src/main')],
+  director: process.env.STUDIO_DIRECTOR_BIN ?? path.join(process.env.CARGO_TARGET_DIR ?? path.join(STUDIO_ROOT, 'target'), 'release/studio-director'),
   directorSrc: path.join(STUDIO_ROOT, 'combat/director/src'),
 });
 
 export const COMBAT_BUILD_HINTS = {
-  coreJar: 'cd studio/combat/core && mvn -o -q package -DskipTests（本工具不会替你构建）',
-  bridgeJar: 'cd studio/combat/ai/bridge-core && mvn -o -q package -DskipTests',
-  director: 'cd studio/combat/director && cargo build --release',
+  coreJar: 'cd combat/core && mvn -o -q package -DskipTests（本工具不会替你构建）',
+  director: 'cargo build --release --manifest-path combat/director/Cargo.toml',
   java: '安装 JDK 21 并放入 PATH，或设置 STUDIO_JAVA',
   aiRuntime: '设置 STUDIO_COMBAT_AI_RUNTIME=<含 studio/combat/ai/bridge/runtime/StudioAi.class 的 jar 或 classes 目录>（例如 combat/paper 构建出的插件 jar）；本工具不构建、不执行 studio-ai 启动脚本',
 };
@@ -104,7 +102,6 @@ export interface CombatToolchain {
   adapter: string;
   java: BinFp & { version?: string };
   core: BinFp;
-  bridge: BinFp;
   director: BinFp;
 }
 
@@ -114,14 +111,13 @@ export function combatToolchain(): CombatToolchain {
     adapter: COMBAT_ADAPTER_VERSION,
     java: javaFp(),
     core: fileFp(p.coreJar, [p.coreSrc], COMBAT_BUILD_HINTS.coreJar),
-    bridge: fileFp(p.bridgeJar, p.bridgeSrc, COMBAT_BUILD_HINTS.bridgeJar),
     director: fileFp(p.director, [p.directorSrc], COMBAT_BUILD_HINTS.director),
   };
 }
 
-export function versionStamp(tc: CombatToolchain, which: ('core' | 'bridge' | 'director')[]): Record<string, string | undefined> {
+export function versionStamp(tc: CombatToolchain, which: ('core' | 'director')[]): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = { adapter: tc.adapter, java: tc.java.version };
-  for (const w of which) out[w === 'core' ? 'coreJar' : w === 'bridge' ? 'bridgeJar' : 'director'] = tc[w].sha256;
+  for (const w of which) out[w === 'core' ? 'coreJar' : 'director'] = tc[w].sha256;
   return out;
 }
 
@@ -135,7 +131,7 @@ export class CombatUnavailable extends Error {
   }
 }
 
-export function requireCombat(name: 'core' | 'bridge' | 'director'): BinFp {
+export function requireCombat(name: 'core' | 'director'): BinFp {
   const tc = combatToolchain();
   if (name !== 'director' && !tc.java.available) throw new CombatUnavailable('java', `java 不可用（${tc.java.path}）`, COMBAT_BUILD_HINTS.java);
   const fp = tc[name];
@@ -163,20 +159,6 @@ export function core(args: string[], o: { timeoutMs?: number } = {}): RunResult 
   requireCombat('core');
   const p = combatPaths();
   return run(p.java, [...JVM_OPTS, '-jar', p.coreJar, ...args], o);
-}
-
-export function bridgeRun(args: string[], o: { timeoutMs?: number } = {}): RunResult {
-  requireCombat('bridge');
-  const p = combatPaths();
-  return run(p.java, [...JVM_OPTS, '-cp', p.bridgeJar, 'studio.combat.ai.bridge.BridgeMain', 'run', ...args], o);
-}
-
-const AI_SAFE = new Set(['validate', 'explain', 'schema']);
-export function aiCli(cmd: string, args: string[]): RunResult {
-  if (!AI_SAFE.has(cmd)) throw new Error(`combat-ai 子命令 ${cmd} 不在允许列表（run/whatif/counterfactual/experiment 使用参考模拟器 ArenaSim，不接）`);
-  requireCombat('bridge');
-  const p = combatPaths();
-  return run(p.java, [...JVM_OPTS, '-cp', p.bridgeJar, 'studio.combat.ai.cli.Main', cmd, ...args]);
 }
 
 export const DIRECTOR_WIRED = ['validate', 'plan', 'render', 'still'] as const;
@@ -222,14 +204,13 @@ export function probeDirector(): Record<string, unknown> {
   return value;
 }
 
-
 export const STUDIO_AI_MAIN = 'studio.combat.ai.bridge.runtime.StudioAi';
 export const STUDIO_AI_ENTRY = 'studio/combat/ai/bridge/runtime/StudioAi.class';
 export const STUDIO_AI_REQUIRED = ['validate', 'run', 'sweep', 'explain', 'whatif'] as const;
 const STUDIO_AI_SAFE = new Set<string>([...STUDIO_AI_REQUIRED, 'help']);
 
 export interface AiRuntimeFp extends BinFp {
-  source: 'env' | 'bridge-jar';
+  source: 'env' | 'ai-jar';
   kind: 'jar' | 'classes' | 'missing';
   entry: boolean;
   commands?: string[];
@@ -314,14 +295,14 @@ function studioAiHelp(java: string, cp: string, sha: string): { json?: any; erro
 
 export function aiRuntime(): AiRuntimeFp {
   const p = combatPaths();
-  const source: AiRuntimeFp['source'] = p.aiRuntime ? 'env' : 'bridge-jar';
-  const target = p.aiRuntime ? path.resolve(STUDIO_ROOT, p.aiRuntime) : p.bridgeJar;
+  const source: AiRuntimeFp['source'] = p.aiRuntime ? 'env' : 'ai-jar';
+  const target = p.aiRuntime ? path.resolve(STUDIO_ROOT, p.aiRuntime) : p.aiJar;
   const miss = (reason: string): AiRuntimeFp => ({ available: false, path: target, source, kind: 'missing', entry: false, reason, hint: COMBAT_BUILD_HINTS.aiRuntime });
   let st;
   try {
     st = statSync(target);
   } catch {
-    return miss(source === 'env' ? `STUDIO_COMBAT_AI_RUNTIME 指向的路径不存在：${target}` : `未设置 STUDIO_COMBAT_AI_RUNTIME，共享 bridge jar 也不存在：${target}`);
+    return miss(source === 'env' ? `STUDIO_COMBAT_AI_RUNTIME 指向的路径不存在：${target}` : `未找到 combat-ai jar：${target}`);
   }
   let fp: AiRuntimeFp;
   if (st.isDirectory()) {
@@ -341,8 +322,7 @@ export function aiRuntime(): AiRuntimeFp {
     if (zipError) return { ...fp, reason: `${target} 无法按 jar 读取：${zipError}`, hint: COMBAT_BUILD_HINTS.aiRuntime };
   }
   if (!fp.entry) {
-    const what = source === 'bridge-jar' ? '共享 bridge jar 是旧版（只有 BridgeMain / CoreBridge / combat-ai CLI），不含' : 'STUDIO_COMBAT_AI_RUNTIME 指向的 classpath 不含';
-    return { ...fp, reason: `${what} ${STUDIO_AI_ENTRY}；不会把它当成 studio-ai runtime`, hint: COMBAT_BUILD_HINTS.aiRuntime };
+    return { ...fp, reason: `${target} 不含 ${STUDIO_AI_ENTRY}`, hint: COMBAT_BUILD_HINTS.aiRuntime };
   }
   const java = javaFp();
   if (!java.available) return { ...fp, reason: `java 不可用（${java.path}）`, hint: COMBAT_BUILD_HINTS.java };
@@ -386,12 +366,11 @@ export function probeStudioAi(): Record<string, unknown> {
     docs: fp.docs ?? (existsSync(path.join(STUDIO_ROOT, 'docs/ai-runtime.md')) ? 'docs/ai-runtime.md' : null),
     reason: fp.available ? undefined : fp.reason,
     hint: fp.available ? undefined : fp.hint,
-    configuredBy: 'STUDIO_COMBAT_AI_RUNTIME（jar 或 classes 目录）；未设置时只检查共享 bridge jar',
+    configuredBy: 'STUDIO_COMBAT_AI_RUNTIME（jar 或 classes 目录）；未设置时只检查 combat-ai jar',
     notUsedByDefault: {
       classes: compiled ? path.relative(STUDIO_ROOT, classes) : null,
       launcher: existsSync(p.studioAi) ? path.relative(STUDIO_ROOT, p.studioAi) : null,
       why: '编译目录会被启动脚本按需 mvn 重编、并行开发中随时变化，启动脚本会触发构建；都不作默认后端。要用它们时显式设置 STUDIO_COMBAT_AI_RUNTIME',
     },
-    adapterPoint: 'agent/src/combat-runtime.ts：policy kind "studio-ai" 的 config 指向项目内 studio.combat.ai.runtime 文件；encounter_simulate / sweep / validate / query / diff 经 StudioAi 的 run / sweep / validate / explain / whatif',
   };
 }

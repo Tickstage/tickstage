@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { AGENT, backendEnv, isAlive, openMcp, reap, tmpWorkspace, trackChild } from './helpers.ts';
-import { combatToolchain } from '../src/combat-backend.ts';
-import { toolchain } from '../src/backend.ts';
+import { fixture } from './helpers.ts';
+
 
 const MCP = path.join(AGENT, 'src/mcp.ts');
 const CLI = path.join(AGENT, 'src/cli.ts');
@@ -62,75 +62,55 @@ test('裸 JSON-RPC：initialize → initialized → tools/list → tools/call', 
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'raw-test', version: '0' } } },
     { jsonrpc: '2.0', method: 'notifications/initialized' },
     { jsonrpc: '2.0', id: 2, method: 'tools/list' },
-    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'capabilities', arguments: {} } },
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'project_schema', arguments: { topic: 'guide' } } },
     { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'render', arguments: { project: 'nope', bogus: true } } },
     { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'create_project', arguments: { dir: 'p' } } },
-    { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'validate', arguments: { project: 'p' } } },
+    { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'project_validate', arguments: { project: '../outside' } } },
   ]);
   const byId = Object.fromEntries(r.map((m) => [m.id, m]));
   assert.equal(byId[1].result.serverInfo.name, 'studio-agent');
   assert.ok(byId[1].result.capabilities.tools);
-  assert.match(byId[1].result.instructions, /capabilities/);
-  const names = byId[2].result.tools.map((t: any) => t.name);
-  for (const n of ['capabilities', 'schema', 'examples', 'create_project', 'validate', 'render', 'report', 'compare', 'select', 'export', 'verify_package']) assert.ok(names.includes(n), n);
-  assert.ok(!names.some((n: string) => /shell|exec|deploy|upload/.test(n)), '不提供 shell/部署类工具');
-  assert.ok(byId[2].result.tools.every((t: any) => t.inputSchema?.type === 'object' && t.description.length > 20));
-  assert.equal(byId[3].result.isError, false);
-  const ctc = combatToolchain();
-  assert.equal(byId[3].result.structuredContent.modules.combat.available, ctc.java.available && ctc.core.available);
-  assert.ok(byId[3].result.structuredContent.modules.combat.adapterPoint);
-  assert.equal(byId[4].result.isError, true);
+  assert.match(byId[1].result.instructions, /project_schema/);
+  const list = byId[2].result.tools;
+  assert.deepEqual(list.map((t: any) => t.name).sort(), [
+    'encounter_direct', 'encounter_query', 'encounter_simulate', 'project_balance',
+    'project_compile', 'project_schema', 'project_validate', 'render',
+  ]);
+  assert.ok(list.every((t: any) => t.inputSchema.type === 'object' && t.description));
+  assert.equal(byId[3].result.structuredContent.files['tickstage.project.json'].version, 1);
   assert.equal(byId[4].result.structuredContent.errors[0].code, 'invalid_argument');
-  assert.equal(byId[5].result.isError, false);
-  assert.equal(byId[6].result.structuredContent.status, 'valid');
+  assert.equal(byId[5].result.structuredContent.errors[0].code, 'unknown_tool');
+  assert.equal(byId[6].result.structuredContent.errors[0].code, 'outside_workspace');
 });
 
-test('官方 SDK 客户端 + CLI/MCP 同表同结果', async (t) => {
+test('宿主从空目录写入文件，CLI 与 MCP 校验同一工程', async t => {
   const ws = tmpWorkspace();
-  const { client } = await openMcp(t, { root: '.', cwd: ws, name: 'sdk-test' });
-  const listed = await client.listTools();
-  const cliTools = cli(ws, ['tools']).json.tools;
-  assert.deepEqual(
-    listed.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
-    cliTools.map((t: any) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
-    'MCP tools/list 与 CLI tools 来自同一张表',
-  );
-  const viaMcp: any = await client.callTool({ name: 'create_project', arguments: { dir: 'a' } });
-  assert.equal(viaMcp.isError, false);
-  const viaCli = cli(ws, ['create_project', '--dir', 'b']);
-  assert.equal(viaCli.code, 0);
-  assert.deepEqual({ ...viaMcp.structuredContent, project: 'x', next: [] }, { ...viaCli.json, project: 'x', next: [] });
-
-  const vm: any = await client.callTool({ name: 'validate', arguments: { project: 'a', variants: '*' } });
-  const vc = cli(ws, ['validate', '--project', 'b', '--variants', '*']);
-  assert.equal(vm.structuredContent.status, 'valid', JSON.stringify(vm.structuredContent));
-  const strip = (d: any) => ({ status: d.status, targets: d.targets.map((x: any) => ({ ...x, sceneId: undefined, sceneSha256: undefined, inputsSha256: undefined })), counts: d.counts });
-  assert.deepEqual(strip(vm.structuredContent), strip(vc.json));
+  const { client } = await openMcp(t, { root: ws, cwd: AGENT, name: 'author' });
+  const guide: any = await client.callTool({ name: 'project_schema', arguments: { topic: 'guide' } });
+  for (const [name, data] of Object.entries(guide.structuredContent.files)) {
+    const file = path.join(ws, name);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(data));
+  }
+  const result: any = await client.callTool({ name: 'project_validate', arguments: { project: '.' } });
+  assert.equal(result.isError, false, JSON.stringify(result.structuredContent));
+  assert.deepEqual(result.structuredContent, cli(ws, ['project_validate', '--project', '.']).json);
+  for (const name of ['project_apply', 'read_file', 'write_file', 'patch_json', 'export', 'iterate_auto']) {
+    const r: any = await client.callTool({ name, arguments: {} });
+    assert.equal(r.structuredContent.errors[0].code, 'unknown_tool');
+  }
 });
 
-test('CLI 退出码：用法错误 2、校验失败 1、成功 0', () => {
+test('CLI 退出码区分参数错误和内容错误', () => {
   const ws = tmpWorkspace();
   assert.equal(cli(ws, ['nope']).code, 2);
   assert.equal(cli(ws, ['validate']).code, 2);
-  assert.equal(cli(ws, ['create_project', '--dir', 'p']).code, 0);
-  assert.equal(cli(ws, ['patch_json', '--project', 'p', '--file', 'scene/pulse.json', '--json', '{"ops":[{"op":"set","pointer":"/emitters/0/end","value":999}]}']).code, 0);
+  fixture(ws, 'p');
+  writeFileSync(path.join(ws, 'p/scene/pulse.json'), '{');
   const v = cli(ws, ['validate', '--project', 'p']);
   assert.equal(v.code, 1);
   assert.equal(v.json.diagnostics[0].source.file, 'scene/pulse.json');
   assert.equal(cli(ws, ['help', 'render']).json.name, 'render');
-});
-
-test('主机在别处启动服务器（cwd 不在工作区）：相对路径按 --root 解析', async (t) => {
-  const ws = tmpWorkspace();
-  const { client } = await openMcp(t, { root: ws, cwd: path.dirname(AGENT), name: 'cwd-test' });
-  const c: any = await client.callTool({ name: 'create_project', arguments: { dir: 'p' } });
-  assert.equal(c.isError, false, JSON.stringify(c.structuredContent));
-  assert.ok(existsSync(path.join(ws, 'p/tickstage.project.json')));
-  const v: any = await client.callTool({ name: 'validate', arguments: { project: 'p' } });
-  assert.equal(v.structuredContent.status, 'valid', JSON.stringify(v.structuredContent));
-  const out: any = await client.callTool({ name: 'create_project', arguments: { dir: '../escape' } });
-  assert.equal(out.isError, true);
-  assert.equal(out.structuredContent.errors[0].code, 'outside_workspace');
 });
 
 test('backendEnv：只带 SDK 默认变量与后端配置，剔除无关环境与凭据', () => {
@@ -146,20 +126,6 @@ test('backendEnv：只带 SDK 默认变量与后端配置，剔除无关环境�
     'STUDIO_BIN', 'STUDIO_COMBAT_CORE_JAR', 'STUDIO_ROOT', 'TERM', 'TICKSTAGE_BIN', 'TMPDIR', 'USER',
   ]);
   assert.equal(env.STUDIO_BIN, '/r/studio');
-});
-
-test('MCP 子进程看到的后端配置与测试进程一致（STUDIO_* 经 backendEnv 传入）', async (t) => {
-  const ws = tmpWorkspace();
-  const { client } = await openMcp(t, { root: ws, cwd: path.dirname(AGENT), name: 'env-test' });
-  const c: any = await client.callTool({ name: 'capabilities', arguments: {} });
-  assert.equal(c.isError, false);
-  const tc = toolchain();
-  const ctc = combatToolchain();
-  const b = c.structuredContent.backends;
-  assert.deepEqual(
-    { studio: [b.studio.available, b.studio.sha256], studioFx: [b.studioFx.available, b.studioFx.sha256], combat: c.structuredContent.modules.combat.available },
-    { studio: [tc.studio.available, tc.studio.sha256?.slice(0, 16)], studioFx: [tc.studioFx.available, tc.studioFx.sha256?.slice(0, 16)], combat: ctc.java.available && ctc.core.available },
-  );
 });
 
 test('用例中途断言失败：openMcp 登记的 after 钩子关掉服务器并确认退出', async () => {

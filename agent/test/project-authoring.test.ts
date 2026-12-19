@@ -1,3 +1,4 @@
+import { fixture } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -41,11 +42,11 @@ test('CLI + stdio MCP 从空目录创作、观察、对比改稿、显式确认�
   };
   assert.deepEqual(readdirSync(ws), []);
   assert.equal(cli('project_create', { dir: project, id: project }).status, 'created');
-  const rev = await call('project_apply', { project, ...creation, note: '双阶段天光歌者与独立的射线骨骼' });
+  const rev = cli('project_apply', { project, ...creation, note: '双阶段天光歌者与独立的射线骨骼' });
   assert.equal(rev.revision, 2);
   assert.equal(rev.definitions.skills.length, 5);
   assert.deepEqual(rev.models, ['aurora']);
-  const manifest = JSON.parse((await call('read_file', { project, path: 'tickstage.project.json' })).content);
+  const manifest = readJson<any>(path.join(repo, 'tickstage.project.json'));
   assert.equal(manifest.preview.encounter, undefined);
   assert.ok(!existsSync(path.join(repo, 'encounter.json')));
   for (const f of ['models/aurora.bbmodel', 'models/rays.bbmodel', 'director/visuals.json', 'director/stage.json', 'director/shots/auto.json']) assert.ok(existsSync(path.join(repo, f)), f);
@@ -76,7 +77,7 @@ test('CLI + stdio MCP 从空目录创作、观察、对比改稿、显式确认�
   const frames = await call('render', { project, fx: 'radiance', mode: 'frames', ticks: [0, 10] });
   assert.equal(frames.images.length, 2);
   assert.notEqual(frames.images[0].data, frames.images[1].data);
-  assert.equal((await call('encounter_sweep', { project, seeds: [7, 8] })).predictionScope.target, 'studio-combat');
+  assert.equal((cli('encounter_sweep', { project, seeds: [7, 8] })).predictionScope.target, 'studio-combat');
   const before = await call('project_balance', { project, team: 'party', seeds: [9, 7, 8] });
   assert.equal(before.sources, rev.sources);
   assert.equal(before.summary.phases['boss/crest'].reached, 3);
@@ -90,7 +91,7 @@ test('CLI + stdio MCP 从空目录创作、观察、对比改稿、显式确认�
   assert.ok(after.comparison.meanTicksDelta > 0);
   assert.notEqual(after.sources, before.sources);
   await call('project_balance', { project, against: before.id, seeds: [2, 3] }, true);
-  const delta = await call('encounter_diff', { project, a: { run: sim.runId }, b: { run: after.runs[0].runId } });
+  const delta = cli('encounter_diff', { project, a: { run: sim.runId }, b: { run: after.runs[0].runId } });
   assert.deepEqual(delta.changed.encounter, [{ pointer: '/actors/1/hp', a: 120, b: 190 }]);
   const mm = await call('project_balance', { project, seeds: [7, 8], target: 'mythicmobs' });
   assert.equal(mm.predictionScope.a4ParityGuaranteed, false);
@@ -123,7 +124,7 @@ test('CLI + stdio MCP 从空目录创作、观察、对比改稿、显式确认�
   const trace = readFileSync(path.join(ws, 'tickstage.calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(trace[0].name, 'project_create');
   assert.equal(trace[0].via, 'cli');
-  assert.equal(trace[1].via, 'mcp');
+  assert.ok(trace.some((e) => e.via === 'mcp' && e.name === 'encounter_simulate'));
   assert.ok(trace.some((c) => c.name === 'project_apply' && c.revision === 3));
   assert.ok(trace.some((c) => c.delivery === result.delivery));
   t.diagnostic(JSON.stringify({ ticksBefore: before.summary.durationTicks, ticksAfter: after.summary.durationTicks, delivery: result.delivery, ...(process.env.KEEP_TEST_WS ? { ws } : {}) }));
@@ -179,7 +180,7 @@ test('自描述指南可执行，可选多场遭遇、多特效与按 id 改已�
   assert.equal(visuals.fx['clang#1'][0].anchor, 'actorFeet');
   assert.equal(tool(ws, 'encounter_simulate', { project: p, encounter: 'later' }).data.predictionScope.a4ParityGuaranteed, false);
   assert.equal(tool(ws, 'encounter_simulate', { project: p, encounter: 'missing' }).data.errors[0].code, 'unknown_encounter');
-  assert.equal(tool(ws, 'create_project', { dir: 'two', example: 'lantern-orbit' }).exitCode, 0);
+  fixture(ws, 'two', 'lantern-orbit');
   const scene = readJson<any>(path.join(ws, 'two/tickstage.project.json')).fx['lantern-orbit'];
   const added = tool(ws, 'project_apply', { project: 'two', fx: { second: scene } });
   assert.equal(added.exitCode, 0, JSON.stringify(added.data));
@@ -187,7 +188,7 @@ test('自描述指南可执行，可选多场遭遇、多特效与按 id 改已�
   assert.equal(validate().errors[0].code, 'unknown_fx');
   assert.equal(validate('second').project.fx, 'second');
   assert.equal(validate('lantern-orbit').project.fx, 'lantern-orbit');
-  assert.equal(tool(ws, 'encounter_create', { dir: 'array', example: 'prism-choir' }).exitCode, 0);
+  fixture(ws, 'array', 'prism-choir');
   const file = path.join(ws, 'array/combat/mobs/core.json');
   const old = readJson<any[]>(file);
   const revised = tool(ws, 'project_apply', { project: 'array', combat: { mobs: [{ ...old[0], hp: 7010 }] } });
@@ -214,14 +215,12 @@ test('base 预览覆盖不能掩盖交付遭遇的场外出生点', { skip }, ()
   assert.equal(tool(ws, 'project_apply', { project, edits: [base], strict: true }).exitCode, 0);
   const before = dirHash(root);
   reject('project_apply', { project, edits: [invalid], strict: true });
-  reject('encounter_write', { project, ...invalid });
   assert.equal(dirHash(root), before);
   const pathToFight = path.join(root, file);
   const fight = readJson<any>(pathToFight);
   fight.actors[0].pos[0] = 22;
   writeFileSync(pathToFight, JSON.stringify(fight));
   reject('project_validate', { project, strict: true });
-  reject('encounter_validate', { project, variants: '*' });
   for (const mode of ['check', 'compile']) reject('project_compile', { project, mode, targets: ['studio-combat'] });
   assert.ok(!existsSync(path.join(root, 'out/deliveries')));
 });

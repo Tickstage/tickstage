@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ActorPackTest {
 
-    static Path qa() { return Fakes.examples().getParent().getParent().resolve("out/actor-pack-qa"); }
+    static Path qa() { return Path.of(System.getProperty("actor.qa", "../../out/actor-pack-qa")); }
 
     static Path packDir() { return qa().resolve("server/plugins/StudioCombat/actor-pack"); }
 
@@ -329,7 +329,7 @@ class ActorPackTest {
         ActorPack pack = ActorPack.load(packDir());
         ModelStage stage = new ModelStage(pack);
         CombatSession s = CombatSession.open("ap", Fakes.builtin("prism-choir"), null, "arena_world", 1000.5, 70, -200.5, stage,
-                new Fakes.FakeSink(Set.of()), Fakes.mapOf(CleanupTest.MAP), Fakes.realCaps(), Fakes.cfg(0, 0), new Fakes.FakePort(), m -> {});
+                new Fakes.FakeSink(Set.of()), Fakes.mapOf(CleanupTest.MAP), Fakes.cfg(0, 0), new Fakes.FakePort(), m -> {});
         Fakes.runToEnd(s);
         String digest = s.digest();
         int ticks = s.ticksProcessed();
@@ -352,7 +352,7 @@ class ActorPackTest {
 
         Fakes.FakeStage plain = new Fakes.FakeStage();
         CombatSession b = CombatSession.open("bp", Fakes.builtin("prism-choir"), null, "arena_world", 1000.5, 70, -200.5, plain,
-                new Fakes.FakeSink(Set.of()), Fakes.mapOf(CleanupTest.MAP), Fakes.realCaps(), Fakes.cfg(0, 0), new Fakes.FakePort(), m -> {});
+                new Fakes.FakeSink(Set.of()), Fakes.mapOf(CleanupTest.MAP), Fakes.cfg(0, 0), new Fakes.FakePort(), m -> {});
         Fakes.runToEnd(b);
         assertEquals(b.digest(), digest);
         assertEquals(b.ticksProcessed(), ticks);

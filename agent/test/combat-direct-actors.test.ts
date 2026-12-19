@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { before, describe, test } from 'node:test';
 import { combatToolchain, probeDirector } from '../src/combat-backend.ts';
@@ -9,7 +9,7 @@ import type { ActorDepInfo } from '../src/combat-direct-actors.ts';
 import { audioInputsSha256, probeSound } from '../src/combat-direct-sound.ts';
 import { callTool, defaultWorkspace } from '../src/tools.ts';
 const STUDIO = path.resolve(import.meta.dirname, '../..');
-const AGENT = path.join(STUDIO, 'agent');
+import { tmpWorkspace } from './helpers.ts';
 
 const ctc = combatToolchain();
 const canPlan = ctc.java.available && ctc.core.available && !!probeDirector().available;
@@ -21,9 +21,7 @@ const tool = (name: string, args: Record<string, unknown>) => callTool(name, arg
 const sha = (s: string | Buffer) => createHash('sha256').update(s).digest('hex');
 
 before(() => {
-  const base = path.join(AGENT, '.director-asset-qa');
-  mkdirSync(base, { recursive: true });
-  ws = realpathSync(mkdtempSync(path.join(base, 'test-')));
+  ws = tmpWorkspace('actor-');
 });
 
 const tinyPng = () => {
@@ -54,15 +52,13 @@ describe('纯函数', () => {
     for (const n of ['kiln_tender', 'knell_reliquary', 'lumen_moth']) assert.deepEqual(checkBbmodelText(readFileSync(path.join(ACTORS, `${n}.bbmodel`), 'utf8')).issues, [], n);
   });
 
-  test('actor-kit：原创模型可经 encounter_write 写入，绑定片段是 model 绑定；它不是遭遇项目，不在范例列表里', () => {
+  test('actor-kit：原创模型和角色绑定', () => {
     const kit = path.join(STUDIO, 'examples/actor-kit');
     assert.deepEqual(checkBbmodelText(readFileSync(path.join(kit, 'loom_binder.bbmodel'), 'utf8')).issues, []);
     const b = JSON.parse(readFileSync(path.join(kit, 'binding.byRole.binder.json'), 'utf8')).actors.byRole.binder;
     assert.equal(b.archetype, 'model');
     assert.equal(b.model, 'actors/loom_binder.bbmodel');
     assert.notEqual(b.fallback.archetype, 'model');
-    const r = tool('encounter_examples', {}) as any;
-    assert.ok(!JSON.stringify(r.data).includes('actor-kit'));
   });
 
   test('look_for 优先级：byId → byModel → byRole → byTeam → default', () => {
@@ -105,12 +101,8 @@ describe('真实后端（validate，不需要 GPU）', () => {
   const P = (name: string, args: Record<string, unknown> = {}) => tool(name, { project: 'choir', ...args });
   const visPath = () => path.join(ws, 'choir/director/visuals.json');
 
-  test('老项目（只有事件级资产）：依赖与以前一致，没有演员绑定', { skip: skipPlan }, () => {
-    const r = tool('encounter_create', { dir: 'choir', example: 'prism-choir' });
-    assert.equal(r.exitCode, 0, JSON.stringify(r.data));
-    assert.deepEqual(r.data.director.deps.files.map((f: any) => [f.path, f.kind]), [['choreography/star_rite.json', 'choreography'], ['models/prism_ward.bbmodel', 'model']]);
-    assert.equal(r.data.director.deps.actorBindings, undefined);
-    assert.deepEqual(r.data.director.deps.diagnostics, []);
+  test('统一工程生成回放', { skip: skipPlan }, () => {
+    cpSync(path.join(STUDIO, 'examples/projects/prism-choir'), path.join(ws, 'choir'), { recursive: true });
     run = P('encounter_simulate', { seed: 342 }).data.runId;
     assert.ok(run);
   });
@@ -118,7 +110,7 @@ describe('真实后端（validate，不需要 GPU）', () => {
   test('缺 3 个演员模型与 sidecar：still/render 拒绝，逐个定位到 visuals 指针，不调用 GPU', { skip: skipPlan }, () => {
     const vis = JSON.parse(readFileSync(visPath(), 'utf8'));
     vis.actors.byModel = { ...vis.actors.byModel, ...JSON.parse(readFileSync(path.join(ACTORS, 'visuals.prism_choir.actors.json'), 'utf8')).actors.byModel };
-    assert.equal(P('encounter_write', { path: 'director/visuals.json', content: JSON.stringify(vis, null, 1) }).exitCode, 0);
+    writeFileSync(visPath(), JSON.stringify(vis, null, 1));
     for (const mode of ['still', 'render']) {
       const r = P('encounter_direct', { run, mode, tick: mode === 'still' ? 560 : undefined, dryRun: mode === 'render' });
       assert.equal(r.exitCode, 1, mode);
@@ -126,29 +118,15 @@ describe('真实后端（validate，不需要 GPU）', () => {
       const errs = r.data.deps.diagnostics.filter((d: any) => d.severity === 'error');
       assert.equal(errs.length, 6);
       assert.ok(errs.every((d: any) => d.code === 'dep_missing' && /\/actors\/byModel\/studio:[a-z_]+\/(model|sidecar)$/.test(d.source.pointer) && d.source.line > 0), JSON.stringify(errs));
-      assert.ok(errs.some((d: any) => /encounter_write 可写 \.bbmodel/.test(d.hint)));
+      assert.ok(errs.some((d: any) => /\.bbmodel/.test(d.hint)));
     }
     assert.ok(!existsSync(path.join(ws, 'choir/out/encounter/director', run, 'still.auto')), '不应有出图目录');
   });
 
-  test('encounter_write 写 .bbmodel：不合格拒写（文件不产生），合格写入并记修订；其他扩展名仍拒绝', { skip: skipPlan }, () => {
-    const bad = P('encounter_write', { path: 'director/kiln_tender.bbmodel', content: model({ textures: [{ source: 'kiln.png', path: '/Users/me/kiln.png' }] }) });
-    assert.equal(bad.exitCode, 1);
-    assert.equal(bad.data.errors[0].code, 'bbmodel_invalid');
-    assert.ok(!existsSync(path.join(ws, 'choir/director/kiln_tender.bbmodel')));
-    assert.equal(P('encounter_write', { path: 'director/kiln_tender.bbmodel', content: '{"meta":' }).data.errors[0].code, 'bbmodel_invalid');
-    assert.equal(P('encounter_write', { path: 'director/x.png', content: 'x' }).data.errors[0].code, 'write_denied');
-    assert.equal(P('encounter_write', { path: 'director/x.js', content: 'x' }).data.errors[0].code, 'write_denied');
+  test('补齐模型与 sidecar 后，validate 通过导演诊断确认模型演员载入', { skip: skipPlan }, () => {
     for (const n of ['kiln_tender', 'knell_reliquary', 'lumen_moth']) {
-      for (const f of [`${n}.bbmodel`, `${n}.fx.json`]) {
-        const w = P('encounter_write', { path: `director/${f}`, content: readFileSync(path.join(ACTORS, f), 'utf8') });
-        assert.equal(w.exitCode, 0, JSON.stringify(w.data));
-        assert.equal(w.data.sha256, sha(readFileSync(path.join(ACTORS, f))), f);
-      }
+      for (const f of [`${n}.bbmodel`, `${n}.fx.json`]) cpSync(path.join(ACTORS, f), path.join(ws, 'choir/director', f));
     }
-  });
-
-  test('补齐后：依赖含演员模型与 sidecar 哈希，validate 用 director 诊断确认每个模型演员真的载入', { skip: skipPlan }, () => {
     const v = P('encounter_direct', { run, mode: 'validate' });
     assert.equal(v.exitCode, 0, JSON.stringify(v.data).slice(0, 800));
     const kinds = Object.fromEntries(v.data.deps.files.map((f: any) => [f.path, f.kind]));
@@ -167,7 +145,7 @@ describe('真实后端（validate，不需要 GPU）', () => {
     assert.equal(before.data.cache, 'hit');
     const fx = JSON.parse(readFileSync(path.join(ws, 'choir/director/lumen_moth.fx.json'), 'utf8'));
     fx.note = 'tweak';
-    assert.equal(P('encounter_write', { path: 'director/lumen_moth.fx.json', content: JSON.stringify(fx, null, 2) }).exitCode, 0);
+    writeFileSync(path.join(ws, 'choir/director/lumen_moth.fx.json'), JSON.stringify(fx, null, 2));
     assert.equal(P('encounter_direct', { run, mode: 'validate' }).data.cache, 'miss');
     assert.equal(P('encounter_simulate', { seed: 342 }).data.cache, 'hit', '改 sidecar 不重算战斗');
   });
@@ -189,11 +167,11 @@ describe('真实后端（validate，不需要 GPU）', () => {
     const vis = JSON.parse(readFileSync(visPath(), 'utf8'));
     const keep = JSON.stringify(vis, null, 1);
     vis.actors.byRole.add = { archetype: 'model', fallback: { archetype: 'model', model: 'x.bbmodel' } };
-    assert.equal(P('encounter_write', { path: 'director/visuals.json', content: JSON.stringify(vis, null, 1) }).exitCode, 0);
+    writeFileSync(visPath(), JSON.stringify(vis, null, 1));
     const r = P('encounter_direct', { run, mode: 'render', dryRun: true });
     const codes = r.data.deps.diagnostics.filter((d: any) => d.severity === 'error').map((d: any) => d.code).sort();
     assert.deepEqual(codes, ['dep_actor_fallback_model', 'dep_actor_model_missing']);
-    assert.equal(P('encounter_write', { path: 'director/visuals.json', content: keep }).exitCode, 0);
+    writeFileSync(visPath(), keep);
   });
 
   test('sound：只用于 render；dryRun 计划里画面未渲染时声音键待定；工具探测如实', { skip: skipPlan }, () => {

@@ -1,12 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { readZip, ZipError } from './zip.mjs';
-import { Issues, isObj, parseJson, parsePluginRequirement, parsePluginYml, readFileOr, satisfies, sha1, sha256, str, isFile } from './util.mjs';
+import { RELEASE_DIR, Issues, isObj, parseJson, parsePluginRequirement, parsePluginYml, readFileOr, satisfies, sha1, sha256, str, isFile } from './util.mjs';
 
-const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const DEFAULT_STUDIO_FX = path.join(STUDIO_ROOT, 'delivery/packer/target/release/studio-fx');
+const DEFAULT_STUDIO_FX = path.join(RELEASE_DIR, 'studio-fx');
 
 
 export async function inspectWork(input, iss) {
@@ -210,7 +208,7 @@ export function renderPluginConfig(template, sha1hex) {
 export function deepVerify(bundleDir, bin, iss) {
   const exe = bin ?? process.env.STUDIO_FX ?? DEFAULT_STUDIO_FX;
   const r = spawnSync(exe, ['verify', bundleDir], { encoding: 'utf8', timeout: 120000 });
-  if (r.error) { iss.warn('deep_verify_skipped', `没有运行 studio-fx verify（${r.error.code ?? r.error.message}），只做了本工具的哈希与引用核对。`, { hint: '构建打包器（cargo build --release --manifest-path delivery/packer/Cargo.toml）或用 --studio-fx 指定路径。' }); return { ran: false }; }
+  if (r.error) { iss.warn('deep_verify_skipped', `没有运行 studio-fx verify（${r.error.code ?? r.error.message}），只做了本工具的哈希与引用核对。`, { hint: '构建打包器（cargo build --release -p studio-delivery）或用 --studio-fx 指定路径。' }); return { ran: false }; }
   const out = parseJson(Buffer.from(r.stdout ?? ''));
   if (!isObj(out)) { iss.err('deep_verify_failed', `studio-fx verify 输出不是 JSON（退出码 ${r.status}）。`, { path: 'bundle' }); return { ran: true, ok: false }; }
   if (out.ok !== true) {

@@ -1,12 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { decodePng, encodePngRgb, filmstrip } from './png.mjs';
-import { isObj, parseJson, readFileOr, sha256, stableJson } from './util.mjs';
+import { RELEASE_DIR, isObj, parseJson, readFileOr, sha256, stableJson } from './util.mjs';
 
-const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-export const DEFAULT_PREVIEW_TOOL = path.join(STUDIO_ROOT, 'delivery/packer/target/release/studio-fx-preview');
+export const DEFAULT_PREVIEW_TOOL = path.join(RELEASE_DIR, 'studio-fx-preview');
 export const PRESENTATION = {
   target: { mode: 'target-preview', label: '目标预览：交付资源包里的真实物品模型 + 播放文件时间线，由 studio-fx-preview 离屏渲染' },
   legacy: { mode: 'legacy-scene-render', label: '旧预览：渲染交付包 preview/*.scene.json（包围盒色块草图），不代表真实模型外观' },
@@ -80,7 +78,7 @@ function toolArgs(p) {
 export async function prepareTarget({ bundle, effect, params, toolPath, clientJar }, iss) {
   const exe = path.resolve(toolPath ?? process.env.STUDIO_FX_PREVIEW ?? DEFAULT_PREVIEW_TOOL);
   const st = await fs.stat(exe).catch(() => null);
-  if (!st?.isFile()) { iss.err('target_preview_tool_missing', '找不到 studio-fx-preview 可执行文件，无法生成目标预览。', { path: 'studio-fx-preview', hint: '使用已构建的 delivery/packer/target/release/studio-fx-preview，或用 --studio-fx-preview 指定。' }); return null; }
+  if (!st?.isFile()) { iss.err('target_preview_tool_missing', '找不到 studio-fx-preview 可执行文件，无法生成目标预览。', { path: 'studio-fx-preview', hint: '运行 cargo build --release -p studio-delivery --features preview，或用 --studio-fx-preview 指定。' }); return null; }
   const toolBuf = await fs.readFile(exe);
   if (exe !== DEFAULT_PREVIEW_TOOL) iss.warn('target_preview_tool_override', '目标预览使用的不是仓库默认路径下的 studio-fx-preview；报告里按二进制 sha256 记录。', { path: 'studio-fx-preview' });
   let jar = null;

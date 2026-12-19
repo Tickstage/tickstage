@@ -6,7 +6,6 @@ import { directorDeps } from './combat-direct.ts';
 import { checkBbmodelText } from './combat-direct-actors.ts';
 import { CombatProject, projectDiagnostics } from './combat-project.ts';
 import { applyOps, validateTool } from './combat-tools.ts';
-import { parseWithPositions } from './jsonpos.ts';
 import { MANIFEST, Project } from './project.ts';
 import type { ToolDef, ToolEnv, ToolOutput } from './tools.ts';
 import { EXIT, ToolError, ensureDir, fileSha256, isDir, isFile, readJson, rel, sha256, stableStringify, writeAtomic, writeJson } from './util.ts';
@@ -304,24 +303,6 @@ function author(args: any, env: ToolEnv, create: boolean): ToolOutput {
   }
 }
 
-export function editDefinition(args: any, env: ToolEnv): ToolOutput | undefined {
-  const file = args.file ?? args.path;
-  if (typeof file !== 'string' || !/\.json$/i.test(file)) return;
-  const p = Project.openRaw(path.resolve(env.cwd, args.project), env.ws);
-  const resolved = p.resolve(file, true);
-  const doc = p.load(MANIFEST).value as any;
-  const paths = Object.values<string[]>(doc?.combat ?? {}).flat();
-  if (!paths.some((f) => typeof f === 'string' && p.resolve(f) === resolved)) return;
-  if ((args.content === undefined) === (args.ops === undefined)) throw new ToolError('usage', 'content 与 ops 二选一');
-  const edit: any = { path: rel(p.root, resolved), ops: args.ops };
-  if (!edit.ops) {
-    try { edit.value = parseWithPositions(args.content).value; }
-    catch (e) { throw new ToolError('json_syntax', String(e), EXIT.INVALID); }
-  }
-  const r = author({ project: args.project, edits: [edit], note: args.note }, env, false);
-  return { ...r, data: { ...r.data, path: file, sha256: fileSha256(resolved) } };
-}
-
 const GUIDE = {
   units: '世界坐标以格为单位，舞台中心 [0,64,0]。模型每格 16 单位，角度用度，时间每秒 20 tick。以下仅演示字段与引用，按需求设计自己的骨骼、外观、动画与战斗。',
   create: { dir: 'duel', id: 'duel' },
@@ -347,10 +328,10 @@ const GUIDE = {
     },
   },
   steps: [
-    'project_create(create) → project_apply(apply) → project_validate。新增定义默认 combat/<表>/<id>.json，edits 支持文件内的 JSON Pointer 与 @id。',
+    '用宿主文件工具编辑工程，再调用 project_validate。需要自动生成模型时可用 CLI 的 project_create 和 project_apply，参数见 create 和 apply。新增定义默认 combat/<表>/<id>.json，edits 支持文件内的 JSON Pointer 与 @id。',
     '技能专属模型在 models 中设 effectOnly:true。注册 fx 后用 skill.fx.release 或 hit 引用。导演自动绑定基础模型事件。复杂锚点、时间轴和朝向还需核对编译与实机表现。',
     'encounter_simulate → encounter_query 取 release tick → encounter_direct 指定 run、mode=still、tick、camera。render 指定 fx、mode=frames 和 ticks 可单看特效。',
-    'project_balance seeds=[1,2,3] → project_apply 改稿 → project_balance against=报告 id。encounter_diff 可取 paired 中同种子的两份 runId。',
+    'project_balance seeds=[1,2,3] → 修改源文件 → project_balance against=报告 id。从 paired 读取相同种子的两份 runId。',
     'project_compile mode=check targets=["studio-combat"]。确认降级后将 acceptTemplate 中的理由填实，传入 accept、mode=compile；delivery 可再 verify。',
   ],
 };
@@ -360,7 +341,7 @@ export const AUTHOR_TOOLS: ToolDef[] = [
     description: '先用 topic=guide 读取最小可运行请求。查看创作格式。各表为原生 v1 定义；可用 definition 仅取 $defs 中某一个结构。model-builder 是生成原创 bbmodel 的便捷格式。',
     inputSchema: inputSchema({ topic: { enum: ['guide', 'project', 'mob', 'skill', 'drop', 'status', 'encounter', 'fx-ref', 'model-builder'] }, definition: { type: 'string' } }, []),
     handler: ({ topic = 'project', definition }) => {
-      if (topic === 'guide') return { exitCode: EXIT.OK, data: { ok: true, topic, ...structuredClone(GUIDE) } };
+      if (topic === 'guide') return { exitCode: EXIT.OK, data: { ok: true, topic, files: initial({ id: 'duel' }), ...structuredClone(GUIDE) } };
       const schema = topic === 'model-builder' ? MODEL_INPUT : native('project', ['schema', topic]);
       if (definition && !Object.hasOwn(schema.$defs ?? {}, definition)) throw new ToolError('unknown_definition', definition, EXIT.USAGE, { definitions: Object.keys(schema.$defs ?? {}) });
       return { exitCode: EXIT.OK, data: { ok: true, topic, schema: definition ? schema.$defs[definition] : schema } };
@@ -370,7 +351,7 @@ export const AUTHOR_TOOLS: ToolDef[] = [
     inputSchema: inputSchema({ dir: PROJECT, id: ID, namespace: { type: 'string', pattern: '^[a-z0-9_]{2,32}$' }, title: { type: 'string' }, ...CHANGES }, ['dir', 'id']),
     handler: (args, env) => author(args, env, true) },
   { name: 'project_apply', title: '校验并提交整组修订', writes: 'project',
-    description: '按 models、fx、combat、edits 顺序编辑拆分文件。提交前校验整份候选工程和全部遭遇，失败时保留原文件。dryRun 仅检查。read_file 读取源文件，note 记入修订。',
+    description: '按 models、fx、combat、edits 顺序编辑拆分文件。提交前校验整份候选工程和全部遭遇，失败时保留原文件。dryRun 仅检查。note 记入修订。',
     inputSchema: inputSchema({ project: PROJECT, ...CHANGES, dryRun: { type: 'boolean' } }, ['project']),
     handler: (args, env) => author(args, env, false) },
   { name: 'project_validate', title: '校验统一工程', writes: 'outputs',

@@ -6,13 +6,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
-[lib]
-name = "studio_core"
-
 [[bin]]
 name = "studio-sim"
 path = "src/bin/studio-sim.rs"
 
 [dependencies]
-serde = { workspace = true }
-serde_json = { workspace = true }
+serde.workspace = true
+serde_json.workspace = true
