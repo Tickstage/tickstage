@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** 每次结算只入库一次，领取端将收据和背包一起保存后，才删除待领文件。 */
 public final class RewardMailbox {
     public interface Recipient {
         String receipts();
@@ -20,14 +19,12 @@ public final class RewardMailbox {
         void saveReceipts(String receipts);
     }
 
-    /** Only decoding errors are safe to quarantine. No inventory change may precede this exception. */
     public static final class InvalidReward extends RuntimeException {
         private static final long serialVersionUID = 1L;
         public InvalidReward(String message) { super(message); }
         public InvalidReward(Throwable cause) { super(cause); }
     }
 
-    // 每条 UUID.reward 连同换行占 44 字节，整个字符串须能写入 NBT。
     private static final int RECEIPT_LIMIT = 1024;
     private final Path root;
     private final Consumer<String> warn;
@@ -72,7 +69,6 @@ public final class RewardMailbox {
         try (FileChannel channel = FileChannel.open(dir, StandardOpenOption.READ)) {
             channel.force(true);
         } catch (IOException | UnsupportedOperationException e) {
-            // The move has already committed. Retrying enqueue would create a second award.
             warn.accept("奖励目录无法同步，掉电时可能丢失改动 " + dir + " " + e);
         }
     }
@@ -81,7 +77,6 @@ public final class RewardMailbox {
         Path dir = root.resolve(id.toString());
         if (!Files.isDirectory(dir)) return 0;
         int delivered = 0;
-        // 旧版保存的单个文件名也是合法的单行收据。
         String saved = player.receipts();
         var receipts = new LinkedHashSet<String>();
         if (saved != null) saved.lines().forEach(receipts::add);
@@ -111,7 +106,6 @@ public final class RewardMailbox {
                     receipts.add(receipt);
                     while (receipts.size() > RECEIPT_LIMIT) receipts.removeFirst();
                 }
-                // A failed save may leave an in-memory receipt. Retry that save without another deposit.
                 player.saveReceipts(String.join("\n", receipts));
                 Files.delete(file);
                 if (fresh) delivered++;

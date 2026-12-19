@@ -1,5 +1,3 @@
-// 目标预览：用 studio-fx-preview 真实二进制，从“已按哈希核对过的交付包字节”渲染真实物品模型 + 播放时间线。
-// 不接受任何外部视频：渲染在本工具新建的工作目录里进行，输入是内存中已核对的字节写出的快照，输出逐项回核。
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -18,7 +16,6 @@ const THUMB_HEIGHT = 180;
 const NUM = '-?\\d+(\\.\\d+)?';
 const VEC3 = new RegExp(`^${NUM},${NUM},${NUM}$`);
 
-// 渲染参数：只接受白名单里的键和严格格式；记录的是规范化后的值，用于幂等键与报告。
 export function normalizeParams(raw = {}, iss) {
   const p = {};
   const bad = (k, msg) => iss.err('target_preview_params', `${k} ${msg}`, { path: k });
@@ -80,8 +77,6 @@ function toolArgs(p) {
   return a;
 }
 
-// 渲染前即可确定的身份：同一安装包、同一交付清单、同一效果、同一预览工具二进制、同一参数、同一客户端 jar ⇒ 同一预览。
-// 视频编码器输出不是逐字节确定的，所以幂等按输入判断，不按视频字节判断。
 export async function prepareTarget({ bundle, effect, params, toolPath, clientJar }, iss) {
   const exe = path.resolve(toolPath ?? process.env.STUDIO_FX_PREVIEW ?? DEFAULT_PREVIEW_TOOL);
   const st = await fs.stat(exe).catch(() => null);
@@ -152,19 +147,16 @@ function degradations(rep, layersDoc, extra) {
   return out;
 }
 
-// 渲染并回核。返回发布目录要写的文件字节与可追溯记录；任何不一致都记为错误并返回 null。
 export async function renderTarget({ bundle, effect, prep, params, workParent, keepWork }, iss) {
   const work = await fs.mkdtemp(path.join(workParent, WORK_PREFIX));
   try {
     const snap = await writeSnapshot(path.join(work, 'bundle'), bundle);
     const args = ['bundle', '--out', 'render', '--effect', effect.id, ...toolArgs(params), ...(prep.jar ? ['--client-jar', prep.jar.abs] : [])];
     const r = spawnSync(prep.tool.abs, args, { cwd: work, encoding: 'utf8', timeout: 600000, maxBuffer: 64 * 1024 * 1024 });
-    // 渲染期间快照不得被改动：逐个文件按核对时的哈希复算。
     for (const f of snap) {
       const now = await readFileOr(path.join(work, 'bundle', ...f.rel.split('/')));
       if (!now || sha256(now) !== f.sha256) { iss.err('target_preview_snapshot_changed', `渲染期间交付包快照 ${f.rel} 被改动，预览作废。`, { path: f.rel }); return null; }
     }
-    // 记录的工具哈希必须就是实际执行的二进制（有人可能在渲染期间重新构建 packer）。
     const toolAfter = await readFileOr(prep.tool.abs);
     if (!toolAfter || sha256(toolAfter) !== prep.tool.sha256) { iss.err('target_preview_tool_changed', 'studio-fx-preview 二进制在渲染前后不一致（被重新构建或替换），无法确定是哪个版本渲染的，预览作废。', { path: 'studio-fx-preview', hint: '等构建完成后重新发布。' }); return null; }
     const scrub = (s) => String(s ?? '').split(work).join('<work>').split(prep.jar?.abs ?? '\0').join('<client-jar>').slice(-2000);
@@ -180,7 +172,6 @@ export async function renderTarget({ bundle, effect, prep, params, workParent, k
     }
     if (r.status !== 0) { iss.err('target_preview_failed', `studio-fx-preview 退出码 ${r.status ?? r.signal}：${scrub(r.stderr).trim()}`, { path: 'studio-fx-preview' }); return null; }
 
-    // ---- 回核工具输出：效果、资源包、播放文件必须就是交给它的那一份 ----
     const want = `${effect.namespace}:${effect.id}@${effect.version}`;
     const layers = parseJson((await readFileOr(path.join(edir, 'layers.json'))) ?? Buffer.from(''));
     const fail = (code, msg) => { iss.err(code, msg, { path: 'studio-fx-preview' }); return null; };
@@ -229,12 +220,10 @@ export async function renderTarget({ bundle, effect, prep, params, workParent, k
       snapshot: snap,
     };
   } finally {
-    // 只清理本次 mkdtemp 建的工作目录（含资源包解压、可能的原版补丁文件）；--keep-work 时保留供核验。
     if (!keepWork && path.dirname(work) === workParent && path.basename(work).startsWith(WORK_PREFIX)) await fs.rm(work, { recursive: true, force: true });
   }
 }
 
-// 发布目录里的 scene.json：如实写明 preview.mp4 / cover.png / filmstrip.png 的来源与参数。旧草图只作为“未使用”登记。
 export function targetScene({ bundle, effect, prep, params, out, plugin }) {
   const { rep, layers } = out;
   const r = rep.render;

@@ -1,11 +1,3 @@
-//! 水晶涟漪样例：生成资源包 / 按帧率与慢放倍数采样 / CPU 预览出图。
-//!
-//! ```text
-//! # 重新生成仓库内的示例资源包与时间线（写入 studio/examples/item-fx/）
-//! cargo run -p studio-item-fx --example crystal_ripple -- write-pack <dir>
-//! # 采样并出预览图：60fps、4 倍慢放、外圈再加 8 个错峰涟漪
-//! cargo run -p studio-item-fx --example crystal_ripple -- preview <out_dir> --fps 60 --slow 4 --copies 8
-//! ```
 
 use studio_item_fx::raster::{self, PreviewCamera};
 use studio_item_fx::texture::encode_png;
@@ -53,12 +45,10 @@ fn preview(out: &Path, args: &[String]) -> Result<(), String> {
     let radius = if copies > 0 { 9.0 } else { 3.6 };
     let cam = PreviewCamera { eye: [radius * 0.75, radius * 0.75 + 1.0, radius], target: [0.4, 0.9, 0.0], fov_y_deg: 50.0, width: size, height: size };
 
-    // 每个整 tick 一张：直观对比六帧几何。
     let ticks: Vec<Vec<u8>> = (0..=tl.duration_ticks()).map(|t| raster::render(&tl.sample(&lib, TickTime { tick: t, frac: 0.0 }), &lib, &cam)).collect();
     let (w, h, sheet) = raster::contact_sheet(&ticks, size, size, 4, 6);
     std::fs::write(out.join("ticks.png"), encode_png(w, h, &sheet)).map_err(|e| e.to_string())?;
 
-    // 慢放序列：fps × slow 帧/秒的游戏时间采样。
     let n = tl.frame_count(fps, slow);
     let mut summary = String::new();
     let mut frames = Vec::new();

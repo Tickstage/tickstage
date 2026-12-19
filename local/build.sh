@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
-# Tickstage 本机离线构建入口：把现有源码快照到一个新目录，从快照构建一套版本相配的后端，生成 env.sh 与 manifest.json，
-# 再用 agent 自己的探测核对它实际会用的后端路径与 sha256。
-#
-#   local/build.sh --check                     只查前置条件，不写任何文件
-#   local/build.sh --out DIR [--parts LIST] [--jobs N]
-#
-# --out    构建目录（必填）：必须不存在或为空。所有产物、日志、缓存只写这里。
-# 环境变量 STUDIO_LOCAL_M2：Maven 本地仓库（缺省 ~/.m2/repository），前置检查与 mvn -o 用同一个。
-# --parts  逗号分隔，默认全部：studio,project,compiler,fx,preview,director,actor-pack,core,ai,bridge,fx-player,paper
-#          paper 依赖 core 与 fx-player，会自动加上。未选的部件在 env.sh 里仍指向本目录内不存在的位置，
-#          agent 会如实报 unavailable，不会回退到共享 target 里的旧产物。
-#
-# 只离线（cargo --offline --locked、mvn -o）；不改源码、不写共享 target / node_modules / out 下的已有目录，不跑测试，不联网。
-# 不调用 ./studio、combat/core/combat、bridge-core/studio-ai（它们会往共享 target 构建）。
 set -euo pipefail
 
 HERE="$(dirname -- "${BASH_SOURCE[0]}")"
@@ -70,7 +56,7 @@ printf '%s\n' "$PRE_JSON" > "$OUT/preflight.json"
 STATUS_FILE="$OUT/build.tsv"
 : > "$STATUS_FILE"
 log() { printf '[%s] %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
-step() { # name log-file command...
+step() {
   local name="$1" logf="$OUT/logs/$2.log"; shift 2
   local t0; t0=$(date +%s)
   log "$name …"
@@ -159,8 +145,6 @@ fi
 
 q() { printf "%q" "$1"; }
 cat > "$OUT/env.sh" <<EOF
-# 由 local/build.sh 生成。用法：source $(q "$OUT/env.sh")
-# 全部后端都指向本构建目录；STUDIO_ROOT 是本目录里的源码视图（软链回 studio，agent 的 .cache 写在视图里）。
 export STUDIO_LOCAL_BUILD=$(q "$OUT")
 export STUDIO_ROOT=$(q "$OUT/root")
 export STUDIO_BIN=$(q "$OUT/bin/studio")

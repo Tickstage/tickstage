@@ -1,25 +1,3 @@
-//! 材质轨道 sidecar：在 `.bbmodel` 之外单独存放颜色 / 透明度 / UV 偏移关键帧，按「动画名 + 骨骼名」覆盖。
-//!
-//! Blockbench 不认识自定义通道，打开再保存可能把它们丢掉；放进 sidecar 就不受重存影响。
-//! 加载是显式的：调用方自行决定读哪份 sidecar，本 crate 不按文件名自动查找。
-//!
-//! ```json
-//! {
-//!   "format": "studio-model/material-tracks",
-//!   "version": 1,
-//!   "animations": {
-//!     "<动画名>": {
-//!       "<骨骼名>": [
-//!         { "channel": "opacity", "time": 0, "interpolation": "linear", "data_points": [{ "x": 1 }] }
-//!       ]
-//!     }
-//!   }
-//! }
-//! ```
-//!
-//! 关键帧与 bbmodel 关键帧同格式（插值、两个 data_points、受限 Molang 都可用）；通道名用
-//! `color` / `opacity` / `uv_offset`，也接受 `ember_*` 别名。覆盖粒度是（动画, 骨骼, 通道）：
-//! sidecar 中出现的通道整条替换 bbmodel 中的同名通道，未出现的通道保持原样。
 
 use serde_json::Value;
 
@@ -31,8 +9,6 @@ pub const MATERIAL_TRACKS_FORMAT: &str = "studio-model/material-tracks";
 pub const MATERIAL_TRACKS_VERSION: u64 = 1;
 
 impl Model {
-    /// 套用材质轨道 sidecar，返回被替换或新增的通道数。
-    /// 仅当格式标识不符或顶层结构无效时返回错误；其余问题追加到 [`Model::diagnostics`]，路径以 `sidecar.` 开头。
     pub fn apply_material_tracks_str(&mut self, src: &str) -> Result<usize, LoadError> {
         let v: Value = serde_json::from_str(src).map_err(|e| LoadError { message: format!("sidecar JSON 无效：{e}") })?;
         self.apply_material_tracks_value(&v)

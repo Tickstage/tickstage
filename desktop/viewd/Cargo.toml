@@ -7,7 +7,6 @@ license = "MIT OR Apache-2.0"
 rust-version = "1.87"
 publish = false
 
-# 独立 workspace，带交付渲染依赖。与根工作区可共享 target 缓存。
 [workspace]
 
 [dependencies]

@@ -44,7 +44,6 @@ func (h *harness) checkStone(x, y float64) {
 	h.t.Fatal("渲染帧中没有 stone0")
 }
 
-// 期间不消费 UI 回执。即使渲染器在后台完成，主线程也只能持有一份已发送的快照。
 func TestRevisionBurstRebaseAndSave(t *testing.T) {
 	h := newHarness(t)
 	a, scene := h.a, h.lotus()
@@ -56,7 +55,6 @@ func TestRevisionBurstRebaseAndSave(t *testing.T) {
 	orbit, start := a.orbit, a.token
 	worker := viewdCmd(a.vd, time.Second)
 
-	// 磁盘版先发出，连续修改不能把它覆盖，也不能在每次修改时复制旧场景。
 	rewriteJSON(t, scene, func(m map[string]any) { m["seed"] = 23 })
 	a.reload(loadExternal)
 	h.pump(func() bool { return !a.reading && a.pending[a.token] != nil }, "磁盘版进入渲染器")
@@ -75,7 +73,6 @@ func TestRevisionBurstRebaseAndSave(t *testing.T) {
 		t.Fatalf("磁盘版或撤销步丢失 base=%d undo=%d ext=%d", a.base.Rev, len(a.editUndo), a.extCount)
 	}
 
-	// 顺序反过来。本地版在途，连续两份磁盘快照和新编辑在排队。
 	a.UndoEdit()
 	for _, seed := range []int{24, 25} {
 		rewriteJSON(t, scene, func(m map[string]any) {
@@ -114,7 +111,6 @@ func TestRevisionSwitchDuringReadAndLoad(t *testing.T) {
 	a, first := h.a, h.lotus()
 	second := filepath.Join(t.TempDir(), "second.json")
 	writeThumbScene(t, second, .2)
-	// 确定地在读取回执之前切换，旧文档不得吞掉新读取。
 	a.Open(first)
 	a.OpenWith(second, OpenOpts{HasTick: true, Tick: 13})
 	h.pump(h.settled, "读取中切换文档")
@@ -122,7 +118,6 @@ func TestRevisionSwitchDuringReadAndLoad(t *testing.T) {
 		t.Fatalf("读取串作品 %+v tick=%v", a.doc, a.frame.Tick)
 	}
 
-	// 返回相同路径前已经有该路径的旧版等待回执，路径比较不足以鉴别这两次打开。
 	rewriteJSON(t, second, func(m map[string]any) { m["seed"] = 31 })
 	a.reload(loadExternal)
 	h.pump(func() bool { return !a.reading && len(a.pending) == 1 }, "旧版已送出")
@@ -194,9 +189,8 @@ func TestRevisionFailureRecoveryAndClose(t *testing.T) {
 	a, scene := h.a, h.lotus()
 	a.Open(scene)
 	h.pump(h.settled, "初始场景")
-	// 无法写入缓存时，不能撤销修改或遗留 pending。
 	cache := a.env.Cache
-	a.env.Cache = scene // 普通文件不能作为临时目录
+	a.env.Cache = scene
 	a.SetEdit(stoneSize, []float64{2, 1, 1}, "尺寸")
 	h.pump(func() bool { return len(a.pending) == 0 && a.vdFailure != "" }, "缓存失败")
 	a.env.Cache = cache
@@ -215,8 +209,6 @@ func TestRevisionFailureRecoveryAndClose(t *testing.T) {
 	h.pump(h.settled, "撤销无效值")
 	h.checkStone(3, 1)
 
-	// 仅结束本测试拥有的侧车，磁盘内容故意保持半写。重连必须从已接受的
-	// 内存快照恢复本地修改，不能打开磁盘文件或已删除的临时路径。
 	a.setWatch(nil, nil)
 	if err := os.WriteFile(scene, []byte("{"), 0600); err != nil {
 		t.Fatal(err)
@@ -244,7 +236,6 @@ func TestRevisionFailureRecoveryAndClose(t *testing.T) {
 	}
 }
 
-// 一个窗口内，交付预览的 token 从 1 重新开始，不能消费编辑器同号的回执。
 func TestRevisionViewerIsolation(t *testing.T) {
 	h, dir := resourcesFixture(t)
 	a, scene := h.a, h.lotus()
@@ -281,7 +272,6 @@ func TestRevisionViewerIsolation(t *testing.T) {
 func TestRevisionStartFailureAndImmediateSave(t *testing.T) {
 	h := newHarness(t)
 	a, scene := h.a, h.lotus()
-	// 新建的 Viewd 在收到第一个请求后才会启动进程。
 	a.vd.bin = filepath.Join(t.TempDir(), "missing-viewd")
 	a.Open(scene)
 	h.pump(func() bool { return a.vdFailure != "" && !a.reading && len(a.pending) == 0 }, "启动失败回收")

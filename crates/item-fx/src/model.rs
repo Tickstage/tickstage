@@ -1,17 +1,13 @@
-//! 方块/物品模型 JSON（`assets/<ns>/models/*.json`）的原始结构与 `display` 变换。
 
 use crate::math::{Mat4, Quat, Vec3};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-/// 单个模型的元素数上限。
 pub const MAX_ELEMENTS: usize = 4096;
 
-/// ItemDisplay 的 `item_display` 取值（即模型 `display` 段的上下文）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, serde::Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum DisplayContext {
-    /// 展示实体默认值：不应用任何 display 变换。
     #[default]
     None,
     ThirdpersonLefthand,
@@ -62,7 +58,6 @@ impl DisplayContext {
     }
 }
 
-/// `display.<context>` 的一项。平移已换算为方块单位（像素 / 16，先夹到 ±80 像素），缩放夹到 ±4。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct ItemTransform {
     pub rotation: Vec3,
@@ -77,7 +72,6 @@ impl Default for ItemTransform {
 }
 
 impl ItemTransform {
-    /// 与原版 `ItemTransform.apply` 一致：`T · R_xyz · S`；左手上下文镜像 X 平移与 Y/Z 旋转。
     pub fn matrix(&self, left_hand: bool) -> Mat4 {
         let m = if left_hand { -1.0 } else { 1.0 };
         let rot = [self.rotation[0], self.rotation[1] * m, self.rotation[2] * m];
@@ -87,7 +81,6 @@ impl ItemTransform {
     }
 }
 
-/// 模型（含父链合并后）的全部 display 变换。
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct DisplayTransforms {
     entries: [Option<ItemTransform>; 10],
@@ -102,7 +95,6 @@ impl DisplayTransforms {
         self.entries[ctx.index()] = Some(t);
     }
 
-    /// 该上下文的完整矩阵（缺省为单位阵；`None` 上下文恒为单位阵）。
     pub fn matrix(&self, ctx: DisplayContext) -> Mat4 {
         match (ctx, self.get(ctx)) {
             (DisplayContext::None, _) | (_, None) => Mat4::IDENTITY,
@@ -113,16 +105,13 @@ impl DisplayTransforms {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum RawTexture {
-    /// `#name` 引用另一个纹理变量。
     Alias(String),
     Sprite { id: String, force_translucent: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ElementRotation {
-    /// 旧写法 `axis` + `angle`，可带 `rescale`。
     Single { origin: Vec3, axis: usize, angle: f32, rescale: bool },
-    /// 1.21.11 新写法：依次绕 X、Y、Z 旋转（度）。
     Multi { origin: Vec3, angles: Vec3, rescale: bool },
 }
 
@@ -130,7 +119,6 @@ pub enum ElementRotation {
 pub struct RawFace {
     pub dir: usize,
     pub uv: Option<[f32; 4]>,
-    /// 原样保留的纹理引用（通常为 `#var`）。
     pub texture: String,
     pub rotation: u32,
     pub tint_index: i32,
@@ -146,18 +134,15 @@ pub struct RawElement {
     pub faces: Vec<RawFace>,
 }
 
-/// 单个模型文件的解析结果（未合并父模型）。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RawModel {
     pub parent: Option<String>,
     pub textures: Vec<(String, RawTexture)>,
     pub elements: Option<Vec<RawElement>>,
     pub display: Vec<(DisplayContext, ItemTransform)>,
-    /// 非致命问题（解析时收集，交给调用方转为诊断）。
     pub warnings: Vec<String>,
 }
 
-/// 面方向，顺序与原版 `Direction` 一致：down, up, north, south, west, east。
 pub const FACE_NAMES: [&str; 6] = ["down", "up", "north", "south", "west", "east"];
 
 fn vec3(v: Option<&Value>, what: &str) -> Result<Vec3, String> {
@@ -244,7 +229,6 @@ fn parse_element(v: &Value, warnings: &mut Vec<String>) -> Result<RawElement, St
     let o = v.as_object().ok_or("element 必须是对象")?;
     let from = vec3(o.get("from"), "from")?;
     let to = vec3(o.get("to"), "to")?;
-    // 原版加载时拒绝越界元素（整个模型失效），这里保持一致。
     if from.iter().chain(&to).any(|v| !(-16.0..=32.0).contains(v)) {
         return Err(format!("from/to 必须在 [-16, 32] 内，当前 from={from:?} to={to:?}"));
     }
@@ -269,7 +253,6 @@ fn parse_element(v: &Value, warnings: &mut Vec<String>) -> Result<RawElement, St
     Ok(RawElement { from, to, rotation, shade, light_emission, faces })
 }
 
-/// 解析单个模型文件。结构性错误返回 `Err`（整个模型视为缺失）。
 pub fn parse_model(json: &Value) -> Result<RawModel, String> {
     let o: &Map<String, Value> = json.as_object().ok_or("模型根必须是对象")?;
     let mut m = RawModel::default();
@@ -314,7 +297,6 @@ pub fn parse_model(json: &Value) -> Result<RawModel, String> {
                 m.warnings.push(format!("display 含未知上下文 `{k}`，已忽略"));
             }
         }
-        // 原版反序列化规则：同一文件内缺左手时复制右手（渲染时再镜像）。
         for (left, right) in [
             (DisplayContext::ThirdpersonLefthand, DisplayContext::ThirdpersonRighthand),
             (DisplayContext::FirstpersonLefthand, DisplayContext::FirstpersonRighthand),

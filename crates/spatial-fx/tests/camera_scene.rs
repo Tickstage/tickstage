@@ -42,7 +42,6 @@ fn camera_effects_only_touch_their_observer() {
         let (c, o) = sample_camera_effects(&fx, "bob", None, t, &lim);
         assert!(c.is_identity() && o.is_identity(), "bob untouched at {t}");
     }
-    // 结束后严格归零。
     for t in [9.999, 30.0, 31.0, 1e6, f64::NAN] {
         let (c, o) = sample_camera_effects(&fx, "alice", None, t, &lim);
         assert!(c.is_identity() && o.is_identity(), "t {t}: {c:?} {o:?}");
@@ -60,15 +59,12 @@ fn shake_is_continuous_deterministic_and_capped() {
         if let Some(p) = prev {
             let p: [f64; 3] = p;
             let d: f64 = (0..3).map(|i| (c.translation[i] - p[i]).abs()).sum();
-            // 值噪声导数有界：amp × 2 × 1.5 × (2·Hz/20) × dt × 3 轴 ≈ 0.027（dt = 0.01）。
             assert!(d < 0.03, "jump at {t}: {d}");
         }
         prev = Some(c.translation);
-        // 纯函数：再求一次完全相同。
         assert_eq!(c, sample_camera_effects(&one, "p", None, t, &lim).0);
         t += 0.01;
     }
-    // 十个震动叠加也不超过上限。
     let many: Vec<_> = (0..10).map(|i| shake(&format!("s{i}"), "p", 4.0)).collect();
     for k in 0..200 {
         let (c, _) = sample_camera_effects(&many, "p", None, 10.0 + k as f64 * 0.1, &lim);
@@ -122,9 +118,6 @@ fn flash_composition_is_order_independent() {
     assert!((o1.flash[3] - 0.75).abs() < 1e-12);
 }
 
-// ---------------------------------------------------------------------------
-// 场景 / 时间轴
-// ---------------------------------------------------------------------------
 
 fn load(name: &str) -> FxScene {
     FxScene::from_json(&std::fs::read_to_string(scene_path(name)).unwrap())
@@ -169,7 +162,6 @@ fn sample_scenes_parse_roundtrip_and_produce_valid_meshes() {
     }
 }
 
-/// 退场无残留：所有实例结束后，每位观察者的输出为空且镜头严格恒等。
 #[test]
 fn scenes_end_with_no_residue() {
     for name in SCENES {
@@ -195,7 +187,6 @@ fn scenes_end_with_no_residue() {
                 assert_eq!(f.vertex_count, 0);
             }
         }
-        // 每个贴花都有到期事件，每个拖尾都有消失事件。
         let ev = tl.events_between(-1.0, quiet + 1.0);
         for d in &scene.decals {
             let expected = if d.cancel_tick.is_some_and(|c| c <= d.spawn_tick) {
@@ -221,7 +212,6 @@ fn scenes_end_with_no_residue() {
     }
 }
 
-/// 事件按 (from, to] 切片：任意步长切分时间都恰好得到同一组事件，向后跳不产生事件。
 #[test]
 fn events_are_exactly_once_for_any_step_size() {
     let scene = load("astrolabe");
@@ -268,7 +258,7 @@ fn runtime_cancel_and_record_api() {
         FxErrorCode::DuplicateId
     );
     tl.cancel_decal("warn", 12.0).unwrap();
-    tl.cancel_decal("warn", 15.0).unwrap(); // 以最早为准
+    tl.cancel_decal("warn", 15.0).unwrap();
     assert_eq!(tl.decals()[0].cancel_tick, Some(12.0));
     assert_eq!(
         tl.cancel_decal("nope", 1.0).unwrap_err().code,
@@ -386,7 +376,6 @@ fn frame_budget_coarsens_then_drops_whole_decals() {
         .iter()
         .any(|d| d.code == "decal_quality_reduced"));
     assert_valid(&f.meshes);
-    // 保留下来的每个贴花都是完整形状（不截断）。
     let want = std::f64::consts::PI * 144.0;
     for m in f
         .meshes
@@ -525,7 +514,6 @@ fn malformed_input_is_rejected_with_codes() {
         FxErrorCode::OutOfRange
     );
 
-    // Rust API 直接构造的 NaN。
     let mut d = decal(json!({"shape": {"kind": "circle", "radius": 2}}));
     d.shape = studio_spatial_fx::DecalShape::Circle { radius: f64::NAN };
     assert_eq!(d.validate("d").unwrap_err().code, FxErrorCode::NotFinite);
@@ -536,7 +524,6 @@ fn malformed_input_is_rejected_with_codes() {
     assert_eq!(tl.add_decal(d).unwrap_err().code, FxErrorCode::NotFinite);
 }
 
-/// 整帧求值（贴花 + 拖尾 + 镜头）与求值顺序无关：乱序跳帧与全新实例逐项相等。
 #[test]
 fn whole_frame_is_independent_of_evaluation_history() {
     for name in SCENES {

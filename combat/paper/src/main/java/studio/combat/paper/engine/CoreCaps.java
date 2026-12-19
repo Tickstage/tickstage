@@ -6,19 +6,13 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 
-/**
- * 核心的可选能力。{@code Simulation.submitPose(int,String,Vec3,double)} 与 {@code Simulation.close()} 是核心计划新增的 API，
- * 本插件编译时的核心还没有，所以运行时按签名探测；缺失时如实报告，不做假实现。
- */
 public interface CoreCaps {
     boolean pose();
 
     boolean close();
 
-    /** 仅当 {@link #pose()} 为 true 时可调用；核心抛出的异常原样上抛。 */
     void submitPose(Object sim, int tick, String actorId, Vec3 pos, double yawDeg);
 
-    /** 没有 close() 时什么也不做。 */
     void close(Object sim);
 
     default String describe() {

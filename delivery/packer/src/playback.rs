@@ -1,5 +1,3 @@
-//! 播放文件 `studio-fx-playback` v1：编译（源 → 逐 tick 指令流）与独立校验。
-//! 插件端（Java）实现同一套校验规则，两边共用 `delivery/fixtures/playback/` 夹具。
 
 use crate::bake::{self, BakeResult, Pose};
 use crate::capability::Occurrence;
@@ -17,11 +15,9 @@ pub const MAX_TICK: i64 = 24_000;
 pub const MAX_OPS_PER_TICK: usize = 1024;
 pub const MAX_OPS: usize = 200_000;
 pub const MAX_PLAYBACK_ENTITIES: usize = 64;
-/// 播放文件 `models` 数组上限（插件校验）。
 pub const MAX_MODELS: usize = 1024;
 pub const MAX_INTERPOLATION: i64 = 1200;
 
-/// 同一 tick 内的执行顺序（插件按此顺序执行并校验文件顺序）。
 pub const OP_ORDER: &[&str] = &["spawn", "model", "transform", "particle", "sound", "despawn"];
 
 pub fn op_rank(op: &str) -> Option<usize> {
@@ -30,11 +26,9 @@ pub fn op_rank(op: &str) -> Option<usize> {
 
 pub struct Baked {
     pub per_entity: Vec<BakeResult>,
-    /// item-fx 分层导出结果（实体已追加进 `Source::entities` / `per_entity`）。
     pub layers: Vec<crate::itemfx_export::LayerExport>,
 }
 
-/// 烘焙所有实体并登记由此产生的能力项（拆段、首段延迟）。
 pub fn bake_all(src: &Source, occs: &mut Vec<Occurrence>) -> Baked {
     let mut per_entity = Vec::new();
     for e in &src.entities {
@@ -181,7 +175,7 @@ pub fn compile(src: &Source, baked: &Baked, meta: &CompileMeta) -> Value {
     let timeline: Vec<Value> = ticks
         .into_iter()
         .map(|(tick, mut ops)| {
-            ops.sort_by_key(|(r, _)| *r); // 稳定排序：同类指令保持源顺序
+            ops.sort_by_key(|(r, _)| *r);
             json!({ "tick": tick, "ops": ops.into_iter().map(|(_, o)| o).collect::<Vec<_>>() })
         })
         .collect();
@@ -218,7 +212,6 @@ fn is_hex(s: &str, n: usize) -> bool {
     s.len() == n && s.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
 }
 
-/// 独立校验播放文件（与 Java `PlaybackParser` 规则一致）。
 pub fn validate_playback(v: &Value, iss: &mut Issues) -> PlaybackSummary {
     let mut sum = PlaybackSummary::default();
     let Some(mut o) = obj(v, "", iss) else { return sum };
@@ -351,7 +344,6 @@ pub fn validate_playback(v: &Value, iss: &mut Issues) -> PlaybackSummary {
         }
     }
 
-    // 时间线：生命周期状态机
     #[derive(PartialEq, Clone, Copy)]
     enum St {
         Pending,
@@ -518,7 +510,6 @@ pub fn validate_playback(v: &Value, iss: &mut Issues) -> PlaybackSummary {
 
 const MAX_LOCAL_PB: f64 = 64.0;
 
-/// 播放文件序列化：头部缩进，时间线每条指令一行（便于 diff 与人工审阅）。
 pub fn to_bytes(v: &Value) -> Vec<u8> {
     let mut head = v.clone();
     let tl = head.as_object_mut().and_then(|o| o.remove("timeline")).unwrap_or(Value::Array(vec![]));

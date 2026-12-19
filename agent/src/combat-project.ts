@@ -1,4 +1,3 @@
-/** 战斗工具与编译器共用 tickstage-project 的物化结果。TS 仅负责缓存、源码定位和修订。 */
 import { native, toolchain } from './backend.ts';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
@@ -46,7 +45,6 @@ export interface Diag {
   stage: string;
   message: string;
   hint?: string;
-  /** 后端报的路径（物化后的遭遇里），保持后端原样。 */
   path?: string;
   source?: { file: string; pointer: string; line?: number; column?: number; via?: string };
   tick?: number | null;
@@ -75,7 +73,6 @@ export class CombatProject {
     return root;
   }
 
-  /** 只做路径检查（清单坏了也能读写修复）。 */
   static openRaw(dir: string, ws: Workspace): CombatProject {
     const root = CombatProject.locate(dir, ws);
     if (!isFile(path.join(root, COMBAT_MANIFEST))) {
@@ -169,7 +166,6 @@ export class CombatProject {
     return path.join(this.root, COMBAT_OUT, ...p);
   }
 
-  /** 全部源文件的哈希表（清单引用到的 + 清单本身），用作「源版本」。 */
   sourceFiles(): string[] {
     const m = this.manifest;
     const s = new Set<string>([COMBAT_MANIFEST, ...Object.values(m.combat).flat(), ...(m.inputs ?? [])]);
@@ -185,19 +181,16 @@ export class CombatProject {
     return [...s].sort();
   }
 
-  /** studio-ai 配置本身 + 它引用的项目内文件（配置读不了或依赖越界时只含能确定的部分；错误由策略检查报告）。 */
   runtimeFiles(configRel: string): string[] {
     const out = [configRel];
     try {
       for (const r of runtimeRefs(this.loadJson(configRel).value, configRel)) if (r.rel) out.push(r.rel);
     } catch {
-      // 配置缺失或语法错误：只记配置本身
     }
     return out;
   }
 
   sourcesSha(): { sha256: string; files: Record<string, string | null> } {
-    // 使用工程加载器的全量输入哈希（包括嵌套素材和二进制贴图）。坏稿仍可读写并记录能找到的源文件。
     if (!this.hashes && toolchain().project.available) this.hashes = native('project', ['describe', this.root]).inputHashes;
     if (this.hashes) return { sha256: sha256(stableStringify(this.hashes)), files: this.hashes };
     const files: Record<string, string | null> = {};
@@ -247,9 +240,7 @@ export class CombatProject {
   }
 }
 
-// ---------------- 覆盖（与 core Overrides 同语义） ----------------
 
-/** 拒绝会触及原型链的键（服务器常驻，污染会影响之后所有调用）。 */
 export const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function splitPath(p: string): string[] {
@@ -288,7 +279,6 @@ function indexOf(l: unknown[], seg: string, p: string): number {
   return k;
 }
 
-/** 应用一条覆盖，返回被改位置的 JSON pointer（[id=x] 已解析成下标）。 */
 export function applyOverride(tree: any, rawPath: string, value: unknown): string {
   const p = rawPath.trim().replace(/^\$\./, '');
   const segs = splitPath(p);
@@ -322,7 +312,6 @@ export function applyOverride(tree: any, rawPath: string, value: unknown): strin
   return joinPointer(ptr);
 }
 
-/** core 的 $.a[1].b → JSON pointer /a/1/b。 */
 export function corePathToPointer(p: string): string {
   if (!p || p === '$') return '';
   const segs: string[] = [];
@@ -330,16 +319,13 @@ export function corePathToPointer(p: string): string {
   return joinPointer(segs);
 }
 
-// ---------------- 物化 ----------------
 
 export interface Materialized {
   variant: string;
   file: string;
   sha256: string;
   encounter: any;
-  /** 覆盖：物化后 pointer → 清单里的那条 set。 */
   sets: { pointer: string; path: string; manifestPointer: string }[];
-  /** 外挂输入在物化 inputs 中的下标区间。 */
   inputRanges: { from: number; to: number; file: string }[];
   baseInputs: number;
   sources: string[];
@@ -391,7 +377,6 @@ export function materialize(p: CombatProject, variant: string, applyVariant = tr
       from = to;
     }
     for (const k of Object.keys(v?.set ?? {})) {
-      // Resolve selectors for diagnostics only. Never reapply a patch after Rust lowered FX references.
       const segs = splitPath(k.trim().replace(/^\$\./, ''));
       let at = tree;
       const ptr = segs.map((s) => {
@@ -410,7 +395,6 @@ export function materialize(p: CombatProject, variant: string, applyVariant = tr
   }
 }
 
-/** 把后端报的路径映射回源文件位置：外挂输入 → 输入文件；被覆盖的字段 → 清单里的 set；其余 → 遭遇文件。 */
 export function mapToSource(p: CombatProject, mat: Materialized, backendPath: string | undefined): Diag['source'] | undefined {
   if (backendPath === undefined || backendPath === null) return undefined;
   let ptr: string;
@@ -456,7 +440,6 @@ export function mapToSource(p: CombatProject, mat: Materialized, backendPath: st
   return { file, pointer: loc.pointer, line: loc.pos?.line, column: loc.pos?.column, via: loc.missing ? 'nearest' : 'combat' };
 }
 
-/** core 诊断 → 统一形状并映射源位置。 */
 export function coreDiag(p: CombatProject, mat: Materialized, e: any, stage: string): Diag {
   return {
     code: String(e.code ?? 'backend_error'),

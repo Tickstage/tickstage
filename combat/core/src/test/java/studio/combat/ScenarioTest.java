@@ -11,7 +11,6 @@ import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Acceptance: prism-choir is a real two-phase fight, not a scripted animation. */
 class ScenarioTest {
     @Test
     void prismChoirIsADynamicTwoPhaseFightOfRenderableLength() {

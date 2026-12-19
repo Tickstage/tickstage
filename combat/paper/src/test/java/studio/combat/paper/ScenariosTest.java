@@ -16,7 +16,6 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 内置场景、数据目录与配置额外文件里的用户 studio.encounter；非法场景给出完整诊断。 */
 class ScenariosTest {
     @Test
     void listsBuiltinsUserDirectoryAndExtraFiles() throws Exception {

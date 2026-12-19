@@ -51,7 +51,6 @@ func (a *App) cards() []card {
 	for _, it := range a.env.Settings.Recent {
 		d, err := detectDoc(it.Path)
 		if err != nil {
-			// 文件被移走或删除：保留卡片，缩略图处显示“找不到文件”。
 			if isMissing(err) && !seen[it.Path] {
 				seen[it.Path] = true
 				out = append(out, card{Path: it.Path, Title: it.Title, Note: it.Path, Rec: true})
@@ -74,7 +73,6 @@ func (a *App) cards() []card {
 	return out
 }
 
-// 项目页：继续当前作品、最近作品、少量示例。打开方式、新建、回放、评审、接入与设置都在右上角。
 func (a *App) startView(c *ui.Context) {
 	ui.Column(c).Fill().Background(cBg).Children(func() {
 		ui.Row(c).Height(48).Padding(0, 12, 0, 18).Gap(8).Background(cBar).BorderWidth(0, 0, 1, 0).BorderColor(cEdge).Children(func() {

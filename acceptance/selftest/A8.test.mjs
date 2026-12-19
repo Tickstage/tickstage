@@ -1,4 +1,3 @@
-// 只检查协议和故障分支。所有结果均为临时合成数据，不作为验收记录。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';

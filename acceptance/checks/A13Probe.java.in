@@ -1,4 +1,3 @@
-// Test fixture compiled only inside an isolated, disposable Paper instance.
 import @API@.ActiveEmberModel;
 import @API@.AnimationSpec;
 import @API@.EmberEngineApi;

@@ -1,7 +1,3 @@
-//! 镜头：世界视图（只读回放）、自动导演分镜、手动机位、遮挡规避、阻尼平滑后的连续机位路径。
-//!
-//! 机位路径在整段回放的固定网格上一次算好（与输出区间、慢放无关），
-//! 因此任意时间片 / 慢放下同一 tick 的机位完全一致，可随机跳转。
 
 use serde::Serialize;
 
@@ -13,9 +9,7 @@ use crate::stage::{ray_sphere, Stage};
 use crate::visual::{Look, VisualsDoc};
 
 pub const GRID: f64 = 0.25;
-/// 第三人称肩位计划提前生效的 tick 数（抵消弹簧平滑的滞后）。
 const TP_LEAD: f64 = 6.0;
-/// 避障收臂（对数比例每 tick）/ 抬高（格每 tick）的最大速度：推拉提前且平缓，不在一个短镜头里来回呼吸。
 const ARM_LN_RATE: f32 = 0.3;
 const LIFT_RATE: f32 = 0.15;
 
@@ -30,11 +24,9 @@ pub struct View {
     pub eye: V3,
     pub yaw: f32,
     pub alive: bool,
-    /// 躺倒时的身体中心（不随存活切换跳变，供第三人称倒地 / 复活过渡用；倒下后与 `center` 相同）。
     pub lying: V3,
 }
 
-/// 只读世界：回放 + 外观（决定体型高度）+ 舞台。镜头不依赖渲染结果。
 pub struct World<'a> {
     pub ix: &'a ReplayIndex,
     pub looks: &'a [Look],
@@ -52,7 +44,6 @@ impl<'a> World<'a> {
         let sc = look.scale;
         let (cy, r) = match look.archetype.as_str() {
             "colossus" => {
-                // 体型随阶段变化：取当前阶段的悬浮高度与缩放。
                 let (ph, _) = self.ix.phase_of(&self.ix.actors()[a].id, t);
                 let pl = look.phases.get((ph as usize).max(1) - 1).or(look.phases.last());
                 let hover = pl.and_then(|p| p.hover).unwrap_or(look.hover.max(1.2));
@@ -66,14 +57,12 @@ impl<'a> World<'a> {
         };
         let fwd = math::yaw_forward(s.yaw);
         let standing = math::add(s.pos, [0.0, cy * sc, 0.0]);
-        // 人形倒地动作把身体中心滑回回放位置、贴着地面；其它体型的取景中心不变。
         let lying = if look.archetype == "humanoid" { math::add(s.pos, [0.0, 0.4, 0.0]) } else { standing };
         let center = if s.alive { standing } else { lying };
         let eye = math::add(math::add(s.pos, [0.0, rig::eye_height(look), 0.0]), math::mul(fwd, 0.3 * sc));
         Some(View { pos: s.pos, center, radius: r * sc, eye, yaw: s.yaw, alive: s.alive, lying })
     }
 
-    /// "主敌"：最大 maxHp 的演员（通用启发式，可被 CameraSpec.actor 覆盖）。
     pub fn principal(&self) -> Option<usize> {
         let mut best: Option<(usize, f64)> = None;
         for f in self.ix.replay.frames.iter().take(1) {
@@ -91,8 +80,6 @@ impl<'a> World<'a> {
         &self.ix.actors()[a].team
     }
 
-    /// 与主敌不同阵营、在场且存活的演员。
-    /// 召唤物 / 中途生成的单位（回放演员表带 `owner` 或 `template`，或 role 为 summon）。
     pub fn is_summoned(&self, a: usize) -> bool {
         let d = &self.ix.actors()[a];
         d.extra.contains_key("owner") || d.extra.contains_key("template") || d.role == "summon"
@@ -142,13 +129,10 @@ pub struct Shot {
     pub side: f32,
     pub event: Option<usize>,
     pub reason: String,
-    /// 选择方位时的遮挡规避记录。
     pub occlusion: String,
-    /// 与上一镜头之间是硬切（false = 平滑推移）。
     pub cut: bool,
     #[serde(skip)]
     pub spec: Option<CameraSpec>,
-    /// 地形取景记录（收臂 / 抬高 / 兜底 / 肩位切换），由 [`CameraPath::build`] 填写；无处理时为空。
     #[serde(skip_serializing_if = "String::is_empty")]
     pub clearance: String,
 }
@@ -160,12 +144,10 @@ pub struct Cam {
     pub fov: f32,
 }
 
-/// 整段回放的平滑机位路径 + 分镜表。
 pub struct CameraPath {
     pub shots: Vec<Shot>,
     pub t0: f64,
     samples: Vec<Cam>,
-    /// `cut_after[k]`：样本 k+1 是硬切后的第一个样本（两者之间不插值）。
     cut_after: Vec<bool>,
 }
 
@@ -175,7 +157,6 @@ fn dir_from(az: f32, pitch: f32) -> V3 {
     [sa * cp, sp, ca * cp]
 }
 
-/// 让所有主体（中心+半径）落进画面所需的距离。
 fn fit_distance(target: V3, dir: V3, pts: &[(V3, f32)], fov: f32, aspect: f32, margin: f32) -> f32 {
     let fwd = math::mul(dir, -1.0);
     let right = math::norm(math::cross(fwd, [0.0, 1.0, 0.0]));
@@ -240,7 +221,6 @@ impl<'w, 'a> Planner<'w, 'a> {
                 continue;
             }
             let mut w = self.w.vis.weight(e);
-            // 召唤物的倒下 / 消失只算次要拍点。
             if matches!(e.kind.as_str(), "death" | "despawn") && e.actor.as_deref().and_then(|a| self.w.ix.actor(a)).is_some_and(|a| self.w.is_summoned(a)) {
                 w *= 0.5;
             }
@@ -288,12 +268,10 @@ impl<'w, 'a> Planner<'w, 'a> {
     const MIN_LEN: f64 = 34.0;
     const MAX_LEN: f64 = 90.0;
 
-    /// 自动分镜：先为关键时刻（击倒簇）预留"提前量 + 停留"的镜头，空隙再按拍点贪心。
     pub fn plan_auto(&self, from: f64, to: f64) -> Vec<Shot> {
         self.plan_auto_with(from, to, true)
     }
 
-    /// `keys = false` 退回旧的纯贪心分镜（请求里 `camera.keyMoments: false`）。
     pub fn plan_auto_with(&self, from: f64, to: f64, keys: bool) -> Vec<Shot> {
         let moments: Vec<KeyMoment> = if keys { key_moments(self.w).into_iter().filter(|m| m.end > from && m.start < to).collect() } else { Vec::new() };
         let mut shots = Vec::new();
@@ -301,7 +279,6 @@ impl<'w, 'a> Planner<'w, 'a> {
         let mut cursor = from;
         for (mi, m) in moments.iter().enumerate() {
             let mut s = m.start.max(cursor).max(from);
-            // 太短的空档不单独成镜：并进关键镜头的提前量 / 停留。
             if s - cursor < 12.0 {
                 s = cursor;
             }
@@ -324,7 +301,6 @@ impl<'w, 'a> Planner<'w, 'a> {
         if cursor < to - 1.0 {
             shots.extend(self.plan_greedy(cursor, to, shots.is_empty(), &mut side));
         }
-        // 相邻同类、同主体的短镜头合并为推移（不切）。
         for i in 1..shots.len() {
             let same = shots[i].kind == shots[i - 1].kind && shots[i].subjects == shots[i - 1].subjects;
             shots[i].cut = !same;
@@ -332,7 +308,6 @@ impl<'w, 'a> Planner<'w, 'a> {
         shots
     }
 
-    /// 区间内按拍点贪心分镜（旧算法）。`establish`：以开场全景起头。
     fn plan_greedy(&self, from: f64, to: f64, establish: bool, side_io: &mut f32) -> Vec<Shot> {
         let beats = self.beats(from, to);
         let mut shots = Vec::new();
@@ -346,7 +321,6 @@ impl<'w, 'a> Planner<'w, 'a> {
         }
         let mut used = vec![false; beats.len()];
         while cursor < to - 1.0 {
-            // 前瞻窗口内挑分最高的拍点。
             let mut best: Option<(usize, f32)> = None;
             for (bi, b) in beats.iter().enumerate() {
                 if used[bi] || b.tick + 2.0 < cursor {
@@ -361,10 +335,8 @@ impl<'w, 'a> Planner<'w, 'a> {
                 }
             }
             let Some((bi, _)) = best else {
-                // 空档：下一拍点之前（或到结尾）放群像。
                 let next = beats.iter().enumerate().find(|(i, b)| !used[*i] && b.tick >= cursor).map(|(_, b)| b.tick - Self::lead(&b.template));
                 let mut end = next.unwrap_or(to).clamp(cursor + Self::MIN_LEN, cursor + Self::MAX_LEN).min(to);
-                // 区间尾巴太短时并进本镜头，不留几 tick 的碎镜头。
                 if to - end < 12.0 {
                     end = to;
                 }
@@ -374,7 +346,6 @@ impl<'w, 'a> Planner<'w, 'a> {
                 continue;
             };
             let b = beats[bi].clone();
-            // 同一窗口内被覆盖的低权重拍点标记为已用。
             let mut start = (b.tick - Self::lead(&b.template)).max(cursor);
             if start - cursor >= Self::MIN_LEN {
                 side = -side;
@@ -383,15 +354,12 @@ impl<'w, 'a> Planner<'w, 'a> {
                 start = cursor;
             }
             let mut end = (b.tick + self.hold(&b)).clamp(start + Self::MIN_LEN, start + Self::MAX_LEN).min(to);
-            // 更重要的拍点到来时提前切走（不短于最短镜头）。
-            // 镜头内出现"新主体"的重要拍点：满足最短时长后切过去（不让长镜头吞掉别人的高光）。
             let cur = self.make(&b.template, Some(b.event), start, end, side);
             for (oi, o) in beats.iter().enumerate() {
                 if oi == bi || used[oi] || o.tick <= b.tick || o.tick >= end {
                     continue;
                 }
                 let cut_at = o.tick - Self::lead(&o.template);
-                // 至少让本拍点的事件本身在画面里演出来再切。
                 if cut_at < start + Self::MIN_LEN || cut_at < b.tick + 8.0 {
                     continue;
                 }
@@ -424,7 +392,6 @@ impl<'w, 'a> Planner<'w, 'a> {
         shots
     }
 
-    /// 关键时刻镜头：同簇受害者与仍在场的来源同时入画，横向机位让双方在画面左右分开。
     fn make_key(&self, m: &KeyMoment, start: f64, end: f64, side: f32) -> Shot {
         let w = self.w;
         let mut subjects: Vec<usize> = m.cast_ix.iter().chain(&m.context_ix).copied().collect();
@@ -448,7 +415,6 @@ impl<'w, 'a> Planner<'w, 'a> {
         let victim = m.falls.first().map(|f| f.victim_ix);
         let single = m.falls.len() == 1;
         let base_az = match pair {
-            // 垂直于双方连线：两人分处画面左右，因果一目了然。
             Some((a, b)) if best > 1.0 => math::yaw_of(math::sub(b, a)) + 90.0,
             _ => victim.and_then(at).map(|v| v.yaw + 70.0).unwrap_or(0.0),
         };
@@ -476,7 +442,6 @@ impl<'w, 'a> Planner<'w, 'a> {
             spec: None,
             clearance: String::new(),
         };
-        // 连线两侧各试一次，取遮挡更少的一侧（同分取交替侧）。
         let mut cands = Vec::new();
         for sgn in [side, -side] {
             let mut s2 = shot.clone();
@@ -492,7 +457,6 @@ impl<'w, 'a> Planner<'w, 'a> {
         shot
     }
 
-    /// 体型很大的演员（Boss）若贴着取景区域，必须整体入画；否则机位可能落进它的身体里。
     fn absorb_large(&self, subjects: &mut Vec<usize>, points: &[(V3, f32)], mid: f64) {
         let w = self.w;
         let mut c = Vec::new();
@@ -517,7 +481,6 @@ impl<'w, 'a> Planner<'w, 'a> {
         }
     }
 
-    /// 单一手动机位覆盖整段。
     pub fn plan_manual(&self, spec: &CameraSpec, from: f64, to: f64) -> Shot {
         let mut s = self.make("manual", None, from, to, 1.0);
         s.kind = spec.mode.clone();
@@ -548,7 +511,6 @@ impl<'w, 'a> Planner<'w, 'a> {
             "establish" | "group" => {
                 subjects.extend(party.iter().copied());
                 subjects.extend(boss);
-                // 小队全灭后的余波：倒下的角色仍是画面主体，不能只剩一个角落里的主敌。
                 if party.is_empty() {
                     subjects.extend((0..ix.actors().len()).filter(|&a| !w.is_summoned(a) && w.view(a, start).is_some()));
                 }
@@ -564,7 +526,6 @@ impl<'w, 'a> Planner<'w, 'a> {
                 let p0 = ix.event_anchor(e, e.tick).unwrap_or(w.stage.center());
                 let fwd = math::yaw_forward(ix.event_yaw(e).unwrap_or(0.0));
                 let r = e.radius.unwrap_or(2.0) as f32;
-                // 取景圆：rect/line 从 pos 沿方向延伸，sector 偏向开口方向；超大的环只框住内圈附近（再大的人物会太小）。
                 let (p, r) = match e.text("shape") {
                     Some("line" | "rect") => {
                         let half = e.num("length").unwrap_or(8.0) as f32 * 0.5;
@@ -609,7 +570,6 @@ impl<'w, 'a> Planner<'w, 'a> {
             "impact" => {
                 let pos = e.and_then(|e| e.pos);
                 if target.is_none() && pos.is_some() {
-                    // 落点型释放：以落点为主，带上落点附近的人（含站在落点里的施法者）。
                     let p = math::f3(pos.unwrap());
                     let r = e.and_then(|e| e.radius).unwrap_or(1.5) as f32;
                     points.push((p, r));
@@ -659,7 +619,6 @@ impl<'w, 'a> Planner<'w, 'a> {
                 let owner = owner_of(e0).and_then(|o| ix.actor(&o));
                 subjects.extend(owner);
                 primary = owner.or(actor);
-                // 同一批召唤（同类事件、同召唤者、8 tick 内）全部是主体，不只第一只。
                 for x in ix.events() {
                     if x.kind == e0.kind && (x.tick - e0.tick).abs() < 8.0 && owner_of(x) == owner_of(e0) {
                         if let Some(p) = ix.event_anchor(x, x.tick) {
@@ -671,7 +630,6 @@ impl<'w, 'a> Planner<'w, 'a> {
                 az_rel = 150.0 + 25.0 * side;
                 pitch = 26.0;
                 fov = 50.0;
-                // 召唤物登场后会四散移动：留出余量，免得几 tick 后出框。
                 dist_scale = 1.2;
             }
             "fall" => {
@@ -696,7 +654,6 @@ impl<'w, 'a> Planner<'w, 'a> {
         if subjects.is_empty() && points.is_empty() {
             subjects.extend(boss);
         }
-        // 方位以"主敌 → 小队"轴为参考（0° = 站在小队一侧看向主敌）。
         let boss_c = boss.and_then(|b| w.view(b, start)).map(|v| v.center).unwrap_or(w.stage.center());
         let party_c = w.centroid(&party, start).unwrap_or(math::add(boss_c, [0.0, 0.0, 10.0]));
         let axis = math::yaw_of(math::sub(party_c, boss_c));
@@ -760,7 +717,6 @@ impl<'w, 'a> Planner<'w, 'a> {
                 if let Some(v) = subject_view(self.w, shot, s, t) {
                     tests += 1;
                     let top = math::add(v.center, [0.0, v.radius * 0.45, 0.0]);
-                    // 召唤镜头里召唤物个头小，被同为主体的召唤者挡住也算遮挡。
                     let solo = [s];
                     let skip: &[usize] = if shot.kind == "summon" && self.w.is_summoned(s) { &solo } else { &shot.subjects };
                     if occluded_by_world(self.w, cam.eye, v.center, skip, t) || occluded_by_world(self.w, cam.eye, top, skip, t) {
@@ -812,7 +768,6 @@ impl<'w, 'a> Planner<'w, 'a> {
     }
 }
 
-/// 主角在画面上被更靠近镜头的其他演员压住（屏幕空间圆重叠）。
 pub fn primary_overlap(w: &World, cam: &Cam, primary: Option<usize>, t: f64, aspect: f32) -> u32 {
     let Some(p) = primary.and_then(|p| w.view(p, t).map(|v| (p, v))) else { return 0 };
     let proj = |c: V3, r: f32| -> Option<(f32, f32, f32, f32)> {
@@ -841,7 +796,6 @@ pub fn primary_overlap(w: &World, cam: &Cam, primary: Option<usize>, t: f64, asp
     n
 }
 
-/// 镜头前景里"抢戏"的非主体：离镜头很近且落在画面内的演员与晶簇。
 pub fn foreground_clutter(w: &World, cam: &Cam, subjects: &[usize], t: f64, aspect: f32) -> u32 {
     let focus = math::dist(cam.eye, cam.target);
     let mut n = 0;
@@ -878,7 +832,6 @@ pub fn foreground_clutter(w: &World, cam: &Cam, subjects: &[usize], t: f64, aspe
             if d < (focus * 0.45).max(v.radius * 2.2) && inside(v.center, v.radius) {
                 n += 1;
             } else if d < nearest_subject - 1.0 {
-                // 比主体更靠近镜头、又处在画面中部的路人：抢画面。
                 if let Some((x, y, _)) = center(v.center) {
                     if x.abs() < 0.55 && y.abs() < 0.75 {
                         n += 1;
@@ -893,7 +846,6 @@ pub fn foreground_clutter(w: &World, cam: &Cam, subjects: &[usize], t: f64, aspe
             n += 1;
         }
     }
-    // 地形盒体（墙、柱）：前景比例超过阈值算一次抢画面。
     if !w.stage.boxes.is_empty() {
         let pts: Vec<V3> = subjects.iter().filter_map(|&s| w.view(s, t)).map(|v| v.center).collect();
         if foreground_cover(w.stage, cam.eye, cam.target, cam.fov, aspect, &pts) > COVER_MAX {
@@ -903,7 +855,6 @@ pub fn foreground_clutter(w: &World, cam: &Cam, subjects: &[usize], t: f64, aspe
     n
 }
 
-/// 视线 eye→p 是否被地形或非主体的大型演员挡住。
 pub fn occluded_by_world(w: &World, eye: V3, p: V3, subjects: &[usize], t: f64) -> bool {
     if w.stage.occluded(eye, p, 0.9).is_some() {
         return true;
@@ -912,7 +863,6 @@ pub fn occluded_by_world(w: &World, eye: V3, p: V3, subjects: &[usize], t: f64) 
         if subjects.contains(&a) {
             continue;
         }
-        // 倒地的演员贴着地面，不算遮挡。
         if let Some(v) = w.view(a, t).filter(|v| v.alive) {
             let r = if v.radius > 1.5 { v.radius * 0.7 } else { v.radius * 0.9 };
             if let Some(k) = ray_sphere(eye, p, v.center, r) {
@@ -920,7 +870,6 @@ pub fn occluded_by_world(w: &World, eye: V3, p: V3, subjects: &[usize], t: f64) 
                     return true;
                 }
             }
-            // 演员贴脸（离镜头太近）同样视为遮挡。
             if math::dist(eye, v.center) < v.radius + 1.2 {
                 return true;
             }
@@ -929,7 +878,6 @@ pub fn occluded_by_world(w: &World, eye: V3, p: V3, subjects: &[usize], t: f64) 
     false
 }
 
-/// 单镜头在 `t` 的原始（未平滑）机位。
 pub fn raw_camera(w: &World, shot: &Shot, t: f64, aspect: f32) -> Cam {
     raw_camera_tp(w, shot, t, aspect, None)
 }
@@ -981,7 +929,6 @@ fn raw_camera_tp(w: &World, shot: &Shot, t: f64, aspect: f32, tp: Option<TpOffse
     Cam { eye, target, fov: shot.fov }
 }
 
-/// 取景用的主体视图：镜头内稍后才登场的主体（召唤物）提前按登场位置取景，免得登场瞬间被裁。
 fn subject_view(w: &World, shot: &Shot, s: usize, t: f64) -> Option<View> {
     w.view(s, t).or_else(|| {
         let first = w.ix.first_tick(s)?;
@@ -989,7 +936,6 @@ fn subject_view(w: &World, shot: &Shot, s: usize, t: f64) -> Option<View> {
     })
 }
 
-/// 过肩：施法者身后偏侧，看向目标。
 fn over_shoulder(w: &World, shot: &Shot, t: f64) -> Option<Cam> {
     let caster = w.view(shot.primary?, t)?;
     let tgt = shot.subjects.iter().find(|&&s| Some(s) != shot.primary).and_then(|&s| w.view(s, t));
@@ -1012,13 +958,11 @@ pub fn manual_camera(w: &World, spec: &CameraSpec, t: f64, aspect: f32) -> Cam {
             let Some(v) = v else { return overview(w, spec, t, aspect) };
             let fp = first_person_view(w, spec, t).unwrap_or(FpView { eye: v.eye, pushed: 0.0, degraded: false });
             if fp.degraded {
-                // 降级段是第一人称里短暂换到过肩：始终用站立肩位（倒下后也不切到俯看身体，否则会和第一人称视点来回跳）。
                 let tp = CameraSpec { mode: "third_person".into(), fov: None, ..spec.clone() };
                 return third_person_cam_at(w, &tp, actor.unwrap(), &v, t, TpOffset::BASE, 0.0);
             }
             let fwd = math::yaw_forward(v.yaw);
             let eye = fp.eye;
-            // 施法期间视线略微指向目标。
             let aim = aim_point(w, actor.unwrap(), t).unwrap_or(math::add(eye, math::add(math::mul(fwd, 8.0), [0.0, -0.6, 0.0])));
             let mut dir = math::norm(math::sub(aim, eye));
             let flat = math::norm([dir[0], 0.0, dir[2]]);
@@ -1034,7 +978,6 @@ pub fn manual_camera(w: &World, spec: &CameraSpec, t: f64, aspect: f32) -> Cam {
         "follow" => {
             let Some(v) = v else { return overview(w, spec, t, aspect) };
             let fwd = math::yaw_forward(framing::heading(w, actor.unwrap(), t).unwrap_or(v.yaw));
-            // 跟随：人物在前景，同时把它正在对付的目标（回放帧里的 target）带进画面。
             let foe = v_target(w, actor.unwrap(), t).filter(|f| math::dist(f.center, v.center) < 18.0);
             let big = foe.map(|f| f.radius).unwrap_or(0.0).max(v.radius);
             let dist = spec.distance.unwrap_or(7.5) * (big / 1.1).max(1.0).sqrt();
@@ -1060,14 +1003,10 @@ pub fn manual_camera(w: &World, spec: &CameraSpec, t: f64, aspect: f32) -> Cam {
     }
 }
 
-/// 过肩第三人称。朝向取 ±8 tick 平滑朝向；`off` 选择肩位（见 [`TP_CANDIDATES`]）。
-/// 角色倒下后（[`framing::fallen`]）平滑过渡到绕躺倒身体的机位（[`TpOffset::down`]，默认斜后方俯看），
-/// 注视点从站立眼高前方 6 格移到身体上，身体保持在画面中部，而不是落出画面下沿。
 fn third_person_cam(w: &World, spec: &CameraSpec, me: usize, v: &View, t: f64, off: TpOffset) -> Cam {
     third_person_cam_at(w, spec, me, v, t, off, framing::fallen(w, me, t))
 }
 
-/// [`third_person_cam`]，倒地权重由调用方给出。
 fn third_person_cam_at(w: &World, spec: &CameraSpec, me: usize, v: &View, t: f64, off: TpOffset, fall: f32) -> Cam {
     let fwd = math::yaw_forward(framing::heading(w, me, t).unwrap_or(v.yaw));
     let right = math::cross(fwd, [0.0, 1.0, 0.0]);
@@ -1077,7 +1016,6 @@ fn third_person_cam_at(w: &World, spec: &CameraSpec, me: usize, v: &View, t: f64
     let mut eye = math::add(math::add(math::add(v.eye, [0.0, height + off.lift, 0.0]), math::mul(fwd, -dist)), math::mul(right, side));
     let mut target = math::add(math::add(v.eye, math::mul(fwd, 6.0)), math::mul(right, side * 0.4));
     if fall > 0.0 {
-        // 倒下：按候选的方位摆角与俯角绕躺倒的身体取景（仍以角色朝向为参照，左右肩随 `side` 的符号），注视身体中心略偏前方。
         let (swing, elev) = off.down;
         let swing = (swing * spec.side.unwrap_or(0.85).signum()).to_radians();
         let elev = elev.to_radians();
@@ -1113,14 +1051,12 @@ fn overview(w: &World, spec: &CameraSpec, t: f64, aspect: f32) -> Cam {
     Cam { eye: math::add(target, math::mul(dir, d)), target, fov }
 }
 
-/// 回放帧里记录的当前目标（合同字段 `target`，可选）。
 fn v_target(w: &World, actor: usize, t: f64) -> Option<View> {
     let s = w.ix.sample(actor, t)?;
     let id = s.extra.get("target")?.as_str()?;
     w.ix.actor(id).filter(|&i| i != actor).and_then(|i| w.view(i, t))
 }
 
-/// 施法中的瞄准点：该演员正在进行的技能实例的目标/落点。
 fn aim_point(w: &World, actor: usize, t: f64) -> Option<V3> {
     let id = &w.ix.actors()[actor].id;
     let inst = w.ix.instances.iter().rev().find(|i| &i.actor == id && i.start <= t && i.end.unwrap_or(i.start + 20.0) + 6.0 >= t)?;
@@ -1137,11 +1073,9 @@ fn aim_point(w: &World, actor: usize, t: f64) -> Option<V3> {
 }
 
 impl CameraPath {
-    /// 在 [t0, t1] 上按分镜求原始机位，做地形取景（见 `framing`）与临界阻尼平滑（切镜处重置）。
     pub fn build(w: &World, mut shots: Vec<Shot>, t0: f64, t1: f64, aspect: f32, stiffness: f32) -> CameraPath {
         let n = ((t1 - t0) / GRID).ceil() as usize + 2;
         let dt = (GRID / w.ix.tick_rate()) as f32;
-        // 1) 每个样本所属镜头。
         let mut seg = Vec::with_capacity(n);
         let mut si = 0usize;
         for k in 0..n {
@@ -1151,7 +1085,6 @@ impl CameraPath {
             }
             seg.push(si);
         }
-        // 2) 第三人称：整段肩位 DP。
         let mut tp_plan: Vec<Option<(f64, Vec<u8>)>> = vec![None; shots.len()];
         for (i, sh) in shots.iter().enumerate() {
             if let Some(spec) = sh.spec.as_ref().filter(|s| s.mode == "third_person") {
@@ -1164,7 +1097,6 @@ impl CameraPath {
             let j = ((t - start).round().max(0.0) as usize).min(plan.len().saturating_sub(1));
             plan.get(j).map(|&c| TP_CANDIDATES[c as usize].0)
         };
-        // 3) 原始机位 + 支点；每 tick 求一次期望收臂 / 抬高（其余样本取相邻两次的保守值）。
         let mut raws = Vec::with_capacity(n);
         let mut rigs = Vec::with_capacity(n);
         for k in 0..n {
@@ -1197,7 +1129,6 @@ impl CameraPath {
         let per_tick = (1.0 / GRID) as usize;
         let (mut frac, mut lift) = framing::filter(&frac, &lift, &seg, 6 * per_tick, 10 * per_tick, 4 * per_tick);
         framing::rate_limit(&mut frac, &mut lift, &seg, ARM_LN_RATE * GRID as f32, &vec![LIFT_RATE * GRID as f32; n]);
-        // 4) 应用 → 弹簧平滑（盒体约束反馈进弹簧）→ 不钻地。
         let mut stats = vec![(0usize, 0usize, 1.0f32, 0.0f32, 0usize); shots.len()];
         let run = |squeeze: &[f32], constrain: bool, stats: &mut Vec<(usize, usize, f32, f32, usize)>| -> Vec<Cam> {
             let mut samples = Vec::with_capacity(n);
@@ -1216,7 +1147,6 @@ impl CameraPath {
                         let tv = (raw.fov.to_radians() * 0.5).tan() / frac[k].max(0.2);
                         raw.fov = (2.0 * tv.atan().to_degrees()).clamp(raw.fov, raw.fov.max(78.0));
                     }
-                    // 注视点在主体前方的机位（过肩、跟随）：收臂 / 抬高越多，注视点越往主体回拉，主体不掉出画面。
                     if let Some(&f0) = rig.focus.first().filter(|_| math::dist(raw.target, rig.pivot) > 0.5) {
                         let k2 = ((1.0 - frac[k] * squeeze[k]) * 0.8 + lift[k] / 2.4 * 0.5).clamp(0.0, 0.75);
                         raw.target = math::lerp(raw.target, f0, k2);
@@ -1241,7 +1171,6 @@ impl CameraPath {
                     let prev = c.eye;
                     let goal = if constrain && rig.mode == framing::ClearMode::Boom { framing::route(w.stage, c.eye, raw.eye) } else { raw.eye };
                     spring(&mut c.eye, &mut ve, goal, omega, dt);
-                    // 盒体约束反馈进弹簧：沿障碍滑动，并去掉朝障碍里冲的速度。
                     let fixed = if constrain { framing::project(w.stage, rig, prev, c.eye) } else { c.eye };
                     if math::dist(fixed, c.eye) > 1e-5 {
                         let nrm = math::norm(math::sub(fixed, c.eye));
@@ -1266,8 +1195,6 @@ impl CameraPath {
             }
             samples
         };
-        // 弹簧滞后的机位与支点之间隔着盒体（主体穿过门洞、越过门楣）时，局部投影只能贴墙卡住再瞬移。
-        // 先空跑弹簧找出这些样本，把期望机位向支点收拢（提前、限速），再正式跑。
         let mut squeeze = framing::squeeze_through(w.stage, &raws, &rigs, &frac, &lift, &seg, ARM_LN_RATE * GRID as f32);
         if !w.stage.boxes.is_empty() {
             for _ in 0..4 {
@@ -1278,7 +1205,6 @@ impl CameraPath {
             }
         }
         let mut samples = run(&squeeze, true, &mut stats);
-        // 5) 兜底：投影找不到合法点时仍落在实体里的样本。
         for k in 0..n {
             if rigs[k].mode == framing::ClearMode::Off {
                 continue;
@@ -1307,7 +1233,6 @@ impl CameraPath {
     }
 
     pub fn at(&self, t: f64) -> Cam {
-        // A keyed camera owns its exact trajectory, including sub-tick cuts.
         if let Some(spec) = self.shot_at(t).and_then(|(_, s)| s.spec.as_ref()) {
             if spec.mode == "keyframed" && !spec.track.is_empty() {
                 return keyed_camera(&spec.track, t);
@@ -1315,7 +1240,6 @@ impl CameraPath {
         }
         let x = ((t - self.t0) / GRID).max(0.0);
         let i = (x.floor() as usize).min(self.samples.len() - 1);
-        // 硬切两侧不互相插值，否则切镜前后会出现两个机位之间的"中间画面"；切点之后直接取新镜头的首个样本。
         if self.cut_after[i] {
             let next_start = self.shot_at(self.t0 + (i + 1) as f64 * GRID).map_or(f64::INFINITY, |(_, s)| s.start);
             return self.samples[if t >= next_start { i + 1 } else { i }];
@@ -1332,7 +1256,6 @@ impl CameraPath {
     }
 }
 
-/// 机位周围约 2.4 格内有高出机位的方块（贴着崖壁、树冠）时继续往注视点收，避免前景被大块地形糊住。
 fn clear_of_terrain(stage: &crate::stage::Stage, target: V3, dir: V3, mut s: f32) -> V3 {
     const OFF: [f32; 5] = [-2.4, -1.2, 0.0, 1.2, 2.4];
     let near = |p: V3| {
@@ -1346,7 +1269,6 @@ fn clear_of_terrain(stage: &crate::stage::Stage, target: V3, dir: V3, mut s: f32
 }
 
 fn spring(x: &mut V3, v: &mut V3, target: V3, omega: f32, dt: f32) {
-    // 临界阻尼弹簧的解析步进（稳定、与步长无关的手感）。
     let exp = (-omega * dt).exp();
     for i in 0..3 {
         let change = x[i] - target[i];
@@ -1356,9 +1278,7 @@ fn spring(x: &mut V3, v: &mut V3, target: V3, omega: f32, dt: f32) {
     }
 }
 
-// ------------------------------------------------------------------ 关键时刻（击倒簇）
 
-/// 一次击倒：受害者、来源、致命事件。全部来自回放事件与角色状态，不看技能名、角色名或种子。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyFall {
@@ -1367,11 +1287,8 @@ pub struct KeyFall {
     pub ability: Option<String>,
     pub tick: f64,
     pub event: usize,
-    /// 同 tick 打在受害者身上、把血量打到 0 的事件。
     pub lethal_event: Option<usize>,
-    /// 来源在这次击倒之前已经倒下：伤害来自它遗留的持续效果。
     pub source_fell_at: Option<f64>,
-    /// 致命伤害所属技能实例的起点（预警 / 施法），决定提前量。
     pub cause_start: Option<f64>,
     #[serde(skip)]
     pub victim_ix: usize,
@@ -1379,20 +1296,15 @@ pub struct KeyFall {
     pub by_ix: Option<usize>,
 }
 
-/// 关键时刻：间隔不超过 `KEY_CLUSTER` tick 的一组击倒，带提前量和停留窗口。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyMoment {
-    /// 第一 / 最后一次击倒的 tick。
     pub tick: f64,
     pub last: f64,
-    /// 期望的镜头窗口：`[tick - 提前量, last + 停留]`。
     pub start: f64,
     pub end: f64,
     pub falls: Vec<KeyFall>,
-    /// 必须同时入画：受害者 + 仍在场且就近的来源。
     pub cast: Vec<String>,
-    /// 尽量入画：已倒下的来源（遗体）或离得较远的来源。
     pub context: Vec<String>,
     #[serde(skip)]
     pub cast_ix: Vec<usize>,
@@ -1406,7 +1318,6 @@ pub const KEY_LEAD_MAX: f64 = 40.0;
 pub const KEY_LEAD_DEFAULT: f64 = 24.0;
 pub const KEY_HOLD: f64 = 40.0;
 pub const KEY_HOLD_MIN: f64 = 20.0;
-/// 来源离受害者超过这个距离（格）时不强求同框，只做尽量入画 + HUD 指示。
 const KEY_SOURCE_REACH: f32 = 22.0;
 
 impl KeyMoment {
@@ -1418,7 +1329,6 @@ impl KeyMoment {
     }
 }
 
-/// 整场回放的关键时刻：非召唤单位的 `death` 事件，按 tick 聚簇；相邻簇窗口冲突时让出停留 / 提前量，挤不下就合并。
 pub fn key_moments(w: &World) -> Vec<KeyMoment> {
     let ix = w.ix;
     let evs = ix.events();
@@ -1433,7 +1343,6 @@ pub fn key_moments(w: &World) -> Vec<KeyMoment> {
         }
         let victim = ix.actors()[v].id.clone();
         let by_field = e.text("by").map(str::to_string);
-        // 致命事件：同 tick、目标是受害者、血量归零（或带 overkill）；优先来源与 `by` 一致的那条。
         let same_tick = ix.events_in(e.tick - 0.5, e.tick + 0.5);
         let mut lethal: Option<usize> = None;
         for j in same_tick {
@@ -1457,7 +1366,6 @@ pub fn key_moments(w: &World) -> Vec<KeyMoment> {
         let by_ix = by.as_deref().and_then(|b| ix.actor(b)).filter(|&b| b != v);
         let ability = e.ability.clone().or_else(|| lethal.and_then(|j| evs[j].ability.clone()));
         let source_fell_at = by_ix.and_then(|b| ix.death_tick(b, e.tick - 0.5));
-        // 起因：致命事件 / 同 tick 来源打到受害者的事件所属的技能实例起点，或以这些事件结算的预警对象的起点；取最早。
         let vpos = w.view(v, e.tick - 0.5).map(|x| x.pos);
         let hits_victim = |x: &crate::replay::Event| {
             x.target.as_deref() == Some(victim.as_str())
@@ -1476,7 +1384,6 @@ pub fn key_moments(w: &World) -> Vec<KeyMoment> {
         falls.push(KeyFall { victim, by, ability, tick: e.tick, event: i, lethal_event: lethal, source_fell_at, cause_start, victim_ix: v, by_ix });
     }
     let lead_of = |f: &KeyFall| f.cause_start.map(|s| (f.tick - s + 6.0).clamp(KEY_LEAD_MIN, KEY_LEAD_MAX)).unwrap_or(KEY_LEAD_DEFAULT);
-    // 聚簇。
     let mut groups: Vec<Vec<KeyFall>> = Vec::new();
     for f in falls {
         match groups.last_mut() {
@@ -1494,7 +1401,6 @@ pub fn key_moments(w: &World) -> Vec<KeyMoment> {
             if m.start < prev.end {
                 let gap = m.tick - prev.last;
                 if gap < KEY_LEAD_MIN + KEY_HOLD_MIN {
-                    // 挤不下两个完整的"提前量 + 停留"：合并成一个连续镜头。
                     prev.falls.append(&mut m.falls);
                     prev.last = m.last;
                     prev.end = m.end;
@@ -1541,19 +1447,14 @@ fn fill_cast(w: &World, m: &mut KeyMoment) {
     m.context_ix = context;
 }
 
-// ------------------------------------------------------------------ 第一人称防穿模
 
-/// 第一人称视点在 `t` 的处理结果。
 #[derive(Debug, Clone, Copy)]
 pub struct FpView {
     pub eye: V3,
-    /// 为避开其他角色被推开的距离（格）。
     pub pushed: f32,
-    /// 是否已降级为过肩第三人称（`fpIntrusion: "third_person"`）。
     pub degraded: bool,
 }
 
-/// 演员在 `t` 的骨架部件（只用于穿模判定，动作取 idle / dead，不依赖渲染结果）。
 fn actor_parts(w: &World, a: usize, t: f64) -> Vec<crate::geom::Part> {
     let Some(s) = w.ix.sample(a, t).filter(|s| s.present) else { return Vec::new() };
     let id = &w.ix.actors()[a].id;
@@ -1581,7 +1482,6 @@ fn actor_parts(w: &World, a: usize, t: f64) -> Vec<crate::geom::Part> {
     rig::build(&w.looks[a], &d).parts.into_iter().filter(|p| p.blend == crate::geom::Blend::Opaque && p.color[3] > 0.5).collect()
 }
 
-/// 点是否落在某个部件（单位立方体经 `m` 变换，按 `margin` 外扩）里。
 fn inside_part(p: V3, part: &crate::geom::Part, margin: f32) -> bool {
     let c = part.m.cols;
     let o = math::sub(p, [c[3][0], c[3][1], c[3][2]]);
@@ -1592,7 +1492,6 @@ fn inside_part(p: V3, part: &crate::geom::Part, margin: f32) -> bool {
     })
 }
 
-/// 视点贴进其他角色的实际骨架时（含近裁面余量），沿 `back` 后拉并略微上抬到骨架外；二分细化，推开量随时间连续变化。
 fn clear_eye(w: &World, me: usize, eye: V3, back: V3, t: f64) -> V3 {
     const MARGIN: f32 = 0.22;
     let mut parts = Vec::new();
@@ -1600,7 +1499,6 @@ fn clear_eye(w: &World, me: usize, eye: V3, back: V3, t: f64) -> V3 {
         if a == me {
             continue;
         }
-        // 粗筛：只看包围球附近的角色，避免逐帧为全场搭骨架。
         if w.view(a, t).is_some_and(|v| math::dist(v.center, eye) < v.radius * 1.6 + 3.5) {
             parts.extend(actor_parts(w, a, t));
         }
@@ -1633,12 +1531,10 @@ fn clear_eye(w: &World, me: usize, eye: V3, back: V3, t: f64) -> V3 {
     at(hi)
 }
 
-/// 点 `p` 是否落进除 `me` 以外任何角色的实际骨架（含近裁面余量）。供诊断与测试使用。
 pub fn point_in_other_actor(w: &World, me: usize, p: V3, t: f64) -> bool {
     (0..w.ix.actors().len()).filter(|&a| a != me).any(|a| w.view(a, t).is_some_and(|v| math::dist(v.center, p) < v.radius * 1.6 + 3.5) && actor_parts(w, a, t).iter().any(|q| inside_part(p, q, 0.22)))
 }
 
-/// 第一人称视点在 `t` 被推开后的位置与推开距离。
 fn fp_pushed(w: &World, me: usize, t: f64) -> Option<(V3, f32)> {
     let v = w.view(me, t)?;
     let back = math::mul(math::yaw_forward(v.yaw), -1.0);
@@ -1646,7 +1542,6 @@ fn fp_pushed(w: &World, me: usize, t: f64) -> Option<(V3, f32)> {
     Some((e, math::dist(e, v.eye)))
 }
 
-/// 第一人称机位状态。降级判定对 ±6 tick 做膨胀（滞回），避免在边界上来回切；仍是 t 的纯函数，可随机跳转。
 pub fn first_person_view(w: &World, spec: &CameraSpec, t: f64) -> Option<FpView> {
     let me = spec.actor.as_deref().and_then(|a| w.ix.actor(a))?;
     let v = w.view(me, t)?;
@@ -1662,7 +1557,6 @@ pub fn first_person_view(w: &World, spec: &CameraSpec, t: f64) -> Option<FpView>
     Some(FpView { eye, pushed, degraded: false })
 }
 
-/// 第一人称是否隐藏自己的头部：推开时视点在自己头后，头仍隐藏以免挡住视线；降级为过肩时不再隐藏（不会出现无头角色 + 准星）。
 pub fn fp_hides_self(w: &World, spec: &CameraSpec, t: f64) -> bool {
     spec.mode == "first_person" && first_person_view(w, spec, t).is_some_and(|f| !f.degraded)
 }

@@ -116,7 +116,7 @@ func compareWithCLI(t *testing.T, dir, zip string, img *image.RGBA, tick int) {
 	}
 	defer os.RemoveAll(out)
 	args := []string{filepath.Join(dir, "bundle"), "--effect", "ribbon", "--size", fmt.Sprintf("%dx%d", img.Rect.Dx(), img.Rect.Dy()), "--ticks", fmt.Sprint(tick), "--out", out, "--no-video"}
-	want := 1 // missing texture diagnostics still produce the fallback image
+	want := 1
 	if zip != "" {
 		args = append(args, "--client-jar", zip)
 		want = 0

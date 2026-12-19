@@ -1,16 +1,3 @@
-//! `kind: "spatial-fx"`：地表投影预警贴花、连续 Ribbon 光带、观察者镜头效果（studio-spatial-fx）。
-//!
-//! - 地面：**取 core 场景本身**（`blocks` 顶面 + `groundY`），台阶和平台写在场景 `blocks` 里，贴花沿台阶投影，
-//!   台阶同时出现在画面背景中。fx 文件自带的 `ground` 只用于 crate 自测，这里忽略（report 中注明）。
-//! - 观察者：渲染相机即 `observer`（默认 fx 文件第一个观察者）；`visibleTo` 与镜头效果的受众按它过滤，
-//!   billboard 光带朝向渲染相机。镜头震动 / FOV 冲击直接作用于本帧相机（影响之后的所有层与背景）；
-//!   采样为恒等时相机原样保留（与无效果逐字节一致）。
-//! - GPU 接线复用 `crates/render/examples/fx_wiring/spatial.rs`（[`super::fx_spatial`]）：每个 `FxMesh`
-//!   写进层实例自己的动态扩展网格池（逐顶点颜色、原样 UV），材质取 `RenderHints`（混合、深度测试/写入、
-//!   深度偏置、`double_sided` → 剔除、`sort_order`），与场景方块共用深度缓冲；闪白 / 暗角是
-//!   studio-render 的 `ScreenOverlay`，只作用于本次渲染（即本观察者）。
-//!
-//! 摆放只支持 `offset`（贴花投影与列切分以整数格对齐），`yawDeg` / `scale` 会被拒绝。
 
 use serde_json::{json, Value};
 use studio_core::{Frame as CoreFrame, Scene};
@@ -231,8 +218,6 @@ impl FrameLayer for SpatialLayer {
         let Some(fxf) = self.pending.take() else {
             return Ok(());
         };
-        // 只支持 offset 摆放（build 中已拒绝 yawDeg / scale）：层矩阵 = T(offset)，
-        // 等价于以 −offset 为相机相对原点。
         let origin = self.c.offset.map(|v| -v);
         self.bridge
             .append(r, &fxf, origin, ext)
@@ -252,7 +237,6 @@ impl FrameLayer for SpatialLayer {
     fn release(&mut self, r: &mut Renderer) {
         self.pending = None;
         if self.bridge.clear(r).is_err() {
-            // 已不在渲染器里的网格（渲染器被替换）无须再释放；池本身清空，之后按需重建。
             self.bridge = SpatialFxBridge::new();
         }
     }

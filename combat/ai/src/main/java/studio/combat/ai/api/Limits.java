@@ -3,9 +3,6 @@ package studio.combat.ai.api;
 import java.util.Map;
 import studio.combat.ai.json.J;
 
-/**
- * 上限保护。超限时给出明确原因码（如 candidate_cap、path_budget_exceeded、max_ticks），不抛异常、不卡死。
- */
 public record Limits(int maxTicks, int maxActors, int maxCandidates, int maxPathExpansions,
                      int maxTraceCandidates, int maxHazards, int maxSummons, int maxPathSearchesPerDecision) {
 

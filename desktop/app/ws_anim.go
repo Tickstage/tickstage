@@ -1,7 +1,5 @@
 package main
 
-// 动画工作区：选中部件（展示体）、发射器 motion 或作品机位的关键帧通道，按 docs/scene.md §3.3 求值画曲线；
-// 关键帧可点选、拖动（时间 / 数值）、在播放头添加、删除、改缓动。修改整体替换关键帧数组，走本地修改管线（⌘S 写回）。
 
 import (
 	"encoding/json"
@@ -14,10 +12,10 @@ import (
 )
 
 type animUI struct {
-	tab      int // 0 曲线编辑器，1 摄影表
+	tab      int
 	chanSel  int
 	hidden   map[string]bool
-	keySel   int // 选中关键帧下标，-1 无
+	keySel   int
 	keyOf    string
 	dragging bool
 	dragKey  int
@@ -25,13 +23,13 @@ type animUI struct {
 	dragV    float64
 	moved    bool
 	start    [2]float32
-	lo, hi   float64 // 拖动期间冻结的数值范围
+	lo, hi   float64
 	rect     ui.Rect
 }
 
 type channel struct {
 	Field string
-	Comp  int // -1 标量
+	Comp  int
 	Label string
 	Def   float64
 	Color ui.Color
@@ -39,10 +37,9 @@ type channel struct {
 
 func (ch channel) key() string { return fmt.Sprintf("%s.%d", ch.Field, ch.Comp) }
 
-// kfTrack：当前选中对象的关键帧来源。
 type kfTrack struct {
-	Ptr   string // 关键帧数组的 pointer
-	Field string // keyframes / motion
+	Ptr   string
+	Field string
 	Arr   *JNode
 	Chans []channel
 	Name  string
@@ -118,7 +115,6 @@ func easeU(ease string, u float64) float64 {
 	return u
 }
 
-// evalChan 按 §3.3 求值：首帧前取首帧、末帧后取末帧；ease 描述本帧到下一帧。
 func evalChan(keys []*JNode, ch channel, t float64) float64 {
 	if len(keys) == 0 {
 		return ch.Def
@@ -176,7 +172,6 @@ func (a *App) animView(c *ui.Context) {
 	})
 }
 
-// transport：播放与 tick 输入（动画、特效工作区共用）。
 func (a *App) transport(c *ui.Context) {
 	ui.Row(c).Gap(2).Padding(0, 8).Children(func() {
 		pl, lbl := icPlay, "播放（空格）"
@@ -230,7 +225,7 @@ func (a *App) curveEditor(c *ui.Context, tr *kfTrack) {
 						row.Children(func() {
 							tc := cText
 							if !a.sameGroup(tr, ch) {
-								tc = cDim // 其他量纲的组：点选后切换纵轴
+								tc = cDim
 							}
 							ui.Box(c).Size(10, 2).Background(ch.Color)
 							ui.Text(c, ch.Label).FontSize(12).TextColor(tc).Grow(1)
@@ -324,7 +319,6 @@ func (a *App) curveRange(tr *kfTrack) (float64, float64) {
 	return lo - pad, hi + pad
 }
 
-// sameGroup：与当前通道同一字段（位置 / 旋转 / 缩放…）。量纲不同的组不共用纵轴，只画当前组。
 func (a *App) sameGroup(tr *kfTrack, ch channel) bool {
 	if a.an.chanSel < 0 || a.an.chanSel >= len(tr.Chans) {
 		return true
@@ -345,7 +339,6 @@ func (a *App) curveGeom(r ui.Rect, tr *kfTrack) curveGeom {
 	return g
 }
 
-// dragKeys：拖动中的关键帧副本（未提交前只用于绘制）。
 func (a *App) dragKeys(tr *kfTrack) []*JNode {
 	keys := tr.Arr.Items()
 	if !a.an.dragging || !a.an.moved || a.an.dragKey < 0 || a.an.dragKey >= len(keys) {
@@ -355,7 +348,6 @@ func (a *App) dragKeys(tr *kfTrack) []*JNode {
 	return out
 }
 
-// keysWith 返回把第 i 帧移到 (t, v)（当前通道）后的关键帧数组：节点与可编码值。
 func (a *App) keysWith(tr *kfTrack, i int, t, v float64) ([]*JNode, []any) {
 	vals := make([]any, 0, tr.Arr.Len())
 	for j, k := range tr.Arr.Items() {
@@ -391,7 +383,6 @@ func (a *App) drawCurves(p *ui.Painter, r ui.Rect, tr *kfTrack) {
 	a.an.rect = r
 	g := a.curveGeom(r, tr)
 	keys := a.dragKeys(tr)
-	// 网格与刻度。
 	step := 10.0
 	for step*float64(r.W-52)/math.Max(g.dur, 1) < 40 {
 		step *= 2
@@ -417,7 +408,6 @@ func (a *App) drawCurves(p *ui.Painter, r ui.Rect, tr *kfTrack) {
 			p.Line(g.x(ph.Start), r.Y+18, g.x(ph.Start), r.Y+r.H, 1, ui.RGBA(143, 168, 240, 0.18))
 		}
 	}
-	// 曲线：逐像素列求值，与渲染端的插值规则一致。
 	active := a.an.chanSel
 	for ci, ch := range tr.Chans {
 		if a.an.hidden[ch.key()] || !a.sameGroup(tr, ch) {
@@ -445,7 +435,6 @@ func (a *App) drawCurves(p *ui.Painter, r ui.Rect, tr *kfTrack) {
 		}
 		p.StrokePath(&path, w, col)
 	}
-	// 关键帧点：当前通道画实心方块，其他可见通道画小点。
 	for ci, ch := range tr.Chans {
 		if a.an.hidden[ch.key()] || !a.sameGroup(tr, ch) {
 			continue
@@ -465,7 +454,6 @@ func (a *App) drawCurves(p *ui.Painter, r ui.Rect, tr *kfTrack) {
 			}
 		}
 	}
-	// 外部修改过的关键帧：底部刻度。
 	if a.changes != nil && a.showChg {
 		if n := a.model.ByKey[a.sel]; n != nil {
 			for _, t := range changedTicks(a.changes, a.model, n) {
@@ -528,7 +516,6 @@ func (a *App) curveInput(ev ui.InputEvent, tr *kfTrack) bool {
 			}
 		}
 		if best < 0 {
-			// 空白处单击：移动播放头。
 			a.SetTick(math.Round(math.Max(0, math.Min(g.dur, g.tAt(ev.X)))))
 			a.an.keySel = -1
 			return true
@@ -559,12 +546,12 @@ func (a *App) curveInput(ev ui.InputEvent, tr *kfTrack) bool {
 		}
 		t := math.Round(g.tAt(ev.X))
 		if ev.Mods&ui.Shift != 0 {
-			t = keyTick(keys[i]) // ⇧ 只改数值
+			t = keyTick(keys[i])
 		}
 		a.an.dragT = math.Max(lo, math.Min(hi, t))
 		v := g.vAt(ev.Y)
 		if ev.Mods&ui.Alt != 0 {
-			v = chanValue(keys[i], ch) // ⌥ 只改时间
+			v = chanValue(keys[i], ch)
 		}
 		a.an.dragV = v
 		return true
@@ -592,7 +579,6 @@ func (a *App) commitKeys(tr *kfTrack, vals []any, label string) {
 	a.SetEdit(tr.Ptr, vals, label)
 }
 
-// AddKeyframe 在 tick t 处按当前曲线取值插入一个关键帧（已有则只选中它）。
 func (a *App) AddKeyframe(t float64) {
 	tr := a.animTrack()
 	if tr == nil {
@@ -618,7 +604,6 @@ func (a *App) AddKeyframe(t float64) {
 		}
 		setChan(nk, ch, evalChan(keys, ch, t))
 	}
-	// 新帧沿用所在区段的缓动，曲线形状不变。
 	for i := len(keys) - 1; i >= 0; i-- {
 		if keyTick(keys[i]) < t {
 			if e := keys[i].Get("ease").S(); e != "" {
@@ -805,7 +790,6 @@ func (a *App) animInspector(c *ui.Context, tr *kfTrack) {
 	})
 }
 
-// animCheck：曲线在当前 tick 的求值与渲染端回传的实际变换对照（展示体）。
 func (a *App) animCheck(c *ui.Context, tr *kfTrack) {
 	n := a.model.ByKey[a.sel]
 	if n == nil || n.Kind != KDisplay || !a.hasFrame {

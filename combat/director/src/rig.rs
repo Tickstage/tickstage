@@ -1,6 +1,3 @@
-//! 通用程序化骨架：人形（方块人 + 装备词表）、晶体巨像（分层、悬浮、阶段形态）、晶卫（小型召唤物）。
-//!
-//! 外观完全由绑定里的 `Look`（原型 + 调色 + 装备 + 阶段参数）决定；动作片段由 action/技能绑定选择。
 
 use studio_render::Mat4;
 
@@ -8,7 +5,6 @@ use crate::geom::{align_y, trs, Part, Unit};
 use crate::math::{self, lerpf, smooth, vnoise, V3};
 use crate::visual::{Look, PhaseLook};
 
-/// 驱动一帧姿态所需的全部输入（由场景层从回放里取出，这里只做纯计算）。
 #[derive(Debug, Clone)]
 pub struct Drive {
     pub id_seed: u64,
@@ -17,10 +13,8 @@ pub struct Drive {
     pub yaw: f32,
     pub speed: f32,
     pub travel: f32,
-    /// 片段名与开始时刻。
     pub clip: String,
     pub clip_age: f32,
-    /// 上一次受击后经过的 tick。
     pub hit_age: Option<f32>,
     pub heal_age: Option<f32>,
     pub death_age: Option<f32>,
@@ -29,7 +23,6 @@ pub struct Drive {
     pub phase: u32,
     pub phase_age: f32,
     pub prev_phase: u32,
-    /// 正在施放技能的目标点（用于朝向手臂/光束起点），可选。
     pub aim: Option<V3>,
 }
 
@@ -43,7 +36,6 @@ pub struct Anchors {
     pub feet: V3,
     pub overhead: V3,
     pub forward: V3,
-    /// 包围球（镜头取景用）。
     pub center: V3,
     pub radius: f32,
 }
@@ -51,7 +43,6 @@ pub struct Anchors {
 pub struct Built {
     pub parts: Vec<Part>,
     pub anchors: Anchors,
-    /// 0..1：仍可见程度（消散后为 0）。
     pub presence: f32,
 }
 
@@ -77,7 +68,6 @@ pub fn build(look: &Look, d: &Drive) -> Built {
     }
 }
 
-// ------------------------------------------------------------------ 人形
 
 #[derive(Debug, Clone, Copy, Default)]
 struct HPose {
@@ -109,7 +99,6 @@ impl HPose {
     }
 }
 
-/// 内置动作片段（与具体技能无关）。`age` 为片段内 tick。
 pub const CLIPS: &[&str] = &[
     "idle", "walk", "cast_up", "cast_forward", "channel", "swing", "shoot", "block", "taunt", "stagger", "dead", "spawn", "hover",
     "awaken", "transform", "slam",
@@ -162,7 +151,6 @@ fn clip_pose(clip: &str, age: f32, d: &Drive) -> HPose {
             p.leg_l = [-2.0, 0.0, -4.0];
         }
         "swing" => {
-            // 0-7 蓄力，7-11 斩下，11+ 收势。
             let wind = smooth(age / 7.0);
             let strike = smooth((age - 7.0) / 4.0);
             let recover = smooth((age - 12.0) / 6.0);
@@ -242,7 +230,6 @@ fn humanoid(look: &Look, d: &Drive) -> Built {
     let arm_len = b("arms", 0.72);
     let gear = |g: &str| look.gear.iter().any(|x| x == g);
 
-    // 姿态：片段 + 受击叠加 + 死亡覆盖。
     let mut pose = clip_pose(&d.clip, d.clip_age, d);
     if d.clip != "walk" && d.speed > 0.03 {
         let w = clip_pose("walk", 0.0, d);
@@ -291,7 +278,6 @@ fn humanoid(look: &Look, d: &Drive) -> Built {
         shrink = presence.max(0.001);
     }
 
-    // 倒地时向前滑半个身长，让躺倒的身体中心仍落在回放位置上（镜头与诊断都以它为准）。
     let root = Mat4::translation(math::add(math::add(d.pos, [0.0, pose.lift * sc, 0.0]), math::mul(math::yaw_forward(d.yaw), slide * sc)))
         * Mat4::rotation_y(d.yaw)
         * Mat4::rotation_x(pose.pitch)
@@ -316,13 +302,11 @@ fn humanoid(look: &Look, d: &Drive) -> Built {
     let mut parts: Vec<Part> = Vec::with_capacity(48);
     let bx = |m: Mat4, c: V3, s: V3, col: [f32; 3]| Part::new(Unit::Cube, m * trs(c, [0.0; 3], s), fx(col));
 
-    // 腿 + 靴。
     for (leg, side) in [(rig.leg_r, -1.0f32), (rig.leg_l, 1.0)] {
         let _ = side;
         parts.push(bx(leg, [0.0, -hip * 0.38, 0.0], [limb, hip * 0.76, limb], secondary));
         parts.push(bx(leg, [0.0, -hip * 0.88, 0.01], [limb * 1.06, hip * 0.24, limb * 1.12], dark));
     }
-    // 躯干 + 腰带。
     let robe = gear("robe");
     parts.push(bx(rig.body, [0.0, torso_h * 0.5, 0.0], [shoulder_w, torso_h, limb * 1.05], primary));
     parts.push(bx(rig.body, [0.0, torso_h * 0.08, 0.0], [shoulder_w * 1.04, torso_h * 0.12, limb * 1.12], dark));
@@ -333,7 +317,6 @@ fn humanoid(look: &Look, d: &Drive) -> Built {
         parts.push(bx(rig.body, [0.0, -hip * 0.83, 0.0], [shoulder_w * 1.16 * flare, hip * 0.1, limb * 1.56 * flare], accent));
         parts.push(bx(rig.body, [0.0, torso_h * 0.55, limb * 0.53], [shoulder_w * 0.22, torso_h * 0.8, 0.03], secondary));
     }
-    // 头：皮肤 + 发 + 眼。
     let hs = head_s;
     parts.push(bx(rig.head, [0.0, hs * 0.5, 0.0], [hs, hs, hs], skin).fp_hidden());
     parts.push(bx(rig.head, [0.0, hs * 0.92, -hs * 0.06], [hs * 1.04, hs * 0.2, hs * 0.96], dark).fp_hidden());
@@ -341,7 +324,6 @@ fn humanoid(look: &Look, d: &Drive) -> Built {
     for ex in [-0.11f32, 0.11] {
         parts.push(bx(rig.head, [ex * hs * 2.0, hs * 0.5, hs * 0.5], [hs * 0.14, hs * 0.12, 0.02], [0.08, 0.08, 0.12]).fp_hidden());
     }
-    // 手臂：袖 + 手。
     for arm in [rig.arm_r, rig.arm_l] {
         parts.push(bx(arm, [0.0, -arm_len * 0.4, 0.0], [limb, arm_len * 0.8, limb], primary));
         parts.push(bx(arm, [0.0, -arm_len * 0.9, 0.0], [limb * 0.92, arm_len * 0.2, limb * 0.92], skin));
@@ -349,7 +331,6 @@ fn humanoid(look: &Look, d: &Drive) -> Built {
     let hand_r = rig.arm_r.transform_point([0.0, -arm_len, 0.0]);
     let hand_l = rig.arm_l.transform_point([0.0, -arm_len, 0.0]);
 
-    // ---- 装备 ----
     let up_body = |m: &Mat4| math::norm(math::sub(m.transform_point([0.0, 1.0, 0.0]), m.transform_point([0.0, 0.0, 0.0])));
     let fwd_body = math::norm(math::sub(rig.body.transform_point([0.0, 0.0, 1.0]), rig.body.transform_point([0.0, 0.0, 0.0])));
     let arm_dir = |m: &Mat4| math::norm(math::sub(m.transform_point([0.0, -1.0, 0.0]), m.transform_point([0.0, 0.0, 0.0])));
@@ -439,7 +420,6 @@ fn humanoid(look: &Look, d: &Drive) -> Built {
         parts.push(bx(m, [0.075, 0.0, 0.0], [0.04, w * 0.18, h * 0.6], accent));
         parts.push(bx(m, [0.075, 0.0, 0.0], [0.04, w * 0.6, h * 0.16], accent));
     }
-    // 手持长物件在第一人称里会横穿画面，随头部一起隐藏。
     let held_from = parts.len();
     let staff_tip;
     if gear("staff") {
@@ -507,7 +487,6 @@ fn humanoid(look: &Look, d: &Drive) -> Built {
             parts.push(Part::new(Unit::Octa, trs(c, [0.0, a.to_degrees(), 0.0], [0.09 * world; 3]), glow).glow(1.0));
         }
     }
-    // 角色接地阴影（帮助读空间关系）。
     let shadow_k = if d.death_age.is_some() { 1.25 } else { 1.0 };
     parts.push(
         Part::new(Unit::Disc, trs([d.pos[0], d.pos[1] + 0.02, d.pos[2]], [0.0; 3], [0.48 * sc * shadow_k * shrink, 1.0, 0.48 * sc * shadow_k * shrink]), [0.0, 0.0, 0.0])
@@ -541,7 +520,6 @@ fn humanoid(look: &Look, d: &Drive) -> Built {
     Built { parts, anchors, presence }
 }
 
-// ------------------------------------------------------------------ 晶体巨像
 
 fn phase_look(look: &Look, phase: u32) -> PhaseLook {
     if look.phases.is_empty() {
@@ -586,9 +564,7 @@ fn col_state(look: &Look, d: &Drive) -> ColState {
     }
 }
 
-/// 巨像的手臂姿态：肩/肘欧拉角，左右镜像。
 fn colossus_arms(clip: &str, age: f32, t: f32) -> (V3, V3, f32, f32) {
-    // 返回 (右上臂, 右前臂, 身体前倾, 额外升起)；左侧镜像。
     let sway = (t * 0.07).sin() * 6.0;
     let idle = ([-18.0 + sway, 0.0, 22.0], [-35.0, 0.0, -6.0], 0.0, 0.0);
     match clip {
@@ -641,7 +617,6 @@ fn colossus(look: &Look, d: &Drive) -> Built {
     let core = st.core;
     let glow = st.glow;
     let w = |m: Mat4, c: V3| m.transform_point(c);
-    // 死亡时：各部件沿离心方向飞散并缩小。
     let core_c = w(body, [0.0, 3.0, 0.0]);
     let scatter = |p: &mut Part, seed: u64| {
         if death > 0.0 {
@@ -668,7 +643,6 @@ fn colossus(look: &Look, d: &Drive) -> Built {
         seed
     };
 
-    // 下摆：倒悬晶刺。
     for i in 0..7 {
         let a = i as f32 / 7.0 * 360.0 + 12.0;
         let r = Mat4::rotation_y(a) * Mat4::translation([0.0, 1.55, 0.62]) * Mat4::rotation_x(180.0 - 14.0);
@@ -676,22 +650,18 @@ fn colossus(look: &Look, d: &Drive) -> Built {
         push(Part::new(Unit::Crystal, body * r * Mat4::scale([0.22, len, 0.22]), tint(shell, 0.85)), next());
     }
     push(Part::new(Unit::Crystal, body * Mat4::translation([0.0, 1.8, 0.0]) * Mat4::rotation_x(180.0) * Mat4::scale([0.42, 1.6, 0.42]), tint(shell, 0.75)), next());
-    // 腰。
     push(Part::new(Unit::Octa, body * trs([0.0, 1.95, 0.0], [0.0, t * 0.6, 0.0], [0.95, 0.42, 0.8]), dark), next());
-    // 核心 + 光晕。
     let core_pulse = 1.0 + (t * 0.3).sin() * 0.06 + flash * 0.15;
     let core_r = (0.5 + 0.22 * st.open + 0.12 * st.fracture) * core_pulse;
     push(Part::new(Unit::Sphere, body * trs([0.0, 3.0, 0.0], [t * 3.0, t * 5.0, 0.0], [core_r; 3]), core).glow(awaken), next());
     let halo = core_r * (1.7 + 0.25 * (t * 0.21).sin());
     extra.push(Part::new(Unit::Sphere, Mat4::translation(core_c) * Mat4::scale([halo * s * (1.0 - death * 0.5) * presence; 3]), glow).additive((0.16 + 0.22 * st.open) * awaken * (1.0 - death * 0.6)));
     if st.fracture > 0.05 {
-        // 核心外的八面体笼。
         for i in 0..3 {
             let m = body * trs([0.0, 3.0, 0.0], [t * (2.0 + i as f32), t * (3.0 - i as f32 * 2.0), i as f32 * 60.0], [core_r * 1.5; 3]);
             push(Part::new(Unit::Ring, m, glow).additive(0.55 * st.fracture), next());
         }
     }
-    // 胸甲：八片晶板，open 张开、fracture 离散。
     let plates = 8;
     for i in 0..plates {
         let a = i as f32 / plates as f32 * 360.0 + 22.5;
@@ -709,19 +679,16 @@ fn colossus(look: &Look, d: &Drive) -> Built {
             * Mat4::rotation_y(st.fracture * 40.0 * vnoise(d.id_seed ^ (i as u64 + 9), t * 0.04))
             * Mat4::scale([0.48, h, 0.28]);
         push(Part::new(Unit::Bipyramid, m, if i % 2 == 0 { shell } else { tint(shell, 0.82) }), next());
-        // 晶板内缘光线。
         if st.open > 0.1 {
             let e = body * Mat4::translation([0.0, 2.45, 0.0]) * Mat4::rotation_y(a) * Mat4::translation([0.0, 0.0, rad - 0.12]) * Mat4::rotation_x(tilt) * Mat4::translation([0.0, 0.55, 0.0]) * Mat4::scale([0.1, h * 0.8, 0.1]);
             push(Part::new(Unit::Bipyramid, e, glow).glow(1.0), next());
         }
     }
-    // 背脊晶冠。
     for i in 0..3 {
         let x = (i as f32 - 1.0) * 0.55;
         let m = body * Mat4::translation([x, 3.6, -0.55]) * Mat4::rotation_z(-x * 25.0) * Mat4::rotation_x(-28.0 - st.open * 12.0) * Mat4::scale([0.32, 1.7 - (x.abs() * 0.6), 0.32]);
         push(Part::new(Unit::Crystal, m, tint(shell, 0.92)), next());
     }
-    // 头。
     let head = body * Mat4::translation([0.0, 4.55, 0.1]) * Mat4::rotation_x(-lean * 0.5);
     push(Part::new(Unit::Octa, head * Mat4::scale([0.52, 0.66, 0.5]), shell), next());
     push(Part::new(Unit::Cube, head * trs([0.0, 0.12, 0.36], [0.0; 3], [0.62, 0.12, 0.16]), dark), next());
@@ -733,7 +700,6 @@ fn colossus(look: &Look, d: &Drive) -> Built {
         let m = head * Mat4::rotation_z(a) * Mat4::translation([0.0, 0.5, -0.08]) * Mat4::rotation_x(-15.0) * Mat4::scale([0.12, 0.9 - (a.abs() / 120.0), 0.12]);
         push(Part::new(Unit::Crystal, m, tint(shell, 1.05)), next());
     }
-    // 肩甲 + 手臂（分段悬浮）。
     let mut hands = [[0.0f32; 3]; 2];
     for (k, side) in [(0usize, -1.0f32), (1, 1.0)] {
         let sh = body * Mat4::translation([side * 1.55, 3.85, 0.0]);
@@ -758,7 +724,6 @@ fn colossus(look: &Look, d: &Drive) -> Built {
             extra.push(Part::new(Unit::Sphere, Mat4::translation(hands[k]) * Mat4::scale([0.55 * s * g; 3]), glow).additive(0.45 * g * (1.0 - death)));
         }
     }
-    // 环绕晶阵。
     let center = w(base, [0.0, 2.8, 0.0]);
     for (ri, &count) in st.rings.iter().enumerate() {
         let n = count.round() as i32;
@@ -787,7 +752,6 @@ fn colossus(look: &Look, d: &Drive) -> Built {
         }
         let _ = ldir(&ring_m, [0.0, 1.0, 0.0]);
     }
-    // 地面符文环与阴影。
     let ground = [d.pos[0], d.pos[1] + 0.04, d.pos[2]];
     let gr = (2.6 + st.open * 0.8) * s;
     let fade = (1.0 - death) * presence * awaken;
@@ -815,7 +779,6 @@ fn colossus(look: &Look, d: &Drive) -> Built {
     Built { parts, anchors, presence }
 }
 
-// ------------------------------------------------------------------ 晶卫
 
 fn sentinel(look: &Look, d: &Drive) -> Built {
     let pal = &look.palette;
@@ -867,7 +830,6 @@ fn sentinel(look: &Look, d: &Drive) -> Built {
     }
 }
 
-/// 小型漂浮体（光灵 / 飞蛾）：发光核心 + 环绕碎晶；gear 含 `wings` 时加一对扑动的翅膀。
 fn wisp(look: &Look, d: &Drive) -> Built {
     let pal = &look.palette;
     let body = rgb(pal.primary, [1.0, 0.88, 0.5]);
@@ -923,7 +885,6 @@ fn wisp(look: &Look, d: &Drive) -> Built {
     }
 }
 
-/// 扎根的图腾 / 心核：根须底座 + 层叠外鞘 + 脉动核心；不移动，施法时外鞘张开。
 fn totem(look: &Look, d: &Drive) -> Built {
     let pal = &look.palette;
     let bark = rgb(pal.primary, [0.36, 0.26, 0.18]);
@@ -983,7 +944,6 @@ fn totem(look: &Look, d: &Drive) -> Built {
     }
 }
 
-/// 第一人称视角高度（格）。
 pub fn eye_height(look: &Look) -> f32 {
     look.eye_height.unwrap_or(match look.archetype.as_str() {
         "colossus" => 6.0,

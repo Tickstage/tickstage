@@ -1,7 +1,3 @@
-"""Synthetic delivery and real MyGo window QA. Never imports a live cache.
-python3 -B desktop/qa/resources.py fixtures NEW-DIR STUDIO-FX
-python3 -B desktop/qa/resources.py window NEW-DIR STUDIO-FX VIEWD DESKTOP
-"""
 import hashlib
 import json
 import os
@@ -32,8 +28,6 @@ def png(color):
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
-# Only placed in the test's isolated Python package. The real executable
-# still runs python3 -I -S -B and the unmodified production CLI.
 STUB = """
 import socket
 from pathlib import Path
@@ -72,8 +66,6 @@ def fixtures(out, fx):
         z.writestr("assets/minecraft/textures/particle/qa_sprite.png", png(lambda x,y: (255,30,15,255)))
         z.writestr("assets/minecraft/textures/item/probe.png", png(
             lambda x,y: (12,242,187,255) if (x+y)//3%2 else (23,113,235,255)))
-    # Both effects reference an external texture. A third, authored draft
-    # supplies its own texture for the same ID.
     draft = out / "project"
     model = {"parent":"minecraft:item/generated","textures":{"layer0":"minecraft:item/probe"}}
     write(draft / "model.json", model)
@@ -114,8 +106,6 @@ def fixtures(out, fx):
 
 
 def authored_bundle(out, fx, pngfile):
-    # Independently verified variant with author overrides at exactly the
-    # same identifiers as the mock game resources, including particle frames.
     folder = out / "owned-bundle"
     shutil.copytree(out / "bundle", folder)
     manifest = json.loads((folder / "manifest.json").read_text())
@@ -150,8 +140,6 @@ def inventory(out):
 
 
 def check_memory_only(out, viewd, binding, env):
-    # Inspect the directory *before* the owning process would remove it.
-    # This catches even transient model/texture copies into the author pack.
     with tempfile.TemporaryDirectory(dir=out/"private") as temp:
         scratch = Path(temp)
         request = dict(op="load",id=42,bundle=True,effect="ribbon",path=str(out/"bundle"),

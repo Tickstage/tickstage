@@ -11,17 +11,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 无依赖 JSON：解析为 LinkedHashMap / ArrayList / Double / String / Boolean / null，
- * 输出时键序保持插入顺序，浮点按固定小数位舍入，保证同输入逐字节相同。
- */
 public final class Json {
     public static final long MAX_INPUT_BYTES = 8L * 1024 * 1024;
     private static final int MAX_DEPTH = 64;
 
     private Json() {}
 
-    /** 读取后续产物（决策日志、回放）时允许的上限。 */
     public static final long MAX_ARTIFACT_BYTES = 256L * 1024 * 1024;
 
     public static Object read(Path file) throws IOException {
@@ -62,13 +57,11 @@ public final class Json {
         Files.writeString(file, write(value) + "\n", StandardCharsets.UTF_8);
     }
 
-    /** 紧凑写出（大文件：回放、决策日志）。 */
     public static void writeFileCompact(Path file, Object value) throws IOException {
         if (file.getParent() != null) Files.createDirectories(file.getParent());
         Files.writeString(file, writeCompact(value) + "\n", StandardCharsets.UTF_8);
     }
 
-    /** 浮点数输出：最短可往返表示（无指数），解析回来与原值逐位相同。 */
     public static String num(double d) {
         if (Double.isNaN(d) || Double.isInfinite(d)) return "null";
         if (d == Math.rint(d) && Math.abs(d) < 1e15) return Long.toString((long) d);
@@ -76,7 +69,6 @@ public final class Json {
         return s.equals("-0") ? "0" : s;
     }
 
-    /** 展示用舍入（回放帧、汇总）：保留 places 位小数。 */
     public static double round(double d, int places) {
         if (Double.isNaN(d) || Double.isInfinite(d)) return d;
         return new BigDecimal(d).setScale(places, RoundingMode.HALF_EVEN).doubleValue();

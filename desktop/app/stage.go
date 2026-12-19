@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 )
 
-// A preview never takes ownership of the editor document. Prepare the next
-// pane independently and switch only after it has produced a valid frame.
 type stageSession struct {
 	host                       *App
 	root, latest, pin, problem string
@@ -173,8 +171,6 @@ func (p *stagePane) fail(msg string) {
 }
 
 func (p *stagePane) ready(data stageData) {
-	// If the selection disappeared, offer the new revision's subjects while
-	// leaving the last good image on screen.
 	if !p.reference && len(data.List) > 0 {
 		p.session.list = data.List
 	}
@@ -301,7 +297,6 @@ func (p *stagePane) receive(r FrameResult) {
 		return
 	}
 	if !p.reference && s.pin == "" {
-		// The pointer may have advanced again while loading a model or replay.
 		if id, err := stageLatest(s.root); err != nil || id != p.id {
 			s.abort()
 			s.started = false
@@ -347,16 +342,12 @@ func (p *stagePane) receive(r FrameResult) {
 	s.host.logf("stage active %s %s", p.id, p.data.Subject.label())
 }
 
-// Sync to the displayed frame, including animated cameras. A second draw
-// isn't guaranteed after a resize, so use the completed frame's pixel size.
 func (s *stageSession) syncReference() {
 	active, ref := s.current, s.previous
 	if !s.compare || ref == nil || active == nil || !active.hasFrame {
 		return
 	}
 	if ref.director != nil && ref.director.shot != active.data.Shot {
-		// Keep the prior replay and stage, but project both through the
-		// current shot. A same-named camera can change between revisions.
 		ref.startDirector(ref.director.bin, active.data.Shot)
 	} else if ref.director == nil {
 		cam := active.frame.Cam

@@ -1,6 +1,3 @@
-"""python3 -B desktop/macos/test.py out/macos-.../Tickstage.app
-在本机图形会话里用 LaunchServices 和 MyGo 自有 QA 通道验收，不向其他应用发送输入。
-"""
 import json
 from pathlib import Path
 import shutil
@@ -15,8 +12,6 @@ def isolated(out):
     home, tmp, tools = out / "home", out / "tmp", out / "tools"
     for directory in (home, tmp, tools):
         directory.mkdir()
-    # 真实资源模块按账户记录寻找缓存，改 HOME 不足以隔离。此替身只接受版本检查与
-    # 离线 resolve，真实 Python 导入测试单独进行，不调用任何真实缓存接口。
     python = tools / "python3"
     python.write_text(f"""#!{sys.executable} -I
 import sys
@@ -104,7 +99,6 @@ def smoke(app, out, env):
     window = Window(app, out / "first", env)
     try:
         window.wait(lambda s: s["page"] == 0)
-        # 首页仅展示前六张卡，另外两个示例用文件打开。
         window.wait(lambda _: window.log.read_bytes().count(b" ok=true ") >= 6)
         window.capture("01-home")
         for i, name in enumerate(("examples/effects/astral-lotus.ts", "examples/projects/lantern-orbit",
@@ -118,7 +112,6 @@ def smoke(app, out, env):
             window.capture(f"{i:02}-{path.stem}")
         change = json.loads(scene.read_bytes())
         change["environment"]["sky"] = [0.09, 0.12, 0.26]
-        # 最小例仅有粒子。加入 showcase 的自有展示体，预检不需要任何外部素材。
         change["displays"] = json.loads((root / "fixtures/core/showcase.json").read_bytes())["displays"]
         change["durationTicks"] = 160
         change["emitters"] = []
@@ -146,8 +139,6 @@ def smoke(app, out, env):
         print("studio-director", combat["instances"], combat["shot"], combat["imgTick"], flush=True)
         window.capture("11-combat")
         window.send("combat_play")
-        # 窗口被遮挡时 macOS 可能暂停绘制。连续保留 MyGo 实际绘制的画面和对应播放头。
-        # 以经过的时间为限，避免快速渲染时，八次抓帧耗时不足半秒。
         until = time.monotonic() + 6
         for i in range(60):
             window.capture(f"12-playing-{i}")
@@ -163,10 +154,9 @@ def smoke(app, out, env):
     finally:
         window.close()
     assert (out / "tools/checked").is_file()
-    assert not (out / "tools/offline").exists()  # 精选样例无需解析游戏资源。
+    assert not (out / "tools/offline").exists()
     assert (out / "settings/settings.json").is_file()
     assert not (root / "sdk").resolve().is_relative_to(app)
-    # 模拟上个版本的运行时，测试新版本切换，同时保留个人作品。
     current = (root / "sdk").resolve()
     old = current.parents[1] / "previous"
     old.mkdir()
@@ -186,7 +176,7 @@ def smoke(app, out, env):
 
 def main():
     if not __debug__ or len(sys.argv) != 2:
-        sys.exit(__doc__)
+        sys.exit('python3 -B desktop/macos/test.py out/macos-.../Tickstage.app')
     source = Path(sys.argv[1]).resolve(strict=True)
     runtime, samples = build.resources()
     build.audit(source, runtime, samples)

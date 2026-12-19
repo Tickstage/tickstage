@@ -1,5 +1,3 @@
-//! Bake the same resolved Plan used by the scene preview. Part identity is a
-//! slot on a bone, so a skin change can use a model swap without respawning.
 use crate::{
     bake::{BakeResult, Pose},
     capability::Occurrence,
@@ -39,8 +37,6 @@ fn vanilla_sound(key: &str) -> bool {
     key.starts_with("minecraft:") && is_resource_location(key)
 }
 
-// Blockbench times are seconds held in f32 by studio-model. Snap only the
-// rounding uncertainty of the conversion, before any half-open window test.
 fn normalized_tick(t: f64) -> f64 {
     let error = (f64::from(f32::EPSILON) * t.abs().max(1.0)).min(1e-3);
     if (t - t.round()).abs() <= error {
@@ -50,8 +46,6 @@ fn normalized_tick(t: f64) -> f64 {
     }
 }
 
-/// Repeat a resolved local event at every layer loop, including events between
-/// integer samples. Limit work before allocating or appending to the playback.
 fn sounds(
     src: &mut Source,
     clock: (f64, Option<f64>, f64, Option<f64>),
@@ -137,9 +131,6 @@ fn cube(src: &Source, out: &mut LayerExport, rgba: [u8; 4], emissive: bool) -> R
     Ok(key)
 }
 
-// The interpolation grid cannot prove that every discrete state was sampled.
-// Inspect the resolved, viewer-filtered object/skin intervals, independently
-// of the pose samples. A one-tick flash can be shorter than any fixed grid.
 fn missed_states(
     plan: &Plan,
     viewer: &Viewer,
@@ -170,8 +161,6 @@ fn missed_states(
     let mut details = Vec::new();
     let mut inspected = 0;
     for obj in &plan.objects {
-        // Re-applying an identical skin or visibility flag must not split
-        // a single short state into two apparent no-ops.
         let mut cuts = vec![obj.spawn];
         cuts.extend(obj.vis.windows(2).filter(|w| w[0].1 != w[1].1).map(|w| w[1].0));
         cuts.extend(obj.skins.windows(2).filter(|w| w[0].1 != w[1].1).map(|w| w[1].0));
@@ -190,9 +179,6 @@ fn missed_states(
                 .map(|d| (d.bone, d.model, d.part, d.texture, d.color, d.emissive))
                 .collect())
         };
-        // A socket without geometry or a skin change while hidden can alter
-        // the plan without changing this viewer's draw list. Only split at
-        // visible changes, so a short interval keeps its real entry and exit.
         let mut boundaries = vec![obj.spawn];
         for &tick in cuts.iter().skip(1) {
             let t = tick as f64;
@@ -209,8 +195,6 @@ fn missed_states(
             if lo >= hi || lo >= horizon {
                 continue;
             }
-            // An interval containing an integer playback tick in every cycle
-            // cannot be skipped. The final cycle can be clipped by endTick.
             let fades_in = a == obj.spawn && obj.fade_in.is_some_and(|f| f.ticks > 0);
             let first_cycle = if !fades_in && hi - lo >= rate {
                 cycles.saturating_sub(1)
@@ -228,7 +212,6 @@ fn missed_states(
                     continue;
                 }
                 let begin = start + (lo + offset) / rate;
-                // Alpha is zero at the exact start of a fade-in.
                 let first = if fades_in { begin.floor() + 1.0 } else { begin.ceil() };
                 let stop = start + (right + offset) / rate;
                 if first < stop {
@@ -245,8 +228,6 @@ fn missed_states(
                 } else {
                     "choreography.subtick_material"
                 };
-                // A -> B -> A loses both the entry and the return transition.
-                // Do not blame an unrelated later change to a distinct state.
                 let mut affected = BTreeSet::new();
                 for tick in [Some(a), (next == previous && right == hi).then_some(hi as u32)]
                     .into_iter()
@@ -388,11 +369,7 @@ pub(crate) fn export(
     let mut tracks: BTreeMap<(String, String, usize), BTreeMap<usize, Sample>> = BTreeMap::new();
     let mut left = BTreeMap::new();
     let mut count = 0;
-    // Two samples per tick keep interpolation error measurable. Never round
-    // hidden intervals together or interpolate across a despawn.
     const N: usize = 2;
-    // Sample the left limit independently so loop boundaries, teleports
-    // and part swaps cannot turn into a one-tick sweep.
     for (k, before) in (0..=src.duration as usize * N).flat_map(|k| [(k, false), (k, true)]) {
         if before && (k == 0 || k % N != 0) {
             continue;
@@ -451,8 +428,6 @@ pub(crate) fn export(
     let mut max_error = item::Err3::default();
     let mut fallback = vec![];
     let mut tracks: Vec<_> = tracks.into_iter().collect();
-    // Keep the most visible parts as displays. A stable sort gives a
-    // reproducible tie break by object, bone and slot.
     tracks.sort_by_cached_key(|(_, samples)| {
         std::cmp::Reverse(
             samples
@@ -563,8 +538,6 @@ pub(crate) fn export(
     Ok(out)
 }
 
-// studio-model sorts effects stably by time and produces one event for
-// each data point. Keep the original keyframe pointer through this sort.
 fn cue_origins(doc: &serde_json::Value, index: usize, base: &str) -> Vec<String> {
     let mut origins = vec![];
     let path = format!("{base}/animations/{index}/animators");
@@ -593,9 +566,6 @@ fn cue_origins(doc: &serde_json::Value, index: usize, base: &str) -> Vec<String>
     origins.into_iter().map(|(_, p)| p).collect()
 }
 
-/// Refine model_export's aggregate cue diagnostic after the pose bake.
-/// Unsupported particle/script cues remain explicit omissions. Old drafts
-/// that opted out of cues keep that choice unless a sound mapping is approved.
 pub(crate) fn model_sounds(
     src: &mut Source,
     l: &LayerSrc,

@@ -1,4 +1,3 @@
-//! 场景文件与运行时时间轴。
 
 use crate::camera::{
     sample_camera_effects, CameraEffectConfig, CameraLimits, CameraPose, CameraSample,
@@ -47,7 +46,6 @@ impl ObserverConfig {
     }
 }
 
-/// 每帧输出预算。超出时先降低贴花细分（形状保持完整），仍超出则按列表顺序丢弃后面的实例并报告。
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FxBudget {
@@ -73,13 +71,10 @@ impl Default for FxBudget {
     }
 }
 
-/// 场景文件（版本 1）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FxScene {
-    /// 固定为 `"studio-spatial-fx"`。
     pub format: String,
-    /// 固定为 1。
     pub version: u32,
     pub id: String,
     pub duration_ticks: f64,
@@ -97,7 +92,6 @@ pub struct FxScene {
     pub camera_limits: CameraLimits,
     #[serde(default)]
     pub budget: FxBudget,
-    /// 不参与求值，供上游记录来源/备注。
     #[serde(default)]
     pub meta: Option<serde_json::Value>,
 }
@@ -134,7 +128,6 @@ fn check_unique<'a>(ids: impl Iterator<Item = (usize, &'a str)>, list: &str) -> 
 
 impl FxScene {
     pub fn from_json(text: &str) -> FxResult<FxScene> {
-        // 先看版本，再做严格解析，保证未来版本给出 unsupported_version 而不是字段错误。
         let raw: serde_json::Value = serde_json::from_str(text)
             .map_err(|e| FxError::new(FxErrorCode::InvalidJson, "", e.to_string()))?;
         match raw.get("format").and_then(|v| v.as_str()) {
@@ -240,7 +233,6 @@ impl FxScene {
                 ));
             }
         }
-        // 贴花与拖尾共用网格 id 空间（FxMesh.source_id）。
         let mesh_ids = self
             .decals
             .iter()
@@ -273,21 +265,15 @@ impl FxScene {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 运行时
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FxEventKind {
     DecalSpawned,
-    /// 蓄力结束：技能生效时刻。
     DecalChargeComplete,
     DecalCancelled,
     DecalExpired,
-    /// 拖尾最后一段寿命耗尽，网格彻底消失。
     RibbonExpired,
-    /// 镜头效果归零。
     CameraEffectEnded,
 }
 
@@ -311,7 +297,6 @@ pub struct FxDiagnostic {
 #[serde(rename_all = "camelCase")]
 pub struct FxFrame {
     pub tick: f64,
-    /// 按 `hints.sort_order` 稳定排序。
     pub meshes: Vec<FxMesh>,
     pub camera: CameraSample,
     pub overlay: OverlaySample,
@@ -319,7 +304,6 @@ pub struct FxFrame {
     pub diagnostics: Vec<FxDiagnostic>,
     pub vertex_count: usize,
     pub triangle_count: usize,
-    /// 实际使用的贴花细分倍率（1 = 未降级）。
     pub decal_quality: f64,
 }
 
@@ -329,7 +313,6 @@ impl FxFrame {
     }
 }
 
-/// 求值视角：哪位观察者、相机在哪。
 #[derive(Clone, Debug)]
 pub struct ViewContext<'a> {
     pub observer_id: &'a str,
@@ -337,7 +320,6 @@ pub struct ViewContext<'a> {
 }
 
 enum RibbonSource {
-    /// 关键帧类拖尾，运行时可继续录制。
     Track(KeyTrack),
     Analytic(Box<dyn AnchorSource + Send + Sync>),
 }
@@ -356,7 +338,6 @@ impl RibbonEntry {
     }
 }
 
-/// 运行时时间轴：实例按“出生 tick / 打断 tick”记录，求值时只看 `t`，可前后任意跳。
 pub struct FxTimeline {
     decals: Vec<DecalConfig>,
     ribbons: Vec<RibbonEntry>,
@@ -431,7 +412,6 @@ impl FxTimeline {
         Ok(())
     }
 
-    /// 在 `tick` 打断贴花。重复调用以最早的打断为准（幂等）。
     pub fn cancel_decal(&mut self, id: &str, tick: f64) -> FxResult<()> {
         Check { path: "tick" }.range("", tick, 0.0, MAX_TICKS)?;
         let d = self
@@ -467,8 +447,6 @@ impl FxTimeline {
         Ok(())
     }
 
-    /// 用自定义挂点来源（骨骼挂点、武器插槽等）添加拖尾。`cfg.motion` 仅作占位，不参与求值。
-    /// 来源必须是时间的纯函数：同一 `t` 永远返回同一结果，才能保证跳帧一致。
     pub fn add_ribbon_with_source(
         &mut self,
         cfg: RibbonConfig,
@@ -496,7 +474,6 @@ impl FxTimeline {
         Ok(())
     }
 
-    /// 为关键帧类拖尾录制 `tick` 时刻的挂点（同 tick 覆盖，幂等）。非有限值被拒绝。
     pub fn record_anchor(&mut self, id: &str, tick: f64, a: Vec3, b: Vec3) -> FxResult<()> {
         let e = self
             .ribbons
@@ -527,7 +504,6 @@ impl FxTimeline {
         Ok(())
     }
 
-    /// 标记录制轨迹在 `tick`（已录制）处与上一帧断开。
     pub fn mark_ribbon_break(&mut self, id: &str, tick: f64) -> FxResult<()> {
         let e = self
             .ribbons
@@ -549,7 +525,6 @@ impl FxTimeline {
         }
     }
 
-    /// 在 `tick` 停止发射（打断 / 脱离）。已有部分按寿命消失。
     pub fn stop_ribbon(&mut self, id: &str, tick: f64) -> FxResult<()> {
         Check { path: "tick" }.range("", tick, 0.0, MAX_TICKS)?;
         let e = self
@@ -592,7 +567,6 @@ impl FxTimeline {
         Ok(())
     }
 
-    /// 所有实例都结束（不再产生任何输出）的最早时刻。
     pub fn quiet_after(&self) -> f64 {
         let d = self.decals.iter().map(|d| decal_schedule(d).end);
         let r = self
@@ -603,7 +577,6 @@ impl FxTimeline {
         d.chain(r).chain(c).fold(0.0, f64::max)
     }
 
-    /// 删除在 `tick` 之前已彻底结束的实例（释放内存）。之后无法再回放到这些实例存活的时段。
     pub fn prune_before(&mut self, tick: f64) {
         self.decals.retain(|d| decal_schedule(d).end >= tick);
         self.ribbons
@@ -611,8 +584,6 @@ impl FxTimeline {
         self.camera_effects.retain(|e| e.end_tick() >= tick);
     }
 
-    /// `(from, to]` 区间内发生的事件，按时间排序。`to <= from`（向后跳帧）时返回空：
-    /// 事件只在时间前进越过它时出现一次，向后跳再前进会再次出现（与回放一致）。
     pub fn events_between(&self, from: f64, to: f64) -> Vec<FxEvent> {
         let mut out = Vec::new();
         if !(to > from) {
@@ -661,7 +632,6 @@ impl FxTimeline {
         out
     }
 
-    /// 时刻 `t` 的完整输出。纯函数：不修改任何状态，不依赖之前求值过哪些帧。
     pub fn evaluate(&self, t: f64, view: &ViewContext, ground: &dyn Ground) -> FxFrame {
         let mut diagnostics = Vec::new();
         let observer = view.observer_id;
@@ -672,7 +642,6 @@ impl FxTimeline {
             .map(|d| (d.id.clone(), decal_state(d, t)))
             .collect();
 
-        // 拖尾。
         let mut ribbon_meshes = Vec::new();
         let mut ribbon_vertices = 0;
         for r in &self.ribbons {
@@ -707,7 +676,6 @@ impl FxTimeline {
                 });
             }
             if let Some(m) = mesh {
-                // 顶点预算对拖尾同样生效：放不下就整条丢弃（不截断），并报告。
                 if ribbon_vertices + m.vertices.len() > self.budget.max_vertices {
                     diagnostics.push(FxDiagnostic {
                         code: "ribbon_dropped_budget",
@@ -721,14 +689,12 @@ impl FxTimeline {
             }
         }
 
-        // 贴花：逐级降低细分，直到满足预算。
         let visible: Vec<&DecalConfig> = self
             .decals
             .iter()
             .filter(|d| d.visible_for(observer) && decal_state(d, t).is_visible())
             .collect();
         let decal_budget = self.budget.max_vertices.saturating_sub(ribbon_vertices);
-        // 先按估计选档（不生成网格），再实际生成；实际仍超出时再升一档。
         let column = ground.column_size();
         let mut quality = 1.0;
         while quality < MAX_DECAL_COARSEN
@@ -763,7 +729,6 @@ impl FxTimeline {
                 message: format!("decal tessellation coarsened x{quality} to fit maxVertices"),
             });
         }
-        // 最粗一档仍超预算：按列表顺序保留完整实例，丢弃放不下的（绝不截断单个形状）。
         let mut used = 0;
         let mut kept = Vec::new();
         for (id, ms, n) in built {

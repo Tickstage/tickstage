@@ -1,8 +1,5 @@
 package main
 
-// 观看：打开作品后的默认界面。整屏是画面，顶部只有返回、作品名和少量动作，底部是紧凑的播放条。
-// 编辑、动画、特效、战斗、评审、交付都收在「编辑」「比较」「更多」里，随时一键回到这里；
-// 相机、播放头、选中、本地修改在两种界面间共用，切换不丢。
 
 import (
 	"fmt"
@@ -15,9 +12,9 @@ import (
 )
 
 const (
-	problemDelay = 900 * time.Millisecond  // 磁盘问题持续这么久才提示：半写文件、连续写入的中间态不闪
-	failDelay    = 1500 * time.Millisecond // 渲染进程重启通常在这之内完成
-	hintLife     = 2600 * time.Millisecond // 外部更新提示的总时长（与视口强调同步淡出）
+	problemDelay = 900 * time.Millisecond
+	failDelay    = 1500 * time.Millisecond
+	hintLife     = 2600 * time.Millisecond
 )
 
 type watchUI struct {
@@ -25,12 +22,10 @@ type watchUI struct {
 	resumePlay bool
 	w          float32
 	showTicks  bool
-	why        bool // 展开问题原文
+	why        bool
 }
 
-// ---- 模式切换 ----
 
-// EnterDetail 进入编辑（上次所在的工作区）。
 func (a *App) EnterDetail() {
 	if a.detail {
 		return
@@ -43,7 +38,6 @@ func (a *App) EnterDetail() {
 	a.logf("detail on (%s)", a.ws)
 }
 
-// LeaveDetail 回到观看。输入框里尚未提交的值先记为本地修改，与切换工作区相同。
 func (a *App) LeaveDetail() {
 	n := a.settleDrafts()
 	a.ed.dragging, a.ed.scrubbing = false, false
@@ -63,13 +57,11 @@ func (a *App) LeaveDetail() {
 	a.logf("detail off")
 }
 
-// openTool 从观看进入某个工作区。
 func (a *App) openTool(w Workspace) {
 	a.detail = true
 	a.SwitchWorkspace(w)
 }
 
-// ---- 反馈的出现时机 ----
 
 func (a *App) problemVisible(now time.Time) bool {
 	p := a.problem
@@ -86,8 +78,6 @@ func (a *App) failVisible(now time.Time) bool {
 	return a.vdFailure != "" && now.Sub(a.vdFailAt) >= failDelay
 }
 
-// feedbackTimers 让界面在问题到期时重绘一次。
-// 问题的出现时机按真实时间算（文件写入发生在真实时间里），与界面动画的时钟无关。
 func (a *App) feedbackTimers(c *ui.Context) {
 	now := time.Now()
 	if p := a.problem; p != nil && p.Stage != "untrusted" {
@@ -102,7 +92,6 @@ func (a *App) feedbackTimers(c *ui.Context) {
 	}
 }
 
-// problemSentence：一句人能读懂的话 + 原始信息（按需展开）。
 func (a *App) problemSentence() (string, string) {
 	p := a.problem
 	name := filepath.Base(p.File)
@@ -132,7 +121,6 @@ func (a *App) problemSentence() (string, string) {
 	return "作品里有无法显示的内容，" + keep, p.Message
 }
 
-// conflictKey：冲突字段所属的大纲对象（展示实体之外的回到场景）。
 func conflictKey(ptr string) string {
 	if rest, ok := strings.CutPrefix(ptr, "/displays/@"); ok {
 		id, _, _ := strings.Cut(rest, "/")
@@ -157,7 +145,6 @@ func (a *App) displayTitle() string {
 	return a.doc.Title
 }
 
-// ---- 观看界面 ----
 
 func (a *App) watchView(c *ui.Context) {
 	a.advancePlay(c.Now())
@@ -226,7 +213,6 @@ func (a *App) watchBar(c *ui.Context) {
 	})
 }
 
-// watchPills：只在需要人处理时出现（未保存、冲突）。
 func (a *App) watchPills(c *ui.Context) {
 	if n := len(a.conflicts); n > 0 {
 		ui.Row(c).Height(28).Padding(0, 4, 0, 10).Gap(8).Radius(4).Shrink(0).Background(ui.RGBA(224, 160, 64, 0.14)).Children(func() {
@@ -308,7 +294,6 @@ func (a *App) watchMenu(c *ui.Context, m *ui.Menu) {
 
 func (a *App) watchHUD(c *ui.Context) {
 	now := c.Now()
-	// 拖过视角后才出现：一键回到作品机位。
 	if a.camMode == 0 && a.camTouched && a.hasFrame {
 		b := ui.ButtonBase(c).Absolute().Right(12).Top(12).Height(28).Padding(0, 10).Gap(6).Radius(14).Background(ui.RGBA(22, 23, 26, 0.72)).Label("回到作品机位").FocusRing(false)
 		if b.Hovered() {
@@ -328,7 +313,6 @@ func (a *App) watchHUD(c *ui.Context) {
 	})
 }
 
-// feedbackLines：持续的问题各一句话；暂态（半写、渲染进程重启）不出现。观看与编辑共用。
 func (a *App) feedbackLines(c *ui.Context) {
 	if a.target != nil {
 		a.bundleFeedback(c)
@@ -382,7 +366,6 @@ func (a *App) feedbackLines(c *ui.Context) {
 	}
 }
 
-// changeHint：外部写入后短暂出现一行「已更新 · 哪些对象」，与视口里的虚线环一起淡出。
 func (a *App) changeHint(c *ui.Context, now time.Time) {
 	cs := a.changes
 	if cs == nil || cs.Empty() || !a.showChg {
@@ -432,7 +415,6 @@ func (a *App) changeLine() string {
 	return s
 }
 
-// ---- 播放条 ----
 
 func (a *App) watchTransport(c *ui.Context) {
 	ui.Row(c).Height(44).Padding(0, 14, 0, 8).Gap(10).Background(cBar).BorderWidth(1, 0, 0, 0).BorderColor(cEdge).Children(func() {
@@ -542,7 +524,6 @@ func (a *App) drawScrubber(p *ui.Painter, r ui.Rect) {
 		return
 	}
 	xt := func(t float64) float32 { return x0 + float32(t/d)*(x1-x0) }
-	// 阶段分隔：只画细缝，不加文字。
 	for _, ph := range a.model.Phases {
 		if ph.Start > 0 {
 			x := xt(ph.Start)
@@ -551,7 +532,6 @@ func (a *App) drawScrubber(p *ui.Painter, r ui.Rect) {
 	}
 	px := xt(a.tick)
 	p.Fill(ui.Rect{X: x0, Y: cy - 1.5, W: px - x0, H: 3}, cBlue, 1.5)
-	// 外部写入改到的时段：与视口强调同步淡出。
 	if a.showChg && a.changes != nil && a.model.Root != nil {
 		if k := changeEmphasis(a.changes.At, p.Now()); k > 0 {
 			p.After(time.Second / 30)
@@ -568,7 +548,6 @@ func (a *App) drawScrubber(p *ui.Painter, r ui.Rect) {
 	p.Fill(ui.Rect{X: px - rad, Y: cy - rad, W: 2 * rad, H: 2 * rad}, ui.Hex("#ffffff"), rad)
 }
 
-// sourceTag：画面来源。客户端出的是离线近似渲染，不是游戏内实机画面；打包或核验通过也不改变这一点。
 func sourceTag(c *ui.Context) {
 	ui.Text(c, "离线预览").FontSize(11).TextColor(cDim).SingleLine().Label("画面来源 离线预览").Tooltip("Tickstage 离线渲染，不是游戏内实机画面；实机验收另行进行")
 }

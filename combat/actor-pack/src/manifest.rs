@@ -1,4 +1,3 @@
-//! 角色包清单 `studio.actorpack` v1（见 docs/actor-pack.md §2）。
 
 use std::path::{Path, PathBuf};
 
@@ -30,12 +29,9 @@ pub struct ActorEntry {
     pub models: Vec<String>,
     pub roles: Vec<String>,
     pub actions: Vec<ActionSpec>,
-    /// 交接用的导演层附加绑定（`studio-actor-pack handoff` 才读；`build` 忽略）。键见 [`DIRECTOR_KEYS`]。
     pub director: serde_json::Map<String, Value>,
 }
 
-/// `actors[].director` 允许的键：原样并入导演层 `rig`（`tagColor` 进 look）。
-/// `actions` 不在其中：动作映射只有一份（清单 `actions`），两端由同一份数据生成。
 pub const DIRECTOR_KEYS: [&str; 9] = ["tagColor", "events", "phases", "locators", "stride", "blendTicks", "eventWeight", "fpHide", "fallback"];
 
 #[derive(Debug, Clone)]
@@ -78,7 +74,6 @@ fn str_list(v: Option<&Value>, at: &str, errs: &mut Vec<String>) -> Vec<String> 
     }
 }
 
-/// 解析清单；`base` 为清单所在目录（bbmodel 路径相对它）。错误全部收集后一起返回。
 pub fn parse(text: &str, base: &Path) -> Result<Manifest, Vec<String>> {
     let mut errs = Vec::new();
     let v: Value = serde_json::from_str(text).map_err(|e| vec![format!("json_syntax: {e}")])?;

@@ -1,7 +1,5 @@
 package main
 
-// 工作区：布局 / 动画 / 特效 / 交付共用同一份文档（本地修改、冲突）与视图状态（相机、选中、播放头），
-// 只换围绕视口的面板；战斗模拟（回放）与候选评审（第二份作品）有各自的状态，不改动当前文档。
 
 import (
 	"fmt"
@@ -25,10 +23,8 @@ var wsNames = []string{"布局", "动画", "特效", "战斗模拟", "候选评�
 
 func (w Workspace) String() string { return wsNames[w] }
 
-// needsDoc：该工作区是否围绕当前作品。
 func (w Workspace) needsDoc() bool { return w != WsCombat && w != WsCompare }
 
-// SwitchWorkspace 切换工作区。切换前结算输入框里尚未提交的草稿（作为本地修改保留，不会丢，也不会延迟到切回时才提交）。
 func (a *App) SwitchWorkspace(w Workspace) {
 	if w == a.ws {
 		return
@@ -53,7 +49,6 @@ func (a *App) SwitchWorkspace(w Workspace) {
 	}
 }
 
-// settleDrafts 提交所有处于输入中、与当前值不同的草稿，返回提交个数。
 func (a *App) settleDrafts() int {
 	n := 0
 	for k, fn := range a.ed.pending {
@@ -102,7 +97,6 @@ func (a *App) workspaceTabs(c *ui.Context) {
 	})
 }
 
-// editorBody：工作区主体（顶栏与状态栏之间）。
 func (a *App) editorBody(c *ui.Context) {
 	switch a.ws {
 	case WsAnim:
@@ -127,7 +121,6 @@ func (a *App) editorBody(c *ui.Context) {
 	}
 }
 
-// guardUnsaved：会替换当前作品的操作前检查本地修改。返回 true 表示可以继续。
 func (a *App) guardUnsaved(what string) bool {
 	if a.doc != nil && len(a.edits) > 0 {
 		a.confirm = &Confirm{
@@ -143,9 +136,8 @@ func (a *App) guardUnsaved(what string) bool {
 	return true
 }
 
-// Confirm：应用内确认框（无窗口测试可点击）。
 type Confirm struct {
-	WindowOnly bool // 下载授权只接受窗口按钮，QA 通道不能确认。
+	WindowOnly bool
 	Title      string
 	Body       string
 	Buttons    []ConfirmButton

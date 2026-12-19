@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// 测试夹具：用 studio/out/acceptance/native-01/demo.mp4 在临时目录里生成一组符合 report.json 规范的作品版本。
-// 仅用于测试和截图，不是内置作品。用法：node studio/web/test/make-fixtures.mjs <输出目录> [源视频]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -59,7 +57,6 @@ function makeVersion(rel, { title, work, seed = 7, filter, trim, status = 'previ
       return { artifact: 'package', file: `dist/${id}-pack.zip`, sha256: sha(fs.readFileSync(zipPath)), version, manifestSha256: sha(manifest), dependencies: ['minecraft@1.21.4'] };
     };
     pkgInfo = mkPack('1.0.0');
-    // 同名换版本：证据记的是 1.0.0，随后同一路径被 1.1.0 覆盖。
     if (verify === 'swapped') mkPack('1.1.0');
     fs.rmSync(path.join(dist, 'pack.png'));
     arts.package = `dist/${id}-pack.zip`;
@@ -80,7 +77,6 @@ function makeVersion(rel, { title, work, seed = 7, filter, trim, status = 'previ
   fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report, null, 2));
 }
 
-// 实机验证证据（测试夹具，非真实验证）：ok 为完整正例；stale 对应旧场景；swapped 的包被同名换版本，且只附了视频、没有 passed。
 function writeEvidence(dir, mode, sceneSha, pkgInfo) {
   fs.mkdirSync(path.join(dir, 'evidence'), { recursive: true });
   const log = Buffer.from('[fixture] 进入测试世界，触发效果 3 次，未见报错。\n');

@@ -79,7 +79,6 @@ test('displays 字段校验与 core 同码同路径', () => {
     assert.equal(r.ok, false, expect);
     assert.ok(codes(r).includes(expect), `期望 ${expect}，实际 ${codes(r)}`);
   }
-  // 合法边界：scale 0 与负值、rotation ±1e5、单轨 1024 帧
   const ok = base() as unknown as Record<string, any>;
   ok.displays[0].keyframes[1].scale = [0, -1024, 1024];
   ok.displays[0].keyframes[1].rotation = [-1e5, 1e5, 0];
@@ -111,11 +110,9 @@ test('预算边界与 core 一致：发射器 4096/4097、end/start 范围、未
   assert.deepEqual(codes(validateScene(s)), ['out_of_range@emitters[0].end']);
   s.emitters = [{ ...em, start: 41, end: 40 }];
   assert.ok(codes(validateScene(s)).includes('out_of_range@emitters[0].start'));
-  // 峰值 500.001×400 ≈ 200000.4 > 200000：先取整再比较会漏报
   s.durationTicks = 400;
   s.emitters = [{ ...em, count: 500.001, end: 400, lifetime: 399 }];
   assert.deepEqual(codes(validateScene(s)), ['limit_exceeded@emitters']);
-  // 碰撞：22 个重叠的大方块（各跨 72 格）× 9.5e8 碰撞步 > 2e10，峰值与步数都在预算内
   s.durationTicks = 5000;
   s.blocks = Array.from({ length: 22 }, () => ({ position: [0, 0, 0], size: [20, 2, 20], color: [0.5, 0.5, 0.5] }));
   assert.equal(collisionDensity(s.blocks), 22);
@@ -155,7 +152,6 @@ test('构建器：display 句柄、path 首尾相接与展开角度、attach 句
   assert.deepEqual(r.warnings, []);
   const d = r.scene!.displays![0];
   assert.deepEqual(d.keyframes.map((k) => k.tick), [0, 10, 15, 20, 25, 30, 40]);
-  // 第二段 path 的首帧覆盖 tick 30；170° 被展开为 -190°，不会反向转一圈
   assert.deepEqual(d.keyframes.map((k) => k.rotation![1]), [-170, -170, -180, -190, -200, -190, -190]);
   assert.equal(d.keyframes[5].ease, 'smooth');
   assert.equal(r.scene!.emitters[0].attach, 'hub');

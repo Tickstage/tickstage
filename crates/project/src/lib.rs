@@ -1,5 +1,3 @@
-//! CPU-only Tickstage v1 project frontend. All input paths are relative to the
-//! project; materialization uses a snapshot and never executes project scripts.
 mod schema;
 pub use schema::{json_schema, SchemaTopic};
 
@@ -94,9 +92,6 @@ pub struct ValidationReport {
     pub warnings: Vec<Diagnostic>,
 }
 
-// Preserve the core engine's JSON (including extensions and numeric representation)
-// instead of cloning its effect/brain implementation. The schema validates fields
-// before construction. Extra fields here are part of the public, writable IR.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectManifest {
@@ -267,7 +262,6 @@ pub struct ProjectIR {
     pub root: PathBuf,
     pub manifest: ProjectManifest,
     pub combat: Combat,
-    /// Non-combat inputs, keyed by normalized relative path. Also used for write_project.
     pub assets: BTreeMap<String, Vec<u8>>,
 }
 impl ProjectIR {
@@ -307,8 +301,6 @@ pub struct ActorPackSpec {
     pub actors: Vec<Value>,
 }
 impl LoadedProject {
-    /// Resolve a logical /combat/<table>/<index>/... pointer, or a root
-    /// manifest pointer. An array entry maps to its original file-local index.
     pub fn source(&self, pointer: &str) -> Option<Source> {
         let mut prefix = pointer;
         loop {
@@ -323,8 +315,6 @@ impl LoadedProject {
     }
 }
 
-/// Transient input to studio-actor-pack, never another authoring manifest.
-/// Use absolute model paths because the caller may stage this in a temporary directory.
 pub fn actor_pack_spec(ir: &ProjectIR) -> ActorPackSpec {
     let m = json!(ir.manifest);
     let actors = entries(&m["models"])

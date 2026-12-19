@@ -1,4 +1,3 @@
-"""原创示范音效：纯程序合成（正弦分音、FM、确定性噪声），编码成 Ogg Vorbis 资源包。不含任何外部素材。"""
 
 import json
 import math
@@ -14,7 +13,6 @@ MARKER = ".studio-audio-synth"
 
 
 class Noise:
-    """xorshift32，确定性白噪声。"""
 
     def __init__(self, seed):
         self.s = seed & 0xFFFFFFFF or 1
@@ -41,7 +39,6 @@ def normalize(x, peak=0.7):
 
 
 def charge():
-    """蓄力：从 196 Hz 滑到 392 Hz 的五度叠音 + 微颤 + 渐强噪声嘶声，1.6 s。"""
     n = buf(1.6)
     N = len(n)
     ns = Noise(11)
@@ -57,14 +54,13 @@ def charge():
             ph[k] += 2 * math.pi * f * mul / RATE
             s += amp * math.sin(ph[k])
         x = ns()
-        lp += 0.08 * (x - lp)       # 低通
-        bp += 0.25 * ((x - lp) - bp)  # 再低通一次 → 中频嘶声
+        lp += 0.08 * (x - lp)
+        bp += 0.25 * ((x - lp) - bp)
         n[i] = env * (s + 0.12 * u * bp)
     return normalize(n)
 
 
 def chime(base, seed):
-    """钟片：非谐分音（1, 2.76, 5.40, 8.93）指数衰减 + 轻 FM 起音，1.3 s。"""
     n = buf(1.3)
     ns = Noise(seed)
     parts = [(1.0, 1.0, 2.2), (2.76, 0.5, 4.0), (5.40, 0.25, 7.0), (8.93, 0.12, 11.0)]
@@ -80,7 +76,6 @@ def chime(base, seed):
 
 
 def release():
-    """释放：下滑低频冲击 + 高通噪声爆裂 + 随机钟点尾巴，2.0 s。"""
     n = buf(2.0)
     ns = Noise(29)
     ph = 0.0

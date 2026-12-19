@@ -1,5 +1,3 @@
-//! 第三人称锁定的角色倒下后：身体仍是画面主体（画内、不被墙挡、够大），过渡平滑，存活帧不受影响，复活后平滑回到肩位。
-//! 倒下的角色从回放帧里找（alive 变 false 的开局演员），不写死角色名或 tick；有地形 / 去掉地形各跑一遍。
 
 use std::path::PathBuf;
 
@@ -15,7 +13,6 @@ use studio_director::{stage, visual};
 const REPLAY: &str = "examples/combat/terrain/pillar-gate.replay.json";
 const VISUALS: &str = "examples/director/terrain/visuals.pillar_gate.json";
 const STAGE: &str = "examples/director/terrain/stage.pillar_gate.json";
-/// 倒地动作（12 tick）加镜头过渡之后才要求身体稳定在画内。
 const SETTLE: f64 = 24.0;
 
 fn ex(p: &str) -> PathBuf {
@@ -47,7 +44,6 @@ fn job(p: &Prepared, camera: Value) -> Job {
     Job::plan(p, shot::load_str(&v.to_string()).unwrap())
 }
 
-/// 开局就在场、非召唤物、在回放中倒下的演员及其倒下 tick。
 fn fallen_actors(rj: &Value) -> Vec<(String, f64)> {
     let summoned = |id: &str| {
         rj["actors"].as_array().unwrap().iter().any(|a| a["id"] == id && (a.get("owner").is_some() || a.get("template").is_some() || a["role"] == "summon"))
@@ -70,7 +66,6 @@ fn fallen_actors(rj: &Value) -> Vec<(String, f64)> {
     out
 }
 
-/// 回放副本：`id` 在 `from` 之后的帧全部改成 `alive`（复活 / 从未倒下）。
 fn with_alive_from(rj: &Value, id: &str, from: f64, alive: bool) -> Value {
     let mut rj = rj.clone();
     for f in rj["frames"].as_array_mut().unwrap() {
@@ -98,15 +93,12 @@ fn turn_deg(a: &Cam, b: &Cam) -> f32 {
 struct FallStats {
     frames: u32,
     framed: u32,
-    /// 与可见率评分同一判据：中心在画内、不被舞台或其他演员挡住、机位不贴着其他演员。
     seen: u32,
     min_size: f32,
     worst_turn: (f32, f64),
     worst_step: (f32, f64),
 }
 
-/// 倒下后逐帧（30 fps）：身体中心落在画面内框（|x|,|y| < 0.8）且不被地形挡住算"在画"，按评分判据算"可见"；另记身体在画面上的最小尺寸、
-/// 以及倒下前 10 tick 到倒下后 40 tick 之间的最大单帧转角与相对位移（角色没倒下的回放副本上同样统计，作为对照）。
 fn fall_stats(p: &Prepared, actor: &str, died: f64) -> FallStats {
     let j = job(p, third_person(actor));
     let w = p.world();
@@ -158,13 +150,11 @@ fn check_fallen_framing(rj: &Value, label: &str) {
             continue;
         }
         let s = fall_stats(&p, &actor, died);
-        // 对照：同一角色在同一时段不倒下时，镜头本来就有的转身 / 位移（朝向变化、换肩）。
         let r = fall_stats(&prepared(&with_alive_from(rj, &actor, died, true)), &actor, died);
         let ratio = s.framed as f32 / s.frames.max(1) as f32;
         eprintln!("{label} {actor}（T{died} 倒下）：{}/{} 帧在画内且未被墙挡，{} 帧按评分判据可见，最小画面尺寸 {:.2}，最大转角 {:.2}° @T{:.1}（不倒下 {:.2}°），最大相对位移 {:.3} @T{:.1}（不倒下 {:.3}）",
             s.framed, s.frames, s.seen, s.min_size, s.worst_turn.0, s.worst_turn.1, r.worst_turn.0, s.worst_step.0, s.worst_step.1, r.worst_step.0);
         assert!(ratio >= 0.97, "{label} {actor}：倒下后只有 {}/{} 帧身体在画内且未被墙挡", s.framed, s.frames);
-        // 站在尸体旁的演员（pillar-gate 的 keeper）会挡掉少量帧，见 docs/director-terrain.md。
         assert!(s.seen as f32 >= 0.9 * s.frames as f32, "{label} {actor}：倒下后只有 {}/{} 帧按评分判据可见", s.seen, s.frames);
         assert!(s.min_size >= 0.2, "{label} {actor}：倒下的身体在画面上太小（{:.2}）", s.min_size);
         assert!(s.worst_turn.0 < r.worst_turn.0.max(3.0) + 1.0, "{label} {actor}：倒下过渡 T{:.1} 单帧转角 {:.2}°（不倒下 {:.2}°）", s.worst_turn.1, s.worst_turn.0, r.worst_turn.0);
@@ -194,7 +184,6 @@ fn same(a: &Cam, b: &Cam) -> bool {
     a.eye == b.eye && a.target == b.target && a.fov == b.fov
 }
 
-/// 单个肩位的原始机位（不经整段规划与地形平滑）：倒下之前与"该角色从未倒下"的回放逐样本一致；倒下之后才不同。
 #[test]
 fn living_raw_camera_is_untouched() {
     let rj = replay_json();
@@ -212,8 +201,6 @@ fn living_raw_camera_is_untouched() {
     }
 }
 
-/// 整段机位路径：肩位规划是整段全局最优、地形收臂 / 抬高有前瞻与限速，倒下后的机位会往前影响一小段。
-/// 倒下前 60 tick 以外与"从未倒下"的回放逐样本一致；这 60 tick 内角色按评分判据可见的帧不少于对照。
 #[test]
 fn living_path_changes_only_shortly_before_the_fall() {
     const LOOKAHEAD: f64 = 60.0;
@@ -247,7 +234,6 @@ fn living_path_changes_only_shortly_before_the_fall() {
     }
 }
 
-/// 复活：从倒地机位平滑回到肩位，之后与从未倒下的回放一致。
 #[test]
 fn revive_returns_smoothly_to_the_shoulder() {
     let rj = replay_json();
@@ -268,7 +254,6 @@ fn revive_returns_smoothly_to_the_shoulder() {
                 }
             }
             prev = Some(e);
-            // 过渡约 1 秒（24 tick），之后不应再有任何差别。
             if t >= back + 30.0 {
                 assert!(same(&raw(&revived, &actor, t), &raw(&lives, &actor, t)), "{actor} t={t}：复活过渡结束后没有回到肩位");
             }

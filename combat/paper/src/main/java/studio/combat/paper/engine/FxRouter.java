@@ -11,10 +11,6 @@ import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-/**
- * 每局一个：把事件上的 fx id 按 {@link FxMap} 转给 {@link FxSink}，并负责限流、句柄登记与清理。
- * 任何失败（插件缺失、特效不存在、限流、异常）都只计数并按 key 告警一次；内置粒子表现始终由 Presenter 负责，因此这里失败就是降级。
- */
 public final class FxRouter {
     private final FxSink sink;
     private final FxMap map;
@@ -55,7 +51,6 @@ public final class FxRouter {
             if (p.actor == null || p.entry.bone() == null && !p.entry.followsActor()) continue;
             try {
                 FxSink.Pose pose = p.entry.bone() == null ? actorPose.apply(p.actor) : stage.bone(p.actor, p.entry.bone());
-                // 召唤物消失后保留最后一帧，直到播放完成或会话关闭。
                 if (pose == null) it.set(new Playing(p.handle, p.entry, null));
                 else p.handle.move(pose.offset(p.entry.yOffset()));
                 continue;
@@ -67,7 +62,6 @@ public final class FxRouter {
         }
     }
 
-    /** @return true 表示已交给交付特效播放 */
     public boolean route(String fx, String eventType, int tick, String world, double[] actorPos, double[] targetPos, double[] eventPos, float yaw) {
         return route(fx, eventType, tick, world, actorPos, targetPos, eventPos, yaw, null, null);
     }
@@ -126,7 +120,6 @@ public final class FxRouter {
 
     public int active() { return handles.size(); }
 
-    /** 停止本局登记的全部句柄。幂等；关闭后不再接受新的播放。 */
     public int stopAll() {
         closed = true;
         int n = 0;
@@ -135,7 +128,6 @@ public final class FxRouter {
             try {
                 if (h.running()) { h.stop(); n++; }
             } catch (RuntimeException ignored) {
-                // 句柄所属插件可能已卸载；它卸载时会自行清理实体
             }
         }
         handles.clear();

@@ -9,17 +9,13 @@ type Interpolation = 'linear' | 'step' | 'catmullrom';
 type Key = [tick: number, value: Vec3, interpolation?: Interpolation];
 
 export interface ClipWriter {
-  /** 绝对整 tick，允许在片段长度 D 放置结束键。重复调用可追加不同时间的键。 */
   track(bone: string, channel: Channel, keys: Key[]): ClipWriter;
-  /** 闭区间采样，步长为正整 tick。最后一步不足 step 时也精确取到终点，fraction 为 1。 */
   sample(bone: string, channel: Channel, range: [number, number], step: number,
     fn: (tick: number, fraction: number) => Vec3): ClipWriter;
 }
 
 type Track = { bone: string; channel: Channel; path: string; keys: Map<number, Key> };
 
-// 仅在写 bbmodel 时转换一次。原生采样会恢复这三个分量的符号，再叠加绑定姿态。
-// 直接保留欧拉角的累计度数，避免四元数最短弧或取模抹去圈数。
 function frame(track: Track, [tick, [x, y, z], interpolation = 'linear']: Key) {
   const { path, channel } = track;
   if (channel !== 'scale' && x !== 0) x = -x;
@@ -54,7 +50,6 @@ export function makeClip(model: string, id: string, duration: number, options: {
   function append(track: Track, tick: number, value: Vec3, interp: Interpolation = 'linear') {
     const at = `${track.path}/${tick}`;
     if (track.keys.has(tick)) invalid(at, '关键帧重复');
-    // 对齐 studio_model::limits::MAX_KEYFRAMES_PER_CHANNEL
     if (track.keys.size >= 4096) invalid(at, '每通道最多 4096 个关键帧');
     if (!['linear', 'step', 'catmullrom'].includes(interp)) invalid(at, '未知插值方式');
     track.keys.set(tick, [tick, vec(at, value), interp]);

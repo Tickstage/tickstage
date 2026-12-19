@@ -1,5 +1,3 @@
-//! Standalone StudioFxPlayer bundle. Share FX preparation with StudioCombat,
-//! without compiling actors or inheriting a combat target's acknowledgements.
 use super::studio_combat::{analysis, fx};
 use crate::{artifact::TempDir, *};
 use std::{fs, sync::LazyLock};

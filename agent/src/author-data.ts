@@ -1,4 +1,3 @@
-/** 将可信入口已经展开的纯数据写成 v1 工程。候选目录由调用者隔离，发布前还需 validateProject。 */
 import { realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { planFiles, rawModel } from './author-data-files.ts';
@@ -81,7 +80,6 @@ function prepareDirector(draft: Draft, generated: Record<string, any>, warnings:
     generated[file] = directorDoc('shot', { ...baseShot, id: key }, shot);
   }
 
-  // 可以复用已有清单的 preview，但不能让它把新生成的导演文件换成另一套。
   if (draft.preview?.director !== undefined) {
     const input = object(draft.preview.director, 'preview.director');
     fields(input, ['visuals', 'stage', 'shots'], 'preview.director');
@@ -100,7 +98,6 @@ function prepareDirector(draft: Draft, generated: Record<string, any>, warnings:
     const model = doc.models[key.slice(doc.namespace.length + 1)];
     if (model.forward === '-z') vis.actors.byModel[key].rig.facing = 180;
   }
-  // v1 的 play: [] 是静态模型，导演的 model 基元也允许不指定动画。
   for (const [key, fx] of Object.entries<any>(doc.fx)) {
     if (fx.kind !== 'model' || !Array.isArray(fx.play) || fx.play.length) continue;
     const at = fx.anchor?.at;
@@ -122,7 +119,6 @@ function prepareDirector(draft: Draft, generated: Record<string, any>, warnings:
     for (const [key, prims] of Object.entries(fx)) {
       if (!Array.isArray(prims) || prims.some(p => typeof p?.kind !== 'string')) invalid('visuals.fx.' + key + ' 应为导演基元数组');
     }
-    // 手写项按键优先，自动绑定只维护其余项，不能丢掉 byId、技能、阶段或手写特效。
     generated[director.visuals] = {
       ...directorDoc('visuals', vis, custom),
       actors: { ...vis.actors, ...actors, byModel: { ...vis.actors.byModel, ...byModel } },
@@ -147,7 +143,6 @@ function finishDirector(dir: string, doc: any, vis: any, warnings: string[]) {
     }
     writeJson(path.join(dir, doc.preview.director.visuals), vis);
   }
-  // validateProject 在没有遭遇时不会检查导演文件。这里也拒绝会静默回退的动画绑定。
   const p = CombatProject.openRaw(dir, { roots: [realpathSync(dir)], trustedScriptRoots: [] });
   p.manifest = { ...doc, ...doc.preview };
   const deps = directorDeps(p);
@@ -207,7 +202,6 @@ export function materialize(draft: Draft, dir: string, assets: string): { warnin
   finishDirector(dir, doc, generated[director.visuals], warnings);
   for (const fx of Object.values<any>(doc.fx)) if (fx.kind === 'model') unregistered.delete(fx.bbmodel);
   if (unregistered.size) {
-    // scene 的 x-layers 和手写导演也能引用模型，以原生加载器实际读取的依赖为准。
     const result = native('project', ['describe', dir]);
     if (!result.ok) throw new ToolError('project_invalid', '工程引用无效', EXIT.INVALID, { diagnostics: result.errors });
     for (const file of unregistered) if (!Object.hasOwn(result.inputHashes, file)) {

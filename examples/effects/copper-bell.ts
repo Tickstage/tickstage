@@ -1,15 +1,8 @@
-/**
- * 铜钟涟漪 Copper Bell Ripples
- * 黄昏水院中一口铜钟：渐快的三击溅起火花、在水面推开同心波 → 两侧石灯交替共鸣形成干涉波纹 →
- * 终鸣一击，巨大的涟漪铺满水面，余烬从水中缓缓升起。
- * 色板：铜橙/琥珀 对 铜绿/青；节奏是"击—散—击"的打击乐，而非连续流动。
- */
 import { defineEffect, ease, gradient, hex, lerp, mix, param, polar, shade, TAU, tint } from '../../sdk/src/index.ts';
 import type { RGB, SceneBuilder, Vec3 } from '../../sdk/src/index.ts';
 
 const WATER_Y = 0.08;
 
-/** 一组从 center 向外推开的同心涟漪：每圈晚 delay tick、半径更大、更暗 */
 function ripple(
   s: SceneBuilder,
   o: { start: number; center: Vec3; rings: number; delay: number; r0: number; dr: number; from: RGB; to: RGB; count: number },
@@ -68,10 +61,8 @@ export default defineEffect({
     ];
 
     s.camera({ eye: [-12, 5.5, 11], target: [0, 3.2, 0], fov: 55 });
-    // 镜头固定：打击乐靠画面内的节奏说话，不用运镜抢戏
     s.environment({ sky: [0.34, 0.19, 0.17], ground: [0.04, 0.14, 0.16] });
 
-    // 水院：水面、钟架、钟体（上窄下宽的叠层）、两盏石灯
     s.block({ position: [0, -0.25, 0], size: [44, 0.5, 44], color: [0.05, 0.17, 0.2] });
     for (const x of [-2.4, 2.4]) s.block({ position: [x, 3.6, 0], size: [0.5, 7.2, 0.5], color: [0.22, 0.17, 0.14] });
     s.block({ position: [0, 7.4, 0], size: [5.8, 0.5, 0.7], color: [0.26, 0.2, 0.16] });
@@ -88,14 +79,11 @@ export default defineEffect({
     }
 
     const strike = (tick: number, power: number) => {
-      // 钟口火花：向外爆开再落入水中
       s.burst({ start: tick, duration: 2, position: [0, 4.4, 0], color: tint(amber, 0.25), colorEnd: copper, alphaEnd: 0.3, count: Math.round(40 * power), radius: 1.2, speed: 0.18 * power, lifetime: 28, size: 0.12, gravity: 0.012, bounce: 0.25, friction: 0.6 });
-      // 钟体震颤：贴着钟身的短促螺旋
       s.spiral({ start: tick, duration: 6, position: bell, color: copper, colorEnd: metal, alphaEnd: 0, count: 6, radius: 1.4, speed: 0.08, spin: 4, arms: 4, lifetime: 10, size: 0.1, collide: false });
       ripple(s, { start: tick + 3, center: [0, 0, 0], rings: p.rings, delay: 3, r0: 1.5, dr: 1.4 * power, from: amber, to: mix(teal, verdigris, 0.5), count: Math.round(36 * power) });
     };
 
-    // 1. 初击：间隔逐次缩短（渐快），力度逐次增强
     s.phase('初击', 0, 100, (ph) => {
       const gaps = Array.from({ length: p.strikes - 1 }, (_, i) => lerp(34, 14, p.strikes === 2 ? 0 : i / (p.strikes - 2)));
       const fit = Math.min(1, 72 / Math.max(1, gaps.reduce((a, b) => a + b, 0)));
@@ -106,7 +94,6 @@ export default defineEffect({
       }
     });
 
-    // 2. 共鸣：两盏石灯交替发出小涟漪，形成干涉纹；钟体持续低鸣
     s.phase('共鸣', 100, 196, (ph) => {
       const beat = s.beat(p.bpm);
       const n = Math.floor((ph.length - 24) / beat);
@@ -145,7 +132,6 @@ export default defineEffect({
       });
     });
 
-    // 3. 终鸣：最强的一击，满池巨浪，余烬从水面升起
     s.phase('终鸣', 196, 280, (ph) => {
       const hit = ph.start + 10;
       s.burst({ start: hit, duration: 3, position: bell, color: [1, 0.92, 0.75], colorEnd: copper, alphaEnd: 0.2, count: 120, radius: 1.5, speed: 0.34, lifetime: 30, size: 0.16, sizeEnd: 0.06, gravity: 0.01, bounce: 0.3, friction: 0.5 });

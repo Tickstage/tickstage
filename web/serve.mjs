@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// 作品库查看器：node web/serve.mjs <渲染产物目录...> [--port 4780] [--host 127.0.0.1]
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGalleryServer, isLoopbackHost } from './lib/server.mjs';
@@ -54,7 +53,6 @@ if (explicitPort) {
   }
 }
 
-// npm --prefix 运行时 cwd 会变，INIT_CWD 保留用户原来所在的目录。
 const base = process.env.INIT_CWD || process.cwd();
 const roots = opts.roots.length
   ? opts.roots.map((r) => path.resolve(base, r))

@@ -8,8 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// A delivery has its own playback state and resident renderer. The editor
-// remains alive, with its watch list, unsaved edits and camera intact.
 type bundleView struct {
 	host                *App
 	dir, effect         string
@@ -165,8 +163,6 @@ func (a *App) bundleFeedback(c *ui.Context) {
 	}
 }
 
-// A tiny in-memory cache for revisiting frames. Keys include the load
-// revision, tick, exact camera and resolution. No frame goes to disk.
 func (a *App) requestBundleFrame(key string, req FrameRequest) {
 	b := a.target
 	if b.problem != "" {

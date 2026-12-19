@@ -1,20 +1,13 @@
-//! 贴图（材质槽）：嵌入 PNG 解码、序列帧与材质分类。
 
-/// 材质混合方式（中立枚举，渲染端自行映射到管线）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Blend {
-    /// 完全不透明，写深度。
     Opaque,
-    /// 只有 0/255 两种 alpha：按阈值裁剪（建议 alpha < 0.1 丢弃），写深度。
     Cutout,
-    /// 半透明 alpha 混合：`src*a + dst*(1-a)`，不写深度，需由后往前排序。
     Translucent,
-    /// 加色：输出颜色已把透明度折算进亮度（rgb×a，a=1），按 `src + dst` 叠加，不写深度。
     Additive,
 }
 
 impl Blend {
-    /// 绘制顺序：不透明/裁剪 → 半透明 → 加色。
     pub fn order(self) -> u8 {
         match self {
             Blend::Opaque | Blend::Cutout => 0,
@@ -24,15 +17,11 @@ impl Blend {
     }
 }
 
-/// Blockbench 贴图 `render_mode`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderMode {
     Default,
-    /// 全亮（不受光照）。
     Emissive,
-    /// 加色混合。
     Additive,
-    /// 叠层：按普通贴图处理并给出诊断。
     Layered,
 }
 
@@ -48,41 +37,29 @@ pub struct Texture {
     pub name: String,
     pub uuid: String,
     pub id: String,
-    /// 图片像素尺寸（整条序列帧）。未解码时为声明值或 0。
     pub width: u32,
     pub height: u32,
-    /// 面 UV 所在坐标空间的尺寸（单帧）。
     pub uv_width: f32,
     pub uv_height: f32,
-    /// 解码后的 RGBA8（非预乘，sRGB 编码值，行优先、左上原点）。`None` 表示未嵌入或解码失败。
     pub rgba: Option<Vec<u8>>,
-    /// 竖向堆叠的帧数（≥1）。
     pub frames: u32,
-    /// 每帧持续 tick（MC mcmeta 约定，≥1）。
     pub frame_time: u32,
-    /// 展开后的播放序列（帧号），空表示静态。
     pub frame_sequence: Vec<u32>,
     pub frame_interpolate: bool,
     pub render_mode: RenderMode,
-    /// 由 `render_mode` 与像素 alpha 推导出的混合方式。
     pub blend: Blend,
-    /// 全亮（emissive 模式或加色）。
     pub fullbright: bool,
-    /// `render_sides == "double"`。
     pub double_sided: bool,
 }
 
-/// 某一时刻的贴图帧。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameSample {
     pub frame: u32,
-    /// `frame_interpolate` 时的下一帧与混合系数（0..1）；渲染端可选使用。
     pub next: u32,
     pub blend: f32,
 }
 
 impl Texture {
-    /// 按寿命 tick 取帧。静态贴图恒为帧 0。
     pub fn frame_at(&self, life_ticks: f64) -> FrameSample {
         if self.frame_sequence.len() <= 1 {
             let f = self.frame_sequence.first().copied().unwrap_or(0);
@@ -98,8 +75,6 @@ impl Texture {
         FrameSample { frame, next, blend }
     }
 
-    /// 把面 UV（贴图 UV 空间单位，即 `uv_width × uv_height` 的单帧坐标，与 PNG 实际像素尺寸无关）
-    /// 换算到整张图的归一化坐标（左上原点）。
     pub fn normalize_uv(&self, u_px: f32, v_px: f32, frame: u32) -> [f32; 2] {
         let w = if self.uv_width > 0.0 { self.uv_width } else { 16.0 };
         let h = if self.uv_height > 0.0 { self.uv_height } else { 16.0 };
@@ -144,7 +119,6 @@ pub(crate) fn classify_alpha(rgba: &[u8]) -> Blend {
     }
 }
 
-/// 解析 `data:image/png;base64,...`。
 pub(crate) fn decode_data_url(src: &str) -> Result<Vec<u8>, String> {
     let rest = src.strip_prefix("data:").ok_or("不是 data URL")?;
     let (head, data) = rest.split_once(',').ok_or("data URL 缺少逗号")?;
@@ -191,7 +165,6 @@ pub(crate) fn base64_decode(s: &str) -> Result<Vec<u8>, String> {
 
 pub const MAX_TEXTURE_SIDE: u32 = 4096;
 
-/// 解码为 RGBA8。
 pub(crate) fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     let mut dec = png::Decoder::new(bytes);
     dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);

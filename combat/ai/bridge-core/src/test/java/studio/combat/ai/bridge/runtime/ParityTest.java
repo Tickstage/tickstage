@@ -27,10 +27,6 @@ import studio.combat.sim.SimOptions;
 import studio.combat.sim.Simulation;
 import studio.combat.sim.WorldView;
 
-/**
- * 公平对照：时间门槛与遭遇一致（从遭遇规则读，不写死技能名和数值）、宿主投影修复、旧配置结果逐位不变、
- * 长时间托管的内存与轻量 API。断言机制，不断言胜率。
- */
 class ParityTest {
     static final String FULL = "prism-choir.parity.full-ai.runtime.json";
     static final String PARTY = "prism-choir.parity.party-ai.runtime.json";
@@ -44,7 +40,6 @@ class ParityTest {
 
     static List<Long> seeds(long lo, long hi) { return LongStream.rangeClosed(lo, hi).boxed().toList(); }
 
-    /** 条件树里出现的 afterTick 门槛（含 time.tick 事实写法）的最大值；没有门槛为 -1。 */
     static int gateOf(Object cond) {
         int g = -1;
         if (cond instanceof Map<?, ?> m) {
@@ -82,7 +77,6 @@ class ParityTest {
             }
         }
         assertEquals(gates.keySet(), covered, "every gated ability of the encounter is used (and gated) by the AI profiles");
-        // 对照：高压变体故意没有这些门槛
         RuntimeConfig hp = cfg(PRESSURE);
         boolean missing = false;
         for (RuntimeConfig.ProfileRef p : hp.actors.get("colossus").phases().values())
@@ -105,7 +99,6 @@ class ParityTest {
         for (Runner.SeedRow r : rows)
             for (AbilityTracker.Cast k : r.tracked()) {
                 assertTrue(k.tick() >= k.gate(), "seed " + r.seed() + ": " + k);
-                // 只在该技能所属的阶段放（遭遇里技能按阶段开放）
                 for (Encounter.ActorDef d : c.encounter.actors())
                     if (d.id().equals(k.actor()) && !d.phases().isEmpty()) {
                         boolean inPhase = d.phases().stream().anyMatch(ph -> ph.id().equals(k.phase())
@@ -115,18 +108,15 @@ class ParityTest {
                 seedsWithCast.merge(k.ability(), 1, Integer::sum);
             }
         for (String ab : track) assertTrue(seedsWithCast.getOrDefault(ab, 0) > 0, ab + " is still used once its gate opens");
-        // 打到门槛之后仍在 Boss 可放该技能的阶段的局，狂暴确实放出（没有被禁用）
         for (Runner.SeedRow r : rows) if (r.ai().durationTicks() > 2300 && "colossus".equals(r.ai().winner()))
             assertTrue(!r.tracked().isEmpty(), "seed " + r.seed() + " lasted past every gate without a gated cast");
 
-        // 对照：高压变体在门槛之前就放（追踪器本身能发现违规）
         List<Runner.SeedRow> hp = Runner.sweep(cfg(PRESSURE), seeds(2001, 2010), 4, false, null, track);
         assertTrue(hp.stream().anyMatch(r -> r.tracked().stream().anyMatch(k -> k.tick() < k.gate())));
     }
 
     @Test
     void trackingAndProjectionLeaveLegacyResultsBitIdentical() throws Exception {
-        // 与 out/acceptance/ripple-01 的 full-warden-first / party-warden-first 同绑定（2001..2200）
         List<Long> s = seeds(2001, 2200);
         assertEquals("d6f4a614a9107615", aggregate(Runner.sweep(cfg(PRESSURE), s, 8, false, null, List.of("crystal_requiem"))));
         assertEquals("8644dc1b0e2965d7", aggregate(Runner.sweep(cfg(PARTY, "projection.preset=\"legacy\""), s, 8, false, null)));
@@ -136,7 +126,6 @@ class ParityTest {
         return (String) ((Map<?, ?>) Runner.summarize(rows, false).get("ai")).get("aggregateDigest");
     }
 
-    /** 跑到 actor 在 ≥ tick 的第一次决策，取当时的观察。 */
     static AiRuntime.Captured capture(RuntimeConfig c, long seed, String actor, int tick, CombatListener extra) {
         Simulation sim = new Simulation(c.encounter, SimOptions.defaults().withSeed(seed));
         if (extra != null) sim.addListener(extra);
@@ -176,7 +165,6 @@ class ParityTest {
     @Test
     void coreV2ProjectionFixesOwnSummonsRadiusAndSkillShape() throws Exception {
         RuntimeConfig v2 = cfg(PARTY), legacy = cfg(PARTY, "projection.preset=\"legacy\"");
-        // binder 召唤后：库事实 self.ownSummons 在 core-v2 下按主人计数；legacy 下保持旧行为（core 的 id 不含 '#'，恒 0）
         AiRuntime.Captured a = capture(v2, 2004, "binder", 300, null), b = capture(legacy, 2004, "binder", 300, null);
         long owned = a.obs().allies().stream().filter(x -> "binder".equals(x.owner())).count();
         assertTrue(owned > 0, "binder has summons by tick 300");
@@ -189,7 +177,6 @@ class ParityTest {
         assertEquals(0.0, b.obs().actor("colossus").radius(), "legacy: unknown radius = centre distance");
         assertEquals(seen.edgeDistFrom(a.obs().self().pos()), fact(a, "target.edgeDistance", seen, "tether"), 1e-9);
 
-        // 技能半径取真正结算效果那层 area（遭遇数据算出，不写死）；legacy 仍为 0
         AiRuntime.Captured m = capture(v2, 2004, "mender", 300, null);
         for (SkillView s : m.obs().self().skills()) {
             double want = CoreFrames.effectRadius(v2.encounter.abilities().get(s.id()).effects());
@@ -212,7 +199,7 @@ class ParityTest {
                     Encounter.StatusDef d = w.encounter().statuses().get(s);
                     if (d.fx() != null && !d.fx().isEmpty()) vis.add(s);
                 }
-                truth.put(tick + 1, vis); // 第 T 帧 = T−1 结束时
+                truth.put(tick + 1, vis);
             }
         };
         int checked = 0;
@@ -225,7 +212,6 @@ class ParityTest {
             truth.clear();
         }
         assertTrue(checked > 0, "the boss carried a visible status at some sampled decision");
-        // 自己的状态（含无特效的）只给本人
         AiRuntime.Captured w = capture(c, 2004, "warden", 900, null);
         assertTrue(w.obs().self().extras().containsKey("statuses"));
     }

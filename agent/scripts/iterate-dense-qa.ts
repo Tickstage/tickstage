@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-/**
- * 逐 tick 复核验收：真实后端，CLI 子进程 + 官方 SDK stdio MCP 客户端。
- *  A 复现反例：spore-bloom 内置搜索最佳（c018）在 5 个采样时刻 0 分 → 逐 tick 双变体复核（先用预算截断、再续扫）→ T83 出框
- *  B 复现反例：外部候选 c002 白天逐 tick 全过、夜间 T83 出框
- *  X 独立核对：反例与修复候选均用「改源文件副本 + 分段 iterate_start」逐 tick 重验
- *  C 修复（内置搜索）：resample（失败帧进采样集）→ iterate_auto → 复核，直到整段通过或轮数用完
- *  D 修复（MCP 外部模型逐步，脚本扮演，保量策略）：从 c002 出发 → resample → 按诊断逐步改 → 复核
- *  E 控制：后台复核进行中另一进程 pause / cancel → 块间生效；暂停时外部模型不能发起复核；续扫
- *  F 不污染：全程源文件不变、没有 applied、没有选定版本、没有导出包
- * 产物写在 out/iteration-dense-qa/<名字>/；目录已存在且非空时拒绝（不清空、不覆盖）。
- *
- *   node agent/scripts/iterate-dense-qa.ts [名字]
- */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync as cp, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -35,7 +22,6 @@ const EVID = path.join(QA, 'evidence');
 for (const d of [WS, CALLS, EVID]) mkdirSync(d, { recursive: true });
 const CLI = path.join(STUDIO, 'agent/src/cli.ts');
 const clean = <T>(v: T): T => scrub(v, [WS, STUDIO]);
-// 固定两组参数。每次从仓库样例重新生成逐帧对照，避免依赖本机历史输出。
 const PRIOR = {
   c018: { 'bloom.count': 10, 'bloom.size': 0.3816, 'bloom.speed': 0.24, 'drift.count': 6 },
   c002: { 'bloom.count': 90, 'bloom.size': 0.2, 'bloom.speed': 0.12, 'drift.count': 2 },
@@ -95,7 +81,6 @@ const t0 = Date.now();
 const summary: Record<string, any> = {};
 const ROUNDS = 3;
 
-/** 独立重验：项目副本里把参数直接写进源文件（patch_json），再分段（每段 ≤ 21 个整数 tick）iterate_start 出帧度量。 */
 function independentCheck(label: string, params: Record<string, number>, rec: any) {
   const dir = `check-${label}`;
   cli('create_project', { dir, example: 'spore-bloom' }, `独立重验 ${label}：新副本`);
@@ -127,7 +112,6 @@ function independentCheck(label: string, params: Record<string, number>, rec: an
   return out;
 }
 
-// ---------------- A：复现反例 c018 ----------------
 cli('create_project', { dir: 'sb', example: 'spore-bloom' });
 const h0 = srcHashes('sb');
 const goalFile = 'goals/readable.json';
@@ -156,7 +140,6 @@ const objectives0 = JSON.parse(readFileSync(path.join(WS, 'sb', goalFile), 'utf8
   summary.A = { sampled: { candidate: au.best.candidate, score: au.best.score, params: au.bestObservation.params, verification: au.verification }, review: brief(r2), nextSampling: r2.nextSampling, nextGoal: r2.nextGoal };
 }
 
-// ---------------- B：复现反例 c002（外部模型） ----------------
 {
   const S = 'B';
   const prior = PRIOR.c002;
@@ -173,7 +156,6 @@ const objectives0 = JSON.parse(readFileSync(path.join(WS, 'sb', goalFile), 'utf8
   summary.B = { candidate: st.observation.candidate, params: prior, review: brief(r) };
 }
 
-// ---------------- C：修复（内置搜索，失败帧进采样集） ----------------
 let fixC: any;
 {
   const S = 'C';
@@ -195,11 +177,6 @@ let fixC: any;
   summary.C = { rounds };
 }
 
-// ---------------- D：修复（MCP 外部模型逐步，脚本扮演，保量） ----------------
-/**
- * 脚本扮演外部模型（不是语言模型）。保量策略：不改名字以 .count 结尾的数量参数；看诊断：出框（border 超上限）是爆发云扩得太远，
- * 先降速度、再缩尺寸——有实测方向（measuredHelps）就沿实测方向，否则按这个顺序探测；每步改当前值的 15%。被拒的参数本轮不再试。
- */
 function pickKeepVolume(obs: any, params: any[], tried: Set<string>): { values: Record<string, number>; reason: string } | undefined {
   const v = obs.violations?.[0];
   if (!v) return undefined;
@@ -261,7 +238,6 @@ let fixD: any;
   summary.D = { rounds };
 }
 
-// ---------------- X：修复候选独立重验 + 体量对比 ----------------
 {
   const volume = (rv: any) => {
     const o = (m: string) => rv.objectives.find((x: any) => x.metric === m);
@@ -275,7 +251,6 @@ let fixD: any;
   summary.X = { fixes: { C: fixC?.rv && volume(fixC.rv), D: fixD && volume(fixD) }, independent: { C: ic, D: id }, counterexamples: { c018: summary.A?.review?.perVariant?.['coverage.peak'], c002: summary.B?.review?.perVariant?.['coverage.peak'] } };
 }
 
-// ---------------- E：控制（跨进程暂停/取消） ----------------
 async function backgroundReview(runId: string, action: 'pause' | 'cancel', candidate: string) {
   const evFile = path.join(WS, 'sb/out/iterations', runId, 'events.jsonl');
   const args = { project: 'sb', runId, action: 'review', candidate, variants: ['*'], maxFrames: 400 };
@@ -300,7 +275,6 @@ async function backgroundReview(runId: string, action: 'pause' | 'cancel', candi
 }
 {
   const S = 'E';
-  // 已结束的运行（主流程：auto goal_met 之后复核）上暂停
   cli('iterate_start', { project: 'sb', goalFile, runId: 'ctl-p' });
   cli('iterate_control', { project: 'sb', runId: 'ctl-p', action: 'finish', by: 'external-model', reason: '结束后做复核' });
   const p = await backgroundReview('ctl-p', 'pause', 'baseline');
@@ -322,7 +296,6 @@ async function backgroundReview(runId: string, action: 'pause' | 'cancel', candi
   }
 }
 
-// ---------------- F：不污染 ----------------
 {
   const allEvents = ['auto-a', 'model-b', 'ctl-p', 'ctl-c'].flatMap((r) => evs('sb', r));
   check('F', '全程源文件逐字节不变、没有 applied/rolled_back、没有选定版本、没有导出包', JSON.stringify(srcHashes('sb')) === JSON.stringify(h0) && !allEvents.some((e) => e.type === 'applied' || e.type === 'rolled_back') && !existsSync(path.join(WS, 'sb/out/selection.json')) && !existsSync(path.join(WS, 'sb/out/packages')), { sources: Object.keys(h0) });

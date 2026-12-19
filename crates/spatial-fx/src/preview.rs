@@ -1,6 +1,3 @@
-//! 无窗口的检查输出：软件光栅化 PNG、OBJ 网格导出。
-//!
-//! 仅用于肉眼验收和回归对比，不是正式渲染路径；正式渲染由渲染端消费 [`FxFrame`]。
 #![allow(clippy::needless_range_loop)]
 
 use crate::camera::{apply_camera, CameraPose, OverlaySample};
@@ -10,7 +7,6 @@ use crate::mesh::{BlendMode, FxMesh};
 use crate::timeline::FxFrame;
 use std::fmt::Write as _;
 
-/// 预览相机。
 #[derive(Clone, Copy, Debug)]
 pub enum PreviewView {
     Perspective {
@@ -19,12 +15,10 @@ pub enum PreviewView {
         up: Vec3,
         fov_deg: f64,
     },
-    /// 正上方正交俯视，`half_extent` 为视野半宽（格）。
     TopDown { center: Vec3, half_extent: f64 },
 }
 
 impl PreviewView {
-    /// 观察者基础相机叠加本帧镜头效果。
     pub fn from_pose(pose: &CameraPose, frame: &FxFrame) -> Self {
         let (eye, target, up, fov) = apply_camera(pose, &frame.camera);
         PreviewView::Perspective {
@@ -46,7 +40,6 @@ pub struct Canvas {
 struct Projected {
     x: f64,
     y: f64,
-    /// 用于深度比较的正值（越小越近）。
     z: f64,
 }
 
@@ -71,7 +64,6 @@ impl Camera {
                 let right = fwd.cross(up).normalize_or(Vec3::new(1.0, 0.0, 0.0));
                 (right, right.cross(fwd), fwd)
             }
-            // 俯视：屏幕右 = +X，屏幕上 = -Z（北），视线 = -Y。
             PreviewView::TopDown { .. } => (
                 Vec3::new(1.0, 0.0, 0.0),
                 Vec3::new(0.0, 0.0, -1.0),
@@ -88,7 +80,6 @@ impl Camera {
         }
     }
 
-    /// 视空间坐标（x 右, y 上, z 前）。
     fn to_view(&self, p: Vec3) -> Vec3 {
         let origin = match self.view {
             PreviewView::Perspective { eye, .. } => eye,
@@ -129,7 +120,6 @@ impl Camera {
     }
 }
 
-/// 对 [p, attr] 多边形按近平面裁剪。
 fn clip_near(poly: &[(Vec3, [f64; 4])]) -> Vec<(Vec3, [f64; 4])> {
     let mut out = Vec::new();
     for i in 0..poly.len() {
@@ -237,7 +227,6 @@ impl Canvas {
                 if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
                     continue;
                 }
-                // 透视校正插值。
                 let (b0, b1, b2) = if perspective {
                     let (i0, i1, i2) = (w0 / p[0].z, w1 / p[1].z, w2 / p[2].z);
                     let s = i0 + i1 + i2;
@@ -259,7 +248,6 @@ impl Canvas {
                         }
                     }
                     Mode::Blend(b) => {
-                        // 不写深度；轻微偏置让贴地层通过深度测试。
                         if z <= self.depth[idx] + 1e-3 * z.max(1.0) {
                             let a = clamp01(c[3]);
                             let d = &mut self.rgb[idx];
@@ -295,7 +283,6 @@ impl Canvas {
         }
     }
 
-    /// 画地面（不透明）。方块列地形画顶面与侧面，连续地形画网格。
     pub fn draw_ground(
         &mut self,
         view: PreviewView,
@@ -347,7 +334,6 @@ impl Canvas {
                         ];
                         self.triangle(&cam, [(p[0], c), (p[1], c), (p[2], c)], Mode::Opaque);
                         self.triangle(&cam, [(p[0], c), (p[2], c), (p[3], c)], Mode::Opaque);
-                        // 侧面：画到邻列顶面（或下方 2 格）。
                         let sides = [
                             (
                                 Vec3::new(1.0, 0.0, 0.0),
@@ -461,7 +447,6 @@ impl Canvas {
     }
 }
 
-/// 渲染一帧：地面 + 特效网格 + 叠层。
 pub fn render_frame(
     frame: &FxFrame,
     view: PreviewView,
@@ -482,9 +467,6 @@ pub fn render_frame(
     canvas
 }
 
-// ---------------------------------------------------------------------------
-// PNG（无压缩 deflate 存储块，无外部依赖）
-// ---------------------------------------------------------------------------
 
 fn crc32(data: &[u8]) -> u32 {
     let mut table = [0u32; 256];
@@ -550,11 +532,7 @@ pub fn encode_png_rgb8(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// OBJ
-// ---------------------------------------------------------------------------
 
-/// 导出 OBJ（顶点色扩展 `v x y z r g b`，每个网格一个 `o`）。
 pub fn meshes_to_obj(meshes: &[FxMesh]) -> String {
     let mut s = String::from("# studio-spatial-fx mesh dump\n");
     let mut base = 1u32;

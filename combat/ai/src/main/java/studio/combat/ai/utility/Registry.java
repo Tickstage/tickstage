@@ -5,9 +5,6 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.ToDoubleFunction;
 
-/**
- * 扩展注册表：自定义行为工厂、条件、事实。实例级（非静态），并行实验之间互不干扰。
- */
 public final class Registry {
     private final Map<String, Function<Map<String, Object>, Behavior>> behaviors = new TreeMap<>();
     private final Map<String, Condition> conditions = new TreeMap<>();

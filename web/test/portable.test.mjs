@@ -1,4 +1,3 @@
-// 便携重放包（studio-portable/1）与发布作品分项验收的回归测试：扫描判定、HTTP 下载、下载时再校验。
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -16,7 +15,6 @@ const lib = path.join(tmp, 'lib');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const NOW = Date.parse('2026-12-15T00:00:00Z');
 
-// ---------- 夹具：按 docs/portable.md §2 生成一个合规的便携包 ----------
 
 const ORIGIN = Buffer.from(`{
   "version": 1, "id": "pw", "seed": 7, "durationTicks": 40,
@@ -118,7 +116,6 @@ before(async () => {
   });
   makePortableWork('bad-path', { mutate: (c) => { c.manifest.assets[0].path = 'assets/../../report.json'; c.manifest.references[0].ref = 'assets/../../report.json'; } });
   makePortableWork('hidden-path', { mutate: (c) => { c.manifest.scene = '.hidden/scene.json'; } });
-  // 场景除了登记引用外还被改了，而且改的人把清单和 report 里的摘要一起改了：只能靠推导识别。
   makePortableWork('scene-edit', {
     mutate: (c) => {
       const p = path.join(c.pkg, 'scene.json');
@@ -180,7 +177,6 @@ before(async () => {
       fs.writeFileSync(path.join(c.dir, 'verification.json'), JSON.stringify(v));
     },
   });
-  // 自包含场景：无依赖，不建 portable/。
   const sc = path.join(lib, 'self');
   fs.mkdirSync(sc, { recursive: true });
   const plain = Buffer.from('{"version":1,"id":"self"}');
@@ -219,7 +215,6 @@ const zipNames = (buf) => {
   return execFileSync('unzip', ['-Z1', f], { encoding: 'utf8' }).trim().split('\n').sort();
 };
 
-// ---------- 发布作品夹具 ----------
 
 function ZIP_FILES(dir, name, entries) {
   const work = path.join(dir, `.zipsrc-${name}`);
@@ -244,7 +239,6 @@ function release(rel, { presentation, render = {}, acceptance, releaseDoc, verif
   fs.writeFileSync(path.join(dir, 'filmstrip.png'), strip);
   const out = (file, b) => ({ file, sha256: sha(b), size: b.length });
   const outputs = { preview: out('preview.mp4', preview), cover: out('cover.png', cover), filmstrip: out('filmstrip.png', strip) };
-  // 目标预览的 scene.json 是来源记录；旧入口是交付包里的草图场景。
   const scene = Buffer.from(presentation === 'target-preview'
     ? JSON.stringify({ schema: 'mcmodels.target-preview-scene/1', outputs })
     : '{"version":1,"id":"sketch","durationTicks":100}');
@@ -328,17 +322,12 @@ function makeReleases() {
   release('acc-claims-pass', { presentation: 'target-preview', acceptance: (c, p) => ({ ...defaultAcceptance(c, p), overall: 'passed' }) });
   release('acc-unknown-status', { presentation: 'target-preview', acceptance: (c, p) => defaultAcceptance(c, p, { performance: { status: 'ok', batch: 'b1', records: [] } }) });
   release('acc-all-pass', { presentation: 'target-preview', acceptance: allPassed, verification: goodVerification });
-  // 防误标：verification.json 被手改成 passed:true，但分项验收没有整体通过。
   release('false-green', { presentation: 'target-preview', verification: goodVerification });
-  // 把作品/重放 ZIP 登记成安装包：不算已导出，也不能作为实机验证依据。
   release('replay-as-pkg', { presentation: 'target-preview', acceptance: null, zipEntries: { 'w/report.json': '{}', 'w/portable/portable.json': '{}', 'w/portable/origin.scene.json': '{}' }, verification: goodVerification });
-  // 作品库导出的作品 ZIP（没带便携包）：同目录 report.json + scene.json。
   release('bundle-as-pkg', { presentation: 'target-preview', acceptance: null, zipEntries: { 'w/report.json': '{}', 'w/scene.json': '{}', 'w/preview.mp4': 'v' }, verification: goodVerification });
-  // 资源包里恰好有个 report.json（没有配套 scene.json）不算作品归档。
   release('pkg-with-report', { presentation: 'target-preview', acceptance: null, zipEntries: { 'pack.mcmeta': '{}', 'assets/x/report.json': '{}', 'assets/y/scene.json': '{}' } });
 }
 
-// ---------- 测试 ----------
 
 describe('便携包核对（与 portable.rs verify 同口径）', () => {
   test('合规包：可独立重放，统计与 report 一致，公开视图不含绝对路径', () => {

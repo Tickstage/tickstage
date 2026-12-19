@@ -4,10 +4,6 @@ import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.Map;
 
-/**
- * Deterministic JSON writer. Map iteration order is preserved, so callers must use ordered maps.
- * Doubles are written in shortest round-trip form without exponent; integral doubles drop ".0".
- */
 public final class JsonWriter {
     private JsonWriter() {}
 
@@ -15,7 +11,6 @@ public final class JsonWriter {
 
     public static String pretty(Object v) { StringBuilder b = new StringBuilder(); write(b, v, 0, 0); b.append('\n'); return b.toString(); }
 
-    /** Pretty at the top levels, compact below {@code compactDepth} (keeps large frame arrays readable and small). */
     public static String pretty(Object v, int compactDepth) {
         StringBuilder b = new StringBuilder(); write(b, v, 0, compactDepth); b.append('\n'); return b.toString();
     }

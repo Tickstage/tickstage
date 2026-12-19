@@ -1,11 +1,8 @@
-//! Phase-based layered poses: an action play is compiled into absolute-time
-//! spans once (on start / release / interrupt) and then sampled as a pure function.
 
 use crate::doc::{Ease, Interrupt, LayerMode};
 use crate::library::{CAction, CPhase, ChanOpt, TOUCH_POS, TOUCH_ROT, TOUCH_SCALE};
 use crate::math::{lerp, Vec3};
 
-/// Full bone channels: rotation added to rest (Euler degrees), pivot offset (blocks), scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chan {
     pub rot: Vec3,
@@ -37,10 +34,7 @@ pub struct Span {
     pub phase: usize,
     pub name: String,
     pub start: f64,
-    /// `f64::INFINITY` for an open hold. May be cut short; never changes the interpolation rate.
     pub end: f64,
-    /// Authored phase length (`∞` for holds): the `to` interpolation always uses this,
-    /// so cutting a span later can't rewrite frames before the cut.
     nominal: f64,
     from: Vec<Chan>,
     to: Option<(Vec<Chan>, Ease)>,
@@ -66,7 +60,6 @@ impl Span {
 
     pub fn eval(&self, t: f64) -> Vec<Chan> {
         if let Some((to, ease)) = &self.to {
-            // Holds (`ticks: null`) with `to` snap to the target.
             let len = self.nominal;
             let u = if len.is_finite() && len > 0.0 { (t - self.start) / len } else { 1.0 };
             return lerp_pose(&self.from, to, ease.apply(u));
@@ -97,22 +90,18 @@ impl Span {
     }
 }
 
-/// Inputs that shape a play's spans; every change rebuilds them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PlayControl {
     pub start: u32,
     pub release_at: Option<u32>,
     pub cut: Option<u32>,
-    /// Replaced by a newer play on the same layer (hard end).
     pub superseded: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Built {
     pub spans: Vec<Span>,
-    /// Weight is 0 from here on.
     pub end: f64,
-    /// Weight ramps 1 → 0 across `[fade.0, fade.1]`.
     pub fade: (f64, f64),
     pub interrupted: bool,
 }
@@ -160,7 +149,6 @@ pub fn build(action: &CAction, c: &PlayControl) -> Built {
                     }
                     let mut t = cut;
                     let mut from = pose;
-                    // Holds after the cut collapse to zero length.
                     push_phases(r..action.phases.len(), &mut t, &mut from, &mut spans, Some(cut as u32));
                     end = t;
                     fade = (end - f64::from(action.blend_out), end);
@@ -194,7 +182,6 @@ fn sample_spans(spans: &[Span], t: f64) -> Option<Vec<Chan>> {
     Some(spans[i - 1].eval(t))
 }
 
-/// Pose and weight of a play at `t`, or `None` when it contributes nothing.
 pub fn sample(action: &CAction, start: u32, built: &Built, t: f64) -> Option<(f64, Vec<Chan>)> {
     let s = f64::from(start);
     if t < s || t >= built.end {
@@ -214,7 +201,6 @@ pub fn sample(action: &CAction, start: u32, built: &Built, t: f64) -> Option<(f6
     sample_spans(&built.spans, t).map(|p| (w, p))
 }
 
-/// Blend one layer into the per-bone accumulator.
 pub fn blend(acc: &mut [Chan], action: &CAction, bone_map: &[Option<usize>], weight: f64, pose: &[Chan]) {
     for (ai, rb) in bone_map.iter().enumerate() {
         let Some(rb) = *rb else { continue };

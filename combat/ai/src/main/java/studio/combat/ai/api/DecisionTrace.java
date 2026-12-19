@@ -5,10 +5,6 @@ import java.util.List;
 import java.util.Map;
 import studio.combat.ai.json.J;
 
-/**
- * 一次决策的解释：感知时间（决策 tick 与感知 tick 分开）、职责、胜出候选、排名、被拒候选及原因码、
- * 反事实（备选需要多大的权重倍数才会胜出）、认领、失败原因。可选附带当时的完整观察，用于 whatif 重算。
- */
 public record DecisionTrace(String actorId, String role, String policy, int tick, int perceivedTick, String duty,
                             Map<String, Object> perception, CandidateTrace chosen, List<CandidateTrace> ranked,
                             List<CandidateTrace> rejected, int candidatesTotal, int rejectedTotal,

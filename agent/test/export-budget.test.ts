@@ -1,5 +1,3 @@
-// 预览/交付预算分离、validate 导出预检与 limit_exceeded 分类。
-// 工作区放在 agent/.export-budget-test（隐藏目录，不与其他测试的 test-work 共用）；KEEP_TEST_WS=1 保留排查。
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,7 +25,6 @@ function workspace(): string {
 }
 const tool = (cwd: string, name: string, args: Record<string, unknown> = {}) => callTool(name, args, { ws: defaultWorkspace(cwd, [cwd]), cwd });
 
-// ---------------- 场景构造 ----------------
 
 function display(i: number, moving = true) {
   const t = [((i % 16) - 8) * 0.3, 1 + Math.floor(i / 16) * 0.3, 0];
@@ -46,7 +43,6 @@ function scene(n: number, o: { particles?: boolean; staticCount?: number; layers
   return Object.assign(s, o.extra ?? {});
 }
 
-/** 与 engine 合成同形的源映射：displays 来自 scene/parts.json，emitters 来自 scene/fx.json。 */
 function mapFor(s: Record<string, any>): SourceMap {
   const m = new SourceMap();
   m.add('', 'scene/base.json', '', 'base');
@@ -59,7 +55,6 @@ const budget = deliveryBudget(EXPORT_TARGET);
 const pf = (s: Record<string, any>, extra: Partial<Parameters<typeof preflight>[0]> = {}) => preflight({ variant: 'v', scene: s, budget, configured: true, map: mapFor(s), ...extra });
 const check = (r: ReturnType<typeof preflight>, key: string) => r.checks.find((c) => c.key === key)!;
 
-// ---------------- 与后端常量同步 ----------------
 
 function rustConsts(file: string): Map<string, number> {
   const out = new Map<string, number>();
@@ -125,7 +120,6 @@ describe('预算来源', () => {
   });
 });
 
-// ---------------- 纯函数预检 ----------------
 
 describe('导出预检：实体边界 × 有无粒子', () => {
   for (const n of [64, 65, 72, 256, 257]) {
@@ -215,7 +209,6 @@ describe('导出预检：不同方案', () => {
     const s4 = scene(2, { particles: true });
     s4.emitters = [{ ...EMITTERS[0], motion: Array.from({ length: 1100 }, (_, t) => ({ tick: t * 0.4, offset: [0, 0, 0] })) }];
     s4.durationTicks = 1000;
-    // tick 取整后去重：0,0.4→0, 0.8→1 … 实际 ≤ 440 个，不超限
     assert.equal(check(pf(s4), 'motionKeyframesPerEmitter').status, 'within');
 
     const s5 = scene(2);
@@ -226,7 +219,6 @@ describe('导出预检：不同方案', () => {
   });
 });
 
-// ---------------- limit_exceeded 分类 ----------------
 
 describe('limit_exceeded 分类', () => {
   const s = scene(72, { particles: true, extra: { blocks: [{ position: [0, 0, 0], size: [4, 1, 4], color: [1, 1, 1] }] } });
@@ -288,7 +280,6 @@ describe('limit_exceeded 分类', () => {
     const d = run('sdk', { path: 'displays', message: '展示体数 257 超过 core 上限 256' });
     assert.deepEqual([d.limit.kind, d.limit.used, d.limit.max], ['displays', 257, 256]);
     assert.equal(run('sdk', { path: '', message: '全场景关键帧 70000 超过 core 上限 65536' }).limit.kind, 'keyframes.total');
-    // sdk/src/validate.ts 碰撞 message 原文
     const col = run('sdk', { path: 'blocks', message: '碰撞工作量 3.000e+10（碰撞粒子步数 1.000e+9 × 查询密度 30）超过 2e+10' });
     assert.deepEqual([col.limit.kind, col.limit.used, col.limit.max], ['collision', 3e10, 2e10]);
   });
@@ -299,7 +290,6 @@ describe('limit_exceeded 分类', () => {
     const e = run('export', { pointer: '/sounds', message: '数组长度 1025 超过上限 1024' });
     assert.equal(e.limit.kind, 'export.other');
     assert.equal(e.contributors, undefined);
-    // 指针像 displays，但 message 不是数组长度写法：不归为展示体条数
     assert.equal(run('validate', { path: 'displays', message: 'displays budget weird' }).limit.kind, 'other');
   });
   test('预览数组级诊断不回落到 base 文件', () => {
@@ -316,21 +306,18 @@ describe('limit_exceeded 分类', () => {
     assert.equal(d.options, undefined);
     assert.match(d.suggestion!, /其余 8 个来源未知/);
     assert.match(d.suggestion!, /x-layers/);
-    // verify_package 等不带场景的调用
     const n = enrich({ code: 'limit_exceeded', pointer: '/entities', message: '数组长度 72 超过上限 64' }, { project, stage: 'export' } as any);
     assert.equal(n.contributors, undefined);
     assert.doesNotMatch(n.suggestion!, /displays|展示体/);
   });
   test('播放指令超限：粒子指令按 from-scene 规则估算，实体指令给下限', () => {
     const t = run('export', { pointer: '/timeline', message: '指令总数 200001 超过上限 200000' });
-    // spray: ring count 4 → 4 点 × 26 次；motes: burst 1 × 40 次
     assert.deepEqual([t.limit.estimate.particleOps, t.limit.estimate.entityOpsAtLeast], [4 * 26 + 40, 72 * 2]);
     assert.deepEqual((t.contributors as any[]).map((c) => [c.id, c.ops]), [['spray', 104], ['motes', 40]]);
     assert.equal(t.limit.tick, undefined);
   });
 });
 
-// ---------------- 真实后端 ----------------
 
 const tc = toolchain();
 const canValidate = tc.studio.available;
@@ -437,7 +424,6 @@ describe('真实后端：预检与 export 在 64/65 边界一致', { skip: !canE
         assert.deepEqual([d.limit.kind, d.limit.used, d.limit.max], ['export.entities', n, 64]);
         assert.doesNotMatch(d.suggestion, /粒子预算/);
         assert.ok((d.contributors as any[]).every((c) => c.file === 'scene/parts.json'));
-        // 预检用量/上限与后端报告一致
         const e = v.data.exportPreflight[0].checks.find((c: any) => c.key === 'entities');
         assert.deepEqual([e.used, e.max], [d.limit.used, d.limit.max]);
       }
@@ -506,7 +492,6 @@ describe('真实后端：其他交付预算、多变体与 x-layers', { skip: !c
     assert.equal(p.checks.find((c: any) => c.key === 'entities').status, 'within');
     let x = tool(ws, 'export', { project: 'p' });
     if (x.data.status === 'blocked') {
-      // 分层烘焙带来的近似能力：照模板逐条写理由确认，再导出
       const tpl = structuredClone(x.data.acceptTemplate.args);
       for (const a of tpl.ops[0].value) if (String(a.reason).startsWith('<')) a.reason = '测试：核对分层是否占用实体总额';
       assert.equal(tool(ws, 'patch_json', tpl).exitCode, 0);

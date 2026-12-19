@@ -1,6 +1,3 @@
-//! 合成用户资源包直接测试 item-fx 的父链、优先级、着色和 CPU 光栅结果。
-//! 正式的 build → verify → GPU 预览 → 再导出链路见 local_resources.rs；不改写交付产物。
-//! 设置 TICKSTAGE_FALLBACK_QA_DIR 可保留 CPU 对照图和使用记录。
 #![cfg(feature = "preview")]
 
 use serde_json::{json, Value};
@@ -27,7 +24,6 @@ fn qa_dir() -> Option<PathBuf> {
     Some(d)
 }
 
-// ---------- 用户贴图（测试内程序化生成，与任何游戏资产无关） ----------
 
 fn png(f: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
     let mut px = Vec::with_capacity(16 * 16 * 4);
@@ -63,13 +59,11 @@ fn user_textures() -> BTreeMap<&'static str, Vec<u8>> {
     t.insert("oven_front", png(|x, y| if (4..12).contains(&x) && (8..13).contains(&y) { [255, 150, 40, 255] } else { shade([84, 84, 90], noise(x, y, 4) as i32 / 16) }));
     t.insert("oven_side", png(|x, y| shade([96, 96, 104], noise(x, y, 5) as i32 / 12)));
     t.insert("oven_top", png(|x, y| shade([120, 120, 128], if x % 5 == 0 { -20 } else { noise(x, y, 8) as i32 / 20 })));
-    // 叶子：灰度 + 镂空孔，由物品定义的 tints 着色
     t.insert("leaves", png(|x, y| if noise(x, y, 6) < 50 { [0, 0, 0, 0] } else { shade([170, 170, 170], noise(x, y, 7) as i32 / 6 - 20) }));
     t.insert("flower", png(|x, y| {
         let petal = (x as i32 - 8).pow(2) + (y as i32 - 5).pow(2) <= 9;
         if petal { [230, 90, 160, 255] } else if (7..9).contains(&x) && y >= 7 { [60, 150, 60, 255] } else { [0, 0, 0, 0] }
     }));
-    // 半透明玻璃：边框不透明、内部 alpha 110
     t.insert("glass", png(|x, y| if x == 0 || y == 0 || x == 15 || y == 15 { [200, 230, 255, 255] } else { [150, 200, 240, 110] }));
     t.insert("grass", png(|x, y| if (x * 5 + y * 3) % 7 < 2 && y > 2 + x % 3 { shade([180, 180, 180], -(y as i32) * 3) } else { [0, 0, 0, 0] }));
     t.insert("rug", png(|x, y| if (x + y) % 6 < 3 { [180, 60, 60, 255] } else { [220, 190, 120, 255] }));
@@ -81,7 +75,6 @@ fn tex(name: &str) -> String {
     format!("{NS}:block/{name}")
 }
 
-/// 模型 id → (模型 JSON, 物品定义 tints)。
 fn user_models() -> Vec<(&'static str, Value, Option<Value>)> {
     vec![
         ("tile", json!({"parent": "minecraft:block/cube_all", "textures": {"all": tex("tile")}}), None),
@@ -102,7 +95,6 @@ fn user_models() -> Vec<(&'static str, Value, Option<Value>)> {
     ]
 }
 
-// 此处直接构造目录，以覆盖正式源格式不开放的 tints、特殊父链与包内覆盖。
 fn user_pack(name: &str, models: &[(&str, Value, Option<Value>)], extra_files: &[(&str, Vec<u8>)]) -> PathBuf {
     let pack = tmp(name);
     let write = |rel: &str, data: &[u8]| {
@@ -169,7 +161,6 @@ fn files_of(records: &[Value]) -> BTreeMap<String, String> {
     records.iter().map(|r| (r["file"].as_str().unwrap().to_string(), r["source"].as_str().unwrap().to_string())).collect()
 }
 
-/// CPU 光栅出图（item-fx 自带的软件渲染器），返回 (PNG, 缺失纹理品红像素数, 前景像素数)。
 fn raster(lib: &fx::AssetLibrary, tl: &fx::Timeline) -> (Vec<u8>, usize, usize) {
     let frame = tl.sample(lib, fx::TickTime { tick: 2, frac: 0.0 });
     let cam = fx::raster::PreviewCamera { eye: [0.0, 4.2, 7.4], target: [0.0, 0.4, 0.0], fov_y_deg: 48.0, width: 640, height: 400 };
@@ -180,21 +171,18 @@ fn raster(lib: &fx::AssetLibrary, tl: &fx::Timeline) -> (Vec<u8>, usize, usize) 
     (studio_delivery::png::encode_rgba(cam.width, cam.height, &rgba), magenta, fg)
 }
 
-// ---------- 测试 ----------
 
 #[test]
 fn user_block_pack_previews_offline_with_explicit_geometry_fallback() {
     let b = user_pack("main", &user_models(), &[]);
     let before_bundle = snapshot(&b);
 
-    // 显式关闭几何回退，保留 display 空桩作为对照。
     let (lib_old, tl_old, rec_old) = compile(&b, OverlayOptions::default());
     assert_eq!(rec_old, vec![json!({"file": "assets/minecraft/models/block/block.json", "source": "stub(display-only)", "inMemory": true})]);
     let missing_old: Vec<String> = errors(&lib_old);
     assert_eq!(missing_old.len(), 12, "除 stub 外 12 个模型都缺父模型：{missing_old:#?}");
     assert!(missing_old.iter().all(|e| e.contains("找不到模型 minecraft:block/") || e.contains("找不到模型 minecraft:item/handheld_rod")), "{missing_old:#?}");
 
-    // 显式开启几何回退
     let (mut lib, tl, rec) = compile(&b, OverlayOptions { client_jar: None, geometry_fallback: true });
     let got = files_of(&rec);
     let fb = fidelity::SOURCE_GEOMETRY_FALLBACK;
@@ -221,7 +209,6 @@ fn user_block_pack_previews_offline_with_explicit_geometry_fallback() {
     assert!(rec.iter().filter(|r| r["source"] == fb).all(|r| r["approximate"] == true));
     assert!(rec.iter().all(|r| r["inMemory"] == true));
     assert!(!b.join("assets/minecraft").exists());
-    // 模板注明来源且不驻留磁盘。
     let layer = fidelity::Overlay::new(&OverlayOptions { client_jar: None, geometry_fallback: true }).unwrap();
     let loc = fx::ResourceLocation::parse("minecraft:block/cube_all").unwrap();
     let bytes = fx::pack::AssetFallback::read(&*layer, fx::pack::AssetKind::Model, &loc).unwrap().unwrap();
@@ -233,7 +220,6 @@ fn user_block_pack_previews_offline_with_explicit_geometry_fallback() {
         assert!(!it.missing && it.layers.iter().all(|l| !l.model.missing), "{id}");
     }
     assert!(errors(&lib).is_empty(), "{:#?}", errors(&lib));
-    // item/handheld_rod → item/handheld：沿用 item-fx 的 builtin/generated 近似（Warning）
     assert!(lib.diagnostics().iter().any(|d| d.code == fx::DiagCode::BuiltinApproximation && d.subject.ends_with("/rod") && d.message.contains("minecraft:item/handheld")));
 
     let tris = |lib: &mut fx::AssetLibrary, id: &str| lib.item(&item(id)).layers.iter().flat_map(|l| l.model.batches.iter()).map(|b| b.indices.len() / 3).sum::<usize>();
@@ -251,7 +237,6 @@ fn user_block_pack_previews_offline_with_explicit_geometry_fallback() {
     let (lo, hi) = bounds(&mut lib, "rug");
     assert!(lo[1].abs() < 1e-5 && (hi[1] - 1.0 / 16.0).abs() < 1e-5, "{lo:?} {hi:?}");
 
-    // 纹理变量链（只核对用到的贴图集合）：cube_column 用 end+side；orientable 经 orientable_with_bottom 用 front/side/top
     let tex_of = |lib: &mut fx::AssetLibrary, id: &str| -> Vec<String> {
         let it = lib.item(&item(id));
         let ids: Vec<fx::TextureId> = it.layers[0].model.batches.iter().map(|b| b.texture).collect();
@@ -264,7 +249,6 @@ fn user_block_pack_previews_offline_with_explicit_geometry_fallback() {
     assert_eq!(tex_of(&mut lib, "oven"), vec![tex("oven_front"), tex("oven_side"), tex("oven_top")]);
     assert_eq!(tex_of(&mut lib, "crate"), vec![tex("crate_side"), tex("crate_top")]);
 
-    // 着色与透明：叶子、草 tintindex 0 取物品定义的 tints；玻璃半透明；花与叶子镂空
     let leaves = lib.item(&item("leaves"));
     assert!(leaves.layers[0].model.batches.iter().all(|b| b.tint_index == 0));
     let tint = leaves.layers[0].tint(0);
@@ -281,7 +265,6 @@ fn user_block_pack_previews_offline_with_explicit_geometry_fallback() {
     };
     assert_eq!(alpha(&mut lib, "leaves"), fx::AlphaKind::Cutout);
 
-    // 出图：回退后没有缺失纹理的品红像素，回退前有
     let (png_old, mag_old, _) = raster(&lib_old, &tl_old);
     let (png_new, mag_new, fg_new) = raster(&lib, &tl);
     if let Some(d) = qa_dir() {
@@ -293,7 +276,6 @@ fn user_block_pack_previews_offline_with_explicit_geometry_fallback() {
     assert_eq!(mag_new, 0);
     assert!(fg_new > 20_000, "前景像素过少：{fg_new}");
 
-    // 用户资源包本身从未被改动
     assert_eq!(snapshot(&b), before_bundle);
 }
 
@@ -318,7 +300,6 @@ fn unknown_vanilla_models_and_textures_stay_diagnosed() {
 
 #[test]
 fn pack_assets_and_explicit_jar_win_without_touching_any_pack_file() {
-    // 包内自带 minecraft:block/cube_all（半高立方体），回退不得覆盖
     let own_cube_all = json!({"parent": "minecraft:block/block", "elements": [{"from": [0, 0, 0], "to": [16, 8, 16], "faces": {
         "up": {"texture": "#all"}, "north": {"texture": "#all"}, "south": {"texture": "#all"}, "east": {"texture": "#all"}, "west": {"texture": "#all"}, "down": {"texture": "#all"}}}]});
     let models = vec![
@@ -329,7 +310,6 @@ fn pack_assets_and_explicit_jar_win_without_touching_any_pack_file() {
     let own = serde_json::to_vec(&own_cube_all).unwrap();
     let b = user_pack("prio", &models, &[("assets/minecraft/models/block/cube_all.json", own.clone())]);
 
-    // 自造 ZIP，故意加入损坏的同名 cube_all；读取它就会失败。
     let jar_cube_column = json!({"parent": "minecraft:block/block", "elements": [{"from": [2, 0, 2], "to": [14, 16, 14], "faces": {
         "up": {"texture": "#end"}, "down": {"texture": "#end"}, "north": {"texture": "#side"}, "south": {"texture": "#side"}, "east": {"texture": "#side"}, "west": {"texture": "#side"}}}]});
     let mut jar_files = BTreeMap::new();

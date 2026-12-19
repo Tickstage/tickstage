@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-/** 独立的最终验收入口。日常 CLI/MCP 不导入此文件，也不检查任何游戏环境。 */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
@@ -33,7 +32,6 @@ function failure(status: string, code: string, message: string, extra = {}): Too
   return { exitCode: EXIT.RUNTIME, data: { ok: false, status, ...extra, inGameVerified: false, errors: [{ code, message }] } };
 }
 
-// 不允许包清单、后端报告或已落盘的任务记录提供工作区外的路径。包括悬空软链。
 function local(root: string, name: string): string {
   if (typeof name !== 'string' || name.includes('\\') || name.split('/').some(s => !s || s === '.' || s === '..') || path.isAbsolute(name))
     invalid('unsafe_path', '只允许目录内的规范相对路径');
@@ -53,7 +51,7 @@ function json(root: string, name: string, expected?: string): any {
       const bytes = readFileSync(file);
       if (!expected || sha256(bytes) === expected) return JSON.parse(bytes.toString('utf8'));
     }
-  } catch { /* 统一按无效记录处理 */ }
+  } catch {  }
   invalid('invalid_record', `缺失、损坏或过大的记录 ${name}`);
 }
 
@@ -83,7 +81,6 @@ function current(p: Project, variant: string) {
   if (layered) {
     local(p.root, '.studio-agent/scenes');
     local(p.root, '.studio-agent/tmp');
-    // 合成后的层引用相对 scenes。拒绝覆盖操作重新引入的越界引用。
     const check = (v: unknown): void => {
       if (typeof v === 'string' && /[/\\]/.test(v)) {
         const ref = path.resolve(p.stateDir('scenes'), v);
@@ -106,7 +103,6 @@ function packageIdentity(p: Project, variant: string) {
     const root = local(dir, n);
     const d = json(root, 'delivery.json');
     if (d.exportViewSha256 !== view) continue;
-    // inspectPackage 和 studio-fx verify 都会读取清单指定的文件，必须先限定路径。
     for (const f of d.files ?? []) local(root, f.path);
     const manifest = json(root, 'package/manifest.json');
     if (manifest.effects?.length !== 1) invalid('invalid_bundle', '最终验收需要单作品交付包');
@@ -150,7 +146,7 @@ function checkOffline(p: Project, offline: string, identity: any) {
     cwd: be.STUDIO_ROOT, encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024,
   });
   let data;
-  try { data = JSON.parse(result.stdout); } catch { /* 报告后端不可用 */ }
+  try { data = JSON.parse(result.stdout); } catch {  }
   if (!data || data.error === 'ModuleNotFoundError') return undefined;
   if (result.status !== 0 || data.operation !== 'check' || data.gameStarted !== false || data.ok !== true ||
       data.bundle?.manifestSha256 !== identity.manifestSha256 || data.profile?.effect !== identity.effect)
@@ -195,7 +191,6 @@ function prepare(args: any, env: ToolEnv, enabled: boolean, start: boolean): Too
   return { exitCode: 0, data: { ok: true, status: 'preparing', runId, planKey, ...plan, next: { tool: 'final_status', args: { project: args.project, runId } } } };
 }
 
-// 查询只读。按原计划重算内容和文件身份，不运行 TS、重新出片、生成分层草稿或启动游戏。
 function checkBinding(p: Project, plan: any) {
   const id = plan.identity;
   const variant = p.pick('variant', id.variant)[0];

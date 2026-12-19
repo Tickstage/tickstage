@@ -1,13 +1,3 @@
-/**
- * encounter_direct render 的可选配音：把已提交（新画或命中缓存）的无声 take 交给 combat/sound 的 studio-combat-sound，
- * 用原创合成音色 + studio-audio 混音得到有声 MP4。
- * - 画面不重画：输入是 take 目录里 director 原始的 <id>.mp4 与 <id>.report.json（原样、不改写）；视频流由 studio-audio 原样复制并核对。
- * - 声音单独成键：画面键 + 无声视频哈希 + 导演报告哈希 + 回放哈希 + 声音映射哈希 + 听者 + 声音工具源码与 ffmpeg 版本。
- *   只换声音（映射 / 工具）时画面命中缓存，只重混声音。
- * - 产物：<project>/out/encounter/director/<runId>/sound.<take>@<key>/，含有声 work/（web 约定：preview.mp4 有声、preview.wav、
- *   preview.report.json、preview.cues.json、audio.soundmap.json 与 report.audio），report.audio 按 web/lib/audio.mjs 的原创规则可复核。
- * - 任何一步失败都不把无声片当作有声作品交付：结果 ok=false，outDir 整批不发布。
- */
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -25,12 +15,10 @@ const AUDIO_BIN = path.join(STUDIO_ROOT, 'audio', 'bin', 'studio-audio');
 const AUDIO_PKG = path.join(STUDIO_ROOT, 'audio', 'studio_audio');
 export const DEFAULT_SOUNDMAP = path.join(STUDIO_ROOT, 'examples', 'director', 'sound', 'combat.soundmap.json');
 const VERIFY_KEYS = ['wav', 'tracks', 'videoCopy', 'duration', 'alignment', 'decode'];
-/** 移除这些变量，studio-audio 就只能用本次生成的原创音色包，不会回落到本机原版 assets。 */
 const VANILLA_ENV = ['STUDIO_AUDIO_ASSETS_ROOT', 'STUDIO_AUDIO_ASSET_INDEX'];
 
 export interface SoundArg { map?: string; listener?: 'auto' | 'centered' }
 
-/** 只哈希 .py 源码与入口脚本（__pycache__ 之类会变的缓存不进键）。 */
 function pySourcesSha(dir: string): string {
   if (!isDir(dir)) return 'missing';
   const files = readdirSync(dir).filter((n) => n.endsWith('.py')).sort();
@@ -52,7 +40,6 @@ export interface SoundProbe {
   fingerprint?: { combatSound: string; studioAudio: string; ffmpeg: string; python: string };
 }
 
-/** 真实探测：入口脚本、python3、ffmpeg/ffprobe、studio-audio；不可用时给出原因（不伪造有声结果）。 */
 export function probeSound(): SoundProbe {
   const base = { binary: rel(STUDIO_ROOT, BIN), defaultMap: rel(STUDIO_ROOT, DEFAULT_SOUNDMAP) };
   const miss = (reason: string, hint: string): SoundProbe => ({ available: false, reason, hint, ...base });
@@ -76,7 +63,6 @@ export function probeSound(): SoundProbe {
 
 export interface SoundSpec { mapAbs: string; mapLabel: string; mapSha: string; listener: 'auto' | 'centered' }
 
-/** sound 参数：map 缺省用仓库的原创映射；给了就必须是项目内的 .json（相对项目根）。 */
 export function resolveSound(p: CombatProject, arg: SoundArg | true): SoundSpec {
   const a: SoundArg = arg === true ? {} : arg;
   const listener = a.listener ?? 'auto';
@@ -87,7 +73,6 @@ export function resolveSound(p: CombatProject, arg: SoundArg | true): SoundSpec 
   return { mapAbs: f.abs, mapLabel: `<project>/${rel(p.root, f.abs)}`, mapSha: f.sha256, listener };
 }
 
-/** web/lib/portable.mjs 的 audioInputsSha256（同一公式；查看器据此复算并确认 vanilla=false）。 */
 export function audioInputsSha256(configSha256: string, vanilla: boolean, packs: [string, string][]): string {
   let d = `audio\0studio-scene-audio/1\0${configSha256}\nvanilla\0${vanilla}\n`;
   for (const [pointer, sha] of packs) d += `${pointer}\0${sha}\n`;
@@ -99,7 +84,6 @@ export interface PictureTake {
   key: string;
   id: string;
   dir: string;
-  /** 画面 take 的 result.json。 */
   res: any;
 }
 
@@ -128,10 +112,6 @@ export function verifySoundArtifacts(dir: string, arts: Record<string, Art>): bo
 
 export type SoundOutcome = { ok: true; res: any } | { ok: false; errors: any[] };
 
-/**
- * 给一个已提交的无声 take 配音并提交到 sound.<take>@<key>/（result.json 为提交标记）。
- * runDir：同一局的 run 目录（replay.json）；replaySha：已核对的回放字节哈希。
- */
 export function renderSound(p: CombatProject, runDir: string, runId: string, t: PictureTake, spec: SoundSpec, probe: SoundProbe, key: string, replaySha: string): SoundOutcome {
   const dir = soundDir(p, runId, t.name, key);
   const tmp = `${dir}.tmp-${process.pid}-${Date.now()}`;
@@ -191,7 +171,6 @@ export function renderSound(p: CombatProject, runDir: string, runId: string, t: 
   const vFrames = Number(verify.tracks?.video?.frames);
   if (!verify.tracks?.audio || vFrames !== t.res.video?.frames) return fail('sound_track_mismatch', `有声视频的视频帧数 ${vFrames} 与无声 take 的 ${t.res.video?.frames} 不一致，或没有音轨`);
   if (fileSha256(video) !== silentSha || fileSha256(report) !== reportSha) return fail('sound_input_changed', '配音期间无声视频或导演报告被改动');
-  // 强/弱对应取声音工具自己的结论（新版 director 报告带 video.sha256 时它会做强校验）；本工具另记 director 是否记录了视频哈希
   const recorded = t.res.video?.sha256Recorded ?? null;
   const toolStrength = String(diag.correspondence?.video?.strength ?? '');
   const binding = {

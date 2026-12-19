@@ -1,7 +1,5 @@
 package main
 
-// QA 钩子：TICKSTAGE_QA_CMDS 指向一个只追加的 JSONL 命令文件，客户端每 100ms 读取新行并在主线程执行，
-// 与界面按钮走同一套方法；事件与结果写到 TICKSTAGE_QA_LOG。不发送任何系统级鼠标、键盘事件。
 
 import (
 	"bufio"
@@ -164,7 +162,7 @@ func (q *QA) exec(c map[string]any) {
 	}
 	switch name {
 	case "resource_info":
-		a.resourceInfo() // opens the offline notice only
+		a.resourceInfo()
 	case "open":
 		o := OpenOpts{Effect: str(c, "effect"), Variant: str(c, "variant"), Shot: str(c, "shot")}
 		o.Revision = str(c, "revision")

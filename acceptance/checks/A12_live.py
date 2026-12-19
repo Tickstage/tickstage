@@ -1,4 +1,3 @@
-"""Load the exact compiler output twice: generate ME's pack, then wear it on the client."""
 import gzip
 import hashlib
 import json
@@ -24,7 +23,6 @@ ME = PLUGINS / "ModelEngine"
 LOG = SERVER / "logs/latest.log"
 PORTS = {"PORT": 39871, "WS_PORT": 39872}
 PACK = "accept-me.zip"
-# These are independent of submitted models and also occur on an empty bench.
 FRESH_INSTALL = (
     "Unable to read the model ID cache file. If the file is missing, ignore this warning.",
     "Unable to activate MineSkin skin generation: Empty API Key",
@@ -39,7 +37,6 @@ def jar(key, glob):
 
 
 class PaperLog:
-    """Read one server launch even when Paper rotates latest.log at midnight."""
 
     def __init__(self, path):
         self.path = path
@@ -47,8 +44,6 @@ class PaperLog:
         self.previous = sha(path) if path.exists() else None
 
     def read(self):
-        # Startup can also archive the preceding launch. Never reuse its
-        # successful model imports, including when it ran just seconds ago.
         for _ in range(50):
             try:
                 current = self.path.read_bytes()
@@ -63,7 +58,7 @@ class PaperLog:
                 if len(parts) == 1 and b"[bootstrap] Loading Paper " in parts[0]:
                     return parts[0] + current
             except (FileNotFoundError, EOFError, gzip.BadGzipFile):
-                pass  # A rotation or gzip write may still be in progress.
+                pass
             time.sleep(.1)
         raise ValueError("无法确认本次启动的 Paper 日志，拒绝使用其他场次的记录")
 
@@ -94,7 +89,6 @@ def check_log(text, ids):
 
 
 def assets(pack, ids, sequences):
-    # Compare uncompressed model/texture bytes, not timestamped ZIPs.
     with zipfile.ZipFile(pack) as archive:
         paths = archive.namelist()
         require("pack.mcmeta" in paths and archive.testzip() is None, "ME 资源包无效")
@@ -147,9 +141,6 @@ def trace(window, boss, model, clips):
 
 
 def visual(before, idle, fight):
-    # Ignore HUD, hands, sky edges and use only the model-sized central region.
-    # Detect a changed silhouette relative to all three idle samples. A chat
-    # message, a boss bar or the moving grass outside this region cannot pass.
     def sample(path):
         image = pixels(path)
         require(len(image) == 640 * 360 * 3, "无效截图")
@@ -248,8 +239,6 @@ class ModelCheck(Check):
         require(not (HOME / "state.env").exists(), "测试台已有运行记录")
         for port in PORTS.values():
             with socket.socket() as s:
-                # Paper and mct may still have sockets in TIME_WAIT from
-                # the pack generation round. Never select a different port.
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 s.bind(("127.0.0.1", port))
         self.paper_log = PaperLog(LOG)
@@ -308,8 +297,6 @@ class ModelCheck(Check):
                 self.evidence(path.stem, path)
 
     def clear_ground(self, phase):
-        # Only inside a bench started and guarded by this check, and only
-        # loose drops in the small arena that the local observer has loaded.
         require(self.started and self.pid() == self.live_pid, "测试台已更换，拒绝清理")
         drops = [f"@e[type=minecraft:{kind},x=0,y=-60,z=0,distance=..24]"
                  for kind in ("item", "experience_orb")]
@@ -341,8 +328,6 @@ class ModelCheck(Check):
             self.server(cmd)
         require(not any(e["type"] == "minecraft:item_display" for e in self.mct("entity", "list", "--radius", "16")["entities"]),
                 "场地已有其他展示实体")
-        # A knockback impulse can move even a resistant player. Mount the
-        # observer on a marker, leaving the compiled skills untouched.
         self.server(f"minecraft:kill {self.seat}")
         self.server(f'minecraft:summon minecraft:armor_stand 0.0 -60.0 {distance:.3f} '
                     '{Marker:1b,Invisible:1b,NoGravity:1b,Invulnerable:1b,Tags:["tickstage_a12_camera"]}')
@@ -355,7 +340,6 @@ class ModelCheck(Check):
         offset = len(self.paper_log.read())
         self.server(f"mm mobs spawn {boss} 1 world,0,-60,0", "spawn")
         self.summoned = True
-        # Keep a fixed view and still allow the normal MythicMobs scheduler to cast.
         self.server(f"attribute {self.target} minecraft:movement_speed base set 0")
         query = self.server(f"data get entity {self.target} Health", "boss-health")
         require(any(re.search(r"has the following entity data: [1-9]\d*(?:\.\d+)?f", l) for l in query),
@@ -382,8 +366,6 @@ class ModelCheck(Check):
             frames.append(self.shot(f"fight-{len(frames):02}"))
             window = self.paper_log.read()[offset:].decode(errors="replace")
             starts, states = trace(window, self.boss, self.model, self.clips)
-            # Like A6, count a cast only when the generated Run/Release path
-            # dispatches a concrete mechanic. A cast pose alone is not a release.
             proof = executed(window, definitions, set(starts))
             if len(frames) == 2 and not starts:
                 self.server(f"damage {self.target} 1 minecraft:player_attack by {player}")
@@ -395,8 +377,6 @@ class ModelCheck(Check):
         require(all(abs(end[k] - camera[k]) < .02 for k in ("x", "y", "z", "yaw", "pitch")),
                 "施法期间客户端机位发生变化，不能对比动作")
         require(len(proof) >= 2 and states, f"需要两个技能释放和动态 state，实测 {sorted(proof)} / {states}")
-        # Server log timestamps have one-second precision. Both processes
-        # share the same local clock, including across midnight.
         def during(path):
             t = path.stat().st_mtime
             local = time.localtime(t)

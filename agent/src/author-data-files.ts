@@ -1,4 +1,3 @@
-/** 在全新的候选目录中先排好全部路径，再独占创建文件。 */
 import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { sourcePath } from './author-project.ts';
@@ -11,7 +10,6 @@ function checkedModel(file: string, text: string) {
   return text;
 }
 
-/** 原始文件只读，连同 assets 自身逐段检查，禁止经目录链接读到工程外。 */
 export function rawModel(assets: string, file: string): string {
   const target = sourcePath(assets, file);
   if (!/\.bbmodel$/i.test(file)) throw new ToolError('bbmodel_invalid', '需要 .bbmodel 文件 ' + file);
@@ -37,7 +35,6 @@ export function planFiles(dir: string) {
     throw new ToolError('dir_not_empty', '需要预先创建的空目录，不能使用符号链接');
   }
   const files = new Map<string, string>();
-  // 在区分大小写的系统上也不能生成复制到默认 macOS 卷后互相覆盖的文件。
   const names = new Map<string, string>();
   function add(file: string, data: unknown, raw = false) {
     sourcePath(dir, file);

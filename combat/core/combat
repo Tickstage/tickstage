@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# studio-combat entry: builds the jar offline on first use (or when sources are newer), then runs the CLI.
-# stdout is exactly one JSON document; build output goes to stderr. Relative paths resolve against the caller's cwd.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 JAR="$HERE/target/studio-combat-core-1.0.0.jar"

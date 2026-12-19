@@ -29,7 +29,6 @@ export function checkMechanics(evidence, log) {
   const { mechanics, casts } = evidence;
   check(mechanics && equal(Object.keys(mechanics).sort(), [...casts].sort()), 'A6 缺少实测机制');
   const lines = log.split(/\r?\n/);
-  // A6 的 windowLine 从 spawn 前截取的日志窗口开始计数。所有证明必须共享同一窗口起点。
   let starts;
   for (const cast of casts) {
     const { path, mechanic, windowLine } = mechanics[cast];

@@ -2,14 +2,9 @@ package studio.combat.sim;
 
 import studio.combat.model.Vec3;
 
-/** Shape tests shared by area resolution and telegraph queries, so what the AI avoids is exactly what hits. */
 public final class Geometry {
     private Geometry() {}
 
-    /**
-     * Whether a body of radius {@code r} at {@code p} touches the shape. Shapes lie on the XZ plane at {@code center};
-     * sector and rect open along the Minecraft-yaw forward vector; rect extends from center forward by length.
-     */
     public static boolean touches(String shape, Vec3 center, double yaw, double radius, double inner, double angleDeg,
                                   double width, double length, Vec3 p, double r) {
         double dx = p.x() - center.x(), dz = p.z() - center.z();
@@ -39,7 +34,6 @@ public final class Geometry {
         }
     }
 
-    /** Normalise to (-180, 180]. */
     public static double wrapYaw(double y) {
         double w = y % 360.0;
         if (w <= -180) w += 360;

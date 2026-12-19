@@ -344,7 +344,6 @@ fn joint_export_resolves_slots_and_hidden_parts_while_mm_only_has_no_hooks() {
         assert!(!yaml.contains("missing_name"));
     }
 
-    // The pure heal has no damage callback at which to dispatch a hit.
     assert_eq!(skills[1]["id"], "lanternbloom");
     skills[1]["anim"]["hit"] = json!("hit");
     fs::write(

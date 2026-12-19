@@ -1,5 +1,3 @@
-//! Pure sampling of a resolved [`Plan`]: world transforms of objects, bones and
-//! sockets, the renderer-neutral draw list, and viewer filtering.
 
 use crate::doc::{Face, View, TICKS_PER_SECOND};
 use crate::math::{lerp, quat_from_mat, sin, cos, Affine, Mat3, Vec3, TAU};
@@ -30,7 +28,6 @@ pub enum Perspective {
     Third,
 }
 
-/// Who is looking. `actor` = the player character the viewer controls (if any).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Viewer {
@@ -48,7 +45,6 @@ impl Viewer {
     pub fn spectator() -> Viewer {
         Viewer { actor: None, perspective: Perspective::Third }
     }
-    /// `"hero:first"`, `"hero:third"`, `"hero"` (= third) or `"spectator"`.
     pub fn parse(s: &str) -> Option<Viewer> {
         if s == "spectator" {
             return Some(Viewer::spectator());
@@ -63,7 +59,6 @@ impl Viewer {
             _ => None,
         }
     }
-    /// The view class of content owned by `owner`.
     pub fn tag(&self, owner: &str) -> View {
         match &self.actor {
             Some(a) if !owner.is_empty() && a == owner => match self.perspective {
@@ -102,10 +97,8 @@ impl std::error::Error for SampleError {}
 #[serde(rename_all = "camelCase")]
 pub struct Xform {
     pub position: [f64; 3],
-    /// `[x, y, z, w]`.
     pub quaternion: [f64; 4],
     pub scale: [f64; 3],
-    /// Column-major 4x4.
     pub matrix: [f32; 16],
 }
 
@@ -123,14 +116,12 @@ pub struct NamedXform {
     pub xform: Xform,
 }
 
-/// Neutral pose of one live object (independent of the viewer except `visible`).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectPose {
     pub id: String,
     pub owner: String,
     pub rig: String,
-    /// Whether anything of it is drawn for this viewer.
     pub visible: bool,
     pub alpha: f64,
     pub root: Xform,
@@ -138,7 +129,6 @@ pub struct ObjectPose {
     pub sockets: Vec<NamedXform>,
 }
 
-/// One cuboid to draw; `matrix` maps the unit cube `[-0.5, 0.5]³` to world space (size included).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DrawItem {
@@ -168,7 +158,6 @@ pub struct Frame {
     pub tick: f64,
     pub seconds: f64,
     pub viewer: Viewer,
-    /// Suggested camera for viewers bound to an actor.
     pub camera: Option<ViewCamera>,
     pub objects: Vec<ObjectPose>,
     pub draws: Vec<DrawItem>,
@@ -189,7 +178,6 @@ pub struct Export {
 }
 
 pub struct ObjPose {
-    /// Object root with scale and fade scale.
     pub root: Affine,
     pub bones: Vec<Affine>,
     pub alpha: f64,
@@ -209,7 +197,6 @@ fn rigid(a: &Affine) -> Affine {
     Affine { linear: a.rotation(), translation: a.translation }
 }
 
-/// Rotation whose +Z is `fwd` and whose +Y is as close to `up` as possible.
 fn look(fwd: Vec3, up: Vec3) -> Mat3 {
     let z = fwd.normalized_or(Vec3::Z);
     let x = up.cross(z);
@@ -249,7 +236,6 @@ impl<'p> Ctx<'p> {
         v
     }
 
-    /// Rigid world frame of a point; anchors are frozen at their removal tick.
     pub(crate) fn point(&mut self, p: &PointRef, t: f64) -> Affine {
         self.point_limited(p, t, None)
     }
@@ -445,12 +431,10 @@ impl Plan {
         Ok(())
     }
 
-    /// Objects drawn (or fading) at `tick`, in creation order.
     pub fn live_objects(&self, tick: f64) -> Vec<usize> {
         (0..self.objects.len()).filter(|&o| f64::from(self.objects[o].spawn) <= tick && tick < self.objects[o].draw_end()).collect()
     }
 
-    /// World frame (rotation + translation, no scale) of `"obj"` / `"obj#socket"` / `"obj#bone"` by absolute id.
     pub fn point_at(&self, reference: &str, tick: f64) -> Option<Affine> {
         let (name, sub) = match reference.split_once('#') {
             Some((a, b)) => (a, Some(b)),
@@ -465,7 +449,6 @@ impl Plan {
         Some(Ctx::new(self, false).point(&PointRef { obj, point }, tick))
     }
 
-    /// Full frame: neutral poses of live objects plus the viewer-filtered draw list.
     pub fn sample(&self, tick: f64, viewer: &Viewer) -> Result<Frame, SampleError> {
         self.sample_with(tick, viewer, true)
     }
@@ -549,7 +532,6 @@ impl Plan {
         })
     }
 
-    /// Preview and export share this path: frames at `fps` plus the viewer's event track.
     pub fn export(&self, fps: u32, viewer: &Viewer, poses: bool) -> Result<Export, SampleError> {
         if !(1..=240).contains(&fps) {
             return Err(SampleError(format!("fps {fps} outside 1..=240")));

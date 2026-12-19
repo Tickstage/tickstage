@@ -35,15 +35,9 @@ import studio.combat.ai.utility.AgentProfile;
 import studio.combat.ai.utility.Registry;
 import studio.combat.ai.utility.UtilityBrain;
 
-/**
- * 参考竞技场模拟器（规则层的最小实现，仅用于本库自测与实验）。
- * 每 tick：记录公开帧 → 队伍分工 → 到点的单位感知并决策 → 规则裁决意图 → 施放结算 → 移动 → 预警爆发 → 死亡/阶段。
- * 策略只拿到 Observation，只返回 Intent；本类是唯一写世界的地方。
- */
 public final class ArenaSim {
     public static final int TPS = 20;
 
-    /** 运行选项。variantFromTick>0 时 overrides 只从该 tick 起生效（反事实用）。 */
     public record Options(long seed, Overrides overrides, int variantFromTick, Integer maxTicks,
                           boolean recordObservations, boolean keepTraces, boolean keepReplay, int frameStride,
                           Supplier<Registry> registry) {
@@ -211,7 +205,6 @@ public final class ArenaSim {
         return new BrainSlot(from, new UtilityBrain(p, registry), p);
     }
 
-    // ------------------------------------------------------------------ run
 
     public Result run() {
         int maxTicks = limits.maxTicks();
@@ -316,7 +309,6 @@ public final class ArenaSim {
         }
     }
 
-    // ------------------------------------------------------------------ rules
 
     private IntentResult apply(Actor a, Intent intent, String label) {
         return switch (intent) {
@@ -564,7 +556,6 @@ public final class ArenaSim {
         }
     }
 
-    /** 规则：可边走边看（侧移），注视目标须存活；每 tick 最多转 TURN_DEG_PER_TICK。 */
     private static final double TURN_DEG_PER_TICK = 30;
 
     private void turnToFace(Actor a) {
@@ -659,7 +650,6 @@ public final class ArenaSim {
         return null;
     }
 
-    // ------------------------------------------------------------------ output
 
     private Map<String, Object> frameJson(WorldFrame f) {
         List<Object> as = new ArrayList<>();

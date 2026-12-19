@@ -6,8 +6,6 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.80"
 
-# 根 workspace 目前把本 crate 列在 exclude 中，可在本目录独立 `cargo test`；
-# 移入 members 时可把 version/edition/license/serde 改为 `.workspace = true`（非必须）。
 
 [lib]
 name = "studio_choreography"

@@ -1,9 +1,3 @@
-/**
- * 星云仪式 Nebula Rite
- * 黑曜石祭坛的石柱逐拍点燃 → 金色光流沿弧线汇入天心 → 紫红星云旋升铺满穹顶 → 坍缩成一点并冲击波四散。
- * 暖暗色板（靛黑/紫罗兰/品红/金），100 BPM 的仪式鼓点；全片 28 拍，时长随 bpm 伸缩。
- * 镜头由平视石柱缓缓仰向天心。
- */
 import { bezier2, ease, gradient, hex, hueShift, lerp, mix, param, polar, TAU, tint } from '../../sdk/src/index.ts';
 import { defineEffect } from '../../sdk/src/index.ts';
 import type { RGB, Vec3 } from '../../sdk/src/index.ts';
@@ -46,7 +40,6 @@ export default defineEffect({
       eye: [0, 3.2, 19],
       target: [0, 6.5, 0],
       fov: 62,
-      // 召唤时平视石柱，星云时仰望天心，坍缩时略微后撤迎接冲击波
       keyframes: [
         { tick: 0, eye: [0, 2.6, 19], target: [0, 3.5, 0], fov: 60, ease: 'smooth' },
         { tick: B(14), eye: [0, 3.2, 18], target: [0, 7.5, 0], fov: 64, ease: 'smooth' },
@@ -56,7 +49,6 @@ export default defineEffect({
     });
     s.environment({ sky: [0.015, 0.005, 0.04], ground: [0.07, 0.05, 0.09] });
 
-    // 祭坛：三层台阶 + 石柱环 + 金色柱顶
     s.block({ position: [0, -0.25, 0], size: [40, 0.5, 40], color: [0.09, 0.07, 0.11] });
     for (let k = 0; k < 3; k++) {
       const w = 7 - k * 2;
@@ -64,7 +56,6 @@ export default defineEffect({
     }
     const caps: Vec3[] = [];
     for (let i = 0; i < p.pillars; i++) {
-      // 偏转半格，让镜头正前方留出缺口，不被石柱挡住天心
       const a = (i / p.pillars) * TAU - Math.PI / 2 + Math.PI / p.pillars;
       const h = 4 + (i % 2) * 0.8;
       const [x, , z] = polar(p.ringRadius, a);
@@ -74,7 +65,6 @@ export default defineEffect({
     }
     const order = p.clockwise ? [...caps.keys()] : rng.shuffle([...caps.keys()]);
 
-    // 1. 召唤：8 拍内逐个点燃柱顶，点燃后持续冒出金色细烟
     s.phase('召唤', 0, B(8), (ph) => {
       order.forEach((idx, n) => {
         const t = ph.start + Math.round((n / order.length) * B(8));
@@ -82,13 +72,11 @@ export default defineEffect({
         s.burst({ start: t, duration: 2, position: cap, color: tint(gold, 0.3), colorEnd: magenta, alphaEnd: 0, count: 35, radius: 0.3, speed: 0.16, lifetime: 18, size: 0.14, gravity: 0.004 });
         s.trail({ start: t + 1, end: B(11), position: cap, color: gold, colorEnd: violet, alphaEnd: 0, count: 1, radius: 0.2, speed: 0.01, rise: 0.04, lifetime: 30, size: 0.1, sizeEnd: 0.03 });
       });
-      // 每拍一次的低沉鼓点：地面暗紫环
       s.repeat(ph.start, 8, beat, (tick, i) => {
         s.ring({ start: tick, duration: 2, position: [0, 1.25, 0], color: mix(indigo, violet, i / 7), alphaEnd: 0, count: 24, radius: 2.5, speed: 0.12, lifetime: 14, size: 0.12, spin: 0.25 });
       });
     });
 
-    // 2. 汇聚：每根柱顶沿弧线向天心送出光流，半拍交错；天心小漩涡逐渐变大
     s.phase('汇聚', B(8), B(14), (ph) => {
       order.forEach((idx, n) => {
         const start = ph.start + Math.round((n * B(3)) / order.length);
@@ -129,7 +117,6 @@ export default defineEffect({
       });
     });
 
-    // 3. 星云：三层反相旋升云带 + 拍点上随机闪烁的星
     s.phase('星云', B(14), B(21), (ph) => {
       for (let layer = 0; layer < 3; layer++) {
         const yBase = 2 + layer * 2.5;
@@ -173,7 +160,6 @@ export default defineEffect({
       }
     });
 
-    // 4. 坍缩：漩涡半径收拢至一点，第 23 拍爆发，冲击环沿地面三连扩散，留 5 拍让余波散尽
     s.phase('坍缩', B(21), s.duration, (ph) => {
       const hit = B(23);
       s.animate('spiral', {

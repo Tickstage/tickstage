@@ -1,4 +1,3 @@
-// 仅为工具契约测试提供输入。没有复制现有工程或 Blockbench 文件。
 const skill = (id: string, amount: number, cooldownTicks: number) => ({
   id, target: 'enemy', range: 8, windupTicks: 5, cooldownTicks, effects: [{ type: 'damage', amount, variance: 0.18 }],
 });

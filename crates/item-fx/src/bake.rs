@@ -1,4 +1,3 @@
-//! 把合并后的模型烘焙成按 (纹理, 材质, 亮度, 着色索引) 分组的三角网格。
 
 use crate::diag::ResourceLocation;
 use crate::math::{self, Mat4, Vec3};
@@ -7,35 +6,24 @@ use crate::texture::{AlphaKind, TextureAsset, TextureId};
 use serde::Serialize;
 use std::collections::HashMap;
 
-/// 交给渲染端的材质（管线选择）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Material {
-    /// 不透明/镂空：alpha < 0.1 丢弃，写深度。
     Cutout,
-    /// 半透明：alpha 混合，从后往前。深度写入由渲染管线决定。
     Translucent,
 }
 
-/// 一组共享纹理与材质的三角形。坐标为**模型空间、方块单位**（像素 / 16，标准模型落在 `[0,1]³`）。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MeshBatch {
     pub texture: TextureId,
     pub material: Material,
-    /// 元素 `light_emission`（0..=15）：该批三角形可接收的最低方块光照。
     pub light_emission: u8,
-    /// 面的 `tintindex`，-1 表示不着色。
     pub tint_index: i32,
-    /// 元素 `shade` 标记。方块渲染可据此关闭方向明暗，物品实体始终使用实体光照。
     pub shade: bool,
     pub positions: Vec<Vec3>,
-    /// 连续几何法线，保留给编辑器和旧渲染端。
     pub normals: Vec<Vec3>,
-    /// 原版物品着色使用的轴向单位法线。每四个连续顶点一个，取决于实际烘焙后的角点精度。
-    /// 属于渲染缓存，不改变已有的内联网格 JSON 格式。
     #[serde(skip)]
     pub quad_facings: Vec<Vec3>,
-    /// 归一化 UV，左上原点；对应纹理**单帧**（动画纹理按帧整体替换内容即可）。
     pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
 }
@@ -46,19 +34,15 @@ impl MeshBatch {
     }
 }
 
-/// 烘焙完成、可缓存复用的模型。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BakedModel {
     pub id: ResourceLocation,
     pub batches: Vec<MeshBatch>,
     pub display: DisplayTransforms,
-    /// 模型空间包围盒（方块单位）；无几何时为 `None`。
     pub bounds: Option<(Vec3, Vec3)>,
-    /// 是否为缺失模型占位。
     pub missing: bool,
 }
 
-/// 面纹理引用解析后的结果。
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FaceTexture {
     pub id: TextureId,
@@ -120,7 +104,6 @@ impl Builder {
     }
 }
 
-/// 原版 `FaceInfo` 的角点顺序（0 = from，1 = to），按 down, up, north, south, west, east。
 const CORNERS: [[[usize; 3]; 4]; 6] = [
     [[0, 0, 1], [0, 0, 0], [1, 0, 0], [1, 0, 1]],
     [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]],
@@ -131,7 +114,6 @@ const CORNERS: [[[usize; 3]; 4]; 6] = [
 ];
 const NORMALS: [Vec3; 6] = [[0.0, -1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
 
-/// 原版缺省 UV（像素）：按元素位置自动生成。
 pub fn default_uv(dir: usize, from: Vec3, to: Vec3) -> [f32; 4] {
     match dir {
         0 => [from[0], 16.0 - to[2], to[0], 16.0 - from[2]],
@@ -143,7 +125,6 @@ pub fn default_uv(dir: usize, from: Vec3, to: Vec3) -> [f32; 4] {
     }
 }
 
-/// 原版 `BlockFaceUV` 规则：面旋转只是把四个 UV 角点循环移位。
 pub fn vertex_uvs(uv: [f32; 4], rotation: u32) -> [[f32; 2]; 4] {
     let shift = (rotation / 90) as usize;
     let mut out = [[0.0; 2]; 4];
@@ -156,8 +137,6 @@ pub fn vertex_uvs(uv: [f32; 4], rotation: u32) -> [[f32; 2]; 4] {
     out
 }
 
-/// 物品按前三个已烘焙角点求法线。方向比较必须在单精度归一化之后进行，
-/// 精确平局保留 NORMALS 中较早的方向，无法构成面的四边形回退为 UP。
 fn quad_facing(p: &[Vec3; 4]) -> Vec3 {
     let [x, y, z] = math::cross(math::sub(p[1], p[0]), math::sub(p[2], p[0]));
     let len = (x * x + (y * y + z * z)).sqrt();
@@ -176,8 +155,6 @@ fn quad_facing(p: &[Vec3; 4]) -> Vec3 {
     facing
 }
 
-/// 轴旋转走全角矩阵。JOML 默认模式先把 sin 舍入到 f32，再从它求 cos 的绝对值。
-/// 改用半角四元数或直接 cos 会在 45° 附近改变烘焙方向。
 fn axis_rotation(axis: usize, degrees: f32) -> Mat4 {
     let radians = f64::from(degrees.to_radians());
     let sin = radians.sin() as f32;
@@ -204,7 +181,6 @@ impl ElementTransform {
                 (origin, axis_rotation(2, z) * axis_rotation(1, y) * axis_rotation(0, x), rescale)
             }
         };
-        // rescale 逐列乘以该列最大绝对分量的倒数，在变换顶点之前生效。
         if rescale {
             for col in &mut matrix.cols[..3] {
                 let scale = 1.0 / col[0].abs().max(col[1].abs()).max(col[2].abs());
@@ -217,7 +193,6 @@ impl ElementTransform {
     }
 
     fn point(&self, p: Vec3) -> Vec3 {
-        // 与默认未启用 FMA 的 JOML 相同，从 Z 到 X 累加，最后加回原点。
         let [x, y, z] = math::sub(p, self.origin);
         let c = &self.matrix.cols;
         std::array::from_fn(|i| self.origin[i] + (c[0][i] * x + (c[1][i] * y + c[2][i] * z)))
@@ -232,7 +207,6 @@ fn material_of(tex: &TextureAsset, force_translucent: bool) -> Material {
     }
 }
 
-/// 烘焙 `elements`。`tex_of` 把面上的纹理引用（如 `#core`）映射到已加载纹理。
 pub(crate) fn bake_elements(
     id: ResourceLocation,
     elements: &[RawElement],
@@ -253,7 +227,6 @@ pub(crate) fn bake_elements(
                 warnings.push(format!("elements[{ei}].{}: uv {uv:?} 超出 0..16，真客户端表现不确定", FACE_NAMES[f.dir]));
             }
             let mut pos = CORNERS[f.dir].map(|c| std::array::from_fn(|i| corners[c[i]][i]));
-            // 反向定义某条边时，连续法线也要与该面的有向边一致。
             let mut normal = NORMALS[f.dir];
             for (axis, &component) in NORMALS[f.dir].iter().enumerate() {
                 if component == 0.0 && e.from[axis] > e.to[axis] {
@@ -271,8 +244,6 @@ pub(crate) fn bake_elements(
     b.finish(id, display, false)
 }
 
-/// `builtin/generated`：把 `layer0..N` 纹理挤出成 1 像素厚的物品模型（正反面 + 逐像素侧边）。
-/// 侧边按首帧 alpha 生成；正面 z ∈ [7.5, 8.5] 像素，与原版生成器一致。
 pub(crate) fn bake_generated(id: ResourceLocation, layers: &[FaceTexture], display: DisplayTransforms, textures: &[TextureAsset]) -> BakedModel {
     let mut b = Builder::default();
     let (z0, z1) = (7.5 / 16.0, 8.5 / 16.0);
@@ -292,7 +263,6 @@ pub(crate) fn bake_generated(id: ResourceLocation, layers: &[FaceTexture], displ
                 }
                 let (x0, x1) = (x as f32 * sx, (x + 1) as f32 * sx);
                 let (y1, y0) = (1.0 - y as f32 * sy, 1.0 - (y + 1) as f32 * sy);
-                // 侧面采样该像素中心附近，避免取到相邻透明像素。
                 let (uc, vc) = ((x as f32 + 0.5) * sx, (y as f32 + 0.5) * sy);
                 let (du, dv) = (sx * 0.25, sy * 0.25);
                 let uv = [[uc - du, vc - dv], [uc - du, vc + dv], [uc + du, vc + dv], [uc + du, vc - dv]];
@@ -314,7 +284,6 @@ pub(crate) fn bake_generated(id: ResourceLocation, layers: &[FaceTexture], displ
     b.finish(id, display, false)
 }
 
-/// 缺失模型占位：整格紫黑方块。
 pub(crate) fn bake_missing(id: ResourceLocation, missing_tex: TextureId) -> BakedModel {
     let mut b = Builder::default();
     let key = BatchKey { texture: missing_tex, material: Material::Cutout, light_emission: 0, tint_index: -1, shade: true };

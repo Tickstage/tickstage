@@ -17,11 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/**
- * 按名字找 AI 运行时配置：{@code <ai 目录>/<名>/<名>.runtime.json}。玩家和命令只给名字，不给路径。
- * 配置引用的每个文件都必须在 {@code <名>/} 目录内（规范化后与真实路径都不能越出），任何错误都整体拒绝，绝不回退到内置策略。
- * 纯 JDK + 核心 + combat-ai，不碰 Bukkit；做文件 IO，插件里在后台线程调用。
- */
 public final class AiConfigs {
     public static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
     public static final String SUFFIX = ".runtime.json";
@@ -32,7 +27,6 @@ public final class AiConfigs {
 
     public Path dir() { return dir; }
 
-    /** 加载失败：全部诊断（我们自己的检查 + RuntimeConfig 的校验）。 */
     public static final class Invalid extends Exception {
         public final List<Diagnostic> errors, warnings;
 
@@ -47,7 +41,6 @@ public final class AiConfigs {
         }
     }
 
-    /** 可用配置名（有 {@code <名>/<名>.runtime.json} 的子目录），按名字排序。 */
     public List<String> names() {
         List<String> out = new ArrayList<>();
         if (!Files.isDirectory(dir)) return out;
@@ -57,7 +50,6 @@ public final class AiConfigs {
                 if (NAME.matcher(n).matches() && Files.isRegularFile(p.resolve(n + SUFFIX))) out.add(n);
             }
         } catch (IOException ignored) {
-            // 目录不可读时当作没有配置
         }
         out.sort(null);
         return out;
@@ -113,7 +105,6 @@ public final class AiConfigs {
             }
         }
         if (!errs.isEmpty()) throw new Invalid(errs, cfg.warnings);
-        // 快照字节必须与 RuntimeConfig 加载时看到的完全相同，否则说明加载期间文件被改，整体拒绝
         Map<String, Object> fp = cfg.fingerprintJson();
         @SuppressWarnings("unchecked") Map<String, Object> profiles = (Map<String, Object>) fp.get("profiles");
         check(errs, entryName, fp.get("config"), RuntimeConfig.hash(files.get(entryName)));

@@ -13,8 +13,6 @@ fn configured(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-// Loading somebody else's project is not permission to execute its files.
-// The caller selects the tool, or explicitly trusts the project's relative path.
 pub(super) fn compiler(ctx: &CompileContext) -> Option<PathBuf> {
     configured("TICKSTAGE_EMBER_COMPILER")
         .or_else(|| configured("EMBER_COMPILER_BIN"))
@@ -36,8 +34,6 @@ fn invoke(program: &Path, args: &[&str], cwd: &Path, stage: &'static str) -> Res
         timeout: Duration::from_secs(120),
     };
     let result = tool.run(&executable, args, cwd)?;
-    // Unknown skips are never success. Tool output contains local paths and
-    // timing, so keep it out of the hashed delivery.
     let bad = result
         .stdout
         .lines()
@@ -146,8 +142,6 @@ pub(super) fn compile(
         }
     }
     out.write("bundle/manifest.json", manifest)?;
-    // Validate the precise file set that will be published, without side files
-    // or stale outputs from the compiler's working directory.
     let verify = TempDir::new(&env::temp_dir())?;
     for (name, bytes) in out.files().iter().filter(|(p, _)| p.starts_with("bundle/")) {
         let file = verify.0.join(name);

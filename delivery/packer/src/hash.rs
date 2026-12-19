@@ -1,5 +1,3 @@
-//! 依赖最小化的 SHA-1 / SHA-256 / CRC-32 实现。
-//! SHA-1 只用于 `server.properties` 的 `resource-pack-sha1` 与客户端下载校验，完整性以 SHA-256 为准。
 
 pub fn hex(bytes: &[u8]) -> String {
     const D: &[u8; 16] = b"0123456789abcdef";

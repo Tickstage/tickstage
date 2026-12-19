@@ -1,8 +1,3 @@
-//! 交接目录的逐帧对照（真实导演层 vs Paper 语义），写出 parity.replay.json。
-//!
-//!   cargo run --release --example handoff_parity -- <交接目录> <输出 json>
-//!
-//! 交接目录需含 director/replay.json 与 director/stage.json（handoff 时给 --replay / --stage）。
 
 #[path = "../tests/parity/mod.rs"]
 mod parity;

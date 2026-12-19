@@ -1,6 +1,5 @@
 import { type Camera, arcPath, bezier2, defineEffect, follow, hex, model, progress, project, scale, scene, timeline, trail } from '#stage'
 
-// 飞鳐。整刻标记共用施法起点，模型用 16 单位/格，粒子用格。
 const clock = timeline({ cast: 0, crest: 16, shield: 32, end: 44 })
 const { cast, shield, end } = clock.marks
 const route = arcPath(u => bezier2([-20, 14, -12], [-5, 52, 10], [20, 15, 9], u))

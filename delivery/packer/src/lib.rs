@@ -1,5 +1,3 @@
-//! studio-delivery：把 studio 特效编译为 Minecraft Java 1.21.11 资源包 + Paper 播放文件。
-//! 规范见 `studio/docs/delivery.md`。
 
 pub mod bake;
 pub mod bundle;

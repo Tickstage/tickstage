@@ -1,9 +1,3 @@
-//! `kind: "choreography"`：编排时间线（studio-choreography）——方块人骨架、分阶段姿态、环绕/跟随/落点、
-//! 部件替换与可见性。`Plan::sample` 的绘制清单中每项是单位立方体 `[-0.5,0.5]³` 的世界矩阵，直接映射为
-//! render 的 `Cube`（变换 = 层矩阵 · 部件矩阵）。
-//!
-//! 观察者：`viewer`（默认 `spectator`）只用于可见性过滤；镜头始终是 core 场景相机。
-//! 事件轨迹（sound / camera / cue）不是几何，本渲染不体现，默认作为警告列出，可用 `acknowledge: ["events"]` 确认。
 
 use serde_json::{json, Value};
 use studio_choreography::{parse_inputs, parse_timeline, Plan, Severity, Viewer};
@@ -122,7 +116,6 @@ pub fn build(ctx: &mut Ctx, c: &Common, f: &Fields) -> Option<Box<dyn FrameLayer
             &mut acknowledged,
         );
     }
-    // 观察者可见、落在层内时长里的非几何事件。
     let mut events: Vec<(String, usize)> = Vec::new();
     for e in plan.events_between(0, plan.duration_ticks + 1, Some(&viewer)) {
         if matches!(e.kind, "sound" | "camera" | "cue") {

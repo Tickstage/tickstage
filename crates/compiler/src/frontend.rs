@@ -58,8 +58,6 @@ fn references(v: &Value, q: &mut Vec<(&'static str, String)>, playback: bool) {
     for (key, x) in entries(v) {
         let table = match key.as_str() {
             "ability" | "primaryAbility" | "abilities" => "skills",
-            // Conditions and cleanse reference an aura by name without
-            // installing its onTick skill. Only application can trigger it.
             "status" if v["type"] == "status" => "statuses",
             "status" | "targetLacksStatus" | "selfLacksStatus" | "selfHasStatus" if playback => {
                 continue
@@ -431,8 +429,6 @@ impl SharedFrontend {
                             || path.starts_with("/fx/") && self.me_fx.contains_key(&t.asset_id)
                     }
                     TargetId::Ember => {
-                        // Only kind:model has a synthesized layer sourced directly
-                        // from the manifest. Scene layers have their own source files.
                         path.starts_with("/models/")
                             || path.starts_with("/fx/")
                                 && self.fx.get(&t.asset_id).is_some_and(|fx| {

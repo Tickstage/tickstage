@@ -35,7 +35,6 @@ const near = (a: number, b: number, eps = 1e-9, msg = '') => assert.ok(Math.abs(
 const nearV = (a: readonly number[], b: readonly number[], eps = 1e-9, msg = '') => a.forEach((x, i) => near(x, b[i], eps, `${msg}[${i}]`));
 const nearM = (a: Mat3, b: Mat3, eps = 1e-9) => a.forEach((row, i) => nearV(row, b[i], eps, `m${i}`));
 
-/** 用一个最小效果包住 rig 脚本 */
 function rigEffect(body: (s: SceneBuilder) => void, extra: Record<string, unknown> = {}) {
   return defineEffect({
     id: 'rig-unit',
@@ -72,7 +71,7 @@ test('四元数：与矩阵组合一致、往返、最短弧 slerp', () => {
   nearM(quatToMatrix(quatMul(quatFromEuler(a), quatFromEuler(b))), mulMat3(eulerToMatrix(a), eulerToMatrix(b)), 1e-12);
   nearM(quatToMatrix(matrixToQuat(eulerToMatrix(b))), eulerToMatrix(b), 1e-12);
   const q0 = quatFromAxisAngle([0, 1, 0], 10);
-  const q1 = quatFromAxisAngle([0, 1, 0], 350); // 最短弧走 −20°，不是 +340°
+  const q1 = quatFromAxisAngle([0, 1, 0], 350);
   near(rotationAngleDeg(quatToMatrix(quatSlerp(q0, q1, 0.5)), eulerToMatrix([0, 0, 0])), 0, 1e-9);
   near(rotationAngleDeg(eulerToMatrix([0, 0, 0]), eulerToMatrix([0, 37, 0])), 37, 1e-9);
 });
@@ -80,7 +79,6 @@ test('四元数：与矩阵组合一致、往返、最短弧 slerp', () => {
 test('matrixToEulerNear：多圈连续展开、等价双解、万向锁穿越都不跳变', () => {
   let prev: Vec3 | undefined;
   for (let t = 0; t <= 1440; t += 5) {
-    // 倾斜 30° 的环绕自身法线转 4 圈：分量都非线性
     const m = mulMat3(eulerToMatrix([30, 0, 0]), axisAngleMatrix([0, 1, 0], t));
     const e = matrixToEulerNear(m, prev);
     nearM(eulerToMatrix(e), m, 1e-9);
@@ -88,7 +86,6 @@ test('matrixToEulerNear：多圈连续展开、等价双解、万向锁穿越都
     prev = e;
   }
   assert.ok(Math.abs(prev![1]) > 1000 || Math.abs(prev![0]) > 1000 || Math.abs(prev![2]) > 1000, '多圈累计而非回绕');
-  // 局部 X 绕 Z 轴转过竖直方向，再绕 Y 转过 ±Z（万向锁）
   prev = undefined;
   for (let t = 0; t <= 360; t += 2) {
     const m = mulMat3(axisAngleMatrix([1, 0, 0], 15), axisAngleMatrix([0, 1, 0], t));
@@ -133,12 +130,11 @@ test('层级求值：pivot 铰点固定、三层嵌套、inherit yaw / none / sc
     const leaf = rig.worldAt('leaf', tick);
     nearM(leaf.rotation, mulMat3(R1, eulerToMatrix([-tick, 0, 0])), 1e-9);
     nearV(leaf.scale, [2, 2, 2]);
-    // 铰点（局部 [0,0,−0.5]）不随开合移动：= mid 坐标系中 translation+pivot = [0,0,0.5]
     const hinge = rig.nodes.get('leaf')!.pointAt(tick, [0, 0, -0.5]);
     const hingeExpect = rotateVec(R1, [0, 0, 1]);
     nearV(hinge, [midT[0] + hingeExpect[0], midT[1] + hingeExpect[1], midT[2] + hingeExpect[2]], 1e-9, 'hinge');
     const yaw = rig.worldAt('yaw', tick);
-    nearM(yaw.rotation, R0, 1e-9); // 只取父级 yaw：mid 的绕 Z 倾斜被丢掉
+    nearM(yaw.rotation, R0, 1e-9);
     const pos = rig.worldAt('pos', tick);
     nearM(pos.rotation, eulerToMatrix([0, 0, 0]), 1e-12);
     nearV(pos.scale, [1, 1, 1]);
@@ -162,7 +158,6 @@ test('烘焙：用 core 插值语义在小数 tick 复核误差 ≤ 容差；多
   const rep = r.manifest.rigs![0];
   assert.ok(rep.preview.position <= 0.01 && rep.slerp.position <= 0.01, JSON.stringify(rep.preview));
   const spinner = r.scene!.displays!.find((d) => d.id === 'r.spinner')!;
-  // 预览语义两帧就够；但最短弧插值会把 0→1440° 走成 0°，所以按两种语义都满足容差，每段 < 170°
   assert.ok(spinner.keyframes.length >= 9 && spinner.keyframes.length <= 16, `关键帧 ${spinner.keyframes.length}`);
   assert.equal(spinner.keyframes.at(-1)!.rotation![1], 360 * 4, '4 秒 4 圈 → 1440°，不回绕');
   for (let i = 1; i < spinner.keyframes.length; i++) {
@@ -204,7 +199,6 @@ test('诊断：循环、未知父级、重复 id、剪切、非有限值、rotat
     assert.ok(hit, `${code}: ${JSON.stringify(r.errors)}`);
     assert.match(hit.source ?? '', /rig\.test\.ts:\d+:\d+/, `${code} 定位到脚本行`);
   }
-  // 非均匀缩放与轴对齐旋转可以表示（不误报）
   const ok = buildEffect(rigEffect((s) => { const r = s.rig('r'); const g = r.node('g', { pose: { scale: [2, 1, 3] } }); r.part('a', { parent: g, color: [1, 1, 1], pose: { rotation: [0, 90, 0] } }); }));
   assert.equal(ok.ok, true, JSON.stringify(ok.errors));
   nearV(ok.scene!.displays![0].keyframes[0].scale!, [3, 1, 2], 1e-9);
@@ -220,7 +214,6 @@ test('预算与采样不足：给出实际误差与预算，不静默降级', ()
     s.rig('r').part('a', { color: [1, 1, 1], size: [0.2, 0.2, 2], pose: (t) => ({ translation: [0, 2, 0], rotation: [20, 0, 0], spin: { axis: [1, 1, 0], deg: spinDeg(t, 900) } }) });
   }));
   assert.ok(codes(fast).includes('rig_undersampled'), JSON.stringify(fast.errors));
-  // 显式放宽容差即可通过，并在报告里写出实际误差
   const loose = buildEffect(rigEffect((s) => {
     s.rig('r', { tolerance: { position: 0.5, rotationDeg: 30 } }).part('a', { color: [1, 1, 1], size: [0.2, 0.2, 2], pose: (t) => ({ translation: [0, 2, 0], rotation: [20, 0, 0], spin: { axis: [1, 1, 0], deg: spinDeg(t, 900) } }) });
   }));
@@ -282,7 +275,6 @@ test('烘焙采样量有上限，超出时报 rig_options 而不是耗尽内存'
   assert.match(r.errors[0].message, /烘焙采样 \d+/);
 });
 
-// ---------- 原创样例：星莲机关 ----------
 const lotus = (await loadEffect('astral-lotus')).effect!;
 
 test('astral-lotus：全部变体与极值参数零警告、零粒子零方块、≤64 展示体、字节可重现、层级 ≥5', () => {
@@ -311,7 +303,6 @@ test('astral-lotus：全部变体与极值参数零警告、零粒子零方块�
   }
 });
 
-// ---------- 与 core 联调：rig 的世界位姿 vs studio-sim frame 的 model 矩阵 ----------
 
 test('core 约定对照：倾斜进动父级 × 90° 方位子级 × pivot 开合 × 多圈，在小数 tick 与 core model 矩阵一致', { skip: skipSim }, () => {
   let rig!: Rig;

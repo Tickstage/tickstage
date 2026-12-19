@@ -1,4 +1,3 @@
-"""python3 -B -m local.resources status | plan | prepare | resolve"""
 import argparse
 import http.client
 import json

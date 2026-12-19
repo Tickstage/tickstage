@@ -8,7 +8,6 @@ import type { SceneIssue } from './types.ts';
 export const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const EXAMPLES_DIR = path.join(STUDIO_ROOT, 'examples/effects');
 
-/** 接受文件路径或示例 id（如 frost-bloom） */
 export function resolveEffectPath(ref: string): string | undefined {
   const candidates = [ref, `${ref}.ts`, path.join(EXAMPLES_DIR, ref), path.join(EXAMPLES_DIR, `${ref}.ts`)];
   for (const c of candidates) {
@@ -26,10 +25,6 @@ export function listEffectFiles(dir = EXAMPLES_DIR): string[] {
     .map((f) => path.join(dir, f));
 }
 
-/**
- * 以 import() 执行效果脚本——脚本拥有完整 Node 权限，没有沙箱。
- * 每个 CLI 进程只加载一次；热改由 watch 每次起新进程实现，避免 ESM 缓存。
- */
 export async function loadEffect(ref: string): Promise<{ effect?: Effect; file?: string; error?: SceneIssue }> {
   const file = resolveEffectPath(ref);
   if (!file) {
@@ -62,6 +57,5 @@ export async function loadEffect(ref: string): Promise<{ effect?: Effect; file?:
   if (!isEffect(effect)) {
     return { file: stable, error: { code: 'not_an_effect', severity: 'error', path: '', message: `${rel} 的默认导出不是 defineEffect(...)`, source: rel } };
   }
-  // manifest 里的路径相对 studio 根目录，保证不同 cwd 下输出一致
   return { effect, file: stable };
 }

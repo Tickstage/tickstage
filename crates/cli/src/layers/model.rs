@@ -1,17 +1,3 @@
-//! `kind: "model"`：Blockbench `.bbmodel` 动态模型（studio-model）。
-//!
-//! 两种驱动：
-//! - `play`：通用关键帧播放，`[{animation, startTick, mode, speed, weight}]`，任意 bbmodel 可用；
-//! - `director: {kind: "prism-ward", events}`：studio-model 内置的护盾导演（展开、跟随、受击、消散、清场），
-//!   事件脚本格式见 docs/model.md §2.5。
-//!
-//! 每帧输出世界空间三角形批次（层空间），第 i 个非空批次写进本层动态扩展网格池的第 i 个网格
-//! （`update_ext_mesh` 原地更新，容量不够才扩容，`release` 时释放）。材质按模型语义映射：
-//! `double_sided=false` → 背面剔除（studio-model 已对镜像骨骼翻转绕序，输出恒为逆时针正面），
-//! Opaque/Cutout → 不透明 cutout 写深度，Translucent/Additive → 不写深度、`DrawPhase::Interleaved`
-//! （与 core 粒子、物品半透明批次、choreography 半透明方块一起按相机空间深度从远到近），
-//! 受光与旧网格路径相同（fullbright → emissive 1）。UV 滚动批次（`uv_wrap`）在 Clamp 采样器上用
-//! 2×2 平铺纹理 + 逐三角形整数平移精确模拟 Repeat 寻址。
 
 use serde_json::{json, Value};
 use studio_core::{Frame as CoreFrame, Scene};
@@ -45,9 +31,7 @@ pub struct ModelLayer {
     driver: Driver,
     acknowledged: Vec<String>,
     pending: Option<FrameGeometry>,
-    /// 槽 → (原纹理, 2×2 平铺纹理)，按需创建。
     textures: Vec<(Option<TextureId>, Option<TextureId>)>,
-    /// 动态扩展网格池：第 i 个非空批次写进第 i 个网格。只增不减，`release` 时释放。
     pool: Vec<ExtMeshId>,
     scratch: ExtMeshData,
     notices: NoticeSet,
@@ -57,7 +41,6 @@ pub struct ModelLayer {
     peak_batches: usize,
     peak_single_sided: usize,
     peak_sorted: usize,
-    /// 动态网格池的最大长度（release 后池清空，报告仍可读）。
     peak_pool: usize,
     cues_fired: u32,
 }
@@ -307,7 +290,6 @@ pub fn build(ctx: &mut Ctx, c: &Common, f: &Fields) -> Option<Box<dyn FrameLayer
     }))
 }
 
-/// 模型材质 → 扩展材质（剔除按 `double_sided`，受光与旧网格路径一致）。
 fn material(blend: Blend, fullbright: bool, double_sided: bool) -> ExtMaterial {
     let base = match blend {
         Blend::Opaque | Blend::Cutout => ExtMaterial::opaque(),
@@ -362,8 +344,6 @@ impl ModelLayer {
     }
 }
 
-/// Repeat 寻址模拟：去索引后每个三角形的 UV 平移整数个周期使最小值落在 [0,1)，再除以 2 映射到 2×2 平铺纹理。
-/// 返回跨度超过一个周期（无法精确模拟）的三角形数。
 fn wrap_uvs(
     b: &DrawBatch,
     positions: &mut Vec<[f32; 3]>,

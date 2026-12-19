@@ -18,7 +18,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** The published contracts (schemas, example replays) stay in sync with the implementation. */
 class ContractTest {
     @Test
     void everyEffectRecordHasASchemaVariantAndBack() {
@@ -83,7 +82,6 @@ class ContractTest {
         assertEquals(List.of(), ReplaySchema.schema().validate(r));
     }
 
-    /** Checked-in example replays are exactly what the engine produces. Regenerate: mvn test -Dcombat.regen=true */
     @Test
     void goldenExampleReplays() throws Exception {
         for (String id : List.of("prism-choir", "bramble-gate")) {

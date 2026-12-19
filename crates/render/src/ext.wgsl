@@ -1,4 +1,3 @@
-// 扩展绘制：逐顶点颜色网格 + 屏幕叠层。Globals 布局必须与 shader.wgsl / GlobalsRaw 一致。
 struct Globals {
     view_proj: mat4x4f,
     cam_pos: vec4f,
@@ -8,8 +7,8 @@ struct Globals {
     light_dir: vec4f,
     light_color: vec4f,
     ambient: vec4f,
-    fog_color: vec4f,    // w = 1 启用雾
-    fog_params: vec4f,   // x = start, y = end
+    fog_color: vec4f,
+    fog_params: vec4f,
     sky_zenith: vec4f,
     sky_horizon: vec4f,
     sky_ground: vec4f,
@@ -41,7 +40,6 @@ struct ExtIn {
     @location(5) m2: vec4f,
     @location(6) m3: vec4f,
     @location(7) tint: vec4f,
-    // x = emissive，y = 着色方式，z = Alpha 阈值，w = 覆盖率滤波
     @location(8) params: vec4f,
 };
 
@@ -66,13 +64,10 @@ fn vs_ext(v: ExtIn) -> ExtOut {
     return o;
 }
 
-// 导数与采样必须处于统一控制流，因此先无条件求光照，再按标志选择。
 fn shade_ext(in: ExtOut) -> vec4f {
     let dx = dpdx(in.uv);
     let dy = dpdy(in.uv);
     var texel = textureSample(t_color, s_color, in.uv);
-    // MSAA 只对几何边缘取样。半透明物品内部的细线也要按投影像素覆盖率混合，
-    // 先预乘再求均值，保留近处像素风格和透明区中的正确颜色。
     let dims = vec2f(textureDimensions(t_color));
     let footprint = max(length(dx*dims), length(dy*dims));
     let coverage = smoothstep(0.25, 0.5, footprint);
@@ -81,7 +76,6 @@ fn shade_ext(in: ExtOut) -> vec4f {
         let offsets = array<vec2f, 4>(vec2f(-0.125,-0.375), vec2f(0.375,-0.125),
             vec2f(-0.375,0.125), vec2f(0.125,0.375));
         for(var i=0u; i<4u; i++) {
-            // 旋转格覆盖相邻两个像素，减少倾斜表面的细线闪烁。
             let shift = (dx*offsets[i].x + dy*offsets[i].y)*(2.0*coverage);
             let c = textureSampleGrad(t_color, s_color, in.uv+shift, dx, dy);
             sum += vec4f(c.rgb*c.a, c.a);
@@ -132,12 +126,11 @@ fn fs_ext_additive(in: ExtOut) -> @location(0) vec4f {
     return vec4f(c.rgb * (1.0 - fog_factor(in.world)), clamp(c.a, 0.0, 1.0));
 }
 
-// ---------- 屏幕叠层（暗角 + 闪白，预乘后一次混合） ----------
 
 struct Overlay {
-    flash: vec4f,     // rgb + alpha
-    vignette: vec4f,  // rgb + intensity
-    params: vec4f,    // x = radius, y = softness
+    flash: vec4f,
+    vignette: vec4f,
+    params: vec4f,
 };
 
 @group(0) @binding(0) var<uniform> ov: Overlay;
@@ -156,8 +149,6 @@ fn vs_overlay(@builtin(vertex_index) vi: u32) -> OverlayOut {
     return o;
 }
 
-// out = (dst·(1−va) + vc·va)·(1−fa) + fc·fa = dst·(1−A) + C
-// 其中 C = vc·va·(1−fa) + fc·fa，A = 1 − (1−va)(1−fa)；管线混合为 One / OneMinusSrcAlpha。
 @fragment
 fn fs_overlay(in: OverlayOut) -> @location(0) vec4f {
     let d = length(in.ndc) / sqrt(2.0);

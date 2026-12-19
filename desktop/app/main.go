@@ -17,7 +17,6 @@ import (
 )
 
 func main() {
-	// Do not pass local sound bindings to the SDK, renderer or export tools.
 	_ = os.Unsetenv("STUDIO_AUDIO_ASSETS_ROOT")
 	_ = os.Unsetenv("STUDIO_AUDIO_ASSET_INDEX")
 	env, err := NewEnv()
@@ -33,7 +32,6 @@ func main() {
 			env.Cleanup()
 		})
 	}
-	// Cocoa 退出时 Run 未必返回，清理放在 OnQuit 里。
 	mygo.App.OnQuit(cleanup)
 	defer cleanup()
 	mygo.App.WhenReady(func() {
@@ -46,7 +44,6 @@ func main() {
 			MinHeight: 460,
 			Content:   ui.View(a.root),
 		})
-		// 把作品、项目文件夹或回放拖进窗口即可打开。
 		a.win.OnFileDrop(func(e *mygo.FileDropEvent) {
 			if len(e.Paths) > 0 {
 				p := e.Paths[0]
@@ -69,14 +66,13 @@ func (a *App) root(c *ui.Context) {
 	t := *c.Theme()
 	c.SetTheme(&t)
 	a.syncWindow()
-	// 首页、观看、其它工作区及交付预览都不再使用战斗画面。
 	if a.cb.preview != nil && (a.ws != WsCombat || a.page != 1 || a.viewer != nil || a.stage != nil || a.doc != nil && !a.detail) {
 		a.clearCombatPreview()
 		a.cb.lastNow, a.cb.scrub = time.Time{}, false
 	}
 	rootBox := ui.Box(c).Fill()
 	if b := rootBox.Bounds(); b.W > 0 {
-		a.winW = b.W // 上一帧的窗口宽度：窄窗口时收窄编辑侧栏
+		a.winW = b.W
 	}
 	rootBox.Children(func() {
 		switch {
@@ -131,8 +127,6 @@ func (a *App) toastView(c *ui.Context) {
 	})
 }
 
-// parseLaunch：tickstage-desktop <作品> [--variant 名] [--shot 名] [--effect 特效] [--tick N]
-// 作品可以是场景 .json、数据项目目录、.ts 脚本、studio.replay 回放或交付包目录。
 func parseLaunch(args []string) (string, OpenOpts, error) {
 	var o OpenOpts
 	path := ""
@@ -184,7 +178,6 @@ func parseLaunch(args []string) (string, OpenOpts, error) {
 	return path, o, nil
 }
 
-// windowSize：TICKSTAGE_WINDOW=宽x高 可指定初始窗口（验收小窗口用）。
 func windowSize() (int, int) {
 	if v := os.Getenv("TICKSTAGE_WINDOW"); v != "" {
 		ws, hs, ok := strings.Cut(v, "x")
@@ -197,7 +190,6 @@ func windowSize() (int, int) {
 	return 1440, 900
 }
 
-// syncWindow：窗口标题用作品名；有未保存修改时标出（macOS 关闭按钮上的圆点）。
 func (a *App) syncWindow() {
 	if a.win == nil {
 		return

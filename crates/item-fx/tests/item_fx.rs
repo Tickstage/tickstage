@@ -25,7 +25,6 @@ fn entity<'a>(f: &'a FrameData, id: &str) -> Option<&'a studio_item_fx::EntityFr
     f.entities.iter().find(|e| e.id == id)
 }
 
-/// 临时资源包（测试结束删除）。
 struct TempPack(PathBuf);
 
 impl TempPack {
@@ -71,7 +70,6 @@ fn has(lib: &AssetLibrary, sev: Severity, code: DiagCode) -> bool {
     codes(lib).contains(&(sev, code))
 }
 
-// ---------------- 示例：六帧逐 tick 切换真实模型 ----------------
 
 #[test]
 fn each_tick_switches_to_a_different_real_model() {
@@ -89,7 +87,6 @@ fn each_tick_switches_to_a_different_real_model() {
         assert_eq!(e.layers.len(), 1);
         let layer = &e.layers[0];
         assert!(!layer.model.missing);
-        // 模型空间（不含实体变换）的几何与 UV 签名：证明换的是模型本身，而不是贴图或整体变换。
         let mut pos: Vec<[i32; 3]> = layer.model.batches.iter().flat_map(|b| &b.positions).map(|p| p.map(|v| (v * 1024.0).round() as i32)).collect();
         pos.sort();
         let uvs: BTreeSet<(u32, [i32; 2])> = layer.model.batches.iter().flat_map(|b| b.uvs.iter().map(move |uv| (b.texture.0, uv.map(|v| (v * 1024.0).round() as i32)))).collect();
@@ -102,7 +99,6 @@ fn each_tick_switches_to_a_different_real_model() {
         }
         prev = Some((pos, uvs, layer.model_id.to_string()));
     }
-    // 包围盒逐帧扩张（涟漪向外传播）。
     let widths: Vec<f32> = (0..6).map(|i| {
         let m = lib.cached_item(&demo::frame_item_id(i)).unwrap().layers[0].model.clone();
         let (lo, hi) = m.bounds.unwrap();
@@ -172,7 +168,6 @@ fn materials_textures_and_light() {
     assert!(saw.0 && saw.1);
 
     assert!(e.layers[0].draws.iter().all(|d| d.light_factor == 1.0), "方块光/天空光 15 时全亮");
-    // tick 4 起亮度覆盖改为方块光 6、天空光 4：低于 6 的元素被抬到 6，高于 6 的保留自身发光。
     let f = at(&tl, &lib, 3.0);
     let e = entity(&f, "ripple").unwrap();
     let core_draw = e.layers[0].draws.iter().find(|d| lib.texture(d.texture).id.path.ends_with("core")).unwrap();
@@ -189,7 +184,6 @@ fn materials_textures_and_light() {
     assert!(factors.iter().any(|&f| f < 0.6) && factors.contains(&1.0), "入夜后普通元素变暗、发光 15 的火花保持全亮：{factors:?}");
     assert!((studio_item_fx::timeline::light_factor(0, 15, 1.0) - 1.0).abs() < 1e-6);
     assert!(studio_item_fx::timeline::light_factor(0, 15, 0.0) <= 0.03 + 1e-6);
-    // 纹理动画按全局 tick 推进。
     let frames: Vec<u32> = (0..12).map(|t| core.frame_at(t).frame).collect();
     assert_eq!(frames, vec![0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 1, 1]);
 }
@@ -198,7 +192,6 @@ fn materials_textures_and_light() {
 fn transformation_and_teleport_interpolation() {
     let (lib, tl) = demo_setup();
     let scale = |t: f64, id: &str| entity(&at(&tl, &lib, t), id).unwrap().transformation.scale[0];
-    // 主实体：tick 1 设新 transformation，duration 5，从 0.9 → 1.25。
     assert!((scale(0.0, "ripple") - 0.9).abs() < 1e-5);
     assert!((scale(1.0, "ripple") - 0.9).abs() < 1e-5);
     assert!((scale(3.5, "ripple") - 1.075).abs() < 1e-5);
@@ -207,17 +200,14 @@ fn transformation_and_teleport_interpolation() {
     let half_angle = 2.0 * rot[1].atan2(rot[3]);
     assert!((half_angle.to_degrees() - 30.0).abs() < 0.1, "旋转 slerp 到一半应为 30°，实际 {}", half_angle.to_degrees());
 
-    // echo：tick 3 设置 scale 1.4，startInterpolation 1、duration 2 → 4..6 之间插值（但 5 被取消）。
     assert_eq!(scale(3.0, "echo"), 1.0);
     assert_eq!(scale(3.9, "echo"), 1.0, "延迟期内保持旧值");
     assert_eq!(scale(4.0, "echo"), 1.0);
     assert!((scale(4.5, "echo") - 1.1).abs() < 1e-5);
-    // 传送插值：tick 3 起 2 tick 从 (1.6,0.9) 到 (1.9,1.3)。
     let p = |t: f64| entity(&at(&tl, &lib, t), "echo").unwrap().position;
     assert_eq!(p(2.5), [1.6, 0.9, 0.4]);
     let mid = p(4.0);
     assert!((mid[0] - 1.75).abs() < 1e-5 && (mid[1] - 1.1).abs() < 1e-5, "{mid:?}");
-    // 模型切换不插值：tick 3.999 仍是 f3，tick 4 立即变 f4。
     assert_eq!(entity(&at(&tl, &lib, 3.999), "echo").unwrap().item_model, demo::frame_item_id(3));
     assert_eq!(entity(&at(&tl, &lib, 4.0), "echo").unwrap().item_model, demo::frame_item_id(4));
 }
@@ -250,7 +240,6 @@ fn random_access_matches_sequential() {
     }
 }
 
-/// 按内容比较（PNG 比解码后的像素，JSON 比解析后的值），不受 png/serde_json 版本的编码细节影响。
 fn same_content(rel: &str, a: &[u8], b: &[u8]) -> bool {
     if rel.ends_with(".png") {
         return studio_item_fx::texture::decode_png(a).unwrap() == studio_item_fx::texture::decode_png(b).unwrap();
@@ -268,7 +257,6 @@ fn checked_in_pack_matches_generator() {
     for (file, copies) in [("crystal_ripple.timeline.json", 0), ("crystal_ripple_x8.timeline.json", 8)] {
         assert!(same_content(file, &std::fs::read(dir.join(file)).unwrap(), &demo::timeline_file_bytes(copies)), "{file}");
     }
-    // 生成的模型 JSON 不应含 f32 展宽噪声（如 6.800000190734863）。
     let f2 = std::fs::read_to_string(dir.join("crystal_ripple_pack/assets/crystal_ripple/models/item/crystal_ripple/f2.json")).unwrap();
     assert!(!f2.contains("00000"), "f2.json 含浮点噪声");
 }
@@ -313,7 +301,6 @@ fn scaled_timeline_stays_consistent() {
     let tl = Timeline::compile(&spec, &mut lib).unwrap();
     assert_eq!(tl.duration_ticks(), 2 + 2 * 31 + 6);
     let f = at(&tl, &lib, 20.5);
-    // ring9 于 tick 20 生成 → f0；ring8 于 18 → f2；ring7 于 16 → f4。
     assert_eq!(entity(&f, "ring9").unwrap().item_model, demo::frame_item_id(0));
     assert_eq!(entity(&f, "ring8").unwrap().item_model, demo::frame_item_id(2));
     assert_eq!(entity(&f, "ring7").unwrap().item_model, demo::frame_item_id(4));
@@ -333,7 +320,6 @@ fn composite_item_layers_use_own_transforms() {
     assert_eq!(halo.layers[1].transform.transform_point([1.0, 0.0, 0.0])[0], 0.8);
 }
 
-// ---------------- 矩阵链与 display 上下文 ----------------
 
 #[test]
 fn display_contexts_and_item_display_flip() {
@@ -357,18 +343,14 @@ fn display_contexts_and_item_display_flip() {
         let c: [f32; 3] = [0, 1, 2].map(|k| tris.iter().flat_map(|t| t.positions).map(|p| p[k]).sum::<f32>() / (tris.len() * 3) as f32);
         (c, tris[0].normal)
     };
-    // none：模型中心落在实体位置；ItemDisplay 额外绕 Y 转 180°，east(+X) 面朝向 -X。
     let (c, n) = east_face_x(&mut lib, "none");
     assert!((c[0] - 9.5).abs() < 1e-4 && (c[1] - 20.0).abs() < 1e-4 && (c[2] - 30.0).abs() < 1e-4, "{c:?}");
     assert!((n[0] + 1.0).abs() < 1e-4);
-    // head：先缩放 2 倍再上移 1 格。
     let (c, _) = east_face_x(&mut lib, "head");
     assert!((c[0] - 9.0).abs() < 1e-4 && (c[1] - 21.0).abs() < 1e-4, "{c:?}");
-    // 右手：绕 Y 90° 后平移 (4/16) 再翻转 → east 面朝 +Z 方向的反向。
     let (c, n) = east_face_x(&mut lib, "thirdperson_righthand");
     assert!((n[2] - 1.0).abs() < 1e-4, "{n:?}");
     assert!((c[0] - 9.75).abs() < 1e-4 && (c[2] - 30.5).abs() < 1e-4, "{c:?}");
-    // 左手自动复制右手并镜像。
     let (cl, nl) = east_face_x(&mut lib, "thirdperson_lefthand");
     assert!((nl[2] + 1.0).abs() < 1e-4, "{nl:?}");
     assert!((cl[0] - 10.25).abs() < 1e-4 && (cl[2] - 29.5).abs() < 1e-4, "{cl:?}");
@@ -391,12 +373,8 @@ fn uv_defaults_rotation_and_element_rotation() {
     let mut lib = AssetLibrary::open(&pack.0).unwrap();
     let m = lib.model(&studio_item_fx::ResourceLocation::new("t", "item/m"));
     let b = &m.batches[0];
-    // south 缺省 uv = [4, 8, 12, 16]（像素）→ 角点 0 为 (0.25, 0.5)。
-    // 面按 down/up/north/south/west/east 顺序烘焙：先 up 后 south。
     assert_eq!(b.uvs[4..8], [[0.25, 0.5], [0.25, 1.0], [0.75, 1.0], [0.75, 0.5]]);
-    // up 面 rotation 90：角点 0 取原角点 1 的 uv。
     assert_eq!(b.uvs[0..4], [[0.0, 1.0], [0.5, 1.0], [0.5, 0.0], [0.0, 0.0]]);
-    // 绕 Y 45° 并 rescale：线段端点 (0,0,8) → 距原点 8·√2 像素。
     let p = b.positions[8..12].iter().map(|p| ((p[0] - 0.5).powi(2) + (p[2] - 0.5).powi(2)).sqrt() * 16.0).fold(0.0f32, f32::max);
     assert!((p - 8.0 * 2f32.sqrt()).abs() < 1e-3, "{p}");
 }
@@ -404,7 +382,6 @@ fn uv_defaults_rotation_and_element_rotation() {
 #[test]
 fn builtin_generated_extrudes_sprite() {
     let pack = TempPack::new("gen");
-    // 2×2：一个透明像素
     let rgba = [[255, 0, 0, 255], [0, 0, 0, 0], [0, 255, 0, 255], [0, 0, 255, 255]].concat();
     pack.texture("assets/t/textures/item/s.png", 2, 2, &rgba)
         .json("assets/t/models/item/g.json", json!({"parent": "builtin/generated", "textures": {"layer0": "t:item/s"}}))
@@ -412,7 +389,6 @@ fn builtin_generated_extrudes_sprite() {
     let mut lib = AssetLibrary::open(&pack.0).unwrap();
     let g = lib.model(&studio_item_fx::ResourceLocation::new("t", "item/g"));
     assert_eq!(g.batches.len(), 1);
-    // 正反 2 面 + 3 个实心像素的外露边：上行 1 像素(上/左/右/下中下方为实心→3 边)… 合计 8 条边。
     assert_eq!(g.batches[0].triangle_count(), (2 + 8) * 2);
     assert_eq!(g.batches[0].material, Material::Cutout);
     assert!(!lib.has_errors());
@@ -421,7 +397,6 @@ fn builtin_generated_extrudes_sprite() {
     assert!(has(&lib, Severity::Warning, DiagCode::BuiltinApproximation));
 }
 
-// ---------------- 缺项与非法输入诊断 ----------------
 
 #[test]
 fn missing_and_invalid_assets_are_diagnosed() {
@@ -541,7 +516,6 @@ fn invalid_timelines_are_rejected_with_all_errors() {
     }
     assert!(serde_json::from_value::<TimelineSpec>(json!({"version": 1, "entities": [{"id": "a", "spawnTick": 0, "itemModel": "t:x", "typo": 1}]})).is_err());
 
-    // 缺失物品不阻止编译：以紫黑方块显示并记诊断。
     let ok: TimelineSpec = serde_json::from_value(json!({"version": 1, "entities": [{"id": "a", "spawnTick": 0, "lifetime": 2, "itemModel": "t:ghost"}]})).unwrap();
     let tl = Timeline::compile(&ok, &mut lib).unwrap();
     let f = tl.sample(&lib, TickTime::from_ticks(1.0));
@@ -549,8 +523,6 @@ fn invalid_timelines_are_rejected_with_all_errors() {
     assert!(has(&lib, Severity::Error, DiagCode::MissingItemDefinition));
 }
 
-/// 独立非对称长方体的离线参考值。方向顺序为下、上、北、南、西、东。
-/// 同为 45°，不同面的顶点取整会产生真平局或微小胜差。
 #[test]
 fn baked_item_facings_follow_rotated_vertices() {
     let pack = TempPack::new("facings");

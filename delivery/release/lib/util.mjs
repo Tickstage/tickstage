@@ -10,7 +10,6 @@ export const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\
 export const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 export const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
-// 统一的问题列表：每项 {code, message, path?, hint?}，与 studio-fx 的 JSON 输出风格一致。
 export class Issues {
   constructor() { this.errors = []; this.warnings = []; }
   err(code, message, extra = {}) { this.errors.push({ code, message, ...extra }); }
@@ -44,7 +43,6 @@ export async function exists(p) {
 
 export function stableJson(v) { return `${JSON.stringify(v, null, 2)}\n`; }
 
-// ---------- 语义版本范围，如 "StudioFxPlayer >=0.1.0 <0.2.0" ----------
 
 function cmpSemver(a, b) {
   const pa = SEMVER.exec(a); const pb = SEMVER.exec(b);
@@ -79,7 +77,6 @@ export function satisfies(version, conds) {
   });
 }
 
-// plugin.yml 只读顶层标量（name/version/main/api-version），不实现完整 YAML。
 export function parsePluginYml(text) {
   const out = {};
   for (const line of text.split(/\r?\n/)) {
@@ -90,9 +87,7 @@ export function parsePluginYml(text) {
   return out;
 }
 
-// ---------- 隐私扫描 ----------
 
-// 公开安装包与作品库可下载文件里不允许出现本机路径、用户名、主机名等。返回命中的规则名（不回显命中内容本身）。
 export function privacyPatterns() {
   const pats = [
     { rule: 'posix_home', re: /\/(Users|home)\/[^/\s"']+/ },
@@ -108,7 +103,6 @@ export function privacyPatterns() {
   };
   try { const h = os.homedir(); if (h && h.length > 1) pats.push({ rule: 'home_dir', literal: h }); } catch {}
   try { word('user_name', os.userInfo().username); } catch {}
-  // 主机名只在带 . 或 - 时按整串匹配（如 Someones-MacBook.local），避免 book 这类短名误伤 minecraft:item/book。
   try { const h = os.hostname(); if (/[.-]/.test(h) && h.length >= 6) pats.push({ rule: 'host_name', literal: h }); } catch {}
   return pats;
 }

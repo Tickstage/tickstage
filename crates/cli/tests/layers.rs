@@ -1,5 +1,3 @@
-//! 场景分层（x-layers）与封面选择的集成测试。
-//! 无 GPU / ffmpeg 时打印 SKIP 并跳过相关断言；schema 与依赖追溯部分不需要 GPU。
 #![allow(clippy::result_large_err)]
 
 use std::path::{Path, PathBuf};
@@ -77,7 +75,6 @@ fn codes(l: &Loaded) -> Vec<String> {
     l.notices.iter().map(|n| n.code.clone()).collect()
 }
 
-/// 带一条 x-layers 的最小场景，写到 `dir/name`。
 fn scene_with(dir: &Path, name: &str, duration: u32, layers: Value) -> PathBuf {
     let v = json!({
         "version": 1, "id": name.trim_end_matches(".json"), "seed": 1, "durationTicks": duration,
@@ -92,7 +89,6 @@ fn scene_with(dir: &Path, name: &str, duration: u32, layers: Value) -> PathBuf {
 }
 
 fn rel_to(dir: &Path, target: &Path) -> String {
-    // 测试场景写在临时目录，资源引用写成相对场景目录的路径（逐级 ..）。
     let up = dir.canonicalize().unwrap().components().count() - 1;
     let mut s = "../".repeat(up);
     s.push_str(target.strip_prefix("/").unwrap().to_str().unwrap());
@@ -129,7 +125,6 @@ fn samples_load_strict_clean_and_trace_dependencies() {
         .iter()
         .map(|x| x.report()["kind"].as_str().unwrap().to_string())
         .collect();
-    // 交付事件轨道独立于原创的 ensemble，避免改变原作。
     let d = tmp("delivery-particles");
     let input = d.join("particles.json");
     std::fs::write(
@@ -183,7 +178,6 @@ fn samples_load_strict_clean_and_trace_dependencies() {
     for k in layers::KINDS {
         assert!(kinds.iter().any(|x| x == k), "ensemble 含 {k} 轨道");
     }
-    // 资源包目录按文件逐个哈希。
     let pack = l.deps.iter().find(|d| d.role == "pack").unwrap();
     assert!(pack.files.unwrap() > 5);
 }
@@ -196,7 +190,6 @@ fn schema_errors_and_unrendered_features_are_structured() {
     let bbmodel = rel_to(&dir, &r.join("examples/models/prism_ward.bbmodel"));
     let events = rel_to(&dir, &r.join("examples/models/prism_ward.events.json"));
 
-    // 未知轨道：结构化警告，不静默跳过。
     let l = load(&scene_with(
         &dir,
         "a.json",
@@ -207,7 +200,6 @@ fn schema_errors_and_unrendered_features_are_structured() {
     assert_eq!(codes(&l), vec!["unrendered_layer"]);
     assert_eq!(l.notices[0].path, "x-layers[0]");
 
-    // 拼错字段 / 缺必填字段 → 失败（stage layer，退出码 1）。
     let f = load(&scene_with(
         &dir,
         "b.json",
@@ -224,7 +216,6 @@ fn schema_errors_and_unrendered_features_are_structured() {
         "{errs:?}"
     );
 
-    // 绝对路径与缺失文件。
     let f = load(&scene_with(
         &dir,
         "c.json",
@@ -244,7 +235,6 @@ fn schema_errors_and_unrendered_features_are_structured() {
     .unwrap();
     assert_eq!(f.first_code(), "layer_resource_missing");
 
-    // 不渲染的事件：未确认 → 警告；确认 → 不进警告。轨道超出场景 → layer_truncated。
     let l = load(&scene_with(
         &dir,
         "e.json",
@@ -271,7 +261,6 @@ fn schema_errors_and_unrendered_features_are_structured() {
         .unwrap()
         .starts_with("events:"));
 
-    // model 粒子提示未确认 → 警告；play 驱动未知动画 → 错误。
     let l = load(&scene_with(
         &dir,
         "g.json",
@@ -290,7 +279,6 @@ fn schema_errors_and_unrendered_features_are_structured() {
     .unwrap();
     assert_eq!(f.first_code(), "layer_bad_value");
 
-    // spatial-fx 只支持 offset；资源相对场景文件目录解析（与 cwd 无关）。
     std::fs::copy(
         r.join("examples/layers/light-bands.fx.json"),
         dir.join("bands.fx.json"),
@@ -315,7 +303,6 @@ fn schema_errors_and_unrendered_features_are_structured() {
     assert!(l.notices.is_empty());
     assert!(l.deps[0].path.ends_with("bands.fx.json"));
 
-    // 重复 id、非数组。
     let f = load(&scene_with(
         &dir,
         "k.json",
@@ -337,8 +324,6 @@ fn schema_errors_and_unrendered_features_are_structured() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 渲染一个时刻（与 CLI 相同的 `SceneFrames::draw`，旧帧 + 扩展帧）：
-/// (画面, 只含环境与方块的背景, 本帧旧帧, 本帧扩展帧)。
 fn shot(
     r: &mut Renderer,
     frames: &mut SceneFrames,
@@ -394,7 +379,6 @@ fn every_track_draws_geometry_with_particles_off() {
             "{name}@{tick}: 关闭粒子后轨道几何占比 {ratio}"
         );
         f.release(&mut r);
-        // 释放后本作品的网格（旧网格与扩展网格）不可再用（不会串到下一个作品）。
         if !rf.meshes.is_empty() {
             assert!(r.render(&rf).is_err(), "{name}: release 后旧网格应已删除");
         }
@@ -406,7 +390,6 @@ fn every_track_draws_geometry_with_particles_off() {
             );
         }
     }
-    // item-fx（crystal-ripple 的模型已走正式扩展渲染）、spatial-fx 样例与合奏走扩展绘制；star-rite（编舞）只用旧帧。
     assert_eq!(
         ext_names,
         [
@@ -419,7 +402,6 @@ fn every_track_draws_geometry_with_particles_off() {
         "走扩展绘制（且 release 后扩展网格已删除）的样例"
     );
 
-    // 水晶涟漪：场景 tick 10..35 每 5 tick 换一个真实模型，六帧两两不同。
     let mut f = frames_for(&mut r, "crystal-ripple", false);
     let imgs: Vec<Image> = [10.5, 15.5, 20.5, 25.5, 30.5, 35.5]
         .iter()
@@ -440,7 +422,6 @@ fn every_track_draws_geometry_with_particles_off() {
     assert_eq!(models, 6, "f0..f5 六个模型都出现过");
     f.release(&mut r);
 
-    // 镜头效果改写相机，闪白抬亮全屏（只在闪白时刻）。
     let mut f = frames_for(&mut r, "stair-sigils", false);
     let (calm, _, rf_calm, ext_calm) = shot(&mut r, &mut f, 30.0);
     let (flash, _, rf_flash, ext_flash) = shot(&mut r, &mut f, 45.0);
@@ -487,7 +468,6 @@ fn cover_picks_visible_moment_not_particle_count() {
         eprintln!("SKIP: 需要 GPU 与 ffmpeg");
         return;
     }
-    // 展示体前 60 tick 缩成一点，之后展开；全程没有粒子（旧逻辑会取第 0 帧）。
     let dir = tmp("cover");
     let scene = json!({
         "version": 1, "id": "late-bloom", "seed": 1, "durationTicks": 100,
@@ -513,13 +493,11 @@ fn cover_picks_visible_moment_not_particle_count() {
     assert!(c["effectPixelRatio"].as_f64().unwrap() > 0.02, "{c}");
     assert!(c["candidatesEvaluated"].as_u64().unwrap() <= 49);
     assert!(res["warnings"].as_array().unwrap().is_empty(), "{res}");
-    // 封面就是视频里的那一帧（帧号 × 2 = tick，fps 10）。
     assert_eq!(
         c["frame"].as_f64().unwrap() * 2.0,
         c["tick"].as_f64().unwrap()
     );
 
-    // 指定关键时刻：只在候选里挑。
     let mut cfg = small_cfg();
     cfg.cover = CoverSpec::Among(vec![
         TimeSpec::parse("10").unwrap(),
@@ -531,7 +509,6 @@ fn cover_picks_visible_moment_not_particle_count() {
     assert_eq!(res["stats"]["cover"]["tick"].as_f64().unwrap(), 70.0);
     assert_eq!(res["stats"]["cover"]["selection"], "candidates");
 
-    // 显式时刻原样采用；看不到效果时如实警告。
     let mut cfg = small_cfg();
     cfg.cover = CoverSpec::At(TimeSpec::parse("5").unwrap());
     cfg.replace = true;
@@ -548,12 +525,10 @@ fn cover_picks_visible_moment_not_particle_count() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 全屏叠加（暗角、闪白）进入封面背景帧：评分只看叠加之下的主体，闪白帧不会因为“满屏都变了”胜出。
 #[test]
 fn cover_ignores_full_screen_overlays() {
     let Some(mut r) = gpu(192, 108) else { return };
     let mut frames = frames_for(&mut r, "stair-sigils", true);
-    // tick 45：暗角与闪白同时生效（fx 时间线 vignette 4..58、flash 44..53），走一次 ScreenOverlay。
     let mut rf = RenderFrame::default();
     frames.frame_at(45.0, &mut rf).unwrap();
     let mut img = Image::default();
@@ -585,7 +560,6 @@ fn cover_ignores_full_screen_overlays() {
         against_veiled.ratio < 0.3 && against_veiled.ratio > 0.005,
         "{against_veiled:?}"
     );
-    // 不扣除叠加时，闪白把整屏都算成“特效”；扣除后只剩主体，分数来自主体本身。
     assert!(
         against_bare.weighted > 3.0 * against_veiled.weighted,
         "{against_bare:?} {against_veiled:?}"
@@ -602,7 +576,6 @@ fn cover_ignores_full_screen_overlays() {
     assert!(f.is_none(), "{res}");
     let c = &res["stats"]["cover"];
     let tick = c["tick"].as_f64().unwrap();
-    // 闪白在 tick 44 起攻（该刻 alpha 仍为 0），45..53 期间可见。
     assert!(!(tick > 44.0 && tick < 53.0), "封面落在闪白期间：{c}");
     assert!(c["effectPixelRatio"].as_f64().unwrap() < 0.3, "{c}");
     let _ = std::fs::remove_dir_all(&out);
@@ -631,12 +604,10 @@ fn dependency_changes_are_new_versions_and_batches_do_not_leak() {
     assert_eq!(report["dependencies"][0]["role"], "scene");
     assert_eq!(report["stats"]["layers"][0]["kind"], "spatial-fx");
     let first = std::fs::read(out.join("bands/report.json")).unwrap();
-    // 场景与依赖都不变：允许重渲，报告逐字节一致。
     let (_, f) = s.render_work(prep(&scene), &out);
     assert!(f.is_none());
     assert_eq!(std::fs::read(out.join("bands/report.json")).unwrap(), first);
 
-    // 只改依赖文件：sceneSha256 不变，但 inputsSha256 变 → 版本冲突，旧版本不动。
     let text = std::fs::read_to_string(&fx)
         .unwrap()
         .replace("\"degPerTick\": 16", "\"degPerTick\": 20");
@@ -652,7 +623,6 @@ fn dependency_changes_are_new_versions_and_batches_do_not_leak() {
     assert_eq!(second["sceneSha256"], report["sceneSha256"]);
     assert_ne!(second["inputsSha256"], report["inputsSha256"]);
 
-    // 同一会话先渲别的分层作品再渲涟漪，与单独渲涟漪逐帧一致（GPU 资源与缓存不串）。
     let mut a = Session::new(small_cfg(), Env::from_env());
     let (_, f) = a.render_work(prep(&example("prism-ward")), &dir.join("a"));
     assert!(f.is_none());

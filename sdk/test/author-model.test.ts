@@ -5,7 +5,6 @@ import { model } from '../src/author/model.ts';
 import type { ModelAsset, ModelWriter } from '../src/author/model.ts';
 import { buildAtlas, tile } from '../src/author/atlas.ts';
 
-// 只从公开的 JSON 读取，避免测试依赖构造器内部状态。
 function read(asset: ModelAsset) {
   assert.deepEqual(JSON.parse(JSON.stringify(asset)), asset);
   return asset.bbmodel as Record<string, any>;

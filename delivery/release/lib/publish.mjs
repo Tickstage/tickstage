@@ -1,4 +1,3 @@
-// release publish：核对输入 → 组装可安装 ZIP → 隐私闸门 → 写入新的版本目录（暂存后整体改名，绝不覆盖）。
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -121,7 +120,6 @@ export async function publish(opts, { now = new Date() } = {}) {
   const sums = files.map((f) => `${sha256(f.data)}  ${f.path}`).sort((a, b) => a.slice(66).localeCompare(b.slice(66))).join('\n') + '\n';
   files.push({ role: 'checksums', path: 'SHA256SUMS', data: Buffer.from(sums) });
 
-  // 隐私闸门：条目名、内容，以及嵌套的资源包/JAR 内每个条目。
   const pats = privacyPatterns();
   const leaks = [];
   for (const f of files) {
@@ -135,7 +133,6 @@ export async function publish(opts, { now = new Date() } = {}) {
   }
 
   const zip = writeZip(files.map((f) => ({ name: `${prefix}/${f.path}`, data: f.data })));
-  // 回读：包内条目必须与核对过的组件逐字节一致。
   const back = new Map(readZip(zip).map((e) => [e.name, e.data]));
   for (const f of files) if (!back.get(`${prefix}/${f.path}`)?.equals(f.data)) throw new Fatal('package_readback', `安装包回读失败：${f.path}`);
   const zipSha = sha256(zip);
@@ -244,7 +241,6 @@ export async function publish(opts, { now = new Date() } = {}) {
 const RELEASE_NOT_ACCEPTANCE = { code: 'release_not_acceptance', message: '发布只证明文件之间的哈希、版本与依赖关系一致；实机验收结论见 acceptance.json 与验证面板。' };
 const hasSounds = (bundle) => bundle.effects.some((e) => e.sounds.length) || bundle.customSounds.length > 0;
 
-// 暂存目录写完后整体改名为版本目录；任何文件都用 wx 写，绝不覆盖。
 async function writeVersion(rel, entries) {
   const parent = path.dirname(rel.dir);
   await fs.mkdir(parent, { recursive: true });
@@ -262,7 +258,6 @@ async function writeVersion(rel, entries) {
   }
 }
 
-// 目标预览发布：渲染 → 回核 → 生成如实的 scene.json / 封面 / 单行胶片条 → 隐私扫描版本目录全部文本 → 写入。
 async function publishTarget({ opts, iss, bundle, plugin, effect, deep, params, prep, rel, out, name, version, prefix, zip, zipSha, zipFile, pkgManifestBuf, releaseManifest, deps, pats, now }) {
   const workParent = path.join(out, name);
   await fs.mkdir(workParent, { recursive: true });
@@ -366,7 +361,6 @@ async function publishTarget({ opts, iss, bundle, plugin, effect, deep, params, 
     ['acceptance.json', Buffer.from(stableJson(acceptance))],
     ['report.json', Buffer.from(stableJson(report))],
   ];
-  // 隐私闸门扩展到版本目录里的所有文本文件（作品库可下载其中的白名单文件）。
   const leaks = entries.filter(([p]) => /\.(json|md|txt)$/.test(p)).map(([p, d]) => [p, privacyHits(d, pats)]).filter(([, h]) => h.length);
   if (leaks.length) {
     for (const [p, h] of leaks) iss.err('private_data', `版本目录文件 ${p} 含疑似本机或私人信息（${h.join('、')}），拒绝写入。`, { path: p });

@@ -1,6 +1,5 @@
 package main
 
-// 外部修改的呈现：强调随时间淡出；多处改动按组聚合；字段与关键帧明细可查。
 
 import (
 	"fmt"
@@ -15,7 +14,6 @@ const (
 	emphasisFade = 2 * time.Second
 )
 
-// changeEmphasis：载入后先保持 0.6 s，再在 2 s 内淡出到 0。
 func changeEmphasis(at, now time.Time) float32 {
 	age := now.Sub(at)
 	if age < emphasisHold {
@@ -28,7 +26,6 @@ func changeEmphasis(at, now time.Time) float32 {
 	return k
 }
 
-// chgFresh：外部修改标记只在载入后的强调期内出现，之后淡去；明细在「文件与修改」里按需查看。
 func (a *App) chgFresh(c *ui.Context) bool {
 	if !a.showChg || a.changes == nil {
 		return false
@@ -41,16 +38,15 @@ func (a *App) chgFresh(c *ui.Context) bool {
 }
 
 type changeGroup struct {
-	Key    string // 大纲节点键（组或单个对象）
+	Key    string
 	Label  string
-	First  string // 组里第一个变化对象的名字（只变了一个时直接说它）
+	First  string
 	Count  int
 	Added  int
 	Fields map[string]int
 	Ticks  []float64
 }
 
-// changeGroups 把逐对象差异按大纲中的编号组合并：「stone ×8 · color」而不是 8 条。
 func changeGroups(cs *ChangeSet, m *Model) []changeGroup {
 	if cs == nil || m == nil {
 		return nil

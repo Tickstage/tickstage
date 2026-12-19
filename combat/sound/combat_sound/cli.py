@@ -1,4 +1,3 @@
-"""studio-combat-sound 命令行。stdout 永远只输出一份 JSON；退出码 0 成功，1 输入/核对失败，2 用法错误。"""
 
 import argparse
 import hashlib
@@ -94,6 +93,6 @@ def main(argv=None):
     except Fail as f:
         return emit({"ok": False, "errors": [d.json() for d in f.diags if d.severity == "error"],
                      "warnings": [d.json() for d in f.diags if d.severity != "error"]}, 1)
-    except Exception as e:  # 畸形输入引起的意外异常也以 JSON 报出
+    except Exception as e:
         return emit({"ok": False, "errors": [{"severity": "error", "code": "internal_error", "pointer": "",
                                               "message": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}]}, 1)

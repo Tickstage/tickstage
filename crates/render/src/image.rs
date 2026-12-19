@@ -4,7 +4,6 @@ use std::path::Path;
 
 use crate::error::{RenderError, Result};
 
-/// RGBA8 图像，行优先、自上而下，每像素 4 字节，alpha 恒为 255 的不透明帧。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Image {
     pub width: u32,
@@ -35,7 +34,6 @@ impl Image {
         })
     }
 
-    /// 读取 (x, y) 像素，原点左上。越界返回 `None`。
     pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
         if x >= self.width || y >= self.height {
             return None;
@@ -76,7 +74,6 @@ impl Image {
         Ok(out)
     }
 
-    /// 解码任意 8/16 位 PNG（灰度/RGB/调色板/带透明）为 RGBA8。
     pub fn read_png<R: Read>(r: R) -> Result<Self> {
         let mut dec = png::Decoder::new(r);
         dec.set_transformations(png::Transformations::normalize_to_color8());

@@ -1,9 +1,5 @@
 package main
 
-// 项目页缩略图。调度只在主线程：一次只做一张，做完在结果回调里直接排下一张，
-// 不依赖界面重绘推进（窗口在后台时也不会停在第一张）。
-// 渲染用一个独立的 viewd，队列空闲几秒后关闭；正在观看/编辑作品时不排新任务。
-// 结果按“源文件 + 依赖 + 渲染器”的大小与修改时间缓存在配置目录旁，签名一变即重画。
 
 import (
 	"bytes"
@@ -37,7 +33,6 @@ const (
 
 var thumbRenderTimeout = 8 * time.Second
 
-// 卡片上的简短状态。
 const (
 	thumbMissing   = "找不到文件"
 	thumbUntrusted = "未受信"
@@ -57,7 +52,6 @@ type thumbMeta struct {
 	Err  string     `json:"err,omitempty"`
 }
 
-// thumbRig：缩略图专用的 viewd 及其回调通道。只在主线程创建与关闭。
 type thumbRig struct {
 	vd    *Viewd
 	load  chan LoadResult
@@ -67,7 +61,7 @@ type thumbRig struct {
 
 type thumbAux struct {
 	last    []card
-	deps    map[string][]thumbDep // 已出结果（图或错误）的依赖签名
+	deps    map[string][]thumbDep
 	checked time.Time
 	rig     *thumbRig
 	idleGen int
@@ -75,7 +69,7 @@ type thumbAux struct {
 }
 
 var (
-	thumbAuxes = map[*App]*thumbAux{} // 只在主线程读写
+	thumbAuxes = map[*App]*thumbAux{}
 	thumbSeq   atomic.Uint64
 )
 
@@ -92,7 +86,6 @@ func isMissing(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
 func (a *App) thumbCacheDir() string { return filepath.Join(filepath.Dir(a.env.Config), "thumbs") }
 
-// pumpThumbs 由项目页每次构建调用，也由上一张的结果回调调用。
 func (a *App) pumpThumbs(cards []card) {
 	if a.thumbsOff {
 		return
@@ -117,7 +110,6 @@ func (a *App) pumpThumbs(cards []card) {
 	if a.thumbBusy {
 		return
 	}
-	// 纯 JSON 场景先做（最快），需要 node 合成/构建的随后。
 	for pass := 0; pass < 2; pass++ {
 		for _, cd := range cards {
 			p := cd.Path
@@ -154,7 +146,7 @@ func (a *App) startThumb(path string, d Doc) {
 	x.idleArm = false
 	if x.rig == nil && fileExists(a.env.ViewdBin) {
 		x.rig = newThumbRig(a.env.ViewdBin)
-		a.thumbVD = x.rig.vd // 关窗时 main.go 负责关闭
+		a.thumbVD = x.rig.vd
 	}
 	rig, env, dir := x.rig, a.env, a.thumbCacheDir()
 	go func() {
@@ -171,7 +163,6 @@ func (a *App) finishThumb(path string, rig *thumbRig, bm *ui.Bitmap, meta thumbM
 	x := a.thumbAux()
 	a.thumbBusy = false
 	if transient && rig != nil && x.rig == rig {
-		// 超时或渲染进程异常：换一个新的，避免迟到的结果串到下一张。
 		a.closeThumbRig()
 	}
 	if bm != nil {
@@ -181,14 +172,14 @@ func (a *App) finishThumb(path string, rig *thumbRig, bm *ui.Bitmap, meta thumbM
 		a.thumbErr[path] = thumbFailed
 	}
 	if len(meta.Deps) == 0 {
-		meta.Deps = collectDeps([]string{path}) // 暂时性失败：源文件一改就重试
+		meta.Deps = collectDeps([]string{path})
 	}
 	x.deps[path] = meta.Deps
 	a.logf("thumb %s ok=%v %s", filepath.Base(path), bm != nil, meta.Err)
 	if a.page != 1 {
 		a.pumpThumbs(x.last)
 	} else {
-		a.scheduleThumbIdle() // 正在看作品：不排新任务，渲染进程稍后关闭
+		a.scheduleThumbIdle()
 	}
 }
 
@@ -252,7 +243,6 @@ func trySend[T any](ch chan T, v T) {
 	}
 }
 
-// buildThumb 在后台运行：先查缓存，未命中再合成并渲染。transient 表示失败可能是暂时的（不缓存、需换渲染进程）。
 func buildThumb(env *Env, dir string, rig *thumbRig, path string, d Doc) (img image.Image, meta thumbMeta, transient bool) {
 	key := thumbKey(path)
 	if m, ok := readThumbMeta(dir, key, path); ok {
@@ -374,7 +364,6 @@ func drain[T any](ch chan T) {
 	}
 }
 
-// ---- 磁盘缓存 ----
 
 func thumbKey(path string) string {
 	s := sha256.Sum256([]byte(path))
@@ -412,7 +401,6 @@ func depsValid(deps []thumbDep) bool {
 	return true
 }
 
-// scriptSiblings：TS 脚本的导入看不到，用同目录脚本与 sdk 源码的签名近似它的依赖。
 func scriptSiblings(env *Env, script string) []string {
 	var out []string
 	for _, dir := range []string{filepath.Dir(script), filepath.Join(env.Root, "sdk/src")} {
@@ -458,7 +446,6 @@ func writeThumbCache(dir, key string, m thumbMeta, img image.Image) {
 	}
 }
 
-// pruneThumbCache：只保留最近写入的若干条。
 func pruneThumbCache(dir string) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {

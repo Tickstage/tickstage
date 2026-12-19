@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 用 MyGo 无窗口 Tester 对真实视图发送指针/滚轮/键盘事件，渲染走真实的 tickstage-viewd。
 func TestEditorInput(t *testing.T) {
 	root, _ := filepath.Abs("../..")
 	t.Setenv("TICKSTAGE_ROOT", root)
@@ -56,7 +55,6 @@ func TestEditorInput(t *testing.T) {
 		t.Fatal("大纲没有 lotus")
 	}
 
-	// 大纲点击选中
 	if err := w.Click("lotus"); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +63,6 @@ func TestEditorInput(t *testing.T) {
 		t.Fatalf("点击大纲后 sel=%q", a.sel)
 	}
 
-	// 视口拖动 = 环绕，不改变选中
 	vp, ok := w.Find("3D 视口")
 	if !ok {
 		t.Fatal("找不到视口")
@@ -84,7 +81,6 @@ func TestEditorInput(t *testing.T) {
 	}
 	pump(func() bool { return settled() && near(a.frame.Cam.Eye, a.orbit.Pose().Eye) }, "环绕后出帧")
 
-	// 滚轮缩放
 	d0 := a.orbit.Dist
 	w.Scroll(cx, cy, 0, 40)
 	w.Frame()
@@ -92,7 +88,6 @@ func TestEditorInput(t *testing.T) {
 		t.Fatal("滚轮没有缩放")
 	}
 
-	// 视口点选：点击某个可见实体的投影位置
 	pump(func() bool { return settled() && near(a.frame.Cam.Eye, a.orbit.Pose().Eye) }, "缩放后出帧")
 	picked := ""
 	for _, d := range a.frame.Disp {
@@ -112,14 +107,12 @@ func TestEditorInput(t *testing.T) {
 	}
 	t.Logf("点击 %s 投影位置 → 选中 %s", picked, a.sel)
 
-	// 空白处单击 = 点选（远离任何实体时取消选中）
 	w.ClickAt(vp.X+12, vp.Y+vp.H-60)
 	w.Frame()
 	if a.sel != "" {
 		t.Logf("角落点选结果 sel=%q（可能命中实体）", a.sel)
 	}
 
-	// 播放按钮与空格
 	if err := w.Click("播放（空格）"); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +126,6 @@ func TestEditorInput(t *testing.T) {
 		t.Fatal("空格未暂停")
 	}
 
-	// 下一关键帧按钮
 	a.SetTick(0)
 	if err := w.Click("下一关键帧（⇧→）"); err != nil {
 		t.Fatal(err)
@@ -143,7 +135,6 @@ func TestEditorInput(t *testing.T) {
 		t.Fatalf("下一关键帧后 tick=%v", a.tick)
 	}
 
-	// 时间轴标尺拖动
 	ruler, ok := w.Find("大纲中展开的层级")
 	if !ok {
 		t.Fatal("找不到摄影表标尺")
@@ -158,7 +149,6 @@ func TestEditorInput(t *testing.T) {
 		t.Fatalf("拖动标尺后 tick=%v（期望约 180）", a.tick)
 	}
 
-	// 视图菜单：切到作品机位
 	if err := w.Click("视图"); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +161,6 @@ func TestEditorInput(t *testing.T) {
 	}
 	pump(func() bool { return settled() && near(a.frame.Cam.Eye, a.frame.SceneCam.Eye) }, "作品机位出帧")
 
-	// 属性面板：选中展示实体后在颜色输入框里改值并回车
 	a.Select("d:lotus.stone0")
 	w.Frame()
 	if !w.HasText("颜色") {

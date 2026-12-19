@@ -1,4 +1,3 @@
-"""FFmpeg / ffprobe 子进程封装：解码、探测、封装、流哈希。"""
 
 import json
 import shutil
@@ -27,7 +26,6 @@ def _run(args, data: bytes | None = None) -> bytes:
 
 
 def ffmpeg_version() -> str:
-    """逐字节复现只在同一 FFmpeg 构建（libvorbis / 原生 aac / vorbis 解码器）下成立，所以写进报告。"""
     return _run([tool("ffmpeg"), "-version"]).decode("utf-8", "replace").splitlines()[0]
 
 
@@ -42,7 +40,6 @@ def probe_bytes(data: bytes) -> dict:
 
 
 def decode_audio_bytes(data: bytes):
-    """解码任意 FFmpeg 能读的音频字节，保持原采样率与声道。返回 (rate, chans)。"""
     info = probe_bytes(data)
     streams = [s for s in info.get("streams", []) if s.get("codec_type") == "audio"]
     if not streams:
@@ -59,7 +56,6 @@ def decode_audio_bytes(data: bytes):
 
 
 def decode_track(path: str, rate: int, nc: int):
-    """把容器里的第一条音轨解码成 f32 / 指定采样率与声道（遵从编辑列表，去掉编码器 priming）。"""
     raw = _run([tool("ffmpeg"), "-v", "error", "-i", path, "-map", "0:a:0", "-f", "f32le",
                 "-acodec", "pcm_f32le", "-ar", str(rate), "-ac", str(nc), "-"])
     a = array("f")
@@ -68,7 +64,6 @@ def decode_track(path: str, rate: int, nc: int):
 
 
 def stream_hash(path: str, spec: str = "v:0") -> str:
-    """不解码，按压缩包逐包算 sha256：两条流相同即证明视频未重编码。"""
     out = _run([tool("ffmpeg"), "-v", "error", "-i", path, "-map", f"0:{spec}", "-c", "copy",
                 "-f", "streamhash", "-hash", "sha256", "-"])
     line = out.decode().strip().splitlines()[0]

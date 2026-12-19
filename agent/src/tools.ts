@@ -1,7 +1,3 @@
-/**
- * 唯一的工具注册表：CLI 子命令与 MCP tools 都从这里生成（同名、同描述、同 JSON Schema、同 handler）。
- * 约束：不提供任意 shell；不部署、不外发；所有写入限定在工作区内的项目目录，产物只进 out/ 与 .studio-agent/。
- */
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import Ajv from 'ajv';
@@ -30,9 +26,7 @@ export interface ToolEnv { ws: Workspace; cwd: string; traceFile?: string }
 export interface ToolOutput {
   data: Record<string, any>;
   exitCode: number;
-  /** MCP 可附带的图片（项目内路径）。 */
   images?: string[];
-  /** 已复核的图片，防止验收与 MCP 附图之间再次按路径取到别的内容。 */
   imageBytes?: Buffer[];
 }
 
@@ -41,7 +35,6 @@ export interface ToolDef {
   title: string;
   description: string;
   inputSchema: Record<string, any>;
-  /** none：只读；project：写项目源文件；outputs：只写 out/ 与 .studio-agent/。 */
   writes: 'none' | 'project' | 'outputs';
   idempotent?: boolean;
   handler: (args: any, env: ToolEnv) => ToolOutput;
@@ -70,7 +63,6 @@ function tag(ds: Diagnostic[], target: string): Diagnostic[] {
   return ds.map((d) => ({ target, ...d }));
 }
 
-/** 同一内容诊断在多机位/多输出下只保留一份；「缺字段」若由同元素的拼写错误引起，只保留改名修复。 */
 function dedupe(ds: Diagnostic[]): Diagnostic[] {
   const seen = new Set<string>();
   const renames = new Map<string, Diagnostic>();
@@ -105,7 +97,6 @@ function stagesSummary(run: eng.Run) {
   return { events: run.stages.map((s) => ({ ...s, key: s.key.slice(0, 12) })), byStage: by };
 }
 
-// ---------------- 能力发现 ----------------
 
 function capabilities(args: { probeGpu?: boolean }, env: ToolEnv): ToolOutput {
   const tc = be.toolchain();
@@ -134,7 +125,6 @@ function capabilityReport(args: { probeGpu?: boolean }, env: ToolEnv, tc: be.Too
   try {
     limits = be.sdkLimits() ?? limits;
   } catch {
-    /* 留默认 */
   }
   const trustedHere = env.ws.trustedScriptRoots.length ? env.ws.trustedScriptRoots.map((r) => rel(env.cwd, r) || '.') : [];
   return {
@@ -205,7 +195,6 @@ function capabilityReport(args: { probeGpu?: boolean }, env: ToolEnv, tc: be.Too
   };
 }
 
-// ---------------- schema / examples ----------------
 
 function schema(args: { topic?: string }): ToolOutput {
   let fx: unknown;
@@ -262,7 +251,6 @@ function examples(args: { name?: string }): ToolOutput {
   return { exitCode: EXIT.OK, data: { ok: true, name: args.name, files } };
 }
 
-// ---------------- 项目与文件 ----------------
 
 function createProject(args: { dir: string; example?: string; id?: string; title?: string }, env: ToolEnv): ToolOutput {
   const target = realish(path.resolve(env.cwd, args.dir));
@@ -396,7 +384,6 @@ function patchJson(args: { project: string; file: string; ops: PatchOp[] }, env:
   return { exitCode: EXIT.OK, data: { ok: true, file: args.file, applied, next: [`validate {"project":"${args.project}"}`] } };
 }
 
-// ---------------- validate ----------------
 
 interface Target { variant: string; shot: string; c: eng.ContentResult; s?: eng.SceneResult; v?: eng.ValidateResult }
 
@@ -438,7 +425,6 @@ function validateTool(args: { project: string; variants?: string | string[]; sho
     }
     results.push(r);
   }
-  // 导出预检（按变体，内容级）：不改变 ok/status/exitCode；确定超出交付预算时加一条 warning
   const budget = deliveryBudget(p.manifest.export?.target ?? EXPORT_TARGET, deliveryCaps());
   const contents = [...new Map(targets.filter((t) => t.c.ok && t.c.scene).map((t) => [t.variant, t.c])).values()];
   const exportPreflight = contents.map((c) => {
@@ -463,7 +449,6 @@ function validateTool(args: { project: string; variants?: string | string[]; sho
   };
 }
 
-// ---------------- render ----------------
 
 function renderTool(args: { project: string; variants?: string | string[]; shots?: string | string[]; outputs?: string | string[]; mode?: 'full' | 'frames' | 'range'; ticks?: (string | number)[]; from?: string | number; to?: string | number; dryRun?: boolean }, env: ToolEnv): ToolOutput {
   const { p, run } = open(args, env);
@@ -536,13 +521,11 @@ function pickStats(s: any): Record<string, unknown> | undefined {
   return { frames: s.frames, durationSeconds: s.durationSeconds, peakParticles: s.peakParticles, peakParticlesTick: s.peakParticlesTick, meanParticles: s.meanParticles, blankFrames: s.blankFrames, coverTick: s.cover?.tick, effectPixelRatio: s.cover?.effectPixelRatio, frameDigest: s.frameDigest };
 }
 
-// ---------------- versions / report ----------------
 
 function versionsTool(args: { project: string }, env: ToolEnv): ToolOutput {
   const { p } = open(args, env);
   const sel = tryReadJson<any>(p.outDir('selection.json'));
   const vs = eng.listVersions(p).map((v) => ({ versionId: v.versionId, variant: v.variant, shot: v.shot, output: v.output, status: v.status, dir: v.workDir, selected: sel?.selected === v.versionId, peakParticles: v.stats?.peakParticles }));
-  // 只列出包与它 delivery.json 的自述，不复核、不与版本绑定：已验证与否看 report 的 packageBinding 或 verify_package
   const pk = isDir(p.outDir('packages')) ? readdirSync(p.outDir('packages')).filter((n) => !n.includes('.damaged-')).map((n) => {
     const d = tryReadJson<any>(p.outDir('packages', n, 'delivery.json'));
     return { package: rel(p.root, p.outDir('packages', n)), ...pick(d, ['status', 'variant', 'formatVersion']), ...(d?.levels ? { selfReportedLevels: d.levels } : {}), checked: false };
@@ -558,7 +541,6 @@ function pick(o: any, keys: string[]): Record<string, unknown> {
   return r;
 }
 
-/** 旧版本的合成场景。含 x-layers 时外部依赖可能已改：重新让后端哈希，不一致就拒绝补帧，免得用新依赖冒充旧版本。 */
 function sceneFor(run: eng.Run, rec: eng.VersionRecord): { s: eng.SceneResult; v: eng.ValidateResult } {
   const p = run.project;
   const file = p.stateDir('scenes', `${rec.keys.scene.slice(0, 16)}.json`);
@@ -610,7 +592,6 @@ function reportTool(args: { project: string; version: string; keyframes?: boolea
   };
 }
 
-// ---------------- compare ----------------
 
 function diffJson(a: any, b: any, ptr = '', out: { pointer: string; a: unknown; b: unknown }[] = [], limit = 60): typeof out {
   if (out.length >= limit) return out;
@@ -711,7 +692,6 @@ function selectTool(args: { project: string; version: string; note?: string }, e
   return { exitCode: EXIT.OK, data: { ok: true, selected: rec.versionId, variant: rec.variant, file: rel(p.root, f), next: [`export {"project":"${args.project}","version":"selected"}`] } };
 }
 
-// ---------------- export ----------------
 
 function exportTool(args: { project: string; variant?: string; version?: string }, env: ToolEnv): ToolOutput {
   const { p, run } = open(args, env);
@@ -758,7 +738,6 @@ function verifyTool(args: { project: string; package: string }, env: ToolEnv): T
   return { exitCode: r.ok ? EXIT.OK : EXIT.INVALID, data: { ok: r.ok, status: r.ok ? 'exported' : 'invalid', package: args.package, checks: r.checks, contents: r.contents, diagnostics: r.diagnostics, note: '通过 = 包内文件与登记哈希一致、studio-fx verify 通过、交付说明与包内实际内容一致；只核对包本身，不说明它对应哪个预览版本（见 report 的 packageBinding）；仍未在游戏内验证' } };
 }
 
-// ---------------- 注册表 ----------------
 
 const P = { project: projectArg, fx: { type: 'string', description: '要处理的 scene / script / model id，多特效工程请显式选择' } };
 
@@ -859,9 +838,7 @@ export const TOOLS: ToolDef[] = [
     inputSchema: { type: 'object', additionalProperties: false, required: ['project', 'package'], properties: { ...P, package: { type: 'string', description: 'export 返回的 package 路径（项目内相对路径）' } } },
     handler: verifyTool,
   },
-  // 战斗（studio.encounter）工具追加在原有 15 个之后，原工具的名称、顺序、schema 与行为不变
   ...COMBAT_TOOLS,
-  // 迭代（iterate_*）追加在战斗工具之后，前面工具的名称、顺序与行为不变
   ...ITERATE_TOOLS,
   ...AUTHOR_TOOLS,
   COMPILE_TOOL, BALANCE_TOOL,
@@ -876,7 +853,6 @@ export function toolRegistry(tools: ToolDef[]) {
 export const registry = toolRegistry(TOOLS);
 export const callTool = registry.call;
 
-/** 统一调用入口：参数校验 → handler → 错误归一。CLI 与 MCP 都走这里。 */
 function invoke(tools: ToolDef[], validators: Map<string, import('ajv').ValidateFunction>, name: string, args: unknown, env: ToolEnv): ToolOutput {
   const tool = tools.find((t) => t.name === name);
   if (!tool) return { exitCode: EXIT.USAGE, data: { ok: false, status: 'usage', errors: [{ code: 'unknown_tool', message: `没有工具 "${name}"，可用：${tools.map((t) => t.name).join(', ')}` }] } };
@@ -909,7 +885,6 @@ function invoke(tools: ToolDef[], validators: Map<string, import('ajv').Validate
   }
 }
 
-/** 相对路径的解析基准：cwd 在工作区内时用 cwd，否则用第一个工作区根（MCP 主机常在别处启动服务器）。 */
 export function toolEnv(cwd: string, roots: string[] = [], trusted: string[] = []): ToolEnv {
   const ws = defaultWorkspace(cwd, roots, trusted);
   const real = realish(cwd);

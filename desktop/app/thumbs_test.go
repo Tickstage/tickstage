@@ -25,8 +25,6 @@ func writeThumbScene(t *testing.T, path string, gray float64) {
 	}
 }
 
-// 回归：缩略图队列只在界面重建时推进一张。这里只调用一次 pumpThumbs，之后不再构建界面，
-// 只执行后台回传的回调，所有卡片都应得到结果；未受信脚本不运行，缺失文件给出状态。
 func TestThumbsAdvanceWithoutRedrawAndStates(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -72,7 +70,6 @@ func TestThumbsAdvanceWithoutRedrawAndStates(t *testing.T) {
 		t.Fatal("应由主线程登记缩略图渲染进程，供关窗清理")
 	}
 
-	// 已出的图在源文件变化后自动失效并重画。
 	writeThumbScene(t, cards[0].Path, 0.95)
 	a.thumbAux().checked = time.Time{}
 	a.pumpThumbs(cards)
@@ -91,7 +88,6 @@ func TestThumbsAdvanceWithoutRedrawAndStates(t *testing.T) {
 	}
 }
 
-// 磁盘缓存：命中时不需要渲染器；内容变化即失效；确定性的错误也缓存。
 func TestThumbDiskCache(t *testing.T) {
 	h := newHarness(t)
 	env, dir := h.a.env, h.a.thumbCacheDir()
@@ -125,7 +121,6 @@ func TestThumbDiskCache(t *testing.T) {
 	}
 }
 
-// 最近作品被移走后保留卡片，缩略图处显示简短状态。
 func TestRecentMissingCard(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -146,7 +141,6 @@ func TestRecentMissingCard(t *testing.T) {
 
 func jsonStr(s string) string { b, _ := json.Marshal(s); return string(b) }
 
-// 渲染进程卡死：判为暂时性失败、不写缓存，卡死的进程被结束；源文件一改，换新进程重画成功。
 func TestThumbHungRendererRecovers(t *testing.T) {
 	h := newHarness(t)
 	a := h.a

@@ -1,9 +1,3 @@
-/**
- * 战斗工具（encounter_*）：studio.encounter v1 的建项目、写修订、校验、单局模拟、批测、diff、回放取回与查询、导演对接。
- * 真实后端只有 combat/core 的 jar、bridge-core 的 BridgeMain（外部策略）与 combat/director 的 validate/plan/still/render，
- * 均经 combat-backend.ts 以固定 argv 调用。产物只写 <project>/out/encounter 与 <project>/.studio-agent/encounter；
- * encounter_direct 的 outDir 另把作品目录复制到工作区内的新目录（出片细节在 combat-direct.ts）。
- */
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, statSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
@@ -31,7 +25,6 @@ export const COMBAT_LIMITS = {
   maxThreads: Math.max(1, Math.min(4, availableParallelism() - 1)),
   queryMaxLimit: 200,
   queryDefaultLimit: 50,
-  /** 按缩进 JSON 计（MCP 文本内容是缩进 JSON，structuredContent 另带一份紧凑的）。 */
   resultMaxBytes: 24 * 1024,
   explainMaxDecisions: 5,
   readMaxBytes: 256 * 1024,
@@ -51,7 +44,6 @@ export const ENCOUNTER_STATUSES = {
   error: '后端进程异常或工具内部错误，附 stderr 尾部',
 };
 
-// ---------------- 公共 ----------------
 
 class Unsupported extends Error {
   details: Record<string, unknown>;
@@ -94,7 +86,6 @@ function relS(abs: string): string {
   return rel(STUDIO_ROOT, abs);
 }
 
-/** 限制结果体积：超出时截断数组并标记。 */
 function capItems<T>(items: T[], maxBytes = COMBAT_LIMITS.resultMaxBytes): { items: T[]; truncated: boolean } {
   let size = 2;
   const out: T[] = [];
@@ -129,7 +120,6 @@ function parseSeeds(spec: unknown, fallback: number): number[] {
   return [...new Set(out)];
 }
 
-// ---------------- 单局（缓存的核心） ----------------
 
 export interface RunRecord {
   runId: string;
@@ -149,7 +139,6 @@ export interface RunRecord {
   reproduce: Record<string, unknown>;
   artifacts: Record<string, any>;
   warnings: Diag[];
-  /** 只有 studio-ai 局：配置、暂存副本、指纹、绑定、后端身份（combat-runtime.ts）。 */
   runtime?: Record<string, any>;
 }
 
@@ -166,7 +155,6 @@ function policyDescriptor(p: CombatProject, name: string, pol: Policy): Record<s
   };
 }
 
-/** 外部策略的静态检查：档案指向的 actor 必须存在于物化后的遭遇，档案文件必须是合法 JSON。 */
 function checkPolicy(p: CombatProject, name: string, pol: Policy, mat: Materialized): Diag[] {
   const ds: Diag[] = [];
   const manifestPos = p.loadJson(COMBAT_MANIFEST).positions!;
@@ -228,7 +216,6 @@ function verifyArtifacts(dir: string, rec: RunRecord): boolean {
   return true;
 }
 
-/** set：只用于 studio-ai（StudioAi --set，档案/队伍/投影的内存内修改）。 */
 export interface SimOpts { checkpointEvery?: number; noExplain?: boolean; set?: string[] }
 
 export function runSimulation(p: CombatProject, variant: string, policyName: string, seed: number, opts: SimOpts = {}): RunResult {
@@ -249,7 +236,6 @@ export function runSimulation(p: CombatProject, variant: string, policyName: str
   const backend = pol.kind === 'builtin' ? 'core' : 'bridge';
   cb.requireCombat(backend);
   if (pol.kind === 'utility') {
-    // BridgeMain 出错只打印散文；先用 core validate 与 combat-ai validate 拿到带文件/行号的诊断
     const pre: Diag[] = [];
     if (tc.core.available) pre.push(...coreValidate(p, mat, tc).res.errors.map((e: any) => coreDiag(p, mat, e, 'validate')));
     pre.push(...cachedProfileDiags(p, [...new Set(Object.values(pol.profiles))], tc));
@@ -341,7 +327,6 @@ export function runSimulation(p: CombatProject, variant: string, policyName: str
   try {
     renameSync(tmp, finalDir);
   } catch {
-    // 并发的另一个进程已经写好同一个键：以它为准
     const other = readJsonSafe(path.join(finalDir, 'run.json')) as RunRecord | undefined;
     if (other) return { record: other, cache: 'hit', diagnostics: [], status: 'simulated', dir: finalDir };
     throw new Error(`无法落盘 ${finalDir}`);
@@ -374,7 +359,6 @@ function runView(p: CombatProject, rr: RunResult): Record<string, unknown> {
   };
 }
 
-// ---------------- 能力 / schema / 范例 ----------------
 
 const schemaMemo = new Map<string, unknown>();
 function backendSchema(kind: 'encounter' | 'replay' | 'profile' | 'decisions'): unknown {
@@ -565,7 +549,6 @@ function examplesTool(args: { name?: string; files?: boolean }): ToolOutput {
   return { exitCode: EXIT.OK, data: { ok: true, name: args.name, listing, files, omitted: omitted.length ? omitted : undefined, note: args.files ? (omitted.length ? '资产文件（模型等）不内联：大于 128KB 或不是 json/md/txt；encounter_create 会原样复制它们' : undefined) : '只返回清单、遭遇和输入；files:true 返回全部文本文件（档案与导演配置较大）' } };
 }
 
-// ---------------- 项目与文件 ----------------
 
 function createTool(args: { dir: string; example?: string; id?: string; title?: string }, env: ToolEnv): ToolOutput {
   const target = realish(path.resolve(env.cwd, args.dir));
@@ -704,7 +687,6 @@ function writeTool(args: { project: string; path: string; content?: string; ops?
   return { exitCode: EXIT.OK, data: { ok: true, status: 'written', path: args.path, revision: rev, sha256: sha256(text), sources: sources?.slice(0, 16), changed, warnings, next: [`encounter_validate {"project":"${args.project}"}`] } };
 }
 
-// ---------------- 校验 ----------------
 
 function profileDiags(p: CombatProject, files: string[]): Diag[] {
   if (!files.length) return [];
@@ -729,7 +711,6 @@ function profileDiags(p: CombatProject, files: string[]): Diag[] {
   return ds;
 }
 
-/** core validate 的缓存版本；校验工具与外部策略模拟前置检查共用。 */
 function coreValidate(p: CombatProject, mat: Materialized, tc: ReturnType<typeof cb.combatToolchain>): { res: any; cache: 'hit' | 'miss' } {
   const key = keyOf({ stage: 'encounter-validate', adapter: cb.COMBAT_ADAPTER_VERSION, materialized: mat.sha256, core: tc.core.sha256 });
   const cacheFile = p.stateDir('validate', `${key.slice(0, 20)}.json`);
@@ -742,7 +723,6 @@ function coreValidate(p: CombatProject, mat: Materialized, tc: ReturnType<typeof
   return { res, cache: 'miss' };
 }
 
-/** 外部策略档案校验，按档案内容与 bridge jar 缓存。 */
 function cachedProfileDiags(p: CombatProject, files: string[], tc: ReturnType<typeof cb.combatToolchain>): Diag[] {
   const key = keyOf({ stage: 'encounter-profile-validate', adapter: cb.COMBAT_ADAPTER_VERSION, bridge: tc.bridge.sha256, files: files.map((f) => [f, p.read(f).sha256]) });
   const cacheFile = p.stateDir('validate', `profiles-${key.slice(0, 20)}.json`);
@@ -764,7 +744,6 @@ export function validateTool(args: { project: string; encounter?: string; varian
   const tc = cb.combatToolchain();
   const targets: any[] = [];
   const diagnostics: Diag[] = [];
-  // A named "base" can itself patch the encounter. The compiler never applies that patch.
   const base = p.manifest.variants?.base;
   const checkSource = args.variants === '*' && (Object.keys(base?.set ?? {}).length > 0 || base?.inputs?.length);
   const checks = variants.map(variant => ({ variant, applyVariant: true }));
@@ -827,7 +806,6 @@ export function validateTool(args: { project: string; encounter?: string; varian
   };
 }
 
-// ---------------- 模拟 / 批测 ----------------
 
 function simulateTool(args: { project: string; variant?: string; policy?: string; seed?: number; checkpointEvery?: number; noExplain?: boolean; set?: string[] }, env: ToolEnv): ToolOutput {
   const p = openP(args, env);
@@ -891,7 +869,6 @@ function sweepTool(args: { project: string; variant?: string; policy?: string; s
     }
     return sweepView(args.project, rec, cache);
   }
-  // utility：逐局串行，共享单局缓存
   if (seeds.length > COMBAT_LIMITS.bridgeSweepMaxSeeds) {
     throw new Unsupported(`外部策略批测单次最多 ${COMBAT_LIMITS.bridgeSweepMaxSeeds} 个种子（BridgeMain 没有原生批测，每局一个 JVM）`, { requested: seeds.length, hint: '分批调用；每局结果进单局缓存，下次命中' });
   }
@@ -950,7 +927,6 @@ function sweepView(project: string, rec: any, cache: string): ToolOutput {
   };
 }
 
-// ---------------- 回放取回 / 查询 ----------------
 
 function listRuns(p: CombatProject, limit: number, offset: number): ToolOutput {
   const dir = runsDir(p);
@@ -1019,7 +995,6 @@ function queryTool(args: { project: string; run: string; source?: 'events' | 'fr
   if (types) {
     const unknown = [...types].filter((t) => !(t in idx!.eventTypes));
     if (unknown.length && source === 'events') {
-      // 未出现的类型不是错误（可能本局没发生），但提示可用类型
     }
   }
   let matched = 0;
@@ -1027,7 +1002,6 @@ function queryTool(args: { project: string; run: string; source?: 'events' | 'fr
   let more = false;
   const ledger = source === 'decisions' && rec.policyKind === 'studio-ai' ? rt.ledgerIndex(dir) : undefined;
   if (ledger) {
-    // studio-ai 账本（studio.combat.ai.ledger）：types 按结局过滤，reason 匹配 core 拒绝码/诊断/打断原因等
     for (const x of scan(dir, ledger.array, from, to)) {
       if (x.tick < from || x.tick > to) continue;
       if (args.actor && x.actor !== args.actor) continue;
@@ -1107,7 +1081,6 @@ function queryTool(args: { project: string; run: string; source?: 'events' | 'fr
   };
 }
 
-// ---------------- diff ----------------
 
 interface RunSel { run?: string; variant?: string; policy?: string; seed?: number; set?: string[] }
 
@@ -1157,7 +1130,6 @@ function diffTool(args: { project: string; a: RunSel; b: RunSel; whatif?: boolea
   const matA = readJsonSafe(path.join(p.root, A.materialized.file));
   const matB = readJsonSafe(path.join(p.root, B.materialized.file));
   const inputDiff = A.materialized.sha256 === B.materialized.sha256 ? [] : jsonDiff(matA, matB);
-  // 任一侧是 studio-ai 时默认附 StudioAi whatif（跑不了时 ran:false 带原因）；whatif:false 关闭
   const whatif = args.whatif === false || (A.policyKind !== 'studio-ai' && B.policyKind !== 'studio-ai' && !args.whatif) ? undefined
     : rt.whatifFor(p, A, B, typeof args.whatif === 'object' ? args.whatif : {});
   return {
@@ -1187,7 +1159,6 @@ function diffTool(args: { project: string; a: RunSel; b: RunSel; whatif?: boolea
   };
 }
 
-// ---------------- director ----------------
 
 function directTool(args: DirectArgs, env: ToolEnv): ToolOutput {
   const p = openP(args, env);
@@ -1205,7 +1176,6 @@ function directTool(args: DirectArgs, env: ToolEnv): ToolOutput {
   const tc = cb.combatToolchain();
   const visSha = p.read(d.visuals).sha256;
   const stageSha = p.read(d.stage).sha256;
-  // director validate/plan 也会载入 archetype=model 的演员资产：资产哈希进键，补齐或改动模型后不会返回旧诊断
   const assets = deps.files.map((f) => [f.path, f.sha256]);
   const jobs: { name: string; key: string; shotFile?: string; camera?: unknown }[] = [];
   let shotName: string | undefined;
@@ -1245,7 +1215,6 @@ function directTool(args: DirectArgs, env: ToolEnv): ToolOutput {
     results.push({ ...res, cache });
   }
   const first = results[0];
-  // validate 的全量诊断里有 actor.asset / actor.model.fallback：模型演员是否真的载入，在这里就能看到（still/render 会据此拒绝）
   let actors: ReturnType<typeof actorView> | undefined;
   if (mode === 'validate' && deps.actors.length) {
     const full = readJsonSafe(path.join(p.root, first.output));
@@ -1267,7 +1236,6 @@ function directTool(args: DirectArgs, env: ToolEnv): ToolOutput {
   };
 }
 
-// ---------------- 注册 ----------------
 
 const ENCOUNTER = { type: 'string', description: 'combat.encounters 中的 id；默认第一场' };
 const PROJECT = { type: 'string', description: '战斗项目目录（含 tickstage.project.json，必须在工作区内）' };

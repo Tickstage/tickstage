@@ -24,11 +24,9 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Static obstacles: XZ collision for every kind of motion, sight per ability, cover per effect, routing, refusals. */
 class TerrainTest {
     static final String ALL = "\"zap\", \"zap_any\", \"aim\", \"spot\", \"bolt\", \"ghost\", \"glare\", \"quake\", \"pull\", \"shove\", \"dash\", \"call\"";
 
-    /** A 40 x 30 rect lab (x -20..20, z -15..15, floor y 64). %OBS% / %ACTORS% / %INPUTS% are array bodies. */
     static String lab(String obstacles, String actors, String inputs) {
         return """
             {
@@ -82,7 +80,6 @@ class TerrainTest {
         return String.join(", ", l);
     }
 
-    // ------------------------------------------------------------------ replay helpers
 
     @SuppressWarnings("unchecked")
     static List<Map<String, Object>> list(Object o) { return (List<Map<String, Object>>) o; }
@@ -92,7 +89,6 @@ class TerrainTest {
         return new double[]{((Number) p.get(0)).doubleValue(), ((Number) p.get(1)).doubleValue(), ((Number) p.get(2)).doubleValue()};
     }
 
-    /** Positions of one actor per frame index (null where absent). */
     static List<double[]> track(Map<String, Object> replay, String id) {
         List<double[]> out = new ArrayList<>();
         for (Map<String, Object> f : list(replay.get("frames"))) {
@@ -108,7 +104,6 @@ class TerrainTest {
         return Math.sqrt(dx * dx + dz * dz);
     }
 
-    /** Segment p -> q (XZ) passes through the open interior of box w (slab test). */
     static boolean crosses(double[] w, double[] p, double[] q) {
         double lo = 0, hi = 1;
         double[] o = {p[0], p[2]}, d = {q[0] - p[0], q[2] - p[2]}, mn = {w[0] + 1e-6, w[1] + 1e-6}, mx = {w[2] - 1e-6, w[3] - 1e-6};
@@ -121,10 +116,6 @@ class TerrainTest {
         return lo < hi;
     }
 
-    /**
-     * Independent of the engine's geometry: in every frame each body keeps its radius off every wall, and between consecutive
-     * frames its center never passes through a wall (what tunnelling would look like; a chord round a corner is fine).
-     */
     @SuppressWarnings("unchecked")
     static void assertNeverInsideWalls(Map<String, Object> replay) {
         Map<String, Object> terrain = (Map<String, Object>) replay.get("terrain");
@@ -155,7 +146,6 @@ class TerrainTest {
         return l;
     }
 
-    // ------------------------------------------------------------------ motion
 
     @Test
     void thinWallStopsHighSpeedBodiesOfEverySizeAndSealedSidesAreRefusedWithReason() {
@@ -280,7 +270,6 @@ class TerrainTest {
         assertFalse(((List<?>) rej.get("path")).isEmpty(), "the partial route toward the goal is in the reject event");
     }
 
-    // ------------------------------------------------------------------ sight and cover
 
     @Test
     void sightIsChosenPerAbilityAndCoverPerEffect() {
@@ -343,7 +332,6 @@ class TerrainTest {
         assertTrue(s.telegraphHits(open, new Vec3(0, 64, -5), 0.5));
     }
 
-    // ------------------------------------------------------------------ poses, spawns, summons
 
     @Test
     void posesSpawnsAndSummonsNeverLandInWalls() {
@@ -370,7 +358,6 @@ class TerrainTest {
         assertEquals(8, imps);
     }
 
-    // ------------------------------------------------------------------ validation
 
     @Test
     void terrainValidationReportsEverythingAtOnce() {
@@ -401,7 +388,6 @@ class TerrainTest {
         assertEquals(3, w.diagnostics().get(0).tick());
     }
 
-    // ------------------------------------------------------------------ compatibility
 
     @Test
     void v1ShapesStayAndFlatArenasUseTheOldCodePaths() {
@@ -459,7 +445,6 @@ class TerrainTest {
         assertEquals(JsonWriter.write(a), JsonWriter.write(b));
     }
 
-    // ------------------------------------------------------------------ the example
 
     static final String PG = "terrain/pillar-gate";
 

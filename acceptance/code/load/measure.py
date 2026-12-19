@@ -1,8 +1,3 @@
-"""Measure Mist's noon effect on a running isolated bench with two real clients.
-
-Run after loading StageLoadProbe and the verified StudioFxPlayer effects and
-resource pack. Pass the exported noon effect ID and a new output directory.
-"""
 import argparse
 import csv
 import json
@@ -35,8 +30,6 @@ def summarize(rows, samples, width):
     require(len(rows) == 1200, 'expected 1200 tick samples')
     start = int(rows[0]['serverTick'])
     first_wave = int(rows[0]['wave'])
-    # Noon lasts 48 ticks. The probe leaves six idle ticks between waves
-    # and stops every third wave halfway through the animation.
     for i, row in enumerate(rows):
         require(int(row['tick']) == i and int(row['serverTick']) == start+i, 'missing tick')
         require(int(row['players']) == 2, 'expected two players throughout')
@@ -85,7 +78,7 @@ def run(effect, out, name, width):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Measure Mist's noon effect on a running isolated bench with two real clients.")
     parser.add_argument('effect')
     parser.add_argument('out', type=Path)
     args = parser.parse_args()

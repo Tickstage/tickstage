@@ -92,8 +92,6 @@ impl PreparedModel {
         Ok(prepared)
     }
 
-    // Match studio_model's animation loader. A display name cannot override
-    // another bone's UUID, and non-bone animators cannot carry material tracks.
     pub(crate) fn animator_bone(&self, key: &str, track: &Value) -> Option<&studio_model::Bone> {
         if key == "effects"
             || !track.is_object()
@@ -125,8 +123,6 @@ impl PreparedModel {
         {
             return key.clone();
         }
-        // An unsupported track may occupy the UUID. Preserve it for the
-        // target's own loss policy and give the new bone track a name fallback.
         let mut key = uuid.to_owned();
         while animators.get(&key).is_some() || key == "effects" {
             key.push_str("_material");
@@ -137,8 +133,6 @@ impl PreparedModel {
         key
     }
 
-    // The delivery packer takes a standalone bbmodel. Replace whole channels,
-    // including aliases, just as studio_model's sidecar loader does.
     pub fn standalone(&self) -> Result<Value> {
         let mut doc = self.original.clone();
         let Some(sidecar) = &self.material_tracks else {

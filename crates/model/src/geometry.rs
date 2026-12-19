@@ -1,4 +1,3 @@
-//! 由姿态生成中立的世界空间三角形批次，可直接上传 wgpu 顶点/索引缓冲。
 
 use std::collections::HashMap;
 
@@ -7,27 +6,20 @@ use crate::model::{Model, Shape};
 use crate::pose::{LocatorPose, Playback, Pose};
 use crate::texture::Blend;
 
-/// 顶点。位置为世界方块坐标（Y 向上），法线已归一化，UV 为整张贴图归一化坐标（左上原点）。
-/// `#[repr(C)]`，12 个 f32 无填充（48 字节），可按字节直接上传顶点缓冲。
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub uv: [f32; 2],
-    /// 与所在批次 `DrawBatch::color` 相同，便于直接作为顶点属性。
     pub color: [f32; 4],
 }
 
-/// 批次的材质键。同键同色的三角形合批。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MaterialKey {
-    /// 材质槽（`Model::textures` 下标）；`None` 为无贴图，按纯白采样。
     pub texture: Option<usize>,
-    /// 当前序列帧（UV 已换算到该帧，渲染端无需再处理）。
     pub frame: u32,
     pub blend: Blend,
-    /// 全亮：不受光照（emissive 贴图或加色）。
     pub fullbright: bool,
     pub double_sided: bool,
 }
@@ -35,19 +27,14 @@ pub struct MaterialKey {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawBatch {
     pub material: MaterialKey,
-    /// 乘到贴图上的 RGBA（0..1，sRGB 编码值）。加色批次已把透明度折进 RGB，`a = 1`。
     pub color: [f32; 4],
-    /// UV 有滚动偏移，可能超出 0..1，采样器需用 Repeat 寻址。
     pub uv_wrap: bool,
     pub vertices: Vec<Vertex>,
-    /// 逆时针（从正面看）三角形列表。
     pub indices: Vec<u32>,
 }
 
-/// 一帧的几何与挂点。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FrameGeometry {
-    /// 已按绘制顺序排列：不透明/裁剪 → 半透明 → 加色。
     pub batches: Vec<DrawBatch>,
     pub locators: Vec<LocatorPose>,
 }
@@ -64,17 +51,15 @@ impl FrameGeometry {
     }
 }
 
-/// 透明度低于该值的元素不输出。
 pub const MIN_OPACITY: f32 = 1.0 / 512.0;
 
-/// 立方体每个面的四个角（TL, TR, BR, BL，从面外看），下标 0/1 选 from/to。
 const FACE_CORNERS: [[[usize; 3]; 4]; 6] = [
-    [[1, 1, 0], [0, 1, 0], [0, 0, 0], [1, 0, 0]], // north -Z
-    [[1, 1, 1], [1, 1, 0], [1, 0, 0], [1, 0, 1]], // east +X
-    [[0, 1, 1], [1, 1, 1], [1, 0, 1], [0, 0, 1]], // south +Z
-    [[0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0]], // west -X
-    [[0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]], // up +Y
-    [[0, 0, 1], [1, 0, 1], [1, 0, 0], [0, 0, 0]], // down -Y
+    [[1, 1, 0], [0, 1, 0], [0, 0, 0], [1, 0, 0]],
+    [[1, 1, 1], [1, 1, 0], [1, 0, 0], [1, 0, 1]],
+    [[0, 1, 1], [1, 1, 1], [1, 0, 1], [0, 0, 1]],
+    [[0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0]],
+    [[0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]],
+    [[0, 0, 1], [1, 0, 1], [1, 0, 0], [0, 0, 0]],
 ];
 
 struct Builder<'a> {
@@ -90,7 +75,6 @@ impl Builder<'_> {
         if opacity < 0.999 && matches!(blend, Blend::Opaque | Blend::Cutout) {
             blend = Blend::Translucent;
         }
-        // 继承后的乘数只在这里裁到 0..1；加色先折算 rgb×a 再裁限。
         let c = if blend == Blend::Additive {
             [color[0] * opacity, color[1] * opacity, color[2] * opacity, 1.0]
         } else {
@@ -122,7 +106,7 @@ impl Builder<'_> {
             n
         };
         if math::length(n) < 1e-10 {
-            return; // 零面积
+            return;
         }
         let normal = math::normalize(if flip { math::scale3(n, -1.0) } else { n });
         let b = &mut self.batches[bi];
@@ -143,7 +127,6 @@ impl Builder<'_> {
 }
 
 impl Pose {
-    /// 生成本帧三角形批次与挂点。
     pub fn geometry(&self, model: &Model) -> FrameGeometry {
         let mut b = Builder { model, batches: Vec::new(), index: HashMap::new() };
         let base = self.base();
@@ -170,7 +153,6 @@ impl Pose {
                 continue;
             }
             let flip = m.det3() < 0.0;
-            // 序列帧贴图只滚 U：V 偏移会越过帧带串到相邻帧，因此丢弃（加载期已报 uv_v_ignored_on_sequence）。
             let offset_for = |tex: Option<usize>| -> [f32; 2] {
                 match tex.and_then(|t| model.textures.get(t)) {
                     Some(t) if t.frames > 1 => [uvo[0], 0.0],
@@ -211,7 +193,6 @@ impl Pose {
                                 uv_of(face.texture, frame, c[0], c[1])
                             })
                             .collect();
-                        // 从面外看 TL,TR,BR,BL 为顺时针；逆时针输出为 TL,BL,BR,TR。
                         b.polygon(bi, &[pts[0], pts[3], pts[2], pts[1]], &[uvs[0], uvs[3], uvs[2], uvs[1]], flip);
                     }
                 }
@@ -233,7 +214,6 @@ impl Pose {
 }
 
 impl Model {
-    /// 便捷入口：采样并生成几何。
     pub fn frame(&self, playback: &Playback, tick: f64, root: Mat4) -> FrameGeometry {
         self.sample(playback, tick, root).geometry(self)
     }

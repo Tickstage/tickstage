@@ -1,4 +1,3 @@
-/** Local author workspaces own src/, assets/ and native/. Only new snapshots are published. */
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -19,7 +18,6 @@ function checkEntry(file: string) {
   return stat;
 }
 
-/** Walk in lexical order. Do not silently follow links from input or generated files. */
 export function tree(dir: string, scope: 'all' | 'source' | 'project' = 'all', copyTo?: string): Hashes {
   const hashes: Hashes = Object.create(null);
   let count = 0, bytes = 0;
@@ -114,7 +112,6 @@ export function entryInfo(file: string) {
   return { entry, root };
 }
 
-/** All partial writes stay in a temporary sibling. A failed build never replaces latest. */
 export function prepareRevision(file: string, repro: boolean, build: (entry: string, dest: string) => unknown) {
   const { root, entry } = entryInfo(file);
   const inputs = tree(root, 'source');
@@ -144,8 +141,6 @@ export function prepareRevision(file: string, repro: boolean, build: (entry: str
     const meta = { inputs, entry: path.relative(root, entry), outputs };
     const id = digest(meta);
     writeJson(path.join(next, 'revision.json'), meta);
-    // Lock only the two short filesystem transactions. A render may take
-    // minutes, so recheck source, predecessor and snapshot before activation.
     function commit(activate: boolean) {
       const lock = path.join(base, '.publish');
       try { mkdirSync(lock); } catch { throw new ToolError('publish_busy', 'Another build is publishing ' + root); }

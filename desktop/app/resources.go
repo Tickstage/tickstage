@@ -1,7 +1,5 @@
 package main
 
-// The only network-capable calls in the desktop client are made from the
-// two window-only confirmation buttons below. Viewd only gets resolve().
 import (
 	"context"
 	"encoding/json"
@@ -29,8 +27,6 @@ type resourceReply struct {
 	Bindings struct{ AssetsZip string }
 }
 
-// Keep private bindings out of App state, recent projects, LoadRequest, argv
-// and QA logs. Rehash only on change, not while scrubbing or editing a value.
 type localVisuals struct {
 	run        func(...string) resourceReply
 	mu         sync.Mutex
@@ -42,7 +38,6 @@ type localVisuals struct {
 func resourceCommand(ctx context.Context, root string, args ...string) resourceReply {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	// Isolate imports from the opened directory, user site and PYTHONPATH.
 	const script = "import os,sys;sys.path.insert(0,os.getcwd());from local.resources.__main__ import main;sys.exit(main())"
 	cmd := exec.CommandContext(ctx, "python3", append([]string{"-I", "-S", "-B", "-c", script}, args...)...)
 	cmd.Dir = root
@@ -99,9 +94,6 @@ func (v *localVisuals) lookup() resourceReply {
 	return r
 }
 
-// Only ephemeral load requests use a private directory. When assets are
-// available, allocate alongside the zip in the already vetted cache. Never
-// accept a destination from an opened file, a CLI flag or the QA channel.
 func privateScratch(zip, work string) (string, error) {
 	base, err := os.UserCacheDir()
 	if zip != "" {
@@ -168,7 +160,6 @@ func (a *App) resourceQuery(online bool) {
 			r = v.lookup()
 			v.mu.Unlock()
 		}
-		// Never capture the bindings in UI callbacks.
 		r.Bindings.AssetsZip = ""
 		a.post(func() {
 			if a.confirm != cf {

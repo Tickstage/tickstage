@@ -100,7 +100,6 @@ fn prism_seed_7_uses_the_real_core() {
     assert_eq!(summary["outcome"]["digest"], "cef5ebfe7646514d");
 }
 
-/// The first differing JSON Pointer and both values; missing is shown as "<absent>".
 fn first_diff(a: &Value, b: &Value, at: String) -> (String, String, String) {
     let child = |k: &str| format!("{at}/{}", k.replace('~', "~0").replace('/', "~1"));
     let show = |v: Option<&Value>| v.map_or("<absent>".into(), |v| v.to_string());
@@ -197,8 +196,6 @@ fn all_examples_validate_and_materialize_from_split_sources() {
     }
 }
 
-/// schemas/v1 is generated: `tickstage-project schema <topic>`, then formatted
-/// with two-space indentation.
 #[test]
 fn schemas_match_checked_in_artifacts_and_core() {
     assert_eq!(
@@ -431,8 +428,6 @@ fn paths_cannot_escape() {
     assert_eq!(doc(parent.join("outside.json")), json!([]));
 }
 
-/// Every manifest field that names a file or directory of the project, in
-/// every example, rejects a non-canonical spelling with exactly one report.
 #[test]
 fn every_manifest_path_is_reported_once() {
     fn leaves(v: &Value, at: String, out: &mut Vec<(String, String)>) {
@@ -478,8 +473,6 @@ fn every_manifest_path_is_reported_once() {
             checked.push(pointer);
         }
     }
-    // The three complete encounters formerly listed under preview are gone.
-    // Keep coverage for every remaining file and reject the old field itself.
     assert!(checked.len() >= 69, "{checked:#?}");
     assert!(!checked.iter().any(|p| p == "/preview/encounter"));
 }
@@ -535,7 +528,6 @@ fn non_canonical_paths_are_reported_once_where_written() {
             .count();
         assert_eq!(n, 1, "{pointer}: {:#?}", report.errors);
     }
-    // Keep in step with agent/test/project-paths.test.ts.
     for (path, ok) in [
         ("scene/base.json", true),
         (".hidden/a.json", true),
@@ -587,7 +579,6 @@ fn script_dependencies_report_each_bad_path_once() {
             .collect::<Vec<_>>()
     };
     assert_eq!(at("/fx/spin/deps/0").len(), 1, "{:#?}", report.errors);
-    // One directory entry, so each rejected file is named in its own report.
     #[cfg(unix)]
     {
         let mut inside = at("/fx/spin/deps/1");

@@ -1,4 +1,3 @@
-"""试听：把映射里的全部一次性预设（每个变体）和持续音样例渲染成 WAV，另出一条串烧和逐音指标。"""
 
 import json
 import math
@@ -6,7 +5,7 @@ import os
 
 from . import synth
 from .plan import h01
-from .render import SR, dsp  # noqa: F401  dsp 由 render 从 studio-audio 引入
+from .render import SR, dsp  # noqa: F401
 
 
 def metrics(x):

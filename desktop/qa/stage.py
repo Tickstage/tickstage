@@ -1,6 +1,3 @@
-"""Real macOS window QA. Run with the stage backends and TICKSTAGE_VIEWD configured:
-python3 -B desktop/qa/stage.py PATH_TO_DESKTOP_BINARY NEW_OUTPUT_DIR
-"""
 import hashlib
 import json
 import os
@@ -26,8 +23,6 @@ class StageWindow(Window):
                                      cwd=ROOT, env=env, stderr=(folder / "stderr").open("w"))
 
     def redraw(self):
-        # With a sleeping display macOS can stop delivering frame callbacks.
-        # Resize only this window to force the actual MyGo view to lay out.
         self.width = 1090 if getattr(self, "width", 1080) == 1080 else 1080
         self.send("resize", w=self.width, h=680)
         self.send("capture", path=str(self.log.parent / "layout.png"))

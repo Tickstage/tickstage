@@ -1,4 +1,3 @@
-"""One detached final-acceptance job. No daemon, shell or caller-supplied command."""
 import fcntl
 import hashlib
 import json
@@ -98,7 +97,6 @@ def capture(job, lock):
 
 
 def launch():
-    # flock 随进程退出释放。父进程、一次性监督进程和捕获进程共用同一打开描述符。
     with open(__file__, "rb") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

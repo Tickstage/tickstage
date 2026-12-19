@@ -1,17 +1,8 @@
-"""studio-director 的 TimeMap（输出帧 → 回放 tick）的逐位复刻。
-
-来源：combat/director/src/shot.rs `TimeMap::build` / `frame_of`。输入取导演报告里已经展开的
-`range` 与 `timeMap.segments`（手动慢放 + 自动慢放提示，速率已是 f64），因此不依赖绑定文件。
-复刻结果必须与报告的帧数和每个事件的 `frame` 完全一致，否则判为报告与回放不对应。
-"""
 
 import bisect
 import math
 
-RAMP = 6.0  # 与 shot.rs 的 RAMP 常量耦合：导演层改了这个值，这里要同步改
-# 已知的两版帧序列规则（都来自 shot.rs）：
-#   "step"     ：从 fromTick 按 step×rate 步进，直到超过 toTick；
-#   "endpoint" ：同上，最后一步没恰好落在 toTick 时再补一帧 toTick（rate_at_frame 末尾沿用前一步）。
+RAMP = 6.0
 RULES = ("step", "endpoint")
 
 
@@ -63,7 +54,6 @@ class TimeMap:
         return len(self.ticks)
 
     def frame_of(self, tick):
-        """首个 tick ≥ `tick` 的输出帧；超出末帧返回 None（同 shot.rs）。"""
         i = bisect.bisect_left(self.ticks, tick - 1e-9)
         return i if i < len(self.ticks) else None
 
@@ -78,7 +68,6 @@ class TimeMap:
         return frame / self.fps
 
     def tick_at_seconds(self, sec):
-        """视频时间 → 连续 tick（帧间线性插值）。用于让持续音按游戏进度而非视频时间推进。"""
         x = sec * self.fps
         n = len(self.ticks)
         if x <= 0:
@@ -89,7 +78,6 @@ class TimeMap:
         return self.ticks[i] + (x - i) * (self.ticks[i + 1] - self.ticks[i])
 
     def seconds_of_tick(self, tick):
-        """tick → 该 tick 首次出现在画面上的视频时间（帧量化，和画面完全一致）。超出末帧返回 None。"""
         f = self.frame_of(tick)
         return None if f is None else f / self.fps
 

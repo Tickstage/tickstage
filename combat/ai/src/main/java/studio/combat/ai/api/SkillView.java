@@ -4,11 +4,6 @@ import java.util.List;
 import java.util.Map;
 import studio.combat.ai.json.J;
 
-/**
- * 自己的技能（自己当然知道自己的冷却）。kind 由规则层定义，库只把它当标签：
- * damage / heal / shield / taunt / summon / ground_hazard / self_hazard / aoe_heal / dash 等。
- * targetType: enemy / ally / self / ground。
- */
 public record SkillView(String id, String name, String kind, String targetType, double range, int castTicks,
                         int cooldownTicks, int cooldownRemaining, double power, double radius,
                         boolean requiresLos, List<String> tags) {

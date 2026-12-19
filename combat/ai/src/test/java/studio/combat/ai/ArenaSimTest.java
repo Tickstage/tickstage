@@ -80,7 +80,6 @@ class ArenaSimTest {
         var agg = Experiment.aggregate(Experiment.run(sc, List.of(new Experiment.Variant("base", Overrides.NONE, 0)),
                 SEEDS, 6, 120, null));
         var r = roles(agg, "base");
-        // 守护：贴身、嘲讽、承伤最多
         assertTrue(v(r, "guardian", "avgDistToBoss") < 4, "guardian stays in melee");
         assertTrue(v(r, "guardian", "avgDistToBoss") < v(r, "healer", "avgDistToBoss") - 4);
         assertTrue(v(r, "guardian", "taunts") >= 3);
@@ -88,15 +87,12 @@ class ArenaSimTest {
             assertEquals(0, v(r, other, "taunts"));
             assertTrue(v(r, "guardian", "damageTaken") > 2 * v(r, other, "damageTaken"), other);
         }
-        // 治疗：治疗量远超他人、保持距离
         assertTrue(v(r, "healer", "healingDone") > 1500);
         for (String other : List.of("guardian", "astromancer", "summoner")) assertEquals(0, v(r, other, "healingDone"));
         assertTrue(v(r, "healer", "avgDistToBoss") > 8);
-        // 星术：全队输出最高
         for (String other : List.of("guardian", "healer", "summoner")) {
             assertTrue(v(r, "astromancer", "damageDealt") > v(r, other, "damageDealt"), other);
         }
-        // 召唤：唯一会召唤的队员，并且给队友上盾
         assertTrue(v(r, "summoner", "summons") >= 2);
         for (String other : List.of("guardian", "healer", "astromancer")) assertEquals(0, v(r, other, "summons"));
         assertTrue(v(r, "summoner", "shieldingDone") > 0);
@@ -147,7 +143,6 @@ class ArenaSimTest {
 
     @Test
     void hiddenFuturePhaseDoesNotLeakIntoPartyDecisions() {
-        // 只改 Boss 二阶段（隐藏、未来）的数据：技能威力、二阶段档案权重、入场召唤数
         Overrides hidden = Overrides.parse(List.of("scenario.skills.shatter_nova.power=999",
                 "scenario.skills.shatter_nova.innerRadius=1"));
         ArenaSim.Result a = run(5);

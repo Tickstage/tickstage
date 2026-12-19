@@ -6,15 +6,6 @@ import java.util.Map;
 import studio.combat.ai.geom.Vec3;
 import studio.combat.ai.json.J;
 
-/**
- * 观察者眼中的单位。字段即通用回放的基础 actor（id/team/role/name/pos/yaw/hp/maxHp/action/alive），
- * 外加感知元数据：是否此刻可见、最后看到的 tick、来源（sight/hearing/memory/team）。
- * action 为公开动作（如 "cast:crush"、"move"、"idle"），actionTarget 为公开可见的施放对象。
- *
- * <p>可选的公开外观（宿主不提供时取缺省，行为与旧版完全一致）：
- * radius 体型半径（0 = 未知，距离按中心算）；owner 召唤者 id（null = 未知）；
- * statuses 身上带可见特效的状态 id（null = 宿主不投影状态，空表 = 看得到但没有）。
- */
 public record PerceivedActor(String id, String team, String role, String name, Vec3 pos, double yaw,
                              double hp, double maxHp, String action, String actionTarget, boolean alive,
                              boolean visible, int lastSeenTick, String source, double radius, String owner,
@@ -42,12 +33,10 @@ public record PerceivedActor(String id, String team, String role, String name, V
                 vis, lastSeenTick, src, radius, owner, statuses);
     }
 
-    /** 公开动作里的技能 id（"cast:xxx" -> "xxx"），否则 null。 */
     public String castingSkill() {
         return action != null && action.startsWith("cast:") ? action.substring(5) : null;
     }
 
-    /** 到本单位体表的水平距离（radius 未知时等于中心距离）。 */
     public double edgeDistFrom(Vec3 p) {
         return Math.max(0, p.flatDist(pos) - radius);
     }

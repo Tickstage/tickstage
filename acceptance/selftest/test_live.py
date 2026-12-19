@@ -1,4 +1,3 @@
-"""Run with python3 -m unittest discover -s acceptance/selftest -p test_live.py."""
 import copy
 import sys
 import tempfile
@@ -63,7 +62,6 @@ class ProjectTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             source, dest = Path(folder) / "input", Path(folder) / "copy"
             make_project(REPO / "examples/projects/prism-choir", source, True)
-            # Turn the fixture back into a supplied project with distinct ids.
             manifest = load(source / "tickstage.project.json")
             manifest["id"] = "custom-test"
             manifest["combat"]["skills"].pop()

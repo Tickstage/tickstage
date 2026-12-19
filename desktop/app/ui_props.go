@@ -73,7 +73,6 @@ func (a *App) emptyHint(c *ui.Context, s string) {
 	})
 }
 
-// ---- 对象 ----
 
 func (a *App) objectProps(c *ui.Context) {
 	if a.model == nil {
@@ -168,7 +167,6 @@ func (a *App) editedPtr(ptr string) bool {
 	return false
 }
 
-// vecRow：XYZ 三个可编辑数字。
 func (a *App) vecRow(c *ui.Context, label, ptr string, v []float64) {
 	if len(v) < 3 {
 		return
@@ -178,7 +176,6 @@ func (a *App) vecRow(c *ui.Context, label, ptr string, v []float64) {
 			i := i
 			col := []ui.Color{cAxisX, cAxisY, cAxisZ}[i]
 			a.numField(c, "f:"+ptr+":"+ax, label+" "+ax, v[i], ax, col, 0, func(nv float64) {
-				// 前一个轴的输入可能尚未出帧，提交时以最新本地值为准。
 				current := v
 				for _, e := range a.edits {
 					if latest, ok := e.Value.([]float64); e.Ptr == ptr && ok && len(latest) == len(v) {
@@ -251,7 +248,6 @@ func (a *App) displayProps(c *ui.Context, n *Node) {
 			a.emptyHint(c, "该对象在当前帧不可见")
 		}
 	}
-	// 当前 tick 的关键帧。
 	kfs := d.Get("keyframes")
 	open = a.secState("disp-kf", true)
 	ki := -1
@@ -447,7 +443,6 @@ func isColorKey(k string) bool {
 	return strings.Contains(k, "color") || strings.Contains(k, "colour") || k == "tint"
 }
 
-// ---- 场景 ----
 
 func (a *App) sceneProps(c *ui.Context) {
 	if a.effRoot == nil {
@@ -521,7 +516,6 @@ func (a *App) sceneProps(c *ui.Context) {
 	}
 }
 
-// ---- 诊断 ----
 
 func (a *App) diagProps(c *ui.Context) {
 	open := a.secState("dg-disk", true)
@@ -585,7 +579,6 @@ func (a *App) diagProps(c *ui.Context) {
 	}
 }
 
-// ---- 文件与修改 ----
 
 func (a *App) fileProps(c *ui.Context) {
 	if a.doc == nil {
@@ -696,12 +689,10 @@ func (a *App) fileProps(c *ui.Context) {
 	_ = time.Now
 }
 
-// ptrUnder：p 是否等于 base 或位于其下（按 pointer 段边界，避免 outer1 匹配 outer10）。
 func ptrUnder(p, base string) bool {
 	return p == base || strings.HasPrefix(p, base+"/")
 }
 
-// changedSummary：选中对象（或组）在最近一次外部修改中改了哪些字段、哪些关键帧 tick；tick 可点击跳转。
 func (a *App) changedSummary(c *ui.Context, n *Node, ch *ObjChange) {
 	if a.changes == nil {
 		return

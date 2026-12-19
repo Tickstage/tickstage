@@ -1,6 +1,3 @@
-/**
- * 协议层验证：裸 JSON-RPC 握手（不经 SDK 客户端）、官方 SDK 客户端、CLI 与 MCP 同表同结果。
- */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -18,10 +15,6 @@ function cli(cwd: string, args: string[]): { code: number; json: any } {
   return { code: r.status ?? -1, json: JSON.parse(r.stdout) };
 }
 
-/**
- * 逐行收发 JSON-RPC；断言 stdout 每一行都是合法 JSON-RPC 消息。
- * 无论成功、协议断言失败还是超时，返回前都确认子进程已退出；onSpawn 供回归测试拿 pid。
- */
 async function rawSession(cwd: string, messages: any[], o: { timeoutMs?: number; onSpawn?: (pid: number) => void } = {}): Promise<any[]> {
   const child = spawn(process.execPath, [MCP, '--root', '.'], { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: backendEnv() });
   trackChild(child.pid);
@@ -192,7 +185,6 @@ test('用例中途断言失败：openMcp 登记的 after 钩子关掉服务器�
 test('裸 JSON-RPC 会话超时：先报错，返回前子进程已退出', async () => {
   const ws = tmpWorkspace();
   let pid = 0;
-  // 发一条服务器不会回复的「响应」消息（带 id），等待必然超时
   await assert.rejects(rawSession(ws, [{ jsonrpc: '2.0', id: 99, result: {} }], { timeoutMs: 1500, onSpawn: (p) => (pid = p) }), /MCP 超时/);
   assert.ok(pid > 0);
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, `子进程 ${pid} 仍在运行`);

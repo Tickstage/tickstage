@@ -1,5 +1,3 @@
-//! One schema graph for CLI, validator and generated standalone schemas.
-//! Refresh core.schema.json with combat/core/combat schema encounter.
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, sync::LazyLock};
 
@@ -354,7 +352,6 @@ pub(crate) static DEFINITIONS: LazyLock<Value> = LazyLock::new(|| {
     d.take()
 });
 
-/// Return a standalone schema, with only its transitive dependencies.
 pub fn json_schema(topic: SchemaTopic) -> Value {
     fn collect(v: &Value, names: &mut BTreeSet<String>) {
         if let Some(name) = v

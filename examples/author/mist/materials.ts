@@ -74,7 +74,6 @@ function pigment(p: Paint, style: string, w: number, h: number, u: number, v: nu
   return [r, g, b, 255] as [number, number, number, number]
 }
 
-// 同材质、同分辨率共用纹样。图集布局、边缘扩展和编码由 SDK 完成。
 export function parts(m: ModelWriter) {
   const textures = new Map<string, Tile>()
   function surface(p: Paint, style: string, w: number, h: number) {
@@ -96,7 +95,6 @@ export function parts(m: ModelWriter) {
       const cap = surface(p, style, a, c),
         side = surface(p, style, c, b)
       const center: Vec3 = [x * scale, y * scale, z * scale]
-      // 收纳状态的浪头和水轨按局部坐标绘制，展开由 tidal 驱动。
       if (scale !== 1) for (let i = 0; i < 3; i++) center[i] += origin[i]
       bone.box(p + '_' + style + '_' + index++, {
         center,

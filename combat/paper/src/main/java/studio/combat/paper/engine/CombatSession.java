@@ -22,33 +22,21 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
-/**
- * 一局战斗：一个 {@link Simulation}，由外部每个服务器 tick 调用一次 {@link #tick()}，每次恰好 {@code step()} 一次。
- * 不含 Bukkit 依赖：世界交互全部经 {@link Stage}、{@link FxSink}、{@link PlayerPort}，所以能离线测试。
- *
- * <p>生命周期：RUNNING →（自然结束）FINISHED / （stop）STOPPED → 保留最终帧若干 tick → CLOSED。
- * {@link #cleanup} 幂等，回收本局全部实体、粒子绘制状态、特效句柄和接管关系，不触碰其他局。
- */
 public final class CombatSession {
     public enum State { RUNNING, FINISHED, STOPPED, CLOSED }
 
-    /** 自愿加入的玩家；actor 非空时表示正在接管该角色。 */
     static final class Participant {
         final UUID id;
         final String name;
-        /** 本局内的匿名代号（player#1…）：写进核心输入备注、回放和导出文件的只有它，不含账号名和 UUID。 */
         final String alias;
         String actor;
         boolean poseMode;
         String prevControl;
         int sinceTick;
         boolean deathNotified;
-        /** 位姿暂停原因（outside_arena / stunned / rooted / transitioning / 核心拒绝码），null 表示正常跟随。 */
         String poseHold;
-        /** 核心拒绝过位姿后，需要玩家走回角色当前位置附近才恢复提交。 */
         boolean resync;
         String lastPoseNotice;
-        /** 接管时角色正在执行的 AI 施法；释放/打断/收招后清空，用于提示一次结果。 */
         String inherited;
 
         Participant(UUID id, String name, String alias) { this.id = id; this.name = name; this.alias = alias; }
@@ -64,7 +52,6 @@ public final class CombatSession {
     private final SceneTransform tf;
     private final Simulation sim;
     private final ReplayRecorder recorder;
-    /** 核心的输入录制器：按处理顺序记下所有外部输入与位姿（不含场景自带的 inputs），与 session.record 无关，总是开启。 */
     private final InputRecorder inputRecorder;
     private final Rerun.Trail trail;
     private final Presenter presenter;
@@ -81,7 +68,6 @@ public final class CombatSession {
     private final Map<UUID, String> aliases = new LinkedHashMap<>();
     private final long createdAtMillis = System.currentTimeMillis();
     private static final java.util.concurrent.atomic.AtomicLong SERIALS = new java.util.concurrent.atomic.AtomicLong();
-    /** 进程内唯一序号：同 id 重开的新局与旧局的后台作业互不冲突。 */
     private final long serial = SERIALS.incrementAndGet();
 
     private State state = State.RUNNING;
@@ -93,16 +79,11 @@ public final class CombatSession {
     private int externalInputs, poseSubmits;
     private int residualEntities = -1, fxStoppedOnCleanup;
     private String error;
-    /** 异常发生在 sim.step() 内部：那个 tick 可能只处理了一半，重演无法得到同样的状态。 */
     private boolean stepFailed;
-    /** 结束后的校验结果只算一次，后台作业与命令共享。 */
     private final AtomicReference<Map<String, Object>> verifyMemo = new AtomicReference<>();
-    /** 本局的 AI 运行时；null = 全部 core 策略（与没有 AI 支持的旧版完全相同）。 */
     private final SessionAi ai;
     private Runnable onClosed = () -> {};
-    /** 运行结束瞬间的 {@link #selfHiddenPlates()}：与冻结的最终帧一致，保留期内不把名牌还到玩家眼前。 */
     private Map<String, UUID> endedPlates = Map.of();
-    /** 运行结束时（调用 Simulation.close() 之前）拍下的快照；结束后的状态、导出、校验只读它，不再碰模拟。 */
     private Ended ended;
 
     private record Ended(int tick, String digest, Outcome outcome, List<Object> actorRows, Map<String, Object> replay, List<Object> inputs,
@@ -120,7 +101,6 @@ public final class CombatSession {
         this.cfg = cfg;
         this.port = port;
         this.log = log;
-        // 与 CLI simulate 相同的选项：explain 开启，检查点间隔 100
         this.sim = new Simulation(enc, SimOptions.defaults().withSeed(seed));
         this.live = rules == null ? null : new LiveCombat(rules, (LivePlayerPort) port, sim, tf, seed, log);
         this.recorder = cfg.record() ? new ReplayRecorder(sim, 100) : null;
@@ -135,29 +115,18 @@ public final class CombatSession {
 
             @Override public boolean hideBody(String actorId) {
                 Participant p = controllerOf(actorId);
-                // 位姿暂停时显示身体，让玩家看到角色在模拟里的真实位置并走回去
                 return p != null && p.poseMode && (live != null || p.poseHold == null);
             }
         });
         sim.addListener(presenter);
-        // AI 运行时在第一次 step 之前挂到同一个 Simulation 上；离线复演按同样顺序挂
         this.ai = aiBundle == null ? null : new SessionAi(aiBundle, sim, ledger, a -> controllerOf(a) != null);
     }
 
-    /**
-     * 加载场景并开局（不立即 step）。场景非法时抛出 {@link studio.combat.model.EncounterException}，带全部诊断。
-     *
-     * @param seed null 表示使用场景默认种子
-     */
     public static CombatSession open(String id, ScenarioSource source, Long seed, String world, double ox, double oy, double oz, Stage stage,
                                      FxSink sink, FxMap map, CoreCaps caps, SessionConfig cfg, PlayerPort port, Consumer<String> log) {
         return open(id, source, seed, world, ox, oy, oz, stage, sink, map, caps, cfg, port, log, null, SessionAi.Ledger.NONE);
     }
 
-    /**
-     * 带 AI 运行时开局：场景必须就是该配置快照里的 encounter 文本（逐字节），否则抛 IllegalArgumentException；
-     * seed 为 null 时用配置的 seed（与 studio-ai run 默认一致）。ai 为 null 时与上面的旧入口完全相同。
-     */
     public static CombatSession open(String id, ScenarioSource source, Long seed, String world, double ox, double oy, double oz, Stage stage,
                                      FxSink sink, FxMap map, CoreCaps caps, SessionConfig cfg, PlayerPort port, Consumer<String> log,
                                      AiBundle ai, SessionAi.Ledger ledger) {
@@ -188,9 +157,7 @@ public final class CombatSession {
 
     public void onClosed(Runnable r) { this.onClosed = r; }
 
-    // ================================================================== tick
 
-    /** 每个服务器 tick 调用一次。RUNNING 时恰好推进模拟一步。 */
     public void tick() {
         switch (state) {
             case RUNNING -> runTick();
@@ -266,9 +233,7 @@ public final class CombatSession {
         }
     }
 
-    // ================================================================== stop / cleanup
 
-    /** 正常停止保留最终帧 stopLingerTicks；force 立即回收。返回给命令发送者的说明。 */
     public String stop(boolean force) {
         if (state == State.CLOSED) return "本局已回收（" + closeReason + "）";
         if (state == State.RUNNING) {
@@ -283,7 +248,6 @@ public final class CombatSession {
         return "已停止于 tick " + ticksProcessed() + "，最终帧保留 " + lingerLeft + " tick 后回收（stop " + id + " force 可立即回收）";
     }
 
-    /** 回收本局全部实体/特效/接管关系并标记 CLOSED。幂等。模拟数据保留，仍可导出。 */
     public void cleanup(String reason) {
         if (state == State.CLOSED) return;
         if (state == State.RUNNING) {
@@ -312,7 +276,6 @@ public final class CombatSession {
         }
     }
 
-    // ================================================================== players
 
     private Participant controllerOf(String actorId) {
         for (Participant p : participants.values()) if (actorId.equals(p.actor)) return p;
@@ -359,7 +322,6 @@ public final class CombatSession {
         leave(player, "离线");
     }
 
-    /** 退出本局；正在接管的角色同时交还 AI。只返回一条说明，由调用方决定是否发给玩家（玩家离线时没有人可发）。 */
     public String leave(UUID u, String reason) {
         Participant p = participants.get(u);
         if (p == null) return "§7你不在本局中";
@@ -370,10 +332,6 @@ public final class CombatSession {
         return "§7已退出战斗 " + id + "（" + reason + "）" + (returned != null ? "，" + returned + " 已交还 AI" : "");
     }
 
-    /**
-     * 接管一名角色。skillsOnly=false 需要核心的 submitPose（玩家位置驱动角色）；缺失时拒绝而不是假装接管。
-     * skillsOnly=true 时角色切到 mixed：位置仍由 AI 驱动，玩家只选技能，状态与名牌明确标注。
-     */
     public String take(UUID u, String actorId, boolean skillsOnly) {
         Participant p = participants.get(u);
         if (p == null) return "§c先 /scb join " + id;
@@ -423,10 +381,6 @@ public final class CombatSession {
                 + "）。/scb skills 选技能，/scb cast <技能>，/scb release 松手，/scb cancel 中止，/scb untake 交还 AI" + inheritedAction(v);
     }
 
-    /**
-     * 接管时角色若正处于 AI 发起的施法中：如实告知当前动作、可松手/自动释放/可中止的 tick。
-     * 插件不替玩家中止这次施法，也不改任何冷却；冷却与资源仍由核心在释放时结算。
-     */
     private String inheritedAction(ActorView v) {
         String ab = v.castAbility();
         if (ab == null) return "";
@@ -455,14 +409,12 @@ public final class CombatSession {
         return b.append("。").toString();
     }
 
-    /** 玩家命令 /scb untake：只返回说明，由命令发给玩家一次。 */
     public String untake(UUID u, String reason) {
         Participant p = participants.get(u);
         if (p == null || p.actor == null) return "§7你没有接管角色";
         return dropControl(p, reason);
     }
 
-    /** 自动交还（玩家死亡、换世界、离场、核心拒绝位姿）：没有命令回显，由会话通知玩家恰好一次。 */
     public void untakeAndNotify(UUID u, String reason) {
         Participant p = participants.get(u);
         if (p == null || p.actor == null) return;
@@ -494,7 +446,6 @@ public final class CombatSession {
         controlHistory.add(h);
     }
 
-    /** 每 tick step 前：把接管者的位姿交给核心；离线/离场/死亡时自动交还 AI。 */
     private void feedPlayers(int t) {
         for (Participant p : new ArrayList<>(participants.values())) {
             PlayerPort.Pose pose = port.pose(p.id);
@@ -506,13 +457,11 @@ public final class CombatSession {
             if (!enc.arena().contains(scene, -cfg.leaveDistance())) { untakeAndNotify(p.id, "离开场地超过 " + cfg.leaveDistance() + " 格"); continue; }
             if (!p.poseMode) continue;
             ActorView v = sim.actor(p.actor);
-            // 核心在每 tick 开头先处理位姿再处理输入，控制切换要到 take 后的那次 step 才生效；仍是 auto 时不提交
             if (v == null || !v.alive() || "auto".equals(v.control())) continue;
             String hold = !enc.arena().contains(scene, 0) ? "outside_arena"
                     : v.transitioning() ? "transitioning" : v.hasFlag("stun") ? "stunned" : v.hasFlag("root") ? "rooted"
                     : p.resync && v.pos().distXZ(scene) > RESYNC_DISTANCE ? "desync" : null;
             if (hold != null) {
-                // 这些情况下核心必然拒绝；不提交，避免每 tick 产生拒绝事件，改为提示玩家
                 if (!hold.equals("outside_arena")) p.resync = true;
                 notePoseHold(p, hold, v);
                 continue;
@@ -529,7 +478,6 @@ public final class CombatSession {
         }
     }
 
-    /** 略小于核心的 POSE_RESYNC_TOLERANCE（1.0），留出浮点余量。 */
     static final double RESYNC_DISTANCE = 0.9;
 
     private void notePoseHold(Participant p, String code, ActorView v) {
@@ -545,7 +493,6 @@ public final class CombatSession {
         port.message(p.id, String.format("§e%s：位置跟随暂停，请走到角色所在处 (%.1f, %.1f) 1 格内继续", why, w[0], w[2]));
     }
 
-    /** 把与接管角色相关的拒绝、打断、死亡反馈给玩家。 */
     private void relay() {
         if (participants.isEmpty()) return;
         for (CombatEvent e : presenter.lastEvents()) {
@@ -607,7 +554,6 @@ public final class CombatSession {
         }
     }
 
-    // ================================================================== player commands
 
     public List<SkillRow> skills(UUID u) {
         Participant p = participants.get(u);
@@ -631,7 +577,6 @@ public final class CombatSession {
         return rows;
     }
 
-    /** 施放：ability 可以是 id 或 skills 列表序号；target 可省略（按视线/最近选择）、写角色 id、@self 或 @here。 */
     public String cast(UUID u, String ability, String target) {
         Participant p = participants.get(u);
         if (p == null || p.actor == null) return "§c先 /scb join 并 /scb take 一名角色";
@@ -673,10 +618,8 @@ public final class CombatSession {
         return submitChecked(sim.actor(p.actor), d, what);
     }
 
-    /** 先用核心同一个合法性入口试判，合法才提交；提交后若当 tick 被拒绝，relay() 会再告知。 */
     private String submitChecked(ActorView me, Decision d, String what) {
         WorldView.Rejection r = sim.check(me.id(), d);
-        // mixed 角色正在执行 AI 发起的施法时，核心会对玩家的施法/移动做抢占判定，这里不能提前按 busy 拒绝
         boolean preemptable = r != null && r.code().equals("busy") && "mixed".equals(me.control())
                 && (d instanceof Decision.Cast || d instanceof Decision.Move);
         if (r != null && !preemptable) return "§c不能" + what + "：[" + r.code() + "] " + r.message() + (r.hint() != null ? " §7(" + r.hint() + ")" : "");
@@ -720,10 +663,8 @@ public final class CombatSession {
 
     private static String fmt(Vec3 p) { return String.format("(%.1f, %.1f)", p.x(), p.z()); }
 
-    // ================================================================== inspection / export
 
     public String id() { return id; }
-    /** 已处理的 tick 数；结束后取快照。 */
     public int ticksProcessed() { return ended != null ? ended.tick : sim.tick(); }
     public String digest() { return ended != null ? ended.digest : sim.digest(); }
     public Outcome outcome() { return ended != null ? ended.outcome : sim.outcome(); }
@@ -743,11 +684,6 @@ public final class CombatSession {
     public boolean coreClosed() { return coreClosed; }
     public List<UUID> participantIds() { return List.copyOf(participants.keySet()); }
 
-    /**
-     * 角色 → 应看不到该角色名牌的玩家：位置接管（身体随玩家移动、名牌贴在镜头前）的操作者本人。
-     * 不随 poseHold 变化（眩晕/定身时角色仍在玩家脚下）；仅技能接管不隐藏。结束后返回结束瞬间的快照，
-     * 去掉已退出的玩家；回收后为空。
-     */
     public Map<String, UUID> selfHiddenPlates() {
         if (state == State.CLOSED || participants.isEmpty()) return Map.of();
         Map<String, UUID> m = new LinkedHashMap<>();
@@ -820,7 +756,6 @@ public final class CombatSession {
         return actors;
     }
 
-    /** 性能、实体与残留统计。 */
     public Map<String, Object> perf() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("perf", stats.toJson());
@@ -840,10 +775,6 @@ public final class CombatSession {
         return m;
     }
 
-    /**
-     * 本局能否按录制重演：{@code auto} 没有任何外部输入；{@code external} 外部输入与位姿全部录下；
-     * {@code irreproducible} 有输入无法用场景格式表达（核心当时已拒绝，但无法写出），或 step 中途抛异常。
-     */
     public String rerunMode() { return irreproducibleReason() != null ? "irreproducible" : pureAuto() ? "auto" : "external"; }
 
     private String irreproducibleReason() {
@@ -857,10 +788,6 @@ public final class CombatSession {
 
     public long serial() { return serial; }
 
-    /**
-     * 主线程上拍下导出/校验所需的全部事实（只复制引用与小表；运行中的局把录制列表浅拷贝一份），
-     * 返回的快照之后可交给后台线程做整局复演、序列化与写文件，不再碰模拟、舞台或玩家。
-     */
     public SessionExport snapshot() {
         boolean done = state != State.RUNNING;
         Map<String, Object> replay = done ? ended.replay : recorder == null ? null : detach(recorder.toJson());
@@ -871,7 +798,6 @@ public final class CombatSession {
                 recorder != null, replay, caps.describe(), coreClosed, perf(), createdAtMillis, irreproducibleReason(), ai, verifyMemo);
     }
 
-    /** 回放文档里的录制列表是活的（运行中还会追加）：顶层与列表各复制一份，列表元素一经写入就不再改变。 */
     private static Map<String, Object> detach(Map<String, Object> m) {
         Map<String, Object> out = new LinkedHashMap<>();
         m.forEach((k, v) -> out.put(k, v instanceof List<?> l ? new ArrayList<Object>(l) : v));
@@ -880,7 +806,6 @@ public final class CombatSession {
 
     private static java.nio.file.Path scratch() { return java.nio.file.Path.of(System.getProperty("java.io.tmpdir")); }
 
-    /** 文件名 → 内容。只在本局不再运行时可导出（真实 step 产生的完整或截断回放，不补造 summary）。同步执行：插件命令走后台作业。 */
     public Map<String, String> exportDocuments() {
         try {
             return snapshot().documents(scratch());
@@ -889,16 +814,10 @@ public final class CombatSession {
         }
     }
 
-    /** 离线重演命令（jar 内独立入口，只需 Java 21，不需要 Bukkit/服务器；AI 局同样适用）。 */
     public String offlineCommand() { return snapshot().offlineCommand(); }
 
-    /** 只有自然结束且不挂 AI 的局才能交给核心 CLI。 */
     public String cliCommand() { return snapshot().cliCommand(); }
 
-    /**
-     * 按真实输入复演：同一份场景 + 本局录下的外部输入与位姿 + 同一种子（+ 同一份 AI 配置快照），恰好 step 到已处理的 tick 数，
-     * 分项比对 tick 数、结局/截断、链式摘要、逐 tick 摘要、逐帧、逐事件、检查点、回放字节和 AI 统计。同步执行：插件命令走后台作业。
-     */
     public Map<String, Object> verify() {
         try {
             return snapshot().verify(scratch());
@@ -907,6 +826,5 @@ public final class CombatSession {
         }
     }
 
-    /** 录下的外部输入（核心 --inputs 格式，按处理顺序）。 */
     public List<Object> recordedInputs() { return ended != null ? ended.inputs : inputRecorder.toJson(); }
 }

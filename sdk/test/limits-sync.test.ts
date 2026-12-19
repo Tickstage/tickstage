@@ -1,4 +1,3 @@
-// 防漂移：SDK 的 LIMITS 必须与 core 源码中的常量逐项一致（读 Rust 源码文本，不依赖二进制）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -9,7 +8,6 @@ const SCENE_RS = path.join(STUDIO_ROOT, 'crates/core/src/scene.rs');
 const COLLISION_RS = path.join(STUDIO_ROOT, 'crates/core/src/collision.rs');
 const skip = existsSync(SCENE_RS) && existsSync(COLLISION_RS) ? false : '未找到 core 源码';
 
-/** 解析 `pub const NAME: T = <expr>;`，支持 1_000、1e9、8 * 1024 * 1024 */
 function consts(src: string): Map<string, number> {
   const out = new Map<string, number>();
   for (const m of src.matchAll(/^\s*(?:pub\s+)?const\s+([A-Z_]+)\s*:\s*\w+\s*=\s*([^;]+);/gm)) {
@@ -47,10 +45,8 @@ test('LIMITS 与 crates/core 的 limits / collision 常量一致', { skip }, () 
     assert.notEqual(coreValue, undefined, `core 缺少常量 ${name}（被改名或删除？）`);
     assert.equal(sdkValue, coreValue, `${name}: core=${coreValue} SDK=${sdkValue}`);
   }
-  // 关键帧 tick 上限在 scene.rs 中写作 MAX_DURATION_TICKS as f64 * 2.0
   assert.match(scene, /closed\(\s*0\.0,\s*MAX_DURATION_TICKS as f64 \* 2\.0,?\s*\)/);
   assert.equal(LIMITS.maxKeyTick, LIMITS.maxDurationTicks * 2);
-  // 每个 core 上限都应有 SDK 对应项，新增常量时这里会提醒补齐
   const known = new Set(pairs.map((p) => p[0]));
   assert.deepEqual([...core.keys()].filter((k) => !known.has(k)), [], 'core 新增了 SDK 未镜像的上限');
 });

@@ -8,10 +8,6 @@ import studio.combat.ai.api.PerceivedHazard;
 import studio.combat.ai.api.SelfState;
 import studio.combat.ai.api.SkillView;
 
-/**
- * 内置事实。全部只读观察；拿不到的量返回 NaN（考量按 missing 处理，条件判为失败）。
- * 完整清单见 docs/agent-ai.md「事实」一节。
- */
 public final class Facts {
     private Facts() {}
 
@@ -37,7 +33,6 @@ public final class Facts {
         if (name.startsWith("target.role.")) return t == null ? Double.NaN : (name.substring(12).equals(t.role()) ? 1 : 0);
         if (name.startsWith("board.claims.")) return obs.board().claimCount(name.substring(13));
         if (name.startsWith("target.selfExtra.")) return t == null ? Double.NaN : self.extra(name.substring(17) + t.id(), 0);
-        // 自身状态：宿主投影了状态时（extras 里有 "statuses" 计数）才有意义，否则未知
         if (name.startsWith("self.status.")) return self.extras().containsKey("statuses")
                 ? (self.extras().containsKey("status." + name.substring(12)) ? 1 : 0) : Double.NaN;
         if (name.startsWith("target.status.")) return t == null || t.statuses() == null ? Double.NaN
@@ -137,12 +132,10 @@ public final class Facts {
         };
     }
 
-    /** 召唤关系：宿主给了 owner 就按 owner；否则按 ArenaSim 的 "主人#模板N" 命名约定。 */
     public static boolean ownedBy(PerceivedActor a, String selfId) {
         return a.owner() != null ? a.owner().equals(selfId) : a.id().startsWith(selfId + "#");
     }
 
-    /** 自己（转成 PerceivedActor）+ 存活队友。 */
     public static List<PerceivedActor> alliesAndSelf(Observation obs) {
         List<PerceivedActor> out = new ArrayList<>(obs.allies());
         SelfState s = obs.self();
@@ -151,7 +144,6 @@ public final class Facts {
         return out;
     }
 
-    /** 校验一个事实名是否可识别（用于档案静态检查）。 */
     public static boolean known(String name) {
         for (String n : NAMES) {
             if (n.endsWith("<key>") || n.endsWith("<duty>") || n.endsWith("<role>") || n.endsWith("<prefix>") || n.endsWith("<status>")) {

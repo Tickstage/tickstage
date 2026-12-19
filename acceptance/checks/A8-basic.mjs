@@ -16,7 +16,6 @@ function ordinaryWin({ actor, player, team, primary }, { events, summary }) {
     && events.some(e => e.type === 'death' && e.actor === actor && e.by === player);
 }
 
-// 优先采用原工程仅使用主攻击的真实胜局。一般模拟允许额外技能，不能把它们的伤害记在普攻名下。
 export function proveBasicAttack({ project, temp, work, content, final, runs }) {
   const { actor, player, primary, encounter, live } = content;
   const original = primary && runs.find(r => ordinaryWin(content, r));

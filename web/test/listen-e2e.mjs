@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-// 试听回归：带真实音轨的浏览器交互测试。用 ffmpeg 合成可辨认的正弦音（A 440 Hz 6 秒、B 880 Hz 4 秒）、
-// 无声旧作品和加载失败的作品，另把原创作品目录与本机原版样例原地只读起服务；在 Playwright Chromium 里接 AnalyserNode，
-// 按实际输出的音频信号核对：默认静音、开声、音量比例、A/B 切换只放一路且不动时钟、短版播完、离开清理、悬停静音、下载规则不变。
-// 用法：node studio/web/test/listen-e2e.mjs <新的输出目录> [--original <原创作品目录>] [--vanilla <本机原版样例目录>]
-// 输出目录必须不存在或为空：夹具、截图、summary.json 都写在里面，脚本不删除任何文件。
-// 本机原版样例只原地起服务、只在浏览器内存里播放；页面关闭缓存，不录像、不抓包、不复制。
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -39,7 +33,6 @@ fs.mkdirSync(FIX);
 
 const { chromium } = await import('playwright-core');
 
-// ---------- 夹具：可测音频信号 ----------
 function ffmpeg(args) {
   execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { stdio: 'inherit' });
 }
@@ -71,7 +64,6 @@ makeWork('tone-b', { title: 'B · 880Hz 正弦', work: '试听夹具', seconds: 
 makeWork('silent-c', { title: '无声旧作品', work: '试听夹具', seconds: 4 });
 makeWork('broken-d', { title: '音轨视频损坏', work: '试听夹具', seconds: 3, tone: 660, broken: true, wav: true });
 
-// ---------- 服务：夹具 + 原创作品 + 本机原版样例（后两者原地只读） ----------
 const roots = [FIX, ORIGINAL, VANILLA].filter((r) => fs.existsSync(r));
 const haveOriginal = roots.includes(ORIGINAL);
 const haveVanilla = roots.includes(VANILLA);
@@ -112,7 +104,6 @@ const shot = async (page, name, opts = {}) => {
   shots.push(name);
 };
 
-// 每个页面关掉 HTTP 缓存：本机原版声音只在内存里播放，不落进浏览器缓存。
 async function newPage(ctx, errors) {
   const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
@@ -122,8 +113,6 @@ async function newPage(ctx, errors) {
   return page;
 }
 
-// 测试侧的音频探针：给页面里的视频各接一个 AnalyserNode（fftSize 2048 看频谱，256 看切换瞬间），再接到输出。
-// createMediaElementSource 之后元素的 muted / volume 仍作用在送进图里的信号上（已用探针实测 0 / 0.088 / 0.022 线性）。
 const installProbe = (page, selector = '.screen video') => page.evaluate(async (sel) => {
   const P = window.__probe ?? (window.__probe = { ctx: new AudioContext(), nodes: new Map() });
   await P.ctx.resume();
@@ -150,7 +139,6 @@ const installProbe = (page, selector = '.screen video') => page.evaluate(async (
   return { state: P.ctx.state, sampleRate: P.ctx.sampleRate };
 }, selector);
 
-// 在 ms 毫秒内取 n 次快照；每路给出 RMS 最大/最小、440/880 Hz 附近的最高 dB、主峰频率，以及元素自身的 muted / volume。
 const measure = (page, { ms = 360, n = 6, selector = '.screen video' } = {}) => page.evaluate(async ({ ms, n, sel }) => {
   const P = window.__probe;
   const vids = [...document.querySelectorAll(sel)];
@@ -186,7 +174,6 @@ const g = (page) => page.evaluate(() => {
 const statusText = (page) => page.locator('.snd-status').textContent();
 const SILENT = 1e-4;
 const LOUD = 0.01;
-// 文本节点恰好是 "null" 的地方（原生 append(null) 的后果）。
 const literalNulls = (page) => page.evaluate(() => {
   const w = document.createTreeWalker(document.getElementById('view'), NodeFilter.SHOW_TEXT);
   let n = 0;
@@ -199,13 +186,12 @@ const noOverflow = async (page) => {
 };
 
 try {
-  // ================= 桌面 =================
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const errors = [];
   const page = await newPage(ctx, errors);
   await page.goto(server.url);
   await page.waitForSelector('.card');
-  await page.mouse.click(5, 5); // 用户激活：只为让测试里的 AudioContext 能启动
+  await page.mouse.click(5, 5);
 
   await check('API：合成夹具的音轨被识别，无声旧作品没有声音信号', async () => {
     const entries = await page.evaluate(async () => (await (await fetch('api/library')).json()).entries);
@@ -215,7 +201,6 @@ try {
     assert.equal(by('tone-a').audio.state, 'unverified');
   });
 
-  // ---- 无声旧作品 ----
   await page.goto(detailUrl(K.silent));
   await page.waitForFunction(() => window.__gallery?.videos[0].readyState >= 2);
   await check('无声旧作品：不出试听按钮，只提示没有音轨；播放器下没有字面 null', async () => {
@@ -225,7 +210,6 @@ try {
     assert.equal(await page.locator('.audio-notice').count(), 0);
   });
 
-  // ---- 单版详情：默认静音、开声、音量、M、Enter ----
   await page.goto(detailUrl(K.a));
   await page.waitForFunction(() => window.__gallery?.videos[0].readyState >= 2);
   await installProbe(page);
@@ -356,7 +340,6 @@ try {
     assert.match(await page.locator('.files').textContent(), /仅本机试听/);
   });
 
-  // ---- 加载失败 ----
   await page.goto(detailUrl(K.broken));
   await check('加载失败：试听按钮禁用，说明视频加载失败', async () => {
     await page.waitForSelector('.screen-error .screen-msg', { timeout: 5000 });
@@ -365,7 +348,6 @@ try {
     assert.equal(await literalNulls(page), 0);
   });
 
-  // ---- 双版比稿 ----
   await page.goto(compareUrl(K.a, K.b));
   await page.waitForFunction(() => window.__gallery?.videos.every((v) => v.readyState >= 2));
   await installProbe(page);
@@ -380,7 +362,6 @@ try {
     assert.ok(m.every((x) => x.muted && x.rmsMax < SILENT), JSON.stringify(m.map((x) => x.rmsMax)));
   });
   await check('比稿：试听 A 只出 440 Hz，试听 B 只出 880 Hz；任何一帧最多一路未静音；切换不暂停、不跳转、不重置时钟', async () => {
-    // 页面内逐帧监视：未静音元素个数、两路短窗口 RMS、时钟，以及两路的 seeking / pause / emptied 事件。
     await page.evaluate(() => {
       const vids = window.__gallery.videos;
       const W = (window.__watch = { frames: [], events: { seeking: 0, pause: 0, emptied: 0 }, stop: false });
@@ -425,7 +406,6 @@ try {
   await page.waitForTimeout(350);
   await shot(page, 'listen-compare-desktop.png');
 
-  // 同步只在不装探针的页面上量（探针会让元素音频改走 AudioContext），指标用 rVFC：同一个显示时刻两路实际显示的帧。
   const sp = await newPage(ctx, errors);
   await sp.goto(compareUrl(K.a, K.b));
   await sp.waitForFunction(() => window.__gallery?.videos.every((v) => v.readyState >= 2));
@@ -507,7 +487,7 @@ try {
   });
   await sp.close();
   await check('比稿：正在听的短版 B 播完后停在末帧、不再出声，提示可切到 A；不自动换源', async () => {
-    await page.click('.tbtn-play'); // 暂停
+    await page.click('.tbtn-play');
     await pickBtn('B').click();
     await page.evaluate(() => window.__gallery.seek(3.3));
     await page.click('.tbtn-play');
@@ -560,7 +540,6 @@ try {
     assert.deepEqual((await g(page)).muted, [true, true]);
   });
 
-  // ---- 真实作品（原地只读） ----
   if (haveOriginal) {
     await page.goto(detailUrl(K.ensemble));
     await page.waitForFunction(() => window.__gallery?.videos[0].readyState >= 2);
@@ -633,7 +612,7 @@ try {
     await fresh.goto(detailUrl(K.a));
     await fresh.waitForFunction(() => window.__gallery?.videos[0].readyState >= 2);
     const r = await fresh.evaluate(async () => {
-      document.querySelector('.snd-btn').click(); // 脚本点击，不算用户激活
+      document.querySelector('.snd-btn').click();
       window.__gallery.play();
       await new Promise((res) => setTimeout(res, 700));
       const v = window.__gallery.videos[0];
@@ -647,7 +626,6 @@ try {
   await check('桌面：没有页面脚本错误', async () => assert.deepEqual(errors, []));
   await ctx.close();
 
-  // ================= 手机 =================
   const m = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const merr = [];
   const mp = await newPage(m, merr);
@@ -706,7 +684,6 @@ try {
   await check('手机：没有页面脚本错误', async () => assert.deepEqual(merr, []));
   await m.close();
 
-  // ================= 音量只读的设备（模拟 iOS：volume 写不进去） =================
   const ios = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ios.addInitScript(() => {
     Object.defineProperty(HTMLMediaElement.prototype, 'volume', { configurable: true, get() { return 1; }, set() {} });

@@ -34,7 +34,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** /studiocombat（/scb）。管理子命令需 studiocombat.admin（控制台总是允许）；玩家子命令需 studiocombat.play 且只对已加入者生效。 */
 final class CombatCommand implements TabExecutor {
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
     private static final List<String> ADMIN = List.of("start", "stop", "list", "status", "stats", "export", "verify", "forget", "scenarios", "fx",
@@ -81,7 +80,6 @@ final class CombatCommand implements TabExecutor {
         say(s, "§e/scb join <局> [槽位] | leave | take <角色> [skills] | untake | skills | cast <技能|序号> [目标|@self|@here] | release | cancel");
     }
 
-    // ================================================================== admin
 
     private CombatSession need(String id) {
         SessionManager.Entry e = plugin.sessions().get(id);
@@ -162,7 +160,6 @@ final class CombatCommand implements TabExecutor {
                 if (plugin.registry().problems().isEmpty())
                     say(s, "§a已回收进行中的局并重载配置、特效与 " + plugin.registry().projects().size() + " 个项目场景");
                 else say(s, "§e" + StudioCombatPlugin.PARTIAL_RELOAD);
-                // AI 配置每次开局都重新读取，无需缓存；在途的后台作业只读自己的快照，不受重载影响
                 if (plugin.jobs().pending() > 0) say(s, "§7仍有 " + plugin.jobs().pending() + " 个后台作业在跑（只读各自的快照），完成后照常回执");
             }
             default -> {}
@@ -251,10 +248,6 @@ final class CombatCommand implements TabExecutor {
         }
     }
 
-    /**
-     * AI 开局：配置与场景文件在后台线程读取并校验（含哈希与目录约束），主线程回执里再建局。
-     * 配置有任何错误都不开局、不回退内置策略；加载期间同一局 id 被占用则拒绝。
-     */
     private void startAi(CommandSender s, String id, World w, double x, double y, double z, String scenario, Long seed, String aiName) {
         SessionManager.Entry old = plugin.sessions().get(id);
         if (old != null && old.session.state() != CombatSession.State.CLOSED)
@@ -331,7 +324,6 @@ final class CombatCommand implements TabExecutor {
         }
     }
 
-    /** 提交后台作业；冲突或已满时把原因告诉发送者。 */
     private <T> long submit(CommandSender s, String what, List<String> keys, Jobs.Work<T> work, java.util.function.Consumer<Jobs.Done<T>> done) {
         try {
             return plugin.jobs().submit(what, keys, work, done);
@@ -340,7 +332,6 @@ final class CombatCommand implements TabExecutor {
         }
     }
 
-    /** 回执：发送者已下线就只记日志。只在主线程调用。 */
     private void reply(CommandSender s, String text) {
         if (s instanceof Player p && !p.isOnline()) {
             plugin.getLogger().info("(回执给已下线的 " + p.getName() + ") " + text.replaceAll("§.", ""));
@@ -351,7 +342,6 @@ final class CombatCommand implements TabExecutor {
 
     private static String sessionKey(CombatSession c) { return "session:" + c.id() + "#" + c.serial(); }
 
-    /** 校验：主线程只拍快照（运行中的局按当前 tick 截断），整局复演在后台线程。 */
     private void verify(CommandSender s, CombatSession c) {
         long t0 = System.nanoTime();
         SessionExport snap = c.snapshot();
@@ -372,10 +362,6 @@ final class CombatCommand implements TabExecutor {
         try { return Double.parseDouble(v); } catch (NumberFormatException e) { throw new IllegalArgumentException("坐标必须是数字：" + v); }
     }
 
-    /**
-     * 导出：主线程只拍快照；序列化、复演校验和写文件都在后台线程，完成后回执文件清单、字节数与校验结论。
-     * 同一局同时只允许一个导出/校验；同名导出（同 id/场景/种子）正在写时拒绝。
-     */
     private void export(CommandSender s, CombatSession c) {
         if (c.state() == CombatSession.State.RUNNING) throw new IllegalArgumentException("本局仍在运行，先 stop 再导出");
         long t0 = System.nanoTime();
@@ -408,7 +394,6 @@ final class CombatCommand implements TabExecutor {
         }
     }
 
-    // ================================================================== player
 
     private CombatSession mine(Player p) {
         CombatSession c = plugin.sessions().sessionOf(p.getUniqueId());
@@ -459,7 +444,6 @@ final class CombatCommand implements TabExecutor {
                 .append(LEGACY.deserialize("§7[交还 AI]").clickEvent(ClickEvent.runCommand("/scb untake"))));
     }
 
-    // ================================================================== tab
 
     @Override
     public List<String> onTabComplete(CommandSender s, Command command, String label, String[] args) {

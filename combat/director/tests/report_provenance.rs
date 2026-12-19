@@ -1,7 +1,3 @@
-//! 报告的来源陈述：notConnected 按本片实际输入生成，actorAssets / provenance 如实登记模型、回退、夹具、场地与音轨。
-//!
-//! CPU 用例直接断言 `session::provenance` / `session::not_connected`；整份报告形状的用例需要 GPU，没有适配器时打印 SKIP。
-//! 交接目录（7 个模型演员）用 `STUDIO_DIRECTOR_HANDOFF=<dir>` 指定，含 replay.json / visuals.json / stage.json。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -31,7 +27,6 @@ fn prepare(replay: &str, vis: &str, stage: &str) -> Option<Prepared> {
     Some(studio_director::prepare(&r, &ex(vis), &ex(stage)).unwrap())
 }
 
-/// 旧的固定文案与误导说法不得再出现；agent 用「程序化原型 + 未加载」识别旧文案，任何一条都不能同时含这两个词。
 fn assert_no_stale(nc: &[String]) {
     for line in nc {
         assert!(!(line.contains("程序化原型") && line.contains("未加载")), "旧文案：{line}");
@@ -130,7 +125,6 @@ fn failed_model_binding_is_reported_as_fallback() {
 
 #[test]
 fn terrain_and_no_video_are_stated_from_inputs() {
-    // 场地分支只读回放是否带 terrain 块，不假设战斗核心有没有地形。
     for (replay, vis, stage) in [
         ("examples/combat/prism-choir.replay.json", "examples/director/visuals.prism_choir.json", "examples/director/stage.prism_choir.json"),
         ("examples/combat/terrain/pillar-gate.replay.json", "examples/director/terrain/visuals.pillar_gate.json", "examples/director/terrain/stage.pillar_gate.json"),

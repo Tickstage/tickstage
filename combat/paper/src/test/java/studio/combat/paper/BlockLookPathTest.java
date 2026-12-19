@@ -10,10 +10,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 方块外观生成路径（{@link BlockLookPath}）：快照缓存、回退、强制旧路径与分项计时归属。不依赖 Bukkit。 */
 class BlockLookPathTest {
 
-    /** 记录调用顺序的替身；快照与实体都用字符串表示。 */
     static final class Rec implements BlockLookPath.Backend<String, String, String, String> {
         final List<String> calls = new ArrayList<>();
         RuntimeException snapshotFails, entityFails;

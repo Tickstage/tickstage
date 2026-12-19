@@ -101,8 +101,6 @@ fn actor(
     Ok(())
 }
 
-/// Follow references until the fixed point, then filter the original tables.
-/// Traversal order never reorders declarations (including mutually recursive statuses).
 fn closure(
     ir: &ProjectIR,
     data: &Value,
@@ -357,8 +355,6 @@ pub fn materialize_encounter(
             None => ds.error(&at, "bad_override", k),
         }
     }
-    // Revalidate replacements against the expanded schema. A bad patch must
-    // point to its value in the manifest, not to the definition it replaced.
     let base = Source::new(MANIFEST, "");
     let mut expanded = ProjectDiagnostics::default();
     check::shape(

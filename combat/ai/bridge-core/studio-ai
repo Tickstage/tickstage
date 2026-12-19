@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# studio-ai：AI 运行时命令行（combat/core 结算）。stdout 只有一个 JSON 文档；构建日志走 stderr。
-# 相对路径按调用者当前目录解析；配置文件里的路径按配置文件所在目录解析。
-# 环境变量：STUDIO_AI_SKIP_BUILD=1 跳过新鲜度检查（并发调用、MCP 常驻时用）；STUDIO_AI_JAVA_OPTS 透传给 java（如 -Xmx96m）。
 set -uo pipefail
 
-fail() { # code exit message hint
+fail() {
   local msg=${3//\\/\\\\}; msg=${msg//\"/\\\"}
   local hint=${4//\\/\\\\}; hint=${hint//\"/\\\"}
   printf '{\n  "ok": false,\n  "command": "launcher",\n  "exitCode": %s,\n  "errors": [{"severity": "error", "code": "%s", "message": "%s", "hint": "%s"}],\n  "warnings": []\n}\n' "$2" "$1" "$msg" "$hint"

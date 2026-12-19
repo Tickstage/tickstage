@@ -8,7 +8,6 @@ const hits = [charge, relay, crest, strike]
 const poles: Vec3[] = [[-62, 82, -18], [-24, 31, 12], [16, 79, -12], [59, 39, 8]]
 const ultraviolet = '#6333ff', blue = '#307aff', frost = '#9afaff', gold = '#ffbd47'
 
-// 折点沿主方向推进，横向交错回折。分岔直接从同一个折点向外生长。
 function channel(a: Vec3, b: Vec3, side: number) {
   const [x, y] = sub(b, a)
   return [0, 4, -6, 9, -3, 5, -4, 0].map((d, j) => {
@@ -20,7 +19,6 @@ function channel(a: Vec3, b: Vec3, side: number) {
 
 const asset = model('lightning', m => {
   const c = m.clip('cast', end)
-  // 将局部 +X 指向下个折点，保持整段长度，只让截面随电流脉冲起伏。
   function bolt(id: string, points: Vec3[], start: number, back: number, branch = false) {
     for (let j = 0; j < points.length - 1; j++) {
       const a = points[j], b = points[j + 1], delta = sub(b, a)

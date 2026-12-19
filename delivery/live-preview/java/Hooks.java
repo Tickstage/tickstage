@@ -10,7 +10,6 @@ import org.spongepowered.asm.mixin.injection.callback.*;
 import studio.acceptance.Probe;
 import static org.lwjgl.glfw.GLFW.*;
 
-// Only present in the isolated client. Intermediary names are pinned to Java Edition 1.21.11.
 @Mixin(class_1041.class)
 abstract class HiddenWindow {
     @Inject(method="<init>", at=@At(value="INVOKE",
@@ -74,9 +73,9 @@ abstract class Packets {
 
 @Mixin(class_9779.class_9781.class)
 abstract class Clock {
-    @Shadow private float field_51958; // delta ticks
-    @Shadow private float field_51959; // delta residual
-    @Shadow private long field_51962;  // last time
+    @Shadow private float field_51958;
+    @Shadow private float field_51959;
+    @Shadow private long field_51962;
 
     @Inject(method="method_60639", at=@At("HEAD"), cancellable=true)
     private void advance(long now, CallbackInfoReturnable<Integer> ci) {

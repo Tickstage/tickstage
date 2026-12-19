@@ -1,6 +1,3 @@
-//! 回放 + 绑定 + 舞台 → 每一帧的 studio-render 场景（旧帧方块 + 扩展网格 + 粒子）。
-//!
-//! 重渲染只依赖回放：这里不做任何战斗决策，所有状态都来自 `ReplayIndex::sample` 与事件。
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -23,7 +20,6 @@ use crate::rig::{self, Anchors, Drive};
 use crate::stage::{self, Stage};
 use crate::visual::{Look, Resolved, VisualsDoc};
 
-/// 载入并预处理后的只读输入。
 pub struct Prepared {
     pub ix: ReplayIndex,
     pub vis: VisualsDoc,
@@ -34,11 +30,8 @@ pub struct Prepared {
     pub fx: FxPlan,
     pub resolved: Vec<Resolved>,
     pub diags: Diags,
-    /// `archetype: "model"` 演员的模型绑定（按演员下标；内建原型为 None）。
     pub models: Vec<Option<ActorModel>>,
-    /// 去重后的模型资产（多实例共享）。
     pub assets: Vec<Arc<Asset>>,
-    /// 镜头层看到的外观：模型演员换成同中心、同半径的内建原型代理。
     cam_looks: Vec<Look>,
     static_parts: Vec<Part>,
     bursts: Option<crate::paper_scene::Bursts>,
@@ -53,7 +46,6 @@ impl Prepared {
         for w in &stage.warnings {
             diags.warn("stage", "", w.clone());
         }
-        // 回放自带地形：按真实盒体并进舞台（渲染、镜头遮挡、取景都读同一份），必须在 FxPlan 之前。
         let mut stage = stage;
         if let Some(t) = &ix.terrain {
             stage.apply_terrain(t, &mut diags);
@@ -122,7 +114,6 @@ impl Prepared {
         }
         let cam_looks = looks.iter().zip(&models).map(|(l, m)| m.as_ref().map(|m| m.camera_proxy(l)).unwrap_or_else(|| l.clone())).collect();
         let (fx, resolved) = FxPlan::build(&ix, &vis, &stage, &mut diags);
-        // 演员落地检查：回放 pos.y 与舞台高度差太大时提示（舞台与回放可能不匹配）。
         let mut off = 0usize;
         for f in ix.replay.frames.iter().step_by(10) {
             for s in &f.actors {
@@ -136,7 +127,6 @@ impl Prepared {
         if off > 0 {
             diags.warn("stage.groundMismatch", "frames", format!("{off} 个采样点的演员高度与舞台地面相差 > 0.6 格（舞台可能与回放不匹配）"));
         }
-        // 动作片段映射检查。
         let mut unknown = std::collections::BTreeSet::new();
         let mut unknown_anim = std::collections::BTreeSet::new();
         for f in &ix.replay.frames {
@@ -169,7 +159,6 @@ impl Prepared {
         p
     }
 
-    /// 模型演员的动作覆盖检查：逐帧解析一次，落空的映射汇总成诊断（回退是明确的，不静默）。
     fn probe_models(&mut self) {
         let mut out = Vec::new();
         for a in 0..self.models.len() {
@@ -197,7 +186,6 @@ impl Prepared {
         World { ix: &self.ix, looks: &self.cam_looks, stage: &self.stage, vis: &self.vis }
     }
 
-    /// 模型资产清单（路径、sha256、使用者），供报告与 QA 追溯。
     pub fn actor_assets_json(&self) -> serde_json::Value {
         let rows: Vec<serde_json::Value> = self
             .assets
@@ -216,7 +204,6 @@ impl Prepared {
         self.ix.replay.extra.get("meta").and_then(|m| m.get("source")).and_then(|s| s.as_str()) == Some("director-fixture")
     }
 
-    /// 演员在 t 的骨架输入。
     pub fn drive(&self, a: usize, t: f64) -> Option<Drive> {
         if let Some(paper) = self.models[a].as_ref().and_then(|m| m.paper.as_ref()) {
             return paper.drive(&self.ix.actors()[a].id, t);
@@ -266,7 +253,6 @@ impl Prepared {
         })
     }
 
-    /// 正在施放、且绑定了 pose 的技能 → (片段, 片段内时间)。
     fn ability_clip(&self, actor: &str, t: f64) -> Option<(String, f32)> {
         let inst = self.ix.instances.iter().rev().find(|i| {
             i.actor == actor && i.start <= t && t <= i.end.unwrap_or(i.start + 20.0) + if i.interrupted { 0.0 } else { 8.0 } && self.vis.ability_pose(&i.ability).is_some()
@@ -277,7 +263,6 @@ impl Prepared {
     }
 }
 
-/// 舞台上的静态装饰（晶簇、草丛）。
 fn stage_parts(stage: &Stage) -> Vec<Part> {
     let mut parts = Vec::new();
     for (ci, c) in stage.crystals.iter().enumerate() {
@@ -305,7 +290,6 @@ pub struct ModelAsset {
     anim_ix: HashMap<String, usize>,
 }
 
-/// GPU 资源（跨帧复用）。
 pub struct Gpu {
     pub r: Renderer,
     atlas: TextureId,
@@ -313,9 +297,7 @@ pub struct Gpu {
     pool: Vec<ExtMeshId>,
     used: usize,
     models: HashMap<String, Option<ModelAsset>>,
-    /// 模型演员贴图：资产键 → 贴图槽（多实例共享，只建一次）。
     actor_tex: HashMap<String, Vec<Option<TextureId>>>,
-    /// 模型演员资源计数（性能/复用核对）。
     pub actor_stats: ActorGpuStats,
     choreo: HashMap<String, Option<studio_choreography::Plan>>,
     terrain: Vec<Cube>,
@@ -365,7 +347,6 @@ impl Gpu {
     }
 
     fn terrain(&mut self, stage: &Stage) -> &[Cube] {
-        // 键含地形摘要：同一舞台配不同回放地形（或无地形）时重建，不串场。
         let key = format!("{}:{}", stage.render_key(), stage.doc.sky.is_some());
         if self.terrain_for != key {
             self.terrain = terrain_cubes(stage, self.atlas);
@@ -429,13 +410,11 @@ impl Gpu {
     }
 }
 
-/// 模型演员 GPU 资源计数。
 #[derive(Debug, Clone, Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActorGpuStats {
     pub assets_uploaded: usize,
     pub textures_created: usize,
-    /// 最近一帧：模型演员实例数、合并后的绘制数、三角形数。
     pub last_instances: usize,
     pub last_draws: usize,
     pub last_triangles: usize,
@@ -485,7 +464,6 @@ fn terrain_cubes(stage: &Stage, atlas: TextureId) -> Vec<Cube> {
                 any |= !hidden;
                 cube = cube.with_face(d, face);
             }
-            // 轻微逐列明暗变化，打破重复感。
             let v = 0.9 + 0.12 * hash01(((x as i64 as u64) << 20) ^ (z as i64 as u64) ^ (y as i64 as u64) << 40);
             cube = cube.with_color([v, v, v, 1.0]);
             if any {
@@ -544,8 +522,6 @@ fn terrain_cubes(stage: &Stage, atlas: TextureId) -> Vec<Cube> {
     cubes
 }
 
-/// 回放地形盒体：按真实坐标绘制（不吸附到方块格）。沿整数网格切成小块，使贴图按 1 格平铺；
-/// 切块之间、贴地的底面不画。`active: false` 的盒体（门楣）照常绘制。
 fn box_cubes(stage: &Stage, atlas: TextureId, cubes: &mut Vec<Cube>) {
     let cuts = |a: f32, b: f32| -> Vec<f32> {
         let mut v = vec![a];
@@ -567,7 +543,6 @@ fn box_cubes(stage: &Stage, atlas: TextureId, cubes: &mut Vec<Cube>) {
                 for (iz, zw) in zs.windows(2).enumerate() {
                     let lo = [xw[0], yw[0], zw[0]];
                     let hi = [xw[1], yw[1], zw[1]];
-                    // 面所在格内的小数范围 → 图集子矩形，切开的半格不会拉伸贴图。
                     let sub = |a: usize, b: usize| {
                         let fa = lo[a] - lo[a].floor();
                         let fb = fa + (hi[a] - lo[a]);
@@ -633,16 +608,13 @@ pub fn environment(stage: &Stage) -> Environment {
     env
 }
 
-/// 单帧渲染选项。
 #[derive(Debug, Clone)]
 pub struct FrameOpts {
     pub particles: bool,
-    /// 第一人称时隐藏其头部/躯干的演员。
     pub fp_actor: Option<usize>,
     pub hp_bars: bool,
 }
 
-/// 一帧组装后的信息（HUD 与诊断用）。
 pub struct FrameInfo {
     pub anchors: HashMap<String, Anchors>,
     pub presence: HashMap<String, f32>,
@@ -653,7 +625,6 @@ pub struct FrameInfo {
 }
 
 impl Prepared {
-    /// 组装一帧。`cam` 已包含平滑与抖动。
     pub fn assemble(&self, gpu: &mut Gpu, t: f64, cam: Cam, opts: &FrameOpts, frame: &mut Frame, ext: &mut ExtFrame, fxo: &mut FxOut) -> FrameInfo {
         gpu.used = 0;
         frame.clear_geometry();
@@ -686,7 +657,6 @@ impl Prepared {
                 let id = self.ix.actors()[a].id.clone();
                 anchors.insert(id.clone(), mf.anchors);
                 presence.insert(id, mf.presence);
-                // Ground contact shadows stay on the arena when an actor leaps.
                 let gap = d.pos[1] - self.stage.ground_y(d.pos[0], d.pos[2]);
                 parts.extend(mf.parts.into_iter().map(|mut part| {
                     if gap > 0.0 && part.unit == crate::geom::Unit::Disc {
@@ -778,7 +748,6 @@ impl Prepared {
         }
         parts.extend(fxo.parts.iter().copied());
 
-        // 模型基元（.bbmodel，经 studio-model 采样）。
         for md in fxo.models.clone() {
             self.draw_model(gpu, &md, ext);
         }
@@ -787,7 +756,6 @@ impl Prepared {
         }
         self.draw_actor_models(gpu, &poses, ext, &outlines);
 
-        // Paper 名牌位于世界空间，受场景深度遮挡。影视 HUD 仍置顶。
         let mut overlay = Bucket::default();
         if paper {
             for (a, def) in self.ix.actors().iter().enumerate() {
@@ -815,7 +783,6 @@ impl Prepared {
                     continue;
                 }
                 let dist = math::dist(an.overhead, cam.eye);
-                // 贴脸的血条会糊满画面（第一人称尤其明显）：近处不画。
                 if dist < 3.5 {
                     continue;
                 }
@@ -835,7 +802,6 @@ impl Prepared {
             }
         }
 
-        // 部件 → 方块 / 扩展绘制。
         let part_count = parts.len();
         for p in &parts {
             if p.color[3] <= 0.003 {
@@ -925,8 +891,6 @@ impl Prepared {
         }
     }
 
-    /// 模型演员几何：同资产、同贴图、同混合的批次跨实例合并成一个动态网格（批次颜色写进顶点色）；
-    /// 半透明批次按实例分开，保留深度排序。
     fn draw_actor_models(&self, gpu: &mut Gpu, poses: &[(usize, studio_model::Pose)], ext: &mut ExtFrame, outlines:&[(usize,V3,[Mat4;4])]) {
         type Key = (String, Option<usize>, u8, bool, usize, bool);
         let light = sunlight(&self.stage);
@@ -936,7 +900,6 @@ impl Prepared {
             let Some(m) = &self.models[*a] else { continue };
             gpu.actor_textures(&m.asset);
             let paper = m.paper.is_some();
-            // 展示实体按脚下的位置采光。遮顶位置从四侧借天空光，部件发光不抹去方向明暗。
             let sky = if paper {
                 let p = pose.root.transform_point([0.; 3]);
                 let cover = |x,z| self.stage.ground_y(p[0]+x,p[2]+z) > p[1]+0.1;

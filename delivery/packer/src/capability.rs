@@ -1,5 +1,3 @@
-//! 目标能力表与校验：每个可识别的内容特性都有固定等级，发布前逐项给出决定，
-//! 需要 Mod / 无法表达 / 近似 的内容必须在源文件 `degrade` 中显式确认，否则阻断构建。
 
 use crate::jsonv::Issues;
 use serde::Serialize;
@@ -10,17 +8,11 @@ pub const TARGET: &str = "minecraft-java-1.21.11+paper";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
-    /// 原版客户端 + 本插件可精确播放。
     Exact,
-    /// 原版可播，但由打包器转换（如缓动烘焙为多段线性插值），误差见 bake 统计。
     Baked,
-    /// 原版只能近似，需 `degrade: approximate` 确认。
     Approximate,
-    /// 需要额外客户端 Mod / 渲染扩展，第一阶段不导出，需 `degrade: omit` 确认。
     RequiresMod,
-    /// 本管线无法表达，需 `degrade: omit` 确认。
     Unsupported,
-    /// 只影响预览，不属于交付内容（如预览相机、天空颜色）。
     PreviewOnly,
 }
 
@@ -75,7 +67,6 @@ pub const FEATURES: &[FeatureDef] = &[
     f!("scene.blocks", Unsupported, "场景静态方块（交付不在世界放置方块）"),
     f!("preview.camera", PreviewOnly, "静态预览相机"),
     f!("preview.environment", PreviewOnly, "预览天空/地面颜色"),
-    // 场景分层 x-layers（见 docs/export-layers.md）。`layer.<kind>` 的 kind 中 [a-z_] 以外的字符写成 `_`。
     f!("layer.item_fx", Baked, "item-fx 轨道：时间线逐 tick 采样为展示实体（生成/换模型/插值段/移除），资源包按引用闭包原样复制"),
     f!("layer.model", Baked, "model 轨道（Blockbench 骨骼动画，studio-model 采样）：动态骨骼部件 → 物品展示实体，姿态按子 tick 烘焙为插值段，材质状态逐 tick 换模型，资源包为生成的部件模型与派生贴图（见 docs/model-delivery.md）"),
     f!("layer.choreography", Baked, "角色编排按输入和指定视角求值，骨骼部件烘焙为展示实体和模型切换"),
@@ -128,7 +119,6 @@ pub const FEATURES: &[FeatureDef] = &[
     f!("model.cues", Unsupported, "未绑定的动画粒子、脚本或无法解析的声音提示不导出"),
 ];
 
-/// 能力 id 的规范写法：`layer.<kind>` 中 [a-z_] 以外的字符写成 `_`（与 agent 的写法一致），其余原样。
 pub fn canonical(id: &str) -> String {
     match id.strip_prefix("layer.") {
         Some(kind) => format!("layer.{}", layer_kind_key(kind)),
@@ -144,7 +134,6 @@ pub fn feature(id: &str) -> Option<&'static FeatureDef> {
     FEATURES.iter().find(|f| f.id == id)
 }
 
-/// 静态表之外，`layer.<任意 kind>` 也是合法能力：未接通的轨道，等级 Unsupported。
 pub fn lookup(id: &str) -> Option<(Level, String)> {
     if let Some(f) = feature(id) {
         return Some((f.level, f.summary.to_string()));
@@ -158,7 +147,6 @@ pub fn lookup(id: &str) -> Option<(Level, String)> {
 pub struct Occurrence {
     pub feature: String,
     pub pointer: String,
-    /// 该处内容没有进入交付（分层存根、未检查的扩展）：除非显式 omit，否则阻断。
     pub unexported: bool,
 }
 
@@ -180,7 +168,6 @@ pub struct Degrade {
 pub struct FeatureReport {
     pub feature: String,
     pub level: Level,
-    /// exported / baked / approximated / omitted / blocked / preview_only
     pub decision: String,
     pub summary: String,
     pub occurrences: Vec<String>,
@@ -195,7 +182,6 @@ pub struct BakeStats {
     pub max_translation_error: f64,
     pub max_scale_error: f64,
     pub max_rotation_error_deg: f64,
-    /// 因“生成/瞬切当 tick 不能插值”造成的首 tick 偏差（不计入上面三项）。
     pub max_start_lag_translation: f64,
     pub max_start_lag_rotation_deg: f64,
 }
@@ -204,11 +190,9 @@ pub struct BakeStats {
 #[serde(rename_all = "camelCase")]
 pub struct Report {
     pub target: &'static str,
-    /// ok：可发布；blocked：存在未确认的不可导出内容。
     pub status: &'static str,
     pub features: Vec<FeatureReport>,
     pub bake: BakeStats,
-    /// 场景分层逐层结果（无分层时省略，旧输出逐字节不变）。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<serde_json::Value>,
 }
@@ -268,7 +252,6 @@ pub fn evaluate(occ: &[Occurrence], degrade: &[Degrade], bake: BakeStats, iss: &
         let ack = degrade.iter().find(|d| d.feature == id);
         let omitted = ack.is_some_and(|d| d.action == "omit");
         let decision = if id.starts_with("layer.") || unexported {
-            // 分层与未导出的存根：只有显式 omit 才放行；已导出的分层按等级记录。
             if omitted {
                 "omitted"
             } else if unexported {

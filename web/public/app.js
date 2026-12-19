@@ -18,7 +18,6 @@ const state = {
 };
 let cleanup = [];
 
-// ---------- 小工具 ----------
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props ?? {})) {
@@ -95,7 +94,6 @@ function toast(text) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => toastEl.classList.remove('show'), 2600);
 }
-// 同一个 id 出现在多个目录时，用所在目录区分。
 function whereOf(e) {
   const parent = e.rel === '.' ? '' : e.rel.split('/').slice(0, -1).join('/');
   return `${state.lib.roots.length > 1 ? `${state.lib.roots[e.rootIndex]?.input ?? e.rootIndex}/` : ''}${parent}` || '.';
@@ -176,7 +174,6 @@ function acceptanceTag(e) {
     `验收 ${n}`.trim(), h('small', {}, ` ${OVERALL[a.overall] ?? a.overall}`));
 }
 
-// ---------- 数据 ----------
 async function loadLibrary(refresh = false) {
   refreshBtn.classList.add('spinning');
   try {
@@ -218,7 +215,6 @@ function matches(e) {
   return q.split(/\s+/).every((part) => hay.includes(part));
 }
 
-// ---------- 路由 ----------
 function parseHash() {
   const raw = location.hash.replace(/^#\/?/, '');
   const [kind, ...rest] = raw.split('/');
@@ -250,7 +246,6 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 
-// ---------- 作品库 ----------
 function renderLibrary() {
   document.title = 'Tickstage 作品库';
   if (state.loadError) {
@@ -428,7 +423,6 @@ function renderTray() {
     h('a', { class: `btn btn-accent${ready ? '' : ' disabled'}`, href: ready ? hrefCompare(state.compare[0], state.compare[1]) : null, 'aria-disabled': String(!ready) }, pix(ICON.swap), '对齐比较')));
 }
 
-// ---------- 播放与同步 ----------
 function videoEl(e, { label } = {}) {
   const v = h('video', { src: mediaUrl(e, 'preview'), preload: 'auto', playsinline: true, muted: true, poster: has(e, 'cover') ? mediaUrl(e, 'cover') : null });
   v.muted = true;
@@ -456,12 +450,6 @@ function createTransport(videos, { fps = 30, frameRates = [], ticks = TPS, onTim
   const frameCount = () => Math.max(1, Math.round(total() * fps));
   const threshold = () => Math.max(1.5 / fps, 0.08 * rate);
 
-  // 多路画面按实际在屏的帧对齐（docs/gallery.md“同步”）。有声一路由浏览器按音频输出计时：开关声音时它的画面会整体错开一两帧，
-  // 它的 currentTime 与在屏帧之间也有偏差，所以比 requestVideoFrameCallback 报告的在屏帧，不比 currentTime。
-  // 有声一路（都静音时取主视频）作基准，不跳转也不变速，免得跳音、变调；其余静音的几路微调播放速度去追。
-  // 静音一路改速度要滞后零点几秒才体现在画面上，所以每攒满一窗（至少 0.25 秒且覆盖两帧）才调一次，每次只补一半误差。
-  // 只有偏出 0.3 秒量级（如一路卡顿缓冲）才直接跳转，同一路 1.5 秒内最多跳一次。
-  // 只用于帧率相同的几路：帧率不同时帧格本身错开，实测追了反而更乱。
   const sameRate = videos.every((_, i) => (frameRates[i] || fps) === (frameRates[0] || fps));
   const byFrames = videos.length > 1 && sameRate && 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
   const frame = 1 / (frameRates[0] || fps);
@@ -495,12 +483,10 @@ function createTransport(videos, { fps = 30, frameRates = [], ticks = TPS, onTim
     const a = heard >= 0 ? heard : videos.indexOf(master());
     if (a !== anchor) {
       anchor = a;
-      // 刚开声的一路接上音频输出后，画面会先错开、约 0.4 秒内自己回弹一部分；这时去追会追过头，先等它稳住。
       if (heard >= 0) holdUntil = now + 500;
       videos[a].playbackRate = rate;
       lags = videos.map(() => []);
     }
-    // 有的浏览器画面不在视口里时不再报告新帧，旧记录不能当成偏差。
     const fresh = (k) => shown[k] != null && now - seenAt[k] < Math.max(300, ((3 * frame) / rate) * 1000);
     videos.forEach((v, i) => {
       if (i === a) return;
@@ -523,7 +509,6 @@ function createTransport(videos, { fps = 30, frameRates = [], ticks = TPS, onTim
         v.currentTime = Math.max(0, v.currentTime - e);
         return;
       }
-      // 平均偏差超过 0.3 帧（慢放时为 1.5 个 60 Hz 刷新）开始追，追到三分之一以内停。
       const on = Math.min(0.3 * frame, (1.5 / 60) * rate);
       if (Math.abs(e) > on) chasing[i] = true;
       else if (Math.abs(e) < on / 3) chasing[i] = false;
@@ -642,8 +627,6 @@ function createTransport(videos, { fps = 30, frameRates = [], ticks = TPS, onTim
     for (const b of rates.children) b.setAttribute('aria-pressed', String(b.textContent === (r === 1 ? '1×' : `${r}×`)));
   }
 
-  // 主视频取最长的一条作走带时钟，其余跟随；短版播完停在末帧。
-  // 不按在屏帧对齐时（帧率不同或浏览器不支持逐帧回调）用旧办法：currentTime 漂移超过阈值就跳转校正。
   function loopTick(now) {
     if (!playing) return;
     const m = master();
@@ -754,8 +737,6 @@ function createTransport(videos, { fps = 30, frameRates = [], ticks = TPS, onTim
   };
 }
 
-// ---------- 试听 ----------
-// 预览是否带音轨只信服务端核对出的 soundFiles；没有任何声音信号的旧作品为 false。
 function previewHasSound(e) {
   return !!e.audio?.present && (e.audio.soundFiles ?? []).some((f) => f.name === 'preview' && f.kind !== 'audio');
 }
@@ -766,9 +747,6 @@ function savedVolume() {
   return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.8;
 }
 
-// 每次进入详情或比较都从静音开始，只有点“开启声音 / 试听 A / 试听 B”或按 M 才出声。
-// 比较时同一时刻最多一路有声：先静旧的再开新的，只改 muted，不碰播放、时间和主时钟。
-// 只改页面里视频元素的音量，不改系统音量；真相以元素自身的 muted / volume 为准。
 function createSound(sources, { fps = 30 } = {}) {
   const multi = sources.length > 1;
   const items = sources.map((s) => ({ ...s, can: previewHasSound(s.e), failed: false, ended: false, btn: null }));
@@ -785,7 +763,7 @@ function createSound(sources, { fps = 30 } = {}) {
     it.v.muted = true;
     it.v.defaultMuted = true;
     it.v.volume = 0.5;
-    if (Math.abs(it.v.volume - 0.5) > 0.01) fixedVolume = true; // iOS 等平台的 volume 只读，只能用设备音量键
+    if (Math.abs(it.v.volume - 0.5) > 0.01) fixedVolume = true;
     it.v.volume = volume;
   }
 
@@ -794,7 +772,6 @@ function createSound(sources, { fps = 30 } = {}) {
   const slider = h('input', {
     class: 'snd-vol', type: 'range', min: '0', max: '100', step: '5', 'aria-label': '预览音量（只影响本页，不改系统音量）',
     oninput: () => setVolume(Number(slider.value) / 100),
-    // 用指针拖完（在滑块外松手也算）就失焦，把空格、方向键还给走带；键盘聚焦时方向键照常调音量。
     onpointerdown: () => { dragged = true; },
     onchange: () => { if (dragged) slider.blur(); dragged = false; },
   });
@@ -886,7 +863,6 @@ function createSound(sources, { fps = 30 } = {}) {
   }
 
   for (const [k, it] of items.entries()) {
-    // 只有当前选中的一路可以有声；别处把元素取消静音也会被立刻改回。
     it.v.addEventListener('volumechange', () => {
       if (destroyed) return;
       if (!it.v.muted && k !== active) it.v.muted = true;
@@ -913,7 +889,6 @@ function createSound(sources, { fps = 30 } = {}) {
 
   return {
     el,
-    // 走带每帧回调：标出已播完、停在末帧的短版。
     tick(t, { total = 0 } = {}) {
       let changed = false;
       for (const it of items) {
@@ -923,7 +898,6 @@ function createSound(sources, { fps = 30 } = {}) {
       }
       if (changed) paint();
     },
-    // 浏览器拦下有声播放时退回静音继续播，不留一个“看似开声却没声”的状态。
     playBlocked(v, err) {
       if (destroyed || err?.name !== 'NotAllowedError' || v.muted) return;
       pick(-1);
@@ -940,7 +914,6 @@ function createSound(sources, { fps = 30 } = {}) {
   };
 }
 
-// 切到后台或离开页面时暂停，声音不会在看不见的标签页里继续响。
 function pauseWhenHidden(api) {
   const onVis = () => { if (document.visibilityState === 'hidden' && api.playing) api.pause(); };
   const onHide = () => { if (api.playing) api.pause(); };
@@ -952,7 +925,6 @@ function pauseWhenHidden(api) {
   };
 }
 
-// ---------- 详情 ----------
 function renderDetail(key) {
   const e = entryByKey(key);
   if (!e) {
@@ -975,7 +947,6 @@ function renderDetail(key) {
       keys = keyframeStrip(e, tr.api);
       keyEl = keys.el;
     }
-    // 原生 append 会把 null 写成字面 "null"，条件节点先滤掉。
     stageCol.append(...[h('div', { class: 'stage' }, wrap), tr.el,
       e.audio?.notice ? h('p', { class: 'audio-notice', role: 'note' }, pix(ICON.warn), e.audio.notice) : null,
       h('p', { class: 'hint hint-keys' }, `空格 播放/暂停 · ←/→ 逐帧 · Shift+←/→ 跳 1 秒 · [ ] 调速${previewHasSound(e) ? ' · M 开关声音' : ''}`)].filter(Boolean));
@@ -1024,7 +995,6 @@ function renderDetail(key) {
   view.replaceChildren(crumbs(e), h('div', { class: 'detail' }, stageCol, info));
 }
 
-// 只有 report 给出 stats.filmstrip.ticks 时才按格切分：胶片条横向等分为 n 格，每格对应一个 tick。
 function keyframeStrip(e, api) {
   const ticks = e.keyframeTicks;
   const cells = ticks.map((tk, i) => h('button', {
@@ -1135,7 +1105,6 @@ function downloadsBlock(e) {
         h('span', {}, '下载便携包（不能完整重放）', h('small', {}, `${r.fileCount} 个文件 · 画面可重放，声音需本机资源`))) : null);
 }
 
-// 独立重放：便携包状态、丢件/篡改位置、本机路径和恢复提示。
 function replayBlock(e) {
   const r = e.replay;
   if (!r || r.state === 'na' || !r.state) {
@@ -1144,7 +1113,6 @@ function replayBlock(e) {
   const good = r.state === 'ok' || r.state === 'self-contained';
   const lines = [h('p', { class: good ? 'replay-state ok' : 'replay-state bad' }, pix(good ? ICON.check : ICON.warn), r.label)];
   if (r.counts) {
-    // bindsTo：origin = 首次渲染；package = 由便携包重渲（report.sceneSha256 记的是包内场景）
     const shaCell = (sha, bound, mark) => h('dd', { class: mark ? (bound ? 'ok' : 'bad') : '' }, sha
       ? h('span', { class: 'sha', title: sha }, `${sha.slice(0, 12)}…`, mark ? (bound ? ' = report.sceneSha256' : ' ≠ report.sceneSha256') : '')
       : '—');
@@ -1176,7 +1144,6 @@ function replayBlock(e) {
   return h('section', { class: `panel ${cls}`, dataset: { replay: r.state } }, h('h3', { class: 'label' }, '独立重放'), lines);
 }
 
-// 声音：来源标记逐项、成品与记录对应、被拦下的文件。
 const AUDIO_PANEL = { original: 'panel-replay', 'local-only': 'panel-mismatch', unverified: 'panel-failed', 'original-bad': 'panel-failed' };
 function audioBlock(e) {
   const a = e.audio;
@@ -1210,7 +1177,6 @@ function hintList(r) {
   return h('ul', { class: 'hints' }, r.hints.map((x) => h('li', {}, h('span', {}, x.text), x.command ? h('code', { class: 'cmd' }, x.command) : null)));
 }
 
-// 发布作品：呈现方式、有预览、已导出、当前实机验收与五项分项。
 const OVERALL_LONG = {
   passed: '整体验收通过', pending_signoff: '各项通过，待整体签收', failed: '有项目未通过，未整体验收', partial: '部分已测，未整体验收',
   untested: '尚未实机验收', unbound: '验收记录不对应当前版本', unknown: '验收记录无法解读',
@@ -1304,7 +1270,6 @@ function filesBlock(e) {
         : h('span', { class: 'fmiss' }, f.problem === 'unsafe' ? '路径越界，已拒绝' : '缺失')))));
 }
 
-// ---------- 比较 ----------
 function renderCompare(ka, kb) {
   const a = entryByKey(ka);
   const b = entryByKey(kb);
@@ -1460,10 +1425,9 @@ function sessionGet(k) {
   try { return sessionStorage.getItem(k); } catch { return null; }
 }
 function sessionSet(k, v) {
-  try { sessionStorage.setItem(k, v); } catch { /* 无存储时只影响记忆 */ }
+  try { sessionStorage.setItem(k, v); } catch {  }
 }
 
-// ---------- 全局交互 ----------
 let searchTimer;
 searchEl.addEventListener('input', () => {
   clearTimeout(searchTimer);

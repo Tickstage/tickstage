@@ -1,6 +1,3 @@
-//! 逐帧对照：同一交接目录，一边用真实导演层（studio-director：Prepared + ActorModel::frame）解析
-//! `director/visuals.json`，一边按 Paper `RigActor` 语义读 `server/.../rigs/*.rig.json`，在回放的每一帧比较
-//! 「播哪段动画」「片段内第几帧」以及只有一端可见的帧。被 `tests/handoff.rs` 与 `examples/handoff_parity.rs` 共用。
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -52,7 +49,6 @@ fn rigs(dir: &Path) -> Vec<Rig> {
         .collect()
 }
 
-/// Paper `ActorRig.Clip.frameAt`。
 fn frame_at(c: &Clip, local: i64, progress: f64) -> i64 {
     let last = c.frames - 1;
     match c.mode.as_str() {
@@ -141,7 +137,6 @@ fn norm3(a: [f32; 3]) -> f32 {
     (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
 }
 
-/// 对照一个交接目录（需含 director/replay.json、director/stage.json）。
 pub fn replay_parity(dir: &Path) -> Value {
     compare(dir, "visuals.json")
 }
@@ -186,7 +181,6 @@ pub fn compare(dir: &Path, visuals: &str) -> Value {
             locators.insert(rig.id.clone(), got);
         }
         let model = &m.asset.model;
-        // 正面/比例实测：eye−head（同一骨骼上的两个 locator）在静止姿态的本地向量 vs 导演世界坐标里的向量。
         let rest = model.sample(&studio_model::Playback::default(), 0.0, studio_model::Mat4::IDENTITY);
         let eh = m.anchor_locator("eye").zip(m.anchor_locator("head")).map(|(e, h)| sub3(rest.locator(model, e).position, rest.locator(model, h).position));
         let mut cur: Option<String> = None;
@@ -226,12 +220,10 @@ pub fn compare(dir: &Path, visuals: &str) -> Value {
                 g.scale_min = if g.n == 1 { ratio } else { g.scale_min.min(ratio) };
                 g.scale_max = g.scale_max.max(ratio);
                 if lh > 1e-4 && wh > 1e-4 {
-                    // 回放约定：Minecraft yaw，forward = (-sin, 0, cos)；Paper 按 forward:+z 把模型 +Z 放在该方向。
                     let r = yaw.to_radians();
                     let want = (-r.sin(), r.cos());
                     let got = ((world[0] / wh) as f64, (world[2] / wh) as f64);
                     let local_dir = ((local[0] / lh) as f64, (local[2] / lh) as f64);
-                    // 期望的世界方向 = 本地方向按 yaw 旋转（本地 +Z → want）。
                     let exp = (local_dir.1 * want.0 + local_dir.0 * want.1, local_dir.1 * want.1 - local_dir.0 * want.0);
                     let deg = (got.0 * exp.1 - got.1 * exp.0).atan2(got.0 * exp.0 + got.1 * exp.1).to_degrees().abs();
                     g.facing_n += 1;
@@ -242,7 +234,6 @@ pub fn compare(dir: &Path, visuals: &str) -> Value {
                     }
                 }
             }
-            // 基础层：交叉淡化时 layers = [上一状态(1-w), 目标(w)]，权重和为 1；否则第一层就是基础层，其后是阶段/事件叠加层。
             let blending = fr.layers.len() >= 2 && (fr.layers[0].2 + fr.layers[1].2 - 1.0).abs() < 1e-3 && fr.layers[1].2 < 1.0 - 1e-6;
             let base = if fr.base == "rest" || fr.layers.is_empty() {
                 None
@@ -286,7 +277,6 @@ pub fn compare(dir: &Path, visuals: &str) -> Value {
                 *director_only.entry(rig.id.clone()).or_default().entry("spawnAnimFrames".into()).or_default() += 1;
             }
         }
-        // 服务端离场（removedTick）后导演层还在画（淡出）的帧；回放结束不算离场。
         if let Some(last) = last_present.filter(|_| ra.get("removedTick").is_some()) {
             for t in (last + 1)..(last + 40) {
                 let Some(d) = p.drive(a, t as f64) else { break };
@@ -296,7 +286,6 @@ pub fn compare(dir: &Path, visuals: &str) -> Value {
                 }
             }
         }
-        // 服务端出现前导演层已在画的帧（一般为 0）。
         if let Some(first) = first_present {
             for t in (first - 20).max(0)..first {
                 if p.drive(a, t as f64).is_some() {

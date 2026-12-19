@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-/**
- * 迭代验收轨迹：在一个新目录里用真实后端，经 CLI 子进程与官方 SDK stdio MCP 客户端走完
- *  A（CLI，离线自主）新范例 spore-bloom：基线出图度量 → iterate_auto → 加密采样复核 → iterate_apply 写回出版本 → compare
- *    → export 先被拦 → 操作者逐项写理由确认 → export → verify_package → report 绑定 → 回退基线逐字节且命中原版本缓存 → 再采用最佳
- *  B（MCP，外部模型逐步）：带图观察 → 几步带理由修改（脚本扮演外部模型，规则见 pickMove）→ finish → apply；不确认降级，导出保持 blocked
- *  C（负例）lantern-orbit：失败候选回退、无改善耐心耗尽停止（源文件不变）
- *  D（跨进程）后台 iterate_auto 子进程运行中，另一进程 pause → 当前步后停 → 人工 step → resume → cancel
- *  E（冲突）运行外改源文件 → 拒绝 → adopt_sources
- * 产物写在 out/agent-iteration-qa/<名字>/ 下；目录已存在且非空时拒绝（不清空、不覆盖）。
- *
- *   node agent/scripts/iterate-qa.ts [名字]
- */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync as cp, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -87,7 +75,6 @@ const DENSE = Array.from({ length: 19 }, (_, i) => `${(i + 1) * 5}%`);
 const t0 = Date.now();
 const summary: Record<string, any> = {};
 
-// ---------------- A：CLI，离线自主 ----------------
 {
   const S = 'A';
   cli('create_project', { dir: 'sb', example: 'spore-bloom' });
@@ -127,7 +114,6 @@ const summary: Record<string, any> = {};
   summary.A = { goal: goal.description, baseline: { score: st.observation.score, metrics: st.observation.metrics }, best: { candidate: au.best.candidate, score: au.best.score, metrics: best.metrics, params: best.params }, stoppedBy: au.stoppedBy, evaluations: au.evaluations, dense: { before: db.observation.score, after: da.observation.score }, versions: { baseline: vA.versionId, best: ap.version.versionId }, compare: cmp.pixel?.map((x: any) => ({ tick: x.tick, changedRatio: x.changedRatio })), package: ex2.package, events: s1.events };
 }
 
-// ---------------- B：MCP，外部模型逐步 ----------------
 const client = new Client({ name: 'iterate-qa', version: '0' });
 await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(STUDIO, 'agent/src/mcp.ts'), '--root', WS], cwd: WS, env: { ...process.env } as Record<string, string>, stderr: 'pipe' }));
 async function mcp(tool: string, args: Record<string, unknown>, note?: string): Promise<{ data: any; images: any[] }> {
@@ -137,7 +123,6 @@ async function mcp(tool: string, args: Record<string, unknown>, note?: string): 
   record('mcp', tool, args, !r.isError, r.isError ? 1 : 0, { ...r.structuredContent, mcpImages: images.length }, Date.now() - t, note);
   return { data: r.structuredContent, images };
 }
-/** 脚本扮演外部模型（不是语言模型）：针对最突出的违反项，有实测方向就照做，否则先减爆发速度。 */
 function pickMove(obs: any, params: any[]): { values: Record<string, number>; reason: string } | undefined {
   const v = obs.violations?.[0];
   if (!v) return undefined;
@@ -176,7 +161,6 @@ function pickMove(obs: any, params: any[]): { values: Record<string, number>; re
 }
 await client.close();
 
-// ---------------- C：负例 ----------------
 {
   const S = 'C';
   cli('create_project', { dir: 'lo', example: 'lantern-orbit' });
@@ -199,7 +183,6 @@ await client.close();
   summary.C = { stoppedBy: au.stoppedBy, failed: bad.json.observation.error };
 }
 
-// ---------------- D：跨进程暂停 ----------------
 {
   const S = 'D';
   const goal = {
@@ -235,7 +218,6 @@ await client.close();
   summary.D = { stepsBeforePause: autoOut.steps.length };
 }
 
-// ---------------- E：冲突 ----------------
 {
   const S = 'E';
   const goal = { objectives: [{ metric: 'coverage.mean', min: 0.015 }], params: [{ name: 'embers.size', pointer: '/emitters/@embers/size', min: 0.04, max: 0.4 }] };

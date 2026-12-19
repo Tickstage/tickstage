@@ -1,6 +1,5 @@
 import { tile } from '#stage'
 
-// 每个台阶只取同一块大纹理的一段，宝石的星芒跨越切面。
 export const ivory='#fffed3'
 export const gold=tile('sun_metal',[12,6],(x,y)=>{
   const band=['#fff9bb','#ffd576','#f7a849','#d36a3d','#943d45','#502245']
@@ -49,7 +48,6 @@ export const blades=[false,true].map(short=>tile(short?'amethyst':'glacial',[17,
   return c[x<8?(y>u*3+10?3:2):(y>u*3+10?1:2)]
 }))
 
-// 收拢时朝前的窄截面排成六角锁，亮边之间留一条深色凹槽。
 export const bevel=[false,true].map(short=>tile(short?'dusk_cut':'foam_cut',[13,5],(x,y)=>{
   const u=Math.abs(x-6)
   if(u+y===4||u<1)return '#ffffed'

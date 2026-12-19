@@ -553,7 +553,6 @@ fn scene(
         }
         return Err(ds);
     }
-    // Overrides must not turn a checked layer path into a new, untracked input.
     for layer in items(&result["x-layers"]) {
         let mut ds = ProjectDiagnostics::default();
         layer_paths(&mut layer.clone(), &at, &mut |name, loc| {

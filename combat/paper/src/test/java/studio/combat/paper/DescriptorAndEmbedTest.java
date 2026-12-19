@@ -22,7 +22,6 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 插件描述文件能被 Bukkit 解析；测试与打包用的核心就是 core/target 里那一份，没有陈旧类。 */
 class DescriptorAndEmbedTest {
 
     @Test
@@ -72,7 +71,6 @@ class DescriptorAndEmbedTest {
         }
         assertTrue(inJar.contains("studio/combat/sim/Simulation.class"));
         assertEquals(List.of(), mismatched, "target/classes 中的核心与 " + jar + " 不一致");
-        // 核心之外只允许 AI 运行时：每个类都能对应到 combat/ai 或 bridge-core 的一个源文件（从源码编进本插件，不嵌第二份核心）
         Path ai = Path.of(System.getProperty("combat.ai.dir"));
         List<Path> aiRoots = List.of(ai.resolve("src/main/java"), ai.resolve("bridge-core/src/main/java"));
         List<String> stale = new ArrayList<>(), aiClasses = new ArrayList<>(), notJava21 = new ArrayList<>();

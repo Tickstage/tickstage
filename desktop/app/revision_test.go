@@ -2,7 +2,6 @@ package main
 
 import "testing"
 
-// 将上次实际收到的旧帧安排在新场景已显示之后送达。
 func TestLateFrameAfterExternalEdit(t *testing.T) {
 	h := newHarness(t)
 	a := h.a

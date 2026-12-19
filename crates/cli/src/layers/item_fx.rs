@@ -1,11 +1,3 @@
-//! `kind: "item-fx"`：资源包 + ItemDisplay 时间线，逐 tick 换真实物品模型（studio-item-fx）。
-//!
-//! GPU 接线复用 `crates/render/examples/fx_wiring/item.rs`（[`super::fx_item`]）：`MeshBatch` 按
-//! (模型, 批次) 只上传一次为扩展网格（UV 原样）；实例矩阵 = 层矩阵 · `model_to_world`；
-//! Cutout → 不透明 cutout（写深度）、Translucent → Alpha（不写深度，`DrawPhase::Interleaved`：与旧帧 Alpha 内容
-//! 和 model 半透明批次一起按包围盒中心的相机空间深度从远到近排序）；
-//! `shade` → 受光 / 不受光；颜色 = tints × 光照系数；动画纹理按帧 `update_texture`；
-//! 剔除由 `cull` 选择（默认 `back`，与原版物品渲染一致）。
 
 use serde_json::{json, Value};
 use studio_core::{Frame as CoreFrame, Scene};
@@ -29,7 +21,6 @@ const FIDELITY_NONE: &[&str] = &[
     "light_emission 只计入光照系数，不另加发光（与原版一致）",
 ];
 const SORT_NOTE: &str = "半透明批次不写深度，与 core 粒子、model 半透明/加色批次、choreography 半透明方块一起按包围盒中心的相机空间深度从远到近排序（DrawPhase::Interleaved）；以中心为键，相交或互相包裹的物体、批次内部三角形不逐像素排序（limits: translucent_center_sort）；spatial-fx 贴花与光带按 sort_order 画在这一序列之前";
-/// Interleaved 阶段里 `order` 是主键，旧帧内容视为 0；物品取 0 才与它们按深度混排。
 const ITEM_ORDER: i32 = 0;
 
 pub struct ItemFxLayer {
@@ -148,7 +139,6 @@ pub fn build(ctx: &mut Ctx, c: &Common, f: &Fields) -> Option<Box<dyn FrameLayer
             .and_then(|v| v.as_str().map(str::to_string))
             .unwrap_or_default();
         match d.severity {
-            // Error = 与真客户端显示不同（缺失资源以紫黑占位）：属于缺层，进警告。
             fx::Severity::Error => ctx.warn(
                 &format!("item_fx.{code}"),
                 &c.path,
@@ -288,7 +278,6 @@ impl FrameLayer for ItemFxLayer {
             let _ = r.remove_texture(texture);
         }
         if self.bridge.clear(r).is_err() {
-            // 句柄已不在渲染器里（渲染器被替换）：缓存作废，之后按需重新上传。
             let b = &self.bridge;
             let (cull, world, order, phase) = (b.cull, b.world, b.order, b.translucent_phase);
             self.bridge = ItemFxBridge::new();
@@ -300,7 +289,6 @@ impl FrameLayer for ItemFxLayer {
     }
 
     fn notices(&self) -> Vec<Notice> {
-        // 采样期间新出现的 Error 级诊断（构建时已报的会被上层去重）。
         let mut set = self.notices.clone();
         for d in self.lib.diagnostics() {
             if d.severity == fx::Severity::Error {

@@ -47,7 +47,6 @@ pub fn scene_path(name: &str) -> String {
 
 pub const SCENES: [&str; 3] = ["astrolabe", "light-ribbon", "echo-array"];
 
-/// 网格全部顶点的世界坐标。
 pub fn world_points(m: &FxMesh) -> Vec<Vec3> {
     (0..m.vertices.len() as u32).map(|i| m.pos(i)).collect()
 }

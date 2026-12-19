@@ -1,7 +1,3 @@
-/**
- * iterate_*：把单次创作贯通成可执行、可观察、能暂停接手的迭代。追加在原有工具之后，原工具名称、顺序与行为不变。
- * 外部模型通过 iterate_step 给出带理由的修改；iterate_auto 是内置的有界确定性搜索（不是语言模型）。
- */
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import Ajv from 'ajv';
@@ -65,7 +61,6 @@ function readCandidate(dir: string, id: string): any {
   return tryReadJson<any>(path.join(dir, id, 'candidate.json')) ?? {};
 }
 
-/** 给外部模型的结构化观察：度量、违反的目标（最差 tick + 证据帧）、已测敏感度给出的可改方向。 */
 function observation(dir: string, st: it.RunState, c: it.Candidate) {
   const d = readCandidate(dir, c.id);
   const ticks: any[] = d.ticks ?? [];
@@ -138,7 +133,6 @@ function nextFor(project: string, st: it.RunState, p?: Project): string[] {
   return out;
 }
 
-// ---------------- 工具 ----------------
 
 function iterateStart(args: { project: string; goal?: it.GoalInput; goalFile?: string; runId?: string; images?: boolean }, env: ToolEnv): ToolOutput {
   const p = openProject(args, env);
@@ -323,7 +317,6 @@ type ControlArgs = {
   candidate?: string; review?: string; variants?: string[]; from?: number; to?: number; every?: number; maxFrames?: number; ticks?: (string | number)[]; images?: boolean;
 };
 
-/** 逐 tick 复核：结论三值（passed / failed / incomplete），不改候选、最佳、预算与源文件。 */
 function reviewOutput(args: ControlArgs, ctx: it.Ctx): ToolOutput {
   const st = ctx.state;
   const p = ctx.p;

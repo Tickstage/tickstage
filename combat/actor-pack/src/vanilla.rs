@@ -1,5 +1,3 @@
-//! 用 studio-item-fx（离线的原版 1.21.11 物品模型解析）读回编译出的资源包：
-//! 校验每个部件都能解析、按 ItemDisplay 链出世界三角形，供回环对照与预览图使用。
 
 use std::path::Path;
 
@@ -20,7 +18,6 @@ pub fn open(dir: &Path) -> Result<AssetLibrary, String> {
     AssetLibrary::open(dir).map_err(|d| format!("{d:?}"))
 }
 
-/// 解析全部部件；返回 (缺失的 item, 库诊断里的 warning/error)。
 pub fn validate(lib: &mut AssetLibrary, plan: &RigPlan) -> (Vec<String>, Vec<String>) {
     let mut missing = Vec::new();
     for p in &plan.parts {
@@ -38,7 +35,6 @@ pub fn validate(lib: &mut AssetLibrary, plan: &RigPlan) -> (Vec<String>, Vec<Str
     (missing, diags)
 }
 
-/// 把角色在 `(pb, tick)` 的姿态按原版 ItemDisplay 链展开为 FrameData（角色本地坐标，yaw 0）。
 pub fn frame(lib: &mut AssetLibrary, plan: &RigPlan, pb: &Playback, tick: f64, at: [f32; 3]) -> FrameData {
     let mats = plan.matrices(pb, tick);
     let mut entities = Vec::new();
@@ -68,7 +64,6 @@ pub fn triangles(lib: &mut AssetLibrary, plan: &RigPlan, pb: &Playback, tick: f6
     frame(lib, plan, pb, tick, [0.0; 3]).world_triangles()
 }
 
-/// 一格预览：相机从右前上方看向角色中心。
 pub fn render(lib: &AssetLibrary, frame: &FrameData, center: [f32; 3], extent: f32, w: u32, h: u32) -> Vec<u8> {
     let d = extent * 2.4 + 1.5;
     let cam = PreviewCamera {

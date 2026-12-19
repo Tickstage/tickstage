@@ -1,4 +1,3 @@
-//! 出片：分镜/机位 → 逐帧渲染 → HUD → MP4 + 封面 + 关键帧 + 联系表 + 可追溯 JSON 报告。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,7 +21,6 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// 一个镜头请求解析后的完整计划（不含像素）。纯函数，可单独测试。
 pub struct Job {
     pub shot: ShotDoc,
     pub from: f64,
@@ -30,7 +28,6 @@ pub struct Job {
     pub path: CameraPath,
     pub time: TimeMap,
     pub aspect: f32,
-    /// 整场回放的关键时刻（击倒簇）。auto 机位据此预留镜头；任何机位都按它统计实际覆盖率。
     pub keys: Vec<KeyMoment>,
 }
 
@@ -44,7 +41,6 @@ impl Job {
         let aspect = shot.output.width as f32 / shot.output.height.max(1) as f32;
         let w = p.world();
         let planner = Planner { w: &w, aspect };
-        // 机位路径总在整段回放上规划，时间片只是截取：同一 tick 的机位与区间无关。
         let keys_on = shot.camera.key_moments.unwrap_or(true);
         let mut shots = if shot.camera.mode == "auto" { planner.plan_auto_with(0.0, dur, keys_on) } else { vec![planner.plan_manual(&shot.camera, 0.0, dur)] };
         for seg in &shot.segments {
@@ -84,7 +80,6 @@ impl Job {
         Job { shot, from, to, path, time, aspect, keys }
     }
 
-    /// 某 tick 的最终机位（平滑 + 事件驱动的镜头抖动）。
     pub fn camera_at(&self, p: &Prepared, t: f64, shake: f32) -> Cam {
         let mut c = self.path.at(t);
         if shake > 0.001 {
@@ -104,12 +99,6 @@ impl Job {
         fp_hides_self(&p.world(), spec, t).then(|| spec.actor.as_deref().and_then(|a| p.ix.actor(a))).flatten()
     }
 
-    /// 关键时刻的实际覆盖率（纯 CPU，按最终机位逐帧检查，不看镜头自选的主体）。
-    ///
-    /// 只有至少一次击倒落在 `[from, to]` 内的簇才判定并计入分母（`moments`）。判定时，在
-    /// `[tick - 提前量, last + 停留] ∩ [from, to]` 的输出帧上，检查区间内击倒涉及的必须入画角色（受害者 + 就近仍在场的来源）
-    /// 是否：中心在画内、投影不过小、视线没被地形或无关角色挡住。区间外的击倒只列出，不影响判定。
-    /// 击倒全在区间外、仅提前量或停留与区间相交的簇放进 `context`，统计照出但不判定。
     pub fn key_coverage(&self, p: &Prepared) -> KeyCoverage {
         let w = p.world();
         let in_range = |t: f64| t >= self.from - 1e-9 && t <= self.to + 1e-9;
@@ -118,7 +107,6 @@ impl Job {
             let involved: Vec<usize> = m.cast_ix.iter().chain(&m.context_ix).copied().collect();
             let falls_in = m.falls.iter().filter(|f| in_range(f.tick)).count();
             let judged = falls_in > 0;
-            // 判定只要求区间内击倒的受害者 / 来源同框；上下文簇沿用整簇 cast 做参考统计。
             let need: Vec<usize> = if judged {
                 m.cast_ix.iter().copied().filter(|&a| m.falls.iter().any(|f| in_range(f.tick) && (f.victim_ix == a || f.by_ix == Some(a)))).collect()
             } else {
@@ -163,8 +151,6 @@ impl Job {
                     hold_ok += every as u32;
                 }
             }
-            // 击倒当帧：每次击倒落在 tick ≥ 击倒 tick 的第一帧。
-            // outOfRange = 拍摄区间外（不计）；unsampled = 区间内却没有输出帧（不算通过）；missed = 有帧但没拍到（真实漏拍）。
             let mut at_event = Vec::new();
             let (mut seen_n, mut missed_n, mut unsampled_n) = (0usize, 0usize, 0usize);
             let mut missing_ids: Vec<String> = Vec::new();
@@ -269,7 +255,6 @@ impl Job {
         cov
     }
 
-    /// 所有带权重（≥ 0.6）的区间内事件：参与者（actor / target）在事件帧上是否真的入画。
     pub fn event_coverage(&self, p: &Prepared) -> Value {
         let w = p.world();
         let (mut n, mut all, mut any) = (0u32, 0u32, 0u32);
@@ -303,21 +288,16 @@ impl Job {
     }
 }
 
-/// 关键时刻覆盖统计。`moments` 只含击倒落在区间内、参与判定的簇（即分母）。
 pub struct KeyCoverage {
     pub moments: Vec<Value>,
     pub passed: usize,
     pub at_event_ok: usize,
-    /// 需要处理的问题（报告里记为 warn）。
     pub diags: Vec<(&'static str, String, String)>,
-    /// 击倒全在区间外、只有提前量 / 停留与区间相交的簇：只供查看，不判定。
     pub context: Vec<Value>,
-    /// 说明性诊断（报告里记为 info）。
     pub notes: Vec<(&'static str, String, String)>,
 }
 
 impl KeyCoverage {
-    /// `pass` / `fail`；区间内没有击倒时为 `empty`（不是通过）。
     pub fn verdict(&self) -> &'static str {
         match () {
             _ if self.moments.is_empty() => "empty",
@@ -340,15 +320,12 @@ fn fmt_ratio(r: Option<f64>) -> String {
     r.map(|r| format!("{:.0}%", r * 100.0)).unwrap_or_else(|| "无帧".into())
 }
 
-/// 单角色在某机位下的可见性。
 #[derive(Debug, Clone, Copy)]
 pub struct ScreenCheck {
     pub visible: bool,
-    /// 包围球整个落在画内（没被画框裁掉）。
     pub whole: bool,
 }
 
-/// 角色 `a` 在机位 `cam` 下是否看得见。不在场（未登场 / 已移除）返回 None。
 pub fn screen_check(w: &World, cam: &Cam, aspect: f32, a: usize, t: f64, involved: &[usize]) -> Option<ScreenCheck> {
     let v = w.view(a, t)?;
     let Some(q) = project(cam, aspect, v.center) else { return Some(ScreenCheck { visible: false, whole: false }) };
@@ -385,7 +362,6 @@ pub struct FrameDiag {
     pub primary_screen: Option<f32>,
 }
 
-/// 单帧渲染（含 HUD）。供视频循环与测试共用。
 pub struct Renderer<'p> {
     pub p: &'p Prepared,
     pub gpu: Gpu,
@@ -403,7 +379,6 @@ impl<'p> Renderer<'p> {
     pub fn render(&mut self, job: &Job, t: f64, hud: bool, particles: bool) -> Result<(FrameInfo, FrameDiag), String> {
         let (w, h) = (job.shot.output.width, job.shot.output.height);
         self.gpu.resize(w, h)?;
-        // 抖动来自事件基元；先粗算一次（无需几何）。
         let shake = self.shake_at(t);
         let cam = job.camera_at(self.p, t, shake);
         let opts = FrameOpts { particles, fp_actor: job.fp_actor(self.p, t), hp_bars: hud };
@@ -429,7 +404,6 @@ impl<'p> Renderer<'p> {
     }
 
     fn diagnose(&self, job: &Job, t: f64, info: &FrameInfo) -> FrameDiag {
-        // 空片检测：亮度标准差。
         let img = &self.img;
         let mut sum = 0.0f64;
         let mut sq = 0.0f64;
@@ -488,7 +462,6 @@ impl<'p> Renderer<'p> {
         let (cw, ch) = (cv.w(), cv.h());
         let white = [0.96, 0.96, 0.98, 1.0];
         let dim = [0.82, 0.84, 0.9, 0.85];
-        // 主敌血条。
         if let Some(b) = principal {
             if let Some(s) = p.ix.sample(b, t).filter(|s| s.present) {
                 let def = &p.ix.actors()[b];
@@ -509,7 +482,6 @@ impl<'p> Renderer<'p> {
                 cv.bar(x, y, bw, 12.0 * k, frac, ghost, tc);
             }
         }
-        // 小队卡片。
         let party: Vec<usize> = (0..p.ix.actors().len())
             .filter(|&i| Some(i) != principal && !w.is_summoned(i) && p.ix.actors()[i].team != principal.map(|b| p.ix.actors()[b].team.as_str()).unwrap_or(""))
             .take(6)
@@ -535,7 +507,6 @@ impl<'p> Renderer<'p> {
             }
             y += 30.0 * k;
         }
-        // 右上：时间码、tick、镜头、速度。
         let frame_rate = job.time.fps as f64;
         let i = job.time.frame_of(t).unwrap_or(0);
         let tc = format!("{}  T{:.1}", timecode(i as f64 / frame_rate), t);
@@ -555,7 +526,6 @@ impl<'p> Renderer<'p> {
             let lw = cv.text_width(&label, 2.0);
             cv.text(cw - lw - 20.0 * k, 50.0 * k, &label, 2.0, [1.0, 0.85, 0.45, 1.0]);
         }
-        // 字幕（技能名）。
         let mut caps: BTreeMap<String, f32> = BTreeMap::new();
         for (c, a) in &info.captions {
             let e = caps.entry(c.clone()).or_insert(0.0);
@@ -591,7 +561,6 @@ impl<'p> Renderer<'p> {
     }
 }
 
-/// 屏幕坐标（像素）与是否在画内；身后的点按方向贴到画框边缘。
 fn screen_px(cam: &Cam, aspect: f32, p: V3, cw: f32, ch: f32) -> (f32, f32, bool) {
     if let Some(q) = project(cam, aspect, p) {
         if q[0].abs() <= 0.97 && q[1].abs() <= 0.95 {
@@ -612,8 +581,6 @@ fn screen_px(cam: &Cam, aspect: f32, p: V3, cw: f32, ch: f32) -> (f32, f32, bool
     ((x * 0.5 + 0.5) * cw, (0.5 - y * 0.5) * ch, false)
 }
 
-/// 关键时刻的因果 HUD：左上击倒播报（谁、用什么、打倒了谁；来源已倒下时注明是遗留效果），
-/// 画面里给受害者打 KO 标记，遗留效果来源画虚线连到受害者；不在画内的关键角色在画框边缘给方向指示。
 fn draw_key_hud(cv: &mut Canvas, p: &Prepared, job: &Job, t: f64, cam: &Cam) {
     let w = p.world();
     let k = cv.k;
@@ -627,7 +594,6 @@ fn draw_key_hud(cv: &mut Canvas, p: &Prepared, job: &Job, t: f64, cam: &Cam) {
     let amber = [1.0, 0.78, 0.35];
     let mut y = 62.0 * k;
     for m in &job.keys {
-        // 播报持续到覆盖这次击倒的镜头结束（至少到停留结束 / 击倒后 30 tick）。
         let shot_end = job.path.shot_at(m.tick).filter(|(_, s)| s.spec.is_none() && s.event.is_some_and(|e| m.falls.iter().any(|f| f.event == e))).map(|(_, s)| s.end).unwrap_or(m.end);
         let until = m.end.max(m.last + 30.0).max(shot_end);
         if t < m.tick - 1e-6 || t > until {
@@ -663,7 +629,6 @@ fn draw_key_hud(cv: &mut Canvas, p: &Prepared, job: &Job, t: f64, cam: &Cam) {
         if t > m.end.max(shot_end) + 1e-6 {
             continue;
         }
-        // 屏幕锚定：受害者 KO、遗留效果来源 → 受害者虚线、画外方向指示。
         let feed_bottom = y;
         for f in &m.falls {
             let Some(v) = w.view(f.victim_ix, t) else { continue };
@@ -687,7 +652,6 @@ fn draw_key_hud(cv: &mut Canvas, p: &Prepared, job: &Job, t: f64, cam: &Cam) {
     }
 }
 
-/// 出片参数。
 pub struct Output {
     pub dir: PathBuf,
     pub name: String,
@@ -711,9 +675,7 @@ pub struct EventRow {
     pub binding: String,
     pub prims: Vec<String>,
     pub instance: Option<String>,
-    /// 该事件的视觉在对应帧上是否处于激活状态（事件同步核对）。
     pub fx_active_at_frame: Option<bool>,
-    /// 同步分类：`active`（事件帧上视觉已激活）| `inactive`（有帧但视觉未激活）| `unsampled`（区间内却没有对应帧）；无视觉的事件省略。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sync: Option<&'static str>,
 }
@@ -731,7 +693,6 @@ pub fn run<'p>(p: &'p Prepared, shot: ShotDoc, out: &Output, renderer: Option<&m
         }
     };
     let n = job.time.frames();
-    // 关键帧：事件驱动（权重较高的事件 + 显示延迟）＋请求里的额外 tick。
     let mut key_ticks: Vec<(f64, String)> = Vec::new();
     for (i, e) in p.ix.events().iter().enumerate() {
         if e.tick < job.from || e.tick > job.to || p.vis.weight(e) < 0.6 {
@@ -865,7 +826,6 @@ pub fn run<'p>(p: &'p Prepared, shot: ShotDoc, out: &Output, renderer: Option<&m
     let video_info = match enc {
         Some(e) => {
             let info = e.finish().map_err(|e| format!("编码结束：{e}"))?;
-            // 编码器已关闭、文件已落盘：对磁盘上的真实 MP4 取哈希，供下游（配音等）强校验"就是这份视频"。
             let (sha, bytes) = sha256_file(&video_path)?;
             Some(json!({"path": rel(&out.dir, &video_path), "frames": info.frames, "width": info.width, "height": info.height, "fps": info.fps, "codec": format!("{:?}", info.codec), "seconds": info.frames as f64 / info.fps as f64, "ffprobe": ffprobe_frames(&video_path), "sha256": sha, "bytes": bytes}))
         }
@@ -876,7 +836,6 @@ pub fn run<'p>(p: &'p Prepared, shot: ShotDoc, out: &Output, renderer: Option<&m
         sheet.save_png(out.dir.join(format!("{}_contact.png", out.name))).map_err(|e| e.to_string())?;
     }
 
-    // ---- 报告 ----
     let mut with_visual = std::collections::BTreeSet::new();
     for x in &p.fx.insts {
         if !matches!(x.kind.as_str(), "slowmo" | "flash" | "vanish" | "pose" | "shake") {
@@ -933,7 +892,6 @@ pub fn run<'p>(p: &'p Prepared, shot: ShotDoc, out: &Output, renderer: Option<&m
             })
         })
         .collect();
-    // 区间内有视觉的事件都计入 checked：没拿到帧的（unsampled）算未同步，不会被悄悄漏掉。
     let unsampled = events.iter().filter(|e| e.sync == Some("unsampled")).count();
     let sync_total = first_frame_active.len() + unsampled;
     let sync_ok = first_frame_active.values().filter(|v| **v).count();
@@ -1020,8 +978,6 @@ pub fn run<'p>(p: &'p Prepared, shot: ShotDoc, out: &Output, renderer: Option<&m
     Ok(report)
 }
 
-/// 演员外观的实际来源：`model` 已加载模型资产；`fallback` 绑定要求模型但加载失败，画的是回退外观；
-/// `procedural` 绑定本身就是程序化原型。
 pub fn actor_appearance(p: &Prepared, a: usize) -> &'static str {
     if p.models[a].is_some() {
         "model"
@@ -1040,13 +996,11 @@ fn declared_source(p: &Prepared) -> Option<&str> {
     p.ix.replay.extra.get("meta").and_then(|m| m.get("source")).and_then(Value::as_str)
 }
 
-/// 整场回放的事件会引用的 model / choreography 基元文件路径（相对 visuals 目录，不按出片区间裁剪）。
 fn fx_files(p: &Prepared) -> Vec<String> {
     let set: std::collections::BTreeSet<String> = p.fx.insts.iter().filter(|x| matches!(x.prim.kind.as_str(), "model" | "choreography")).filter_map(|x| x.prim.s("path").map(str::to_string)).collect();
     set.into_iter().collect()
 }
 
-/// 本片输入的实际来源（结构化）。只陈述导演能从输入里确认的事实；回放文件的产地不做推断。
 pub fn provenance(p: &Prepared, video: bool) -> Value {
     json!({
         "replay": {
@@ -1078,7 +1032,6 @@ fn id_list(ids: &[String]) -> String {
     }
 }
 
-/// 报告里如实列出这条出片链路还没接上、或只能部分确认的部分（按本片实际输入生成）。
 pub fn not_connected(p: &Prepared, video: bool) -> Vec<String> {
     let mut v = Vec::new();
     if p.is_fixture() {
@@ -1180,9 +1133,7 @@ fn contact_sheet(thumbs: &[(Image, String)], cols: usize) -> Image {
     img
 }
 
-// ---------------------------------------------------------------- 听者轨迹（供配音等下游使用）
 
-/// 某个输出帧实际送进渲染器的机位（已含平滑、摇臂碰撞、第一人称、事件抖动）。
 #[derive(Debug, Clone, Copy)]
 pub struct TrackFrame {
     pub cam: Cam,
@@ -1193,10 +1144,6 @@ pub struct TrackFrame {
 pub const LISTENER_TRACK_FORMAT: &str = "studio.director.listener-track";
 const TRACK_STRIDE: usize = 7;
 
-/// 逐输出帧的最终渲染机位，紧凑内嵌进报告：`data` 是 base64 的 little-endian f32，
-/// 每帧 7 个数 `eye.xyz, target.xyz, fovDeg`（第 k 帧在视频 k/fps 秒，慢放已体现在帧序里）。
-/// `segments` 是按"镜头序号 + 第一人称"切开的连续帧段；`cut: true` 表示进入该段是硬切，
-/// 下游不得跨这条边界在两帧之间插值。
 pub fn listener_track(frames: &[TrackFrame], shots: &[Shot], fps: u32) -> Value {
     let mut raw = Vec::with_capacity(frames.len() * TRACK_STRIDE * 4);
     for f in frames {
@@ -1232,7 +1179,6 @@ pub fn listener_track(frames: &[TrackFrame], shots: &[Shot], fps: u32) -> Value 
     })
 }
 
-/// 解出 [`listener_track`] 的逐帧机位；格式不符返回 None。
 pub fn decode_listener_track(v: &Value) -> Option<Vec<Cam>> {
     if v.get("format")?.as_str()? != LISTENER_TRACK_FORMAT || v.get("encoding")?.as_str()? != "base64-f32le" {
         return None;
@@ -1246,7 +1192,6 @@ pub fn decode_listener_track(v: &Value) -> Option<Vec<Cam>> {
     Some(f.chunks_exact(TRACK_STRIDE).map(|c| Cam { eye: [c[0], c[1], c[2]], target: [c[3], c[4], c[5]], fov: c[6] }).collect())
 }
 
-/// 流式计算文件 sha256，返回 (十六进制, 字节数)。
 pub fn sha256_file(path: &Path) -> Result<(String, u64), String> {
     use std::io::Read;
     let mut f = std::fs::File::open(path).map_err(|e| format!("读取 {}：{e}", path.display()))?;

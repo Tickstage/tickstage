@@ -1,6 +1,3 @@
-//! 模型演员：资产可复现、载入与绑定、纯函数姿态、挂点、多实例、回退与 GPU 出图。
-//!
-//! 重新生成示例资产：`STUDIO_ACTORS_WRITE=1 cargo test --release --test actors assets_are_reproducible`
 
 use std::path::{Path, PathBuf};
 
@@ -31,7 +28,6 @@ fn assets_are_reproducible() {
     }
 }
 
-// ------------------------------------------------------------------ 载入与绑定
 
 use std::sync::Arc;
 
@@ -61,7 +57,6 @@ fn prism() -> Option<Prepared> {
     Some(studio_director::prepare(&r, &ex(PRISM_ACTORS), &ex("examples/director/stage.prism_choir.json")).unwrap())
 }
 
-/// 用自定义 visuals（JSON 值）准备；资产相对 examples/director/actors/ 解析。
 fn with_visuals(ix: ReplayIndex, vis: &Value, stage_file: &str) -> Prepared {
     let vis = visual::load_str(&vis.to_string()).unwrap();
     let st = stage::load_file(&ex(stage_file)).unwrap();
@@ -76,7 +71,6 @@ fn actor_warnings(p: &Prepared) -> Vec<String> {
     p.diags.0.iter().filter(|d| d.code.starts_with("actor.") && d.level != Level::Info).map(|d| format!("{} {}: {}", d.code, d.path, d.message)).collect()
 }
 
-/// 某演员在 t 的姿态指纹（骨骼世界矩阵 + 挂点 + 层），用于纯函数比较。
 fn fingerprint(p: &Prepared, a: usize, t: f64, fp: bool) -> Option<String> {
     let m = p.models[a].as_ref()?;
     let d = p.drive(a, t)?;
@@ -103,7 +97,6 @@ fn models_load_without_warnings_and_share_assets() {
             assert_eq!(m.asset.model_sha256.len(), 64);
             assert!(m.asset.sidecar_sha256.is_some(), "材质 sidecar 应载入");
         }
-        // 同模型多实例共享同一份资产。
         let users: Vec<&Arc<_>> = p.models.iter().flatten().filter(|m| m.asset.model_path.ends_with("lumen_moth.bbmodel")).map(|m| &m.asset).collect();
         assert!(users.len() >= 2 && users.iter().all(|a| Arc::ptr_eq(a, users[0])), "{name}：飞蛾实例应共享资产");
         let rows = p.actor_assets_json();
@@ -133,7 +126,6 @@ fn actor_bindings_only_replace_actor_looks() {
     }
 }
 
-// ------------------------------------------------------------------ 纯函数、挂点、多实例
 
 #[test]
 fn pose_is_a_pure_function_of_tick_and_camera_independent() {
@@ -142,7 +134,6 @@ fn pose_is_a_pure_function_of_tick_and_camera_independent() {
     let dur = p.ix.duration();
     let ticks: Vec<f64> = (0..48).map(|i| (i as f64 * 33.37) % dur).collect();
     let seq: Vec<Vec<Option<String>>> = ticks.iter().map(|&t| ids.iter().map(|id| fingerprint(&p, actor(&p, id), t, false)).collect()).collect();
-    // 乱序 + 重复取样（模拟拖动时间轴、换机位重渲）。
     let mut order: Vec<usize> = (0..ticks.len()).collect();
     let mut s = 0x9e37_79b9_u64;
     for i in (1..order.len()).rev() {
@@ -156,7 +147,6 @@ fn pose_is_a_pure_function_of_tick_and_camera_independent() {
             assert_eq!(fingerprint(&p, actor(&p, id), ticks[i], false), seq[i][j], "{id} @ {} 取样顺序影响结果", ticks[i]);
         }
     }
-    // 第一人称只隐藏骨骼，不改动画层与挂点。
     let w = actor(&p, "warden");
     let t = 420.0;
     let (a, b) = (fingerprint(&p, w, t, false).unwrap(), fingerprint(&p, w, t, true).unwrap());
@@ -187,7 +177,6 @@ fn anchors_follow_locators_and_facing() {
             let yf = studio_director::math::yaw_forward(d.yaw);
             let dot = f.anchors.forward[0] * yf[0] + f.anchors.forward[2] * yf[2];
             assert!(dot > 0.9, "{id}@{t} forward 与偏航不一致：{dot}");
-            // 右手在角色右侧（right = (-fwd.z, 0, fwd.x)）。
             let rel = [f.anchors.hand_r[0] - f.anchors.hand_l[0], f.anchors.hand_r[2] - f.anchors.hand_l[2]];
             if id != "binder.lumen_sprite.1" {
                 assert!(rel[0] * -yf[2] + rel[1] * yf[0] > 0.0, "{id}@{t} 左右手颠倒");
@@ -228,7 +217,6 @@ fn boss_phase_and_death_drive_model_layers() {
     let phase_tick = p.ix.events().iter().find(|e| e.kind == "phase" && e.actor.as_deref() == Some("colossus")).map(|e| e.tick).expect("回放应有换阶段");
     let late = layers(phase_tick + 40.0);
     assert!(late.contains("aura_wrath") && late.contains("bloom_open"), "{late}");
-    // 死亡：回放最后一帧倒下，片尾继续播 dead 并停在末帧。
     let dt = p.ix.death_tick(a, p.ix.duration() + 60.0).expect("colossus 应在回放中死亡");
     for t in [dt + 1.0, dt + 30.0] {
         let d = p.drive(a, t).expect("片尾仍有驱动");
@@ -237,10 +225,8 @@ fn boss_phase_and_death_drive_model_layers() {
         assert_eq!(f.base, "death", "t={t} 应播放 dead：{:?}", f.layers);
         assert!(f.layers.iter().any(|(n, _, _)| n == "dead"));
     }
-    // 打断 → stagger（打断事件的 actor 是被打断者）。
     let it = p.ix.events().iter().find(|e| e.kind == "interrupt" && e.actor.as_deref() == Some("colossus")).expect("应有打断").tick;
     assert!(layers(it + 2.0).contains("stagger"), "{}", layers(it + 2.0));
-    // 受击 → flinch（守卫绑定 target:hit）。
     let w = actor(&p, "warden");
     let ht = p.ix.events().iter().find(|e| e.kind == "hit" && e.target.as_deref() == Some("warden") && e.tick > 30.0).expect("守卫应受击").tick;
     let wl = fingerprint(&p, w, ht + 1.0, false).unwrap();
@@ -255,7 +241,6 @@ fn camera_proxy_matches_model_extent() {
     for id in ["colossus", "warden", "binder.lumen_sprite.1"] {
         let a = actor(&p, id);
         let m = p.models[a].as_ref().unwrap();
-        // 取景代理对应常态（idle/walk）轮廓；施法时的瞬时外扩不计。
         let (t, d, f) = (300..900)
             .step_by(7)
             .filter_map(|t| {
@@ -291,7 +276,6 @@ fn gpu_seek_and_camera_history_do_not_change_pixels() {
     let mk = |eye: [f32; 3]| Job::plan(&p, shot_fixed(eye, [0.0, 65.0, 0.0]));
     let main = mk([6.0, 70.0, -12.0]);
     let other = mk([-14.0, 74.0, 10.0]);
-    // 二阶段：光环（加色）、花瓣、多只灯蛾（半透明）同屏。
     let t = 612.5;
     let mut r1 = match Renderer::new(&p, 320, 180) {
         Ok(r) => r,
@@ -311,7 +295,6 @@ fn gpu_seek_and_camera_history_do_not_change_pixels() {
     assert_eq!(h1, studio_director::session::sha256_hex(&r2.img.data), "跳转历史与机位历史不应影响同一 tick 的画面");
 }
 
-// ------------------------------------------------------------------ 回退与诊断
 
 fn mini_replay(n: usize, model: &str) -> ReplayIndex {
     let actors: Vec<Value> = (0..n).map(|i| json!({"id": format!("m{i}"), "team": "t", "role": "summon", "name": "M", "model": model})).collect();
@@ -344,7 +327,6 @@ fn missing_model_falls_back_with_diagnostic() {
     assert!(p.diags.0.iter().any(|d| d.code == "actor.model.fallback" && d.level == Level::Warn), "{:?}", p.diags.0);
     assert_eq!(p.looks[0].archetype, "wisp", "应改画回退外观");
 
-    // 没有 fallback 时退到默认人形，仍可渲染。
     vis["actors"]["byModel"]["studio:lumen_sprite"].as_object_mut().unwrap().remove("fallback");
     let p = with_visuals(mini_replay(1, "studio:lumen_sprite"), &vis, "examples/director/stage.prism_choir.json");
     assert_eq!(p.looks[0].archetype, "humanoid");
@@ -360,13 +342,11 @@ fn missing_animation_and_locator_are_reported() {
     let codes: Vec<&str> = p.diags.0.iter().map(|d| d.code.as_str()).collect();
     assert!(codes.contains(&"actor.anim.missing"), "{codes:?}");
     assert!(codes.contains(&"actor.locator.missing"), "{codes:?}");
-    // 映射落空后按回退链播放，并汇总报告用到的回退。
     let m = p.models[0].as_ref().expect("模型本身可用");
     assert!(m.anchor_locator("hand_r").is_none());
     let fp = fingerprint(&p, 0, 20.0, false).unwrap();
     assert!(!fp.starts_with("rest"), "{fp}");
 
-    // 绑到缺少多种片段的模型：每个落空的动作都列在 actor.anim.fallback 里。
     let mut vis = prism_visuals();
     vis["actors"]["byModel"]["studio:prism_colossus"]["model"] = json!("lumen_moth.bbmodel");
     vis["actors"]["byModel"]["studio:prism_colossus"]["sidecar"] = json!("lumen_moth.fx.json");
@@ -379,7 +359,6 @@ fn missing_animation_and_locator_are_reported() {
     }
 }
 
-// ------------------------------------------------------------------ GPU：资源复用与原内建回归
 
 fn shot_fixed(eye: [f32; 3], target: [f32; 3]) -> shot::ShotDoc {
     let v = json!({"format": "studio.director.shot", "version": 1, "output": {"width": 320, "height": 180, "fps": 30}, "hud": false,
@@ -412,7 +391,6 @@ fn gpu_textures_are_shared_across_instances() {
     }
     let tex: Vec<usize> = rows.iter().map(|(_, s)| s.textures_created).collect();
     assert!(tex.iter().all(|&x| x == tex[0] && x > 0), "贴图数应与实例数无关：{tex:?}");
-    // 不透明批次跨实例合并：绘制数增长远小于实例数。
     let (d1, d32) = (rows[0].1.last_draws, rows[2].1.last_draws);
     assert!(d32 < d1 * 32 / 2, "批次应合并：1 实例 {d1} 次，32 实例 {d32} 次");
     assert_eq!(rows[2].1.last_triangles, rows[0].1.last_triangles * 32);
@@ -426,8 +404,6 @@ fn builtin_looks_are_untouched() {
     assert!(!p.diags.0.iter().any(|d| d.code.starts_with("actor.")));
 }
 
-/// QA：实例数扩展下的 GPU 资源与耗时，写入 out/director-actors-qa/instances.json。
-/// `cargo test --release --test actors qa_instance_scaling -- --ignored`
 #[test]
 #[ignore]
 fn qa_instance_scaling() {

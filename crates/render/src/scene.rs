@@ -1,15 +1,9 @@
-//! 每帧场景描述。纯数据，可以每帧重建，也可以复用后只改字段。
-//!
-//! 约定：右手系，Y 向上，1 单位 = 1 方块（= bbmodel 的 16 像素）；颜色分量 0..1，
-//! 直接按 sRGB 编码值写入输出（不做线性/伽马转换），`[1,0,0,1]` 在输出中就是 (255,0,0)。
 
 use crate::math::{self, Mat4, Vec3};
 
-/// 渲染器内纹理句柄。由 [`crate::Renderer::create_texture`] 返回。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TextureId(pub(crate) u32);
 
-/// 渲染器内网格句柄。由 [`crate::Renderer::create_mesh`] 返回。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MeshId(pub(crate) u32);
 
@@ -24,12 +18,10 @@ impl MeshId {
     }
 }
 
-/// 透视相机。`fov_y_deg` 为垂直视场角（度），宽高比取渲染尺寸。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Camera {
     pub position: Vec3,
     pub target: Vec3,
-    /// 参考上方向，默认 +Y。与视线平行时自动换用其他方向。
     pub up: Vec3,
     pub fov_y_deg: f32,
     pub near: f32,
@@ -59,7 +51,6 @@ impl Camera {
         }
     }
 
-    /// 绕 `target` 旋转的相机。`yaw_deg=0` 时位于目标 +Z 方向，`pitch_deg>0` 从上往下看。
     pub fn orbit(
         target: Vec3,
         distance: f32,
@@ -101,7 +92,6 @@ impl Camera {
         Ok(())
     }
 
-    /// 返回 (right, up, forward) 正交基。
     pub(crate) fn basis(&self) -> (Vec3, Vec3, Vec3) {
         let f = math::normalize(math::sub(self.target, self.position));
         let mut up = math::normalize(self.up);
@@ -118,7 +108,6 @@ impl Camera {
     }
 }
 
-/// 方向光 + 环境光。`direction` 指向光源（例如 `[0,1,0]` 表示正上方的太阳）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Light {
     pub direction: Vec3,
@@ -127,7 +116,6 @@ pub struct Light {
 }
 
 impl Default for Light {
-    /// 斜上方太阳，顶面最亮、东/南侧面次之、背光面为环境光，近似 MC 的方块面明暗。
     fn default() -> Self {
         Self {
             direction: [0.35, 1.0, 0.55],
@@ -137,7 +125,6 @@ impl Default for Light {
     }
 }
 
-/// 线性距离雾：`start` 前无雾，`end` 后完全为 `color`。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fog {
     pub color: [f32; 3],
@@ -145,16 +132,13 @@ pub struct Fog {
     pub end: f32,
 }
 
-/// 天空、雾和光照。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Environment {
     pub sky_zenith: [f32; 3],
     pub sky_horizon: [f32; 3],
-    /// 地平线以下的天空颜色。
     pub sky_ground: [f32; 3],
     pub light: Light,
     pub fog: Option<Fog>,
-    /// 天空中方形太阳的角大小（度），0 表示不画。位置取 `light.direction`。
     pub sun_size_deg: f32,
     pub sun_color: [f32; 3],
 }
@@ -178,19 +162,14 @@ impl Default for Environment {
     }
 }
 
-/// 混合方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
 pub enum BlendMode {
-    /// 不透明，alpha < 0.1 的纹素被裁掉（MC cutout），写深度。
     #[default]
     Opaque,
-    /// 半透明 alpha 混合，从后往前排序，不写深度。
     Alpha,
-    /// 加色混合（发光），不写深度。
     Additive,
 }
 
-/// 归一化纹理坐标矩形，原点在纹理左上角。`u1 < u0` 或 `v1 < v0` 表示翻转。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UvRect {
     pub u0: f32,
@@ -217,12 +196,10 @@ impl UvRect {
         Self { u0, v0, u1, v1 }
     }
 
-    /// 由像素坐标（左上 x,y 与宽高）构造，适合图集/bbmodel 的 uv。
     pub fn from_pixels(x: f32, y: f32, w: f32, h: f32, tex_w: u32, tex_h: u32) -> Self {
         Self::from_pixel_corners(x, y, x + w, y + h, tex_w, tex_h)
     }
 
-    /// 由两个像素角点构造（bbmodel `uv: [x0, y0, x1, y1]` 直接可用）。
     pub fn from_pixel_corners(x0: f32, y0: f32, x1: f32, y1: f32, tex_w: u32, tex_h: u32) -> Self {
         let (w, h) = (tex_w.max(1) as f32, tex_h.max(1) as f32);
         Self {
@@ -238,20 +215,13 @@ impl UvRect {
     }
 }
 
-/// 立方体面方向，顺序与 bbmodel `faces` 一致。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FaceDir {
-    /// -Z
     North = 0,
-    /// +X
     East = 1,
-    /// +Z
     South = 2,
-    /// -X
     West = 3,
-    /// +Y
     Up = 4,
-    /// -Y
     Down = 5,
 }
 
@@ -266,11 +236,9 @@ impl FaceDir {
     ];
 }
 
-/// 单个立方体面的贴图。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Face {
     pub uv: UvRect,
-    /// 纹理在面上顺时针旋转角度，取 0/90/180/270，其他值四舍五入到最近的 90°。
     pub rotation_deg: i32,
     pub visible: bool,
 }
@@ -299,25 +267,17 @@ impl Face {
     };
 }
 
-/// 轴对齐长方体（在 `transform` 之前的局部空间里由 `from`/`to` 定义），可整体旋转/缩放/平移。
-/// 对应 bbmodel 的 cube 元素；尺寸可为 0（平面）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cube {
     pub surface: crate::Surface,
-    /// 每面按两个切向轴的低高端排列，四个角各占两位。
     pub occlusion: [u8; 6],
     pub from: Vec3,
     pub to: Vec3,
-    /// 局部到世界的变换。
     pub transform: Mat4,
-    /// 乘到纹理颜色上的 RGBA。
     pub color: [f32; 4],
-    /// `None` 时使用纯白纹理。
     pub texture: Option<TextureId>,
-    /// 按 [`FaceDir`] 顺序：north, east, south, west, up, down。
     pub faces: [Face; 6],
     pub blend: BlendMode,
-    /// 0 = 完全受光照，1 = 全亮（不受明暗影响，仍受雾影响）。
     pub emissive: f32,
 }
 
@@ -342,13 +302,11 @@ impl Cube {
         self
     }
 
-    /// 占据 `[x,x+1]×[y,y+1]×[z,z+1]` 的整格方块。
     pub fn block(pos: [i32; 3]) -> Self {
         let p = [pos[0] as f32, pos[1] as f32, pos[2] as f32];
         Self::new(p, math::add(p, [1.0; 3]))
     }
 
-    /// 以 `center` 为中心、边长为 `size` 的方块。
     pub fn centered(center: Vec3, size: Vec3) -> Self {
         let h = math::scale3(size, 0.5);
         Self::new(math::sub(center, h), math::add(center, h))
@@ -362,7 +320,6 @@ impl Cube {
         self.texture = Some(texture);
         self
     }
-    /// 所有面使用同一个 uv 矩形。
     pub fn with_uv_all(mut self, uv: UvRect) -> Self {
         for f in &mut self.faces {
             f.uv = uv;
@@ -373,7 +330,6 @@ impl Cube {
         self.faces[dir as usize] = face;
         self
     }
-    /// 顶面、底面、四个侧面分别指定 uv（类似 MC 草方块）。
     pub fn with_uv_top_bottom_side(mut self, top: UvRect, bottom: UvRect, side: UvRect) -> Self {
         for (i, f) in self.faces.iter_mut().enumerate() {
             f.uv = match i {
@@ -388,12 +344,10 @@ impl Cube {
         self.transform = transform;
         self
     }
-    /// 在现有变换之后（世界空间）追加变换。
     pub fn then(mut self, m: Mat4) -> Self {
         self.transform = m * self.transform;
         self
     }
-    /// 绕世界空间 `pivot` 按 `Mat4::rotation_euler_zyx` 欧拉角（度）旋转。
     pub fn rotated(self, pivot: Vec3, euler_deg: Vec3) -> Self {
         self.then(Mat4::around_pivot(
             pivot,
@@ -415,8 +369,6 @@ impl Cube {
     }
 }
 
-/// 自定义网格数据。`uvs` 为归一化纹理坐标（左上原点），与 `positions` 一一对应。
-/// 法线由片元导数计算（平面着色），因此无需提供，任何缩放/零厚度都正确。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MeshData {
     pub positions: Vec<Vec3>,
@@ -424,7 +376,6 @@ pub struct MeshData {
     pub indices: Vec<u32>,
 }
 
-/// 网格实例。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MeshInstance {
     pub mesh: MeshId,
@@ -448,24 +399,19 @@ impl MeshInstance {
     }
 }
 
-/// 粒子混合方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
 pub enum ParticleBlend {
-    /// 对贴图与顶点色相乘后的 alpha 使用 0.1 阈值。
     TranslucentCutout,
     #[default]
     Alpha,
     Additive,
 }
 
-/// 始终朝向相机的方形粒子（billboard）。粒子不受方向光影响，但受雾影响。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Particle {
     pub position: Vec3,
-    /// 世界空间边长（方块单位）。
     pub size: f32,
     pub color: [f32; 4],
-    /// 屏幕内滚转角（度）。
     pub rotation_deg: f32,
     pub texture: Option<TextureId>,
     pub uv: UvRect,
@@ -497,7 +443,6 @@ impl Particle {
     }
 }
 
-/// 一帧的完整描述。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Frame {
     pub atmosphere: Option<crate::Atmosphere>,
@@ -516,7 +461,6 @@ impl Frame {
         }
     }
 
-    /// 清空几何体但保留容量，便于逐帧复用。
     pub fn clear_geometry(&mut self) {
         self.cubes.clear();
         self.meshes.clear();

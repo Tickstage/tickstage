@@ -1,11 +1,3 @@
-/**
- * 导演层模型演员（archetype=model）与可选配音的测试：
- * - 纯函数：.bbmodel 写入校验、look_for 绑定优先级、director 诊断核对（回退 / 哈希不符 / 未确认）、web 的 inputsSha256 公式一致；
- * - 真实后端（combat/core + studio-director validate，不需要 GPU）：缺模型/sidecar 拒绝并定位、.bbmodel 受控写入、
- *   补齐后 validate 确认载入、能被 studio-model 拒绝的 sidecar 在出图前就被拦下（不会画成回退外观）、老项目依赖不变、
- *   sound 参数的用法与 dryRun 计划。
- * 工作区建在 agent/.director-asset-qa/ 下的唯一新目录，测试不删除任何文件（留作证据）。
- */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -35,7 +27,6 @@ before(() => {
 });
 
 const tinyPng = () => {
-  // 1×1 PNG（签名 + IHDR + IDAT + IEND），只用于结构校验
   return 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 };
 const model = (over: Record<string, unknown> = {}) => JSON.stringify({

@@ -1,8 +1,3 @@
-/**
- * 战斗后端的唯一调用点：combat/core 的 jar、combat/ai/bridge-core 的 jar（BridgeMain 与 combat-ai CLI 的 validate/explain/schema）、
- * combat/director 的二进制。只用固定的 argv 数组 spawn，不经 shell，不触发 mvn/cargo 构建；产物缺失时报 unavailable。
- * 导入本模块不做任何探测或 spawn：全部惰性执行，按文件 mtime/size 记忆。
- */
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, openSync, readSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -10,7 +5,6 @@ import { STUDIO_ROOT } from './backend.ts';
 import type { RunResult } from './backend.ts';
 import { fileSha256, sha256 } from './util.ts';
 
-/** 战斗适配层版本：只进入战斗相关缓存键（不动 AGENT_VERSION，旧项目的缓存不受影响）。 */
 export const COMBAT_ADAPTER_VERSION = 'combat-0.1.0';
 
 export const combatPaths = () => ({
@@ -20,7 +14,6 @@ export const combatPaths = () => ({
   bridgeJar: process.env.STUDIO_COMBAT_BRIDGE_JAR ?? path.join(STUDIO_ROOT, 'combat/ai/bridge-core/target/combat-ai-bridge-core-0.1.0.jar'),
   bridgeSrc: [path.join(STUDIO_ROOT, 'combat/ai/bridge-core/src/main'), path.join(STUDIO_ROOT, 'combat/ai/src/main'), path.join(STUDIO_ROOT, 'combat/core/src/main')],
   studioAi: process.env.STUDIO_COMBAT_STUDIO_AI ?? path.join(STUDIO_ROOT, 'combat/ai/bridge-core/studio-ai'),
-  /** studio-ai 运行时的 classpath（含 StudioAi 的 jar 或已编译 classes 目录）；未设置时只检查共享 bridge jar。 */
   aiRuntime: process.env.STUDIO_COMBAT_AI_RUNTIME,
   aiRuntimeSrc: [path.join(STUDIO_ROOT, 'combat/ai/bridge-core/src/main'), path.join(STUDIO_ROOT, 'combat/ai/src/main'), path.join(STUDIO_ROOT, 'combat/core/src/main')],
   director: process.env.STUDIO_DIRECTOR_BIN ?? path.join(STUDIO_ROOT, 'combat/director/target/release/studio-director'),
@@ -35,7 +28,6 @@ export const COMBAT_BUILD_HINTS = {
   aiRuntime: '设置 STUDIO_COMBAT_AI_RUNTIME=<含 studio/combat/ai/bridge/runtime/StudioAi.class 的 jar 或 classes 目录>（例如 combat/paper 构建出的插件 jar）；本工具不构建、不执行 studio-ai 启动脚本',
 };
 
-/** JVM 统一参数：限制堆，降低批测内存。不影响确定性（digest 只算状态字节）。 */
 const JVM_OPTS = ['-Xmx768m', '-XX:+UseSerialGC', '-Xss4m'];
 
 export interface BinFp {
@@ -44,7 +36,6 @@ export interface BinFp {
   sha256?: string;
   bytes?: number;
   mtime?: string;
-  /** 源码比产物新：产物可能落后于源码（只提示，不自动构建）。 */
   stale?: boolean;
   hint?: string;
 }
@@ -65,7 +56,6 @@ function newestMtime(dirs: string[]): number {
         try {
           newest = Math.max(newest, statSync(p).mtimeMs);
         } catch {
-          // 并行开发中文件可能在列目录与 stat 之间消失
         }
       }
     }
@@ -129,7 +119,6 @@ export function combatToolchain(): CombatToolchain {
   };
 }
 
-/** 版本哈希摘要（进入结果与缓存键）。 */
 export function versionStamp(tc: CombatToolchain, which: ('core' | 'bridge' | 'director')[]): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = { adapter: tc.adapter, java: tc.java.version };
   for (const w of which) out[w === 'core' ? 'coreJar' : w === 'bridge' ? 'bridgeJar' : 'director'] = tc[w].sha256;
@@ -170,21 +159,18 @@ function run(bin: string, args: string[], o: { cwd?: string; timeoutMs?: number 
   return { ok: exitCode === 0 && (json?.ok ?? true) !== false, exitCode, json, stdout, stderr: (r.stderr ?? '') + (r.error ? String(r.error) : ''), ms, argv: [bin, ...args] };
 }
 
-/** combat/core CLI：validate / describe / schema / simulate / sweep / diff。 */
 export function core(args: string[], o: { timeoutMs?: number } = {}): RunResult {
   requireCombat('core');
   const p = combatPaths();
   return run(p.java, [...JVM_OPTS, '-jar', p.coreJar, ...args], o);
 }
 
-/** combat/ai/bridge-core 的 BridgeMain run（外部策略驱动真实 core 规则）。 */
 export function bridgeRun(args: string[], o: { timeoutMs?: number } = {}): RunResult {
   requireCombat('bridge');
   const p = combatPaths();
   return run(p.java, [...JVM_OPTS, '-cp', p.bridgeJar, 'studio.combat.ai.bridge.BridgeMain', 'run', ...args], o);
 }
 
-/** 只允许 combat-ai CLI 中不经参考模拟器（ArenaSim）的子命令。 */
 const AI_SAFE = new Set(['validate', 'explain', 'schema']);
 export function aiCli(cmd: string, args: string[]): RunResult {
   if (!AI_SAFE.has(cmd)) throw new Error(`combat-ai 子命令 ${cmd} 不在允许列表（run/whatif/counterfactual/experiment 使用参考模拟器 ArenaSim，不接）`);
@@ -193,10 +179,6 @@ export function aiCli(cmd: string, args: string[]): RunResult {
   return run(p.java, [...JVM_OPTS, '-cp', p.bridgeJar, 'studio.combat.ai.cli.Main', cmd, ...args]);
 }
 
-/**
- * combat/director：validate / plan（JSON、无需 GPU）与 render / still（GPU 出片，输出只写调用方给的工具产物目录）。
- * fixture 只生成导演夹具（手写轨迹，非战斗），不经本工具。
- */
 export const DIRECTOR_WIRED = ['validate', 'plan', 'render', 'still'] as const;
 const DIRECTOR_SAFE = new Set<string>(DIRECTOR_WIRED);
 export function director(cmd: string, args: string[], o: { timeoutMs?: number } = {}): RunResult {
@@ -205,7 +187,6 @@ export function director(cmd: string, args: string[], o: { timeoutMs?: number } 
   return run(combatPaths().director, [cmd, ...args], o);
 }
 
-/** director 的真实入口探测：二进制存在 + 用法行列出 plan/validate；文档与 schema 如实报告缺失。 */
 let directorProbeMemo: { key: string; value: Record<string, unknown> } | undefined;
 export function probeDirector(): Record<string, unknown> {
   const fp = combatToolchain().director;
@@ -241,19 +222,15 @@ export function probeDirector(): Record<string, unknown> {
   return value;
 }
 
-// ---------------- studio-ai 运行时（combat-ai 档案挂在 core Simulation 上，core 唯一结算） ----------------
 
 export const STUDIO_AI_MAIN = 'studio.combat.ai.bridge.runtime.StudioAi';
 export const STUDIO_AI_ENTRY = 'studio/combat/ai/bridge/runtime/StudioAi.class';
-/** 适配器依赖的子命令；缺任何一个都不算可用的新 runtime。 */
 export const STUDIO_AI_REQUIRED = ['validate', 'run', 'sweep', 'explain', 'whatif'] as const;
 const STUDIO_AI_SAFE = new Set<string>([...STUDIO_AI_REQUIRED, 'help']);
 
 export interface AiRuntimeFp extends BinFp {
-  /** env = STUDIO_COMBAT_AI_RUNTIME 显式指定；bridge-jar = 未指定时检查的共享 bridge jar。 */
   source: 'env' | 'bridge-jar';
   kind: 'jar' | 'classes' | 'missing';
-  /** classpath 里是否真有 StudioAi.class（按 zip 中央目录或文件存在判断，不看文件名）。 */
   entry: boolean;
   commands?: string[];
   missingCommands?: string[];
@@ -261,7 +238,6 @@ export interface AiRuntimeFp extends BinFp {
   reason?: string;
 }
 
-/** 读 zip 中央目录，判断是否含某个条目（jar 是 zip；不解压、不执行）。 */
 export function zipHasEntry(file: string, entry: string): boolean {
   const fd = openSync(file, 'r');
   try {
@@ -336,11 +312,6 @@ function studioAiHelp(java: string, cp: string, sha: string): { json?: any; erro
   return v;
 }
 
-/**
- * 当前 studio-ai 后端的身份：显式配置（STUDIO_COMBAT_AI_RUNTIME）优先，否则检查共享 bridge jar。
- * 判定只看内容：classpath 里必须真有 StudioAi.class、java 可用、help 返回 studio-ai 命令表且含全部必需子命令。
- * 旧 bridge jar（只有 BridgeMain / CoreBridge）报 entry=false，不会被当成新 runtime。stale 只提示源码比产物新。
- */
 export function aiRuntime(): AiRuntimeFp {
   const p = combatPaths();
   const source: AiRuntimeFp['source'] = p.aiRuntime ? 'env' : 'bridge-jar';
@@ -390,17 +361,12 @@ export function requireAiRuntime(): AiRuntimeFp {
   return fp;
 }
 
-/** StudioAi 子命令（固定 argv、不经 shell、不经启动脚本，所以不会触发 mvn）。cwd 由调用方给（相对路径按它解析）。 */
 export function studioAi(cmd: string, args: string[], o: { cwd?: string; timeoutMs?: number; fp?: AiRuntimeFp } = {}): RunResult & { runtime: AiRuntimeFp } {
   if (!STUDIO_AI_SAFE.has(cmd)) throw new Error(`studio-ai 子命令 ${cmd} 不在允许列表`);
   const fp = o.fp ?? requireAiRuntime();
   return { ...run(combatPaths().java, [...JVM_OPTS, '-cp', fp.path, STUDIO_AI_MAIN, cmd, ...args], o), runtime: fp };
 }
 
-/**
- * capabilities 用的探测结果：后端身份（来源、路径、sha256、stale）、命令表与不可用原因。
- * 另报 bridge-core/target/classes 与启动脚本是否存在，但不默认使用：编译目录随启动脚本的 mvn 重编而变，需要时显式指定。
- */
 export function probeStudioAi(): Record<string, unknown> {
   const p = combatPaths();
   const fp = aiRuntime();

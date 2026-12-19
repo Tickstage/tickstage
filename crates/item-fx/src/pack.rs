@@ -1,11 +1,9 @@
-//! 资源包文件访问：所有读取都限定在包根目录内，并解析图集（atlas）来源。
 
 use crate::diag::{DiagCode, Diagnostic, ResourceLocation};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// 单个资源文件的读取上限，防止误读巨型文件。
 pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,13 +27,10 @@ impl AssetKind {
     }
 }
 
-/// 仅用于补充包内缺失的物品定义、模型、纹理和纹理元数据。实现方不得更改原包。
-/// 导出、枚举文件和读取图集仍只访问 `Pack` 的根目录。
 pub trait AssetFallback: Send + Sync {
     fn read(&self, kind: AssetKind, loc: &ResourceLocation) -> Result<Option<Vec<u8>>, Diagnostic>;
 }
 
-/// 1.21.11 起物品纹理与方块纹理分属两张图集；一个物品模型的所有纹理必须来自同一张。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Atlas {
@@ -49,12 +44,9 @@ enum AtlasSource {
     Single { atlas: Atlas, resource: ResourceLocation, sprite: ResourceLocation },
 }
 
-/// 图集来源：原版默认 `block/`→blocks、`item/`→items，再叠加包内
-/// `assets/minecraft/atlases/{blocks,items}.json` 的 `directory`/`single` 来源。
 #[derive(Debug, Clone)]
 pub struct AtlasConfig {
     sources: Vec<AtlasSource>,
-    /// 包内图集文件含本实现不解析的来源类型（filter/unstitch/paletted_permutations 等）。
     pub has_unparsed_sources: bool,
 }
 
@@ -69,9 +61,7 @@ impl AtlasConfig {
         }
     }
 
-    /// 纹理 ID → (所在图集, 实际 png 文件的资源位置)。不在任何图集内返回 `None`。
     pub fn locate(&self, sprite: &ResourceLocation) -> Option<(Atlas, ResourceLocation)> {
-        // 后加入的来源优先，便于包覆盖。
         for s in self.sources.iter().rev() {
             match s {
                 AtlasSource::Single { atlas, resource, sprite: id } if id == sprite => {
@@ -92,7 +82,6 @@ impl AtlasConfig {
     }
 }
 
-/// 一个已打开的本地资源包（目录形式）。
 #[derive(Debug, Clone)]
 pub struct Pack {
     root: PathBuf,
@@ -100,7 +89,6 @@ pub struct Pack {
 }
 
 impl Pack {
-    /// 打开资源包目录。第二个返回值是打开阶段的诊断（缺 pack.mcmeta、图集文件有误等）。
     pub fn open(root: impl AsRef<Path>) -> Result<(Self, Vec<Diagnostic>), Diagnostic> {
         let shown = root.as_ref().display().to_string();
         let root = fs::canonicalize(root.as_ref())
@@ -141,7 +129,6 @@ impl Pack {
         p
     }
 
-    /// 读取资源文件。文件不存在返回 `Ok(None)`；越界（含符号链接逃逸）、过大或 IO 错误返回诊断。
     pub fn read(&self, kind: AssetKind, loc: &ResourceLocation) -> Result<Option<Vec<u8>>, Diagnostic> {
         let rel = Self::rel_path(kind, loc);
         let subject = rel.display().to_string();
@@ -165,7 +152,6 @@ impl Pack {
         fs::read(&canon).map(Some).map_err(|e| Diagnostic::error(DiagCode::Io, subject, e.to_string()))
     }
 
-    /// 列出 `assets/<namespace>/items/` 下所有物品定义的 ID（递归，排序）。
     pub fn list_item_definitions(&self, namespace: &str) -> Vec<ResourceLocation> {
         let base = self.root.join("assets").join(namespace).join("items");
         let mut out = Vec::new();

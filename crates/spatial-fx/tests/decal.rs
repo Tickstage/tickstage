@@ -24,7 +24,6 @@ fn shapes() -> Vec<serde_json::Value> {
     ]
 }
 
-/// 关掉所有粒子仍有完整形状：底色层投影面积 = 解析面积，进度满时进度层也是完整形状，轮廓层非空。
 #[test]
 fn every_shape_is_a_complete_surface_on_flat_ground() {
     let g = FlatGround { y: 0.0 };
@@ -60,7 +59,6 @@ fn every_shape_is_a_complete_surface_on_flat_ground() {
                 outline > 0.0 && outline < fill,
                 "shape {i}: outline {outline}"
             );
-            // 所有面都贴地、朝上。
             for m in &ms {
                 for (p, v) in world_points(m).iter().zip(&m.vertices) {
                     assert!(p.y > 0.0 && p.y < 0.05, "lifted just above ground");
@@ -117,11 +115,10 @@ fn progress_fill_tracks_charge() {
     ];
     for (shape, mode, half_area) in cases {
         let cfg = decal(json!({"shape": shape, "style": {"progressMode": mode}}));
-        let (ms, _) = build_decal_meshes(&cfg, 10.0, &g, 1.0); // charge 20 → 50%
+        let (ms, _) = build_decal_meshes(&cfg, 10.0, &g, 1.0);
         let a = layer(&ms, MeshLayer::DecalProgress)
             .unwrap()
             .projected_area_xz();
-        // 圆弧以弦逼近：面积误差上限 ≈ 周长 × 弦高容差。
         let chord_loss = 2.0 * std::f64::consts::PI * 2.0 * cfg.projection.chord_tolerance;
         assert!(
             (a - half_area).abs() <= chord_loss,
@@ -136,7 +133,6 @@ fn progress_fill_tracks_charge() {
 }
 
 fn step_ground() -> ColumnGround {
-    // x >= 0 的列抬高 1.5 格；z ∈ [2,3) 再抬到 2.5（L 形台阶）。
     let g = GroundConfig::Blocks {
         base: Some(0.0),
         regions: vec![
@@ -158,7 +154,6 @@ fn step_ground() -> ColumnGround {
     }
 }
 
-/// 台阶：每个顶面三角形只落在一列上，且重心和边中点都在该列顶面 + 抬升处，没有跨高差的斜面。
 #[test]
 fn no_triangle_bridges_a_step() {
     let g = step_ground();
@@ -207,7 +202,6 @@ fn no_triangle_bridges_a_step() {
                         );
                     }
                 } else {
-                    // 竖直台阶墙：法线水平、底在低列顶、顶在高列顶。
                     assert!(n.y.abs() < 1e-6);
                     let ys: Vec<f64> = p.iter().map(|q| q.y - lift).collect();
                     for y in ys {
@@ -219,7 +213,6 @@ fn no_triangle_bridges_a_step() {
                 }
             }
         }
-        // 墙在 XZ 上没有面积，所以顶面的投影面积仍等于完整形状。
         let fill = layer(&ms, MeshLayer::DecalFill)
             .unwrap()
             .projected_area_xz();
@@ -238,7 +231,6 @@ fn outline_walls_default_only_on_outline() {
     assert!(!has_wall(layer(&ms, MeshLayer::DecalFill).unwrap()));
 }
 
-/// 连续起伏地形：按高度误差自适应细分，三角形内部（重心、边中点）也贴着地面。
 #[test]
 fn drapes_over_curved_slope_within_tolerance() {
     let g = FnGround {
@@ -290,7 +282,6 @@ fn drapes_over_curved_slope_within_tolerance() {
 
 #[test]
 fn void_and_out_of_range_surfaces_are_clipped() {
-    // x >= 1 为虚空，x <= -2 为 12 格深的坑。
     let g = FnGround {
         f: |x: f64, _z: f64| {
             if x >= 1.0 {
@@ -314,7 +305,6 @@ fn void_and_out_of_range_surfaces_are_clipped() {
             assert!(p.y > -0.01);
         }
     }
-    // NaN 地面按虚空处理，不 panic。
     let nan = FnGround {
         f: |_x: f64, _z: f64| Some(f64::NAN),
         column: Some(1.0),
@@ -364,7 +354,6 @@ fn timeline_phases_and_events() {
         .0
         .is_empty());
 
-    // 保持脉冲让轮廓明暗变化。
     let a1 = build_decal_meshes(&cfg, 30.0, &g, 1.0).0;
     let a2 = build_decal_meshes(&cfg, 32.0, &g, 1.0).0;
     let oc = |ms: &[FxMesh]| layer(ms, MeshLayer::DecalOutline).unwrap().vertices[0].color;
@@ -400,13 +389,11 @@ fn cancel_interrupts_charge_and_leaves_nothing() {
     assert!(build_decal_meshes(&cfg, 12.0, &g, 1.0).0.is_empty());
     assert!(build_decal_meshes(&cfg, 500.0, &g, 1.0).0.is_empty());
 
-    // 打断在出生前：完全不出现、无事件。
     cfg.cancel_tick = Some(0.0);
     assert!(decal_events(&cfg).is_empty());
     for t in [0.0, 5.0, 25.0] {
         assert!(build_decal_meshes(&cfg, t, &g, 1.0).0.is_empty());
     }
-    // 渐隐阶段的打断被忽略（已经在退场）。
     cfg.cancel_tick = Some(32.0);
     assert_eq!(decal_events(&cfg).last().unwrap().0, 35.0);
 }
@@ -431,11 +418,9 @@ fn quality_coarsening_keeps_shape_complete() {
     }
 }
 
-/// 台阶墙只在形状确实跨过列边界处生成：形状边恰好落在列线上、或对侧高出投影范围时都不长墙。
 #[test]
 fn step_walls_never_climb_outside_the_shape() {
     let lift_max = 0.03;
-    // A：宽 2 的长条，边界正好在 x = 1，x ≥ 1 的列高 2。
     let wall = FnGround {
         f: |x: f64, _z: f64| Some(if x >= 1.0 { 2.0 } else { 0.0 }),
         column: Some(1.0),
@@ -453,7 +438,6 @@ fn step_walls_never_climb_outside_the_shape() {
             m.layer
         );
     }
-    // B：对侧高 10，超出 maxRise = 3：顶面被裁，墙也不能半截悬着。
     let cliff = FnGround {
         f: |x: f64, _z: f64| Some(if x >= 1.0 { 10.0 } else { 0.0 }),
         column: Some(1.0),
@@ -470,7 +454,6 @@ fn step_walls_never_climb_outside_the_shape() {
             .iter()
             .all(|p| p.y < lift_max && p.x <= 1.0 + 1e-9));
     }
-    // 对照：同一个圆跨过 1 格台阶时墙存在，并且墙只占形状跨过台阶的那一段。
     let step = FnGround {
         f: |x: f64, _z: f64| Some(if x >= 1.0 { 1.0 } else { 0.0 }),
         column: Some(1.0),
@@ -487,7 +470,6 @@ fn step_walls_never_climb_outside_the_shape() {
     }
 }
 
-/// 极大世界坐标（接近 ±3000 万格）：顶点相对整数原点存储，网格仍完整、合法、不跨台阶。
 #[test]
 fn far_from_origin_keeps_precision() {
     for base in [

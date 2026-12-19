@@ -1,7 +1,3 @@
-/**
- * 最小模板：复制为 examples/effects/<id>.ts 后修改（文件名以 _ 开头的不会出现在 list 中）。
- * 运行：node sdk/src/cli.ts inspect examples/effects/<id>.ts
- */
 import { defineEffect, hex, param, polar, TAU } from '../../sdk/src/index.ts';
 
 export default defineEffect({

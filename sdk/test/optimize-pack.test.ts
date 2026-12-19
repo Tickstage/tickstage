@@ -8,7 +8,6 @@ import { inflateSync } from 'node:zlib';
 import { model, tile, type Vec3, type ModelAsset } from '../src/index.ts';
 import { optimizeModel } from '../src/author/optimize.ts';
 
-// 交付打包器输出单个 IDAT、无滤波的 RGBA8 扫描行。
 function pixels(png: Buffer) {
   const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
   assert.equal(png.toString('ascii', 37, 41), 'IDAT');
@@ -49,7 +48,6 @@ test('角色包实际回读展示部件、实体数和原版物品渲染', { ski
   const after = build(optimizeModel(original).model, 'after');
   assert.deepEqual([before.parts, after.parts], [12, 3]);
   assert.deepEqual([before.entities, after.entities], [13, 4]);
-  // 合批改变单精度运算顺序，光照在舍入边界会相差一级，轮廓允许少数采样点落在相邻面。
   const a = pixels(before.png), b = pixels(after.png);
   assert.equal(a.length, b.length);
   const changed = a.reduce((sum, v, i) => sum + Number(Math.abs(v - b[i]) > 1), 0);

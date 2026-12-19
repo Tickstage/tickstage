@@ -37,13 +37,6 @@ import studio.combat.sim.Simulation;
 import studio.combat.sim.TelegraphView;
 import studio.combat.sim.WorldView;
 
-/**
- * combat/core 适配器：把 core 的 {@link WorldView}（全知）投影成公开帧，交给 combat-ai 的感知层过滤，
- * 再把 UtilityBrain 的意图翻译成 core 的 {@link studio.combat.sim.Decision}。合法性仍由 core 裁决。
- * <p>
- * 每个 Simulation 一个实例：内部按 tick 记录公开帧（用于反应延迟），每队一块黑板，收集决策追踪。
- * core 的竞技场没有障碍，转换成网格时只把圆形场地以外的格标为墙；坐标在进出时平移到网格原点。
- */
 public final class CoreBridge implements CombatListener {
     private final Encounter enc;
     private final GridMap map;
@@ -102,7 +95,6 @@ public final class CoreBridge implements CombatListener {
         return this;
     }
 
-    /** 给 actorId 装上 combat-ai 策略并返回它（同时把本桥注册为监听器以记录逐 tick 公开帧）。 */
     public DecisionPolicy attach(Simulation sim, String actorId, AgentProfile profile) {
         if (sim.allActors().stream().noneMatch(x -> x.id().equals(actorId)))
             throw new IllegalArgumentException("遭遇中没有角色 " + actorId);
@@ -113,11 +105,9 @@ public final class CoreBridge implements CombatListener {
         return p;
     }
 
-    // -------------------------------------------------------------- frames
 
     @Override
     public void onTickEnd(int tick, WorldView world) {
-        // tick 结束后的状态就是下一 tick 开始时大家能看到的样子
         history.put(tick + 1, frame(tick + 1, world));
         history.remove(tick + 1 - PerceptionConfig.MAX_REACTION_DELAY - 2);
     }
@@ -147,7 +137,6 @@ public final class CoreBridge implements CombatListener {
         return new WorldFrame(tick, as, hs);
     }
 
-    /** 宿主没有逐 tick 记录到的帧（如第 0 tick）用当时世界补；只会取 ≤ 请求 tick 的最近一帧，绝不取更新的。 */
     private WorldFrame frameAt(int tick, WorldView w) {
         WorldFrame f = history.get(tick);
         if (f != null) return f;
@@ -160,7 +149,6 @@ public final class CoreBridge implements CombatListener {
         return new WorldFrame(tick, now.actors(), now.hazards());
     }
 
-    // -------------------------------------------------------------- decide
 
     private SelfState self(ActorView a, WorldView w, int tick) {
         List<SkillView> sv = new ArrayList<>();
@@ -189,7 +177,6 @@ public final class CoreBridge implements CombatListener {
                 : Math.max(0, a.castStageEndTick() - tick), sv, extras);
     }
 
-    /** 技能类别取第一个「实质」效果（穿透 area/projectile/delay/repeat 包装），所有效果类型记为标签。 */
     private static String kind(List<Effect> effects, List<String> tags) {
         String first = null;
         for (Effect e : effects == null ? List.<Effect>of() : effects) {

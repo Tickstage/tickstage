@@ -1,4 +1,3 @@
-"""Verify the actual Ember data boundary, including two independent negative controls."""
 import hashlib
 import json
 import os
@@ -58,7 +57,6 @@ def fixture(root):
     boss = manifest["models"]["prism_colossus"]
     boss["director"]["locators"] = {"focus": "hand_r"}
     ward = manifest["fx"]["fx.prism_shatter"]
-    # The game-ready probe uses the same asset paths and sidecar as the full example.
     for file in (boss["bbmodel"], ward["bbmodel"], ward["materialTracks"]):
         (root / file).parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(src / file, root / file)
@@ -140,7 +138,6 @@ def offline():
     require(not re.search(r"Skipped|警告|\bERROR\b|[1-9]\d* 失败", log, re.I), "Ember 编译出现丢失或错误")
     require(files(rebuilt) == files(dest / "bundle"), "独立重编结果与交付物不同")
     if not custom:
-        # Check actual compiler counts, not just the JSON input or successful exit.
         counts = re.search(r"骨骼 (\d+), 方块 \d+, 动画 (\d+), 关键帧 (\d+), 事件帧 (\d+)", log)
         require(counts, "未找到 Ember 编译统计")
         bones = sum(m["bones"] for m in report["output"]["models"].values())

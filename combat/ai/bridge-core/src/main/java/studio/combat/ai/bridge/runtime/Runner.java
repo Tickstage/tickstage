@@ -31,7 +31,6 @@ import studio.combat.sim.Rng;
 import studio.combat.sim.SimOptions;
 import studio.combat.sim.Simulation;
 
-/** 运行编排：单次运行、并行批测、两次运行逐 tick 对齐对比、单次观察重算。全部以 core Simulation 结算。 */
 final class Runner {
     private Runner() {}
 
@@ -53,7 +52,6 @@ final class Runner {
         return new RunResult(out, rt, rec == null ? null : rec.toJson(), (System.nanoTime() - t0) / 1e6);
     }
 
-    // ================================================================== sweep
 
     record SeedRow(long seed, Outcome ai, Map<String, Object> aiTotal, double ms, Outcome core, boolean failed,
                    List<AbilityTracker.Cast> tracked) {}
@@ -89,7 +87,6 @@ final class Runner {
         }
     }
 
-    /** 与线程数、调度无关的批测摘要（耗时与内存单列，不进 aggregateDigest）。 */
     @SuppressWarnings("unchecked")
     static Map<String, Object> summarize(List<SeedRow> rows, boolean baseline) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -186,10 +183,6 @@ final class Runner {
         return l;
     }
 
-    /**
-     * 典型种子（不假设哪一方是「AI 方」，双方都可能由 AI 驱动）：时长中位的一局、结算胜者与 core 对照不同的第一局、
-     * 陈旧感知拒绝最多的一局、第一个超时局。
-     */
     static Map<Long, String> typical(List<SeedRow> rows) {
         Map<Long, String> out = new LinkedHashMap<>();
         if (rows.isEmpty()) return out;
@@ -212,7 +205,6 @@ final class Runner {
         return out;
     }
 
-    // ================================================================== memory
 
     static void resetPeaks() {
         for (MemoryPoolMXBean p : ManagementFactory.getMemoryPoolMXBeans()) if (p.getType() == MemoryType.HEAP) p.resetPeakUsage();
@@ -229,7 +221,6 @@ final class Runner {
                 "peak = sum of heap pool peaks (upper bound, includes garbage not yet collected); excluded from aggregateDigest");
     }
 
-    // ================================================================== full rerun comparison (lockstep)
 
     private static final class TickEvents implements CombatListener {
         final List<String> current = new ArrayList<>();
@@ -252,10 +243,6 @@ final class Runner {
 
     private record Seen(DecisionRecord rec, DecisionTrace trace) {}
 
-    /**
-     * 两份配置同一种子并排逐 tick 推进（同一线程，完全确定）。报告第一条不同的 AI 决策（谁、何时、两边各选了什么、
-     * 打分差异、是否因为观察已经不同）、第一处 core 事件分歧与第一处状态摘要分歧，以及最终结算差异。内存与对局长度无关。
-     */
     static Map<String, Object> lockstep(RuntimeConfig a, RuntimeConfig b, long seed, int maxItems) {
         Simulation sa = new Simulation(a.encounter, SimOptions.defaults().withSeed(seed).withExplain(false));
         Simulation sb = new Simulation(b.encounter, SimOptions.defaults().withSeed(seed).withExplain(false));
@@ -324,10 +311,6 @@ final class Runner {
         return m;
     }
 
-    /**
-     * 第一处结算分歧的原因：对分歧事件涉及的每个角色，给出两边截至该 tick 的最近一条 AI 决策。
-     * 决策本身不同 → 分歧来自决策；决策相同 → 同一提交在已经不同的世界里结算出不同结果；没有 AI 决策 → core 策略角色对不同世界的反应。
-     */
     private static List<Object> eventCauses(List<String> onlyA, List<String> onlyB, TickEvents ea, TickEvents eb, AiRuntime ra,
                                             AiRuntime rb, Integer stateDiv, int tick, int maxItems) {
         java.util.Set<String> actors = new java.util.LinkedHashSet<>();
@@ -428,12 +411,7 @@ final class Runner {
         return out;
     }
 
-    // ================================================================== single-observation recompute
 
-    /**
-     * 只在一份已记录的观察上重新打分：世界冻结在那一刻，同一随机种子。用于回答「这一下如果参数不同会不会选别的」，
-     * 不模拟后果；感知类参数（视野、反应延迟、记忆）与队伍分工在观察里已经定型，不会被重新应用。
-     */
     static Map<String, Object> recompute(RuntimeConfig base, RuntimeConfig variant, long seed, String actor, int tick,
                                          List<RuntimeConfig.Patch> patches) {
         Simulation sim = new Simulation(base.encounter, SimOptions.defaults().withSeed(seed).withExplain(false));

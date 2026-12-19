@@ -2,7 +2,6 @@ package studio.combat.model;
 
 import java.util.List;
 
-/** Thrown when a document cannot be compiled; carries every diagnostic found (not just the first). */
 public final class EncounterException extends RuntimeException {
     private final List<Diagnostic> diagnostics;
 

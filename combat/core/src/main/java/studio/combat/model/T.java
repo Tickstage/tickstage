@@ -2,7 +2,6 @@ package studio.combat.model;
 
 import java.util.List;
 
-/** A field type in the declarative document schema. The same definitions drive validation, `schema` and `describe`. */
 public final class T {
     public enum Kind { STRING, INT, NUMBER, BOOL, VEC3, OBJECT, ARRAY, MAP, UNION, ANY }
 

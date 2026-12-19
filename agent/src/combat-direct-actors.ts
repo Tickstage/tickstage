@@ -1,11 +1,3 @@
-/**
- * 导演层模型演员（visuals 里 `archetype: "model"` 的演员绑定，docs/director-actors.md）：
- * - 收集绑定（byId / byModel / byRole / byTeam / default 或任意位置的 archetype=model 对象），交给 directorDeps 核对 model / sidecar 文件；
- * - 按 director 的 look_for 规则算出这一局里哪些演员走模型绑定；
- * - 拿 director 自己的诊断（validate 或 render 报告）核对：每个模型演员都真的载入了与依赖哈希一致的资产，没有 actor.model.fallback。
- *   director 载入失败只记一条 warn 并改画回退外观、退出码仍为 0，所以不核对就会把回退外观当成模型作品交付。
- * - encounter_write 写 .bbmodel 的受控校验：严格 JSON、大小上限、贴图只认内嵌 PNG、不接受外部路径。
- */
 import { readFileSync } from 'node:fs';
 
 export const ACTOR_GROUPS = ['byId', 'byModel', 'byRole', 'byTeam'] as const;
@@ -20,9 +12,7 @@ export const BBMODEL_LIMITS = {
 };
 
 export interface ActorBinding {
-  /** JSON pointer（visuals 内）。 */
   ptr: string;
-  /** director 诊断里的来源串（actors.byModel.<键> / actors.default）；不在 actors 分组下的绑定为 undefined（director 不会用它画演员）。 */
   source?: string;
   model?: string;
   sidecar?: string;
@@ -31,7 +21,6 @@ export interface ActorBinding {
 
 const unesc = (s: string) => s.replace(/~1/g, '/').replace(/~0/g, '~');
 
-/** JSON pointer → director look 来源串。 */
 export function bindingSource(ptr: string): string | undefined {
   const segs = ptr.split('/').slice(1).map(unesc);
   if (segs[0] !== 'actors') return undefined;
@@ -40,7 +29,6 @@ export function bindingSource(ptr: string): string | undefined {
   return undefined;
 }
 
-/** rig 里引用的模型动画名（值），用于静态提示缺失动画（director 同样会报 actor.anim.missing）。 */
 export function rigAnimationNames(rig: any): { where: string; name: string }[] {
   const out: { where: string; name: string }[] = [];
   if (!rig || typeof rig !== 'object') return out;
@@ -60,7 +48,6 @@ export function rigAnimationNames(rig: any): { where: string; name: string }[] {
   return out;
 }
 
-/** 按 director 的 look_for（byId → byModel → byRole → byTeam → default）算出每个演员的绑定来源。 */
 export function lookSources(vis: any, actors: { id: string; model?: string; role?: string; team?: string }[]): Map<string, string> {
   const a = vis?.actors ?? {};
   const has = (g: string, k: unknown) => typeof k === 'string' && a[g] && typeof a[g] === 'object' && Object.hasOwn(a[g], k);
@@ -75,7 +62,6 @@ export function lookSources(vis: any, actors: { id: string; model?: string; role
   return out;
 }
 
-/** 回放文件里的演员定义（index 不带 model 字段，这里只取 actors 数组）。 */
 export function replayActors(replayFile: string): { id: string; model?: string; role?: string; team?: string }[] {
   const doc = JSON.parse(readFileSync(replayFile, 'utf8'));
   return (Array.isArray(doc?.actors) ? doc.actors : []).map((x: any) => ({ id: String(x.id), model: typeof x.model === 'string' ? x.model : undefined, role: x.role, team: x.team }));
@@ -86,7 +72,6 @@ export interface ActorDepInfo {
   ptr: string;
   model: { path: string; sha256: string };
   sidecar?: { path: string; sha256: string };
-  /** visuals 里写的原始字符串（director 按它去重并写进诊断）。 */
   modelRaw: string;
   sidecarRaw?: string;
 }
@@ -102,20 +87,12 @@ export interface ActorRow {
 
 export interface ActorCheck {
   ok: boolean;
-  /** 本局走模型绑定的演员。 */
   actors: ActorRow[];
-  /** 本局走程序化原型的演员数。 */
   procedural: number;
   errors: { code: string; message: string; binding?: string; actor?: string; hint?: string }[];
   evidence: string;
 }
 
-/**
- * 用 director 的诊断核对模型演员：
- * - 走模型绑定的演员不得出现 actor.model.fallback（载入/解析失败后改画了回退外观）；
- * - 每个用到的 (model, sidecar) 都有 actor.asset，且其中 sha256 与依赖核对时的文件哈希一致（中途被改即不一致）；
- * - 报告给了 replay.actors[].look 时，与按 look_for 推算的绑定一致。
- */
 export function verifyActors(diags: any[], looks: Map<string, string>, infos: ActorDepInfo[], evidence: string, reportActors?: { id: string; look?: string }[]): ActorCheck {
   const bySource = new Map(infos.map((i) => [i.source, i]));
   const errors: ActorCheck['errors'] = [];
@@ -161,7 +138,6 @@ export function verifyActors(diags: any[], looks: Map<string, string>, infos: Ac
   return { ok: !errors.length, actors: rows, procedural, errors, evidence };
 }
 
-// ---------------- .bbmodel 写入校验 ----------------
 
 export interface BbIssue { severity: 'error' | 'warning'; pointer: string; message: string }
 
@@ -171,11 +147,6 @@ function pngSize(buf: Buffer): { w: number; h: number } | undefined {
   return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
 }
 
-/**
- * encounter_write 写 .bbmodel 前的校验（全部是数据检查，不执行任何内容）：
- * 严格 JSON（语法错误不写）、≤ maxBytes、对象根、meta.format_version、elements 非空且立方体坐标有限、
- * 贴图只认 data:image/png;base64 内嵌且是真 PNG（尺寸上限）、不带外部贴图路径、animations 为数组。
- */
 export function checkBbmodelText(text: string): { doc?: any; issues: BbIssue[] } {
   const issues: BbIssue[] = [];
   const e = (pointer: string, message: string) => issues.push({ severity: 'error', pointer, message });

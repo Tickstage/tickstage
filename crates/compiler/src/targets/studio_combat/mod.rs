@@ -22,8 +22,6 @@ pub(crate) struct Prepared {
 
 pub(crate) fn prepare(ir: &ProjectIR, front: &SharedFrontend) -> Result<Prepared> {
     let mut spec = actor_pack_spec(ir);
-    // The transient actor manifest accepts only [a-z0-9_]. The project and
-    // item keys allow dots and hyphens, which must survive in the final rig.
     let ids: Vec<_> = spec
         .actors
         .iter_mut()
@@ -56,7 +54,6 @@ pub(crate) fn prepare(ir: &ProjectIR, front: &SharedFrontend) -> Result<Prepared
     Ok(Prepared { manifest, actors })
 }
 
-// Round only the serialized 3x4 matrices, after sampling and analysis.
 fn round_rig_matrices(rig: &mut Value) {
     let rest = rig["rest"].as_array_mut().into_iter().flatten();
     for row in rest {

@@ -2,7 +2,6 @@ package studio.combat.ai;
 
 import java.util.Map;
 
-/** 测试访问 CLI 内部的档案查找。 */
 final class MainAccess {
     private MainAccess() {}
 

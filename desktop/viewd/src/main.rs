@@ -1,14 +1,3 @@
-//! tickstage-viewd：桌面客户端的常驻渲染进程。
-//!
-//! 协议（stdin 每行一个 JSON 请求，stdout 回一行 JSON 头，帧请求在头之后紧跟 `bytes` 个 RGBA8 字节）：
-//! - `{"op":"load","id":N,"path":"/abs/scene.json","baseDir":"/abs/dir"}`：校验并准备场景，成功后才替换当前场景；
-//!   失败时保留上一份有效场景，回 `ok:false` 与 errors。
-//! - 交付载入使用 load + bundle=true，path 为交付目录，effect 可选，scratch 为调用方新建的私有空目录。
-//!   仅本机适配层可附加 assetsZip 读取参数。载入返回后立即清理 scratch，帧只消费内存中的数据。
-//! - `{"op":"frame","id":N,"tick":T,"width":W,"height":H,"camera":{"eye":[..],"target":[..],"fov":F}}`：
-//!   在当前场景上渲染一帧；`camera` 省略时用场景自带机位。头里带 `rev`（渲染所用场景的 load id）。
-//! - `{"op":"scan","id":N,"step":S}`：不渲染，每 S tick 求值一次，回粒子数、各发射器粒子数、展示体位置与作品机位。
-//! stdin 关闭即退出。stderr 只写诊断。
 
 mod draft;
 mod target;
@@ -95,7 +84,6 @@ impl Daemon {
             Err(f) => return fail_json(&f),
         };
         let warnings = self.session.notices(&p, &loaded, Some(&frames));
-        // 先确认新场景能出第 0 帧，再替换旧场景。
         let mut probe = RenderFrame::default();
         if let Err(e) = frames.frame_at(0.0, &mut probe) {
             if let Ok(r) = self.session.renderer() {
@@ -133,7 +121,6 @@ impl Daemon {
         }
     }
 
-    /// 逐 tick 求值（不渲染）：粒子总数、各发射器粒子数、展示体位置与可见性、作品机位。
     fn scan(&mut self, req: &Value) -> Value {
         let t0 = Instant::now();
         let Some(cur) = self.current.as_mut() else {

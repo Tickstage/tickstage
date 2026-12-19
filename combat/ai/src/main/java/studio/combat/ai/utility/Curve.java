@@ -6,11 +6,6 @@ import java.util.Map;
 import studio.combat.ai.json.J;
 import studio.combat.ai.json.JsonException;
 
-/**
- * 响应曲线：输入已归一化到 [0,1]，输出夹到 [0,1]。
- * linear(slope, intercept) | power(exponent) | logistic(steepness, midpoint) | inverse |
- * step(threshold, below, above) | bell(mean, width) | points([[x,y],...]，分段线性)。
- */
 public interface Curve {
     double apply(double x);
 

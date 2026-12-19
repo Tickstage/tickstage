@@ -1,12 +1,3 @@
-//! 模型演员：`archetype: "model"` 真正载入 `.bbmodel`（可选材质轨道 sidecar），按绑定把回放驱动映射成
-//! studio-model 的播放层，再由 locator 给出技能挂点。
-//!
-//! 一切都是 (回放, t) 的纯函数：层的起点只来自 action 起点、技能实例、阶段时刻、死亡/出生时刻与事件 tick，
-//! 不跨帧保存状态，所以任意乱序采样、换机位重渲都得到同一姿态。
-//!
-//! 资产按 (模型, sidecar) 去重：多个实例共享同一份 CPU 模型（`Arc`）与同一组 GPU 贴图。
-//!
-//! 子模块 [`forge`] 是代码创作 bbmodel 的工具，[`catalog`] 是本仓库原创的示例角色（可逐字节复现）。
 
 pub mod catalog;
 pub mod forge;
@@ -27,10 +18,8 @@ use crate::replay::{Event, ReplayIndex};
 use crate::rig::{Anchors, Drive};
 use crate::visual::{Look, ModelRig, VisualsDoc};
 
-/// 通用挂点名（与 [`Anchors`] 字段一一对应）。
 pub const ANCHORS: [&str; 7] = ["hand_r", "hand_l", "head", "eye", "chest", "feet", "overhead"];
 
-/// 一份已载入的模型资产（模型 + 可选 sidecar），按键去重共享。
 #[derive(Debug)]
 pub struct Asset {
     pub key: String,
@@ -39,10 +28,8 @@ pub struct Asset {
     pub model: Model,
     pub model_sha256: String,
     pub sidecar_sha256: Option<String>,
-    /// 静止姿态（单位根变换）的包围盒，方块单位、模型局部空间。
     pub rest_min: V3,
     pub rest_max: V3,
-    /// 静止 + idle/walk 采样的并集（取景代理与影子用：翅膀、外晕等动起来才展开的部件）。
     pub motion_min: V3,
     pub motion_max: V3,
     pub rest_triangles: usize,
@@ -135,7 +122,6 @@ struct Trigger {
     key: String,
 }
 
-/// 一个演员的模型绑定（解析后）。
 #[derive(Debug)]
 pub struct ActorModel {
     pub asset: Arc<Asset>,
@@ -162,7 +148,6 @@ struct ResolvedPhase {
     hide: Vec<usize>,
 }
 
-/// 姿态解析时只读的上下文。
 pub struct Ctx<'a> {
     pub ix: &'a ReplayIndex,
     pub vis: &'a VisualsDoc,
@@ -178,14 +163,11 @@ struct Base {
     label: String,
 }
 
-/// 一帧的模型姿态与派生量。
 pub struct ModelFrame {
     pub pose: Pose,
     pub anchors: Anchors,
     pub presence: f32,
-    /// 附加部件（地面阴影）。
     pub parts: Vec<Part>,
-    /// 本帧的层（动画名、起点、权重），调试与测试用。
     pub layers: Vec<(String, f64, f32)>,
     pub base: String,
 }
@@ -194,7 +176,6 @@ fn subject_is_target(kind: &str) -> bool {
     matches!(kind, "hit" | "heal" | "displace" | "status" | "shield")
 }
 
-/// 事件键是否命中：`[actor:|target:]type[.sub]`。
 fn trigger_matches(key: &str, e: &Event, id: &str) -> bool {
     let (who, k) = match key.split_once(':') {
         Some(("actor", k)) => (Some(false), k),
@@ -214,7 +195,6 @@ fn trigger_matches(key: &str, e: &Event, id: &str) -> bool {
 }
 
 impl ActorModel {
-    /// 解析一个演员的模型绑定；资产按键缓存。失败返回 Err（调用方改画回退外观）。
     #[allow(clippy::too_many_arguments)]
     pub fn resolve(look: &Look, at: &str, base: &Path, cache: &mut HashMap<String, Result<Arc<Asset>, String>>, ix: &ReplayIndex, actor: usize, diags: &mut Diags) -> Result<ActorModel, String> {
         let path = look.model.as_deref().ok_or_else(|| "archetype \"model\" 缺少 model 路径".to_string())?;
@@ -309,7 +289,6 @@ impl ActorModel {
         (hit.map(|(_, p)| p), if since.is_finite() { since } else { self.first_tick })
     }
 
-    /// 片段/动画名 → 模型动画：阶段覆盖 → `rig.clips` → 同名动画。
     fn find(&self, ph: Option<&ResolvedPhase>, name: &str) -> Option<usize> {
         if let Some(i) = ph.and_then(|p| p.clips.get(name)) {
             return Some(*i);
@@ -336,7 +315,6 @@ impl ActorModel {
         Base { anim, start, since, mode: if looping { LoopMode::Loop } else { LoopMode::Hold }, speed: 1.0, label }
     }
 
-    /// 基础层（纯函数）。`log` 记录落空的映射（准备阶段做覆盖检查）。
     fn base(&self, cx: &Ctx, a: usize, t: f64, d: &Drive, mut log: Option<&mut Vec<String>>) -> Option<Base> {
         let id = &cx.ix.actors()[a].id;
         let (ph, _) = self.phase(cx, id, t);
@@ -400,12 +378,10 @@ impl ActorModel {
         None
     }
 
-    /// 同步模式选中的真实片段帧，便于检查 once 结束、跨快照保持与动作切换。
     pub fn paper_sample(&self, t: f64) -> Option<&paper::Sample> {
         self.paper.as_ref()?.at(t)
     }
 
-    /// 准备阶段的覆盖检查：在给定时刻采样，返回落空的映射。
     pub fn probe(&self, cx: &Ctx, a: usize, t: f64, d: &Drive) -> Vec<String> {
         if self.paper.is_some() {
             return Vec::new();
@@ -415,13 +391,11 @@ impl ActorModel {
         log
     }
 
-    /// 根变换：脚底位置 + 悬浮 → 偏航（模型 +Z 为正面）→ 缩放。
     pub fn root(&self, d: &Drive, shrink: f32) -> Mat4 {
         let pos = math::add(d.pos, [0.0, self.hover * self.scale, 0.0]);
         Mat4::translation(pos) * Mat4::rotation_y(d.yaw + self.rig.facing) * Mat4::scale([self.scale * shrink; 3])
     }
 
-    /// 一帧：播放层 → 姿态 → 挂点。`drive_at` 用于回查切换前的状态（交叉淡化），保持纯函数。
     pub fn frame(&self, cx: &Ctx, a: usize, t: f64, d: &Drive, fp: bool, drive_at: &dyn Fn(f64) -> Option<Drive>) -> ModelFrame {
         if let Some(paper) = &self.paper {
             return paper.frame(self, t, d, fp);
@@ -465,7 +439,6 @@ impl ActorModel {
             pb.visibility.extend(p.show.iter().map(|&b| (b, true)));
             pb.visibility.extend(p.hide.iter().map(|&b| (b, false)));
         }
-        // 事件叠加层：每个键只取最近一次仍在播放的触发。
         let hi = self.triggers.partition_point(|g| g.tick <= t);
         let mut seen: Vec<&str> = Vec::new();
         let ew = self.rig.event_weight.unwrap_or(1.0);
@@ -482,7 +455,6 @@ impl ActorModel {
         if fp {
             pb.visibility.extend(self.fp_hide.iter().map(|&b| (b, false)));
         }
-        // 受击/治疗闪光与出现/消散。
         let mut presence = 1.0f32;
         if let Some(v) = d.vanish_age {
             presence = 1.0 - smooth(v / 18.0);
@@ -516,7 +488,6 @@ impl ActorModel {
         let center = root.transform_point(c_local);
         let top = root.transform_point([c_local[0], hi[1], c_local[2]]);
         let fwd = math::yaw_forward(d.yaw + self.rig.facing);
-        // 面向 +Z 时右手在 -X（与 Minecraft 实体一致）。
         let right = [-fwd[2], 0.0, fwd[0]];
         let s = self.scale * shrink;
         let derive = |i: usize| -> V3 {
@@ -547,7 +518,6 @@ impl ActorModel {
         }
     }
 
-    /// 镜头取景用的代理外观：镜头层只认内建原型的体型表，这里用同中心、同半径的内建原型代替。
     pub fn camera_proxy(&self, look: &Look) -> Look {
         let (lo, hi) = (self.asset.motion_min, self.asset.motion_max);
         let s = self.scale;
@@ -559,12 +529,10 @@ impl ActorModel {
         });
         let mut p = Look { tag_color: look.tag_color, palette: look.palette.clone(), ..Look::default() };
         if c / r.max(1e-3) >= 1.1 {
-            // colossus：中心 (hover+3.1)·scale，半径 3.9·scale。
             p.archetype = "colossus".into();
             p.scale = r / 3.9;
             p.hover = (c / p.scale - 3.1).max(1.2);
         } else {
-            // humanoid：中心 1.0·scale，半径 1.1·scale。
             p.archetype = "humanoid".into();
             p.scale = r / 1.1;
         }
@@ -572,7 +540,6 @@ impl ActorModel {
         p
     }
 
-    /// 挂点（ANCHORS 中的名字）绑定到的模型 locator 下标；无则由包围盒推导。
     pub fn anchor_locator(&self, anchor: &str) -> Option<usize> {
         ANCHORS.iter().position(|a| *a == anchor).and_then(|i| self.locators[i])
     }

@@ -1,7 +1,6 @@
 use serde::Serialize;
 use std::fmt;
 
-/// 稳定的机器可读错误码（见 docs/spatial-fx.md §8）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FxErrorCode {
@@ -37,7 +36,6 @@ impl FxErrorCode {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct FxError {
     pub code: FxErrorCode,
-    /// 形如 `decals[2].shape.radius` 的路径；文档根为空串。
     pub path: String,
     pub message: String,
 }
@@ -72,7 +70,6 @@ impl std::error::Error for FxError {}
 
 pub type FxResult<T> = Result<T, FxError>;
 
-/// 校验辅助：带路径的数值检查。
 pub(crate) struct Check<'a> {
     pub path: &'a str,
 }

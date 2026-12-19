@@ -21,7 +21,6 @@ import studio.combat.sim.Outcome;
 import studio.combat.sim.SimOptions;
 import studio.combat.sim.Simulation;
 
-/** 在 combat/core 的真实规则下跑 combat-ai 小队（prism-choir 遭遇），核对合法性、确定性与可解释性。 */
 class CoreBridgeTest {
     static final Path ROOT = Path.of(System.getProperty("studio.root", "../../.."));
     static final Map<String, String> PARTY = Map.of("warden", "warden.json", "mender", "mender.json",
@@ -112,7 +111,6 @@ class CoreBridgeTest {
         }
         System.out.print("[bridge] seeds\n" + sb);
         System.out.printf("[bridge] wins ai=%d/6 core=%d/6  avg boss damage ai=%.0f core=%.0f%n", aiWins, coreWins, aiBossDmg, coreBossDmg);
-        // 档案是首版草稿：只要求在 core 真实规则下打出与内置策略同量级的输出（≥80%），不要求胜率持平
         assertTrue(aiBossDmg >= 0.8 * coreBossDmg, "ai boss damage " + aiBossDmg + " vs core " + coreBossDmg);
     }
 

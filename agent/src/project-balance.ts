@@ -1,4 +1,3 @@
-/** 配对分析保留每个种子的真实回放，便于定位阶段、技能与画面。大范围轻量抽样另用 encounter_sweep。 */
 import path from 'node:path';
 import { native } from './backend.ts';
 import { CombatProject, materialize } from './combat-project.ts';

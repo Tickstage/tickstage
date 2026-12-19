@@ -1,4 +1,3 @@
-//! 最小矩阵运算。布局与 studio-render 的 `Mat4` 相同：列主序 `cols[c][r]`，作用于列向量。
 
 use std::ops::Mul;
 
@@ -49,7 +48,6 @@ impl Mat4 {
         Self { cols: [[c, s, 0.0, 0.0], [-s, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]] }
     }
 
-    /// Blockbench 欧拉角：`Rz * Ry * Rx`（先绕 X，再 Y，最后 Z），单位度。
     pub fn rotation_euler_zyx(deg: Vec3) -> Self {
         Self::rotation_z(deg[2]) * Self::rotation_y(deg[1]) * Self::rotation_x(deg[0])
     }
@@ -76,7 +74,6 @@ impl Mat4 {
         [self.cols[3][0], self.cols[3][1], self.cols[3][2]]
     }
 
-    /// 左上 3×3 的行列式；为负表示镜像（需要翻转三角形绕序）。
     pub fn det3(&self) -> f32 {
         let a = |c: usize| -> Vec3 { [self.cols[c][0], self.cols[c][1], self.cols[c][2]] };
         dot(a(0), cross(a(1), a(2)))

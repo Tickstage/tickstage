@@ -1,5 +1,3 @@
-// Read-only bridge. The caller owns a fresh scratch directory. Never import a
-// workspace module or use a project path as an executable or working directory.
 import { copyFileSync, existsSync, lstatSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { native } from '../agent/src/backend.ts';
@@ -10,7 +8,6 @@ type Data = Record<string, any>;
 type Subject = { kind: string, id: string, take?: string };
 const [root, id, scratch, selection, runs] = process.argv.slice(2);
 
-// Unlike make, opening a missing revision must never create out/ or revisions/.
 function snapshot() {
   if (!/^[a-f0-9]{64}$/.test(id)) throw Error('无效的版本号');
   const dir = path.join(root, 'out', 'revisions', id);
@@ -59,8 +56,6 @@ function subjects(m: Data) {
   return list;
 }
 
-// A matching inspect run can supply the replay even in the standalone app.
-// Ignore absolute paths from result.json. Bind the local copy to its SHA.
 function replayFromRun(name: string, subject: Subject) {
   if (!/^run-[\w-]+$/.test(name)) return;
   const dir = path.join(root, 'out', 'runs', name);
@@ -101,8 +96,6 @@ function standalone(layer: Data, durationTicks: number) {
     environment: { sky: [.1, .13, .24], ground: [.2, .24, .3], groundY: 0 } };
 }
 
-// Include animated translation and scale so a ring assembled from overlapping
-// parts at rest also fits when fully expanded.
 function frameModel(scene: Data) {
   const layer = scene['x-layers'][0], bb = readJson<Data>(local(layer.model));
   const lo = [Infinity, Infinity, Infinity], hi = lo.map(x => -x);

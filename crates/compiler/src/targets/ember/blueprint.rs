@@ -136,8 +136,6 @@ fn png_url(bytes: &[u8]) -> String {
     out
 }
 
-// Ember pairs unused embedded textures by the *base texture's* name. A loose
-// <model>_n.png next to the blueprint alone is not sufficient.
 fn companions(ctx: &CompileContext, asset: &Asset, doc: &mut Value) -> Result<()> {
     let model = &asset.model.model;
     for (i, t) in model.textures.iter().enumerate() {
@@ -206,8 +204,6 @@ pub(super) fn build(
     asset: &Asset,
     warnings: &mut Vec<Value>,
 ) -> Result<(Value, Value)> {
-    // A malformed channel must not shadow the existing keys and then be
-    // silently filtered out by the sidecar merge.
     if let Some(sidecar) = &asset.model.material_tracks {
         for (animation, bones) in entries(&sidecar["animations"]) {
             for (bone, keys) in entries(bones) {

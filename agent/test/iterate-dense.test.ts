@@ -1,10 +1,3 @@
-/**
- * 逐 tick 复核（iterate_control review）与换采样集（resample）：真实后端。
- * 反例：spore-bloom 的内置搜索最佳在 5 个采样时刻上 0 分，逐 tick 双变体复核在 T83 出框（两个变体都超过 border.peak 上限 0.03，night 更差）。
- * 具体像素值随离线渲染基线变化，断言只看判定、最差帧位置，以及同一数值在复核、结论文字与换采样集之间是否一致。
- * 证明：普通结果只声明覆盖采样帧；复核给出最差帧/区间/证据/新采样集；预算截断与续扫；换采样集后旧分数不比较；
- * 失败不改源文件、不写回、不导出；暂停/取消/冲突/中断/变体来源不一致都如实处理；lantern-orbit 换一张参数表，不按样例特判。
- */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -43,7 +36,6 @@ function assertStream(proj: string, runId: string, ws: string): any[] {
   return evs;
 }
 
-/** 把 failingTicks（形如 'T76,T78-79,T81-83'）展开成 tick 列表；格式不对直接抛错。 */
 function expandTicks(s: string): number[] {
   assert.match(s, /^T\d+(-\d+)?(,T\d+(-\d+)?)*$/, `failingTicks 格式不对：${JSON.stringify(s)}`);
   return s.split(',').flatMap((r) => {
@@ -107,7 +99,6 @@ describe('真实后端：spore-bloom 采样达标 ≠ 整段达标', { skip: !ca
   const LIMIT = 0.03;
   let worst: { variant: string; tick: number; value: number };
   let defaultValue: number;
-  /** 从复核落盘的逐 tick 度量独立筛出 border 超限的 tick，不经过工具自己的区间格式化。 */
   const overLimit = (review: string, variant: string): number[] => {
     const rec = JSON.parse(readFileSync(path.join(proj, 'out/iterations', runId, 'reviews', review, 'review.json'), 'utf8'));
     const ticks: any[] = rec.ticks[variant];
@@ -182,7 +173,6 @@ describe('真实后端：spore-bloom 采样达标 ≠ 整段达标', { skip: !ca
     assert.deepEqual(goal.objectives, JSON.parse(readFileSync(path.join(proj, 'goals/readable.json'), 'utf8')).objectives, '同一组目标（不改阈值）');
     assert.ok(d.next[0].includes('"action":"resample","review":"r001"'));
     assert.ok(d.next.some((x: string) => x.startsWith('iterate_start') && x.includes(d.nextGoal)));
-    // 不污染
     assert.deepEqual(sourceHashes(proj), orig);
     assert.equal(sha(path.join(proj, 'out/iterations', runId, 'c018/sheet.png')), c018Sheet, '候选的采样证据不被覆盖');
     assert.ok(!existsSync(path.join(proj, 'out/selection.json')), '没有选定版本');

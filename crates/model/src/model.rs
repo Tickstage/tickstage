@@ -1,6 +1,3 @@
-//! 模型数据结构与 `.bbmodel` 读取。
-//!
-//! 坐标保持 bbmodel 原始像素单位（1 格 = 16 像素，Y 向上）；换算到方块在采样时完成。
 
 use std::collections::HashMap;
 
@@ -11,7 +8,6 @@ use crate::diag::{Diagnostic, Diagnostics, LoadError, Severity};
 use crate::math::Vec3;
 use crate::texture::{self, Blend, FrameOrderType, RenderMode, Texture};
 
-/// 单个模型最多读取的元素/骨骼/动画数，超出部分丢弃并报错，防止恶意输入耗尽内存。
 pub mod limits {
     pub const MAX_ELEMENTS: usize = 16_384;
     pub const MAX_BONES: usize = 4_096;
@@ -22,7 +18,6 @@ pub mod limits {
     pub const MAX_OUTLINER_DEPTH: usize = 128;
 }
 
-/// 面方向，顺序固定：north(-Z), east(+X), south(+Z), west(-X), up(+Y), down(-Y)。
 pub const FACE_NAMES: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 
 #[derive(Debug, Clone)]
@@ -30,11 +25,8 @@ pub struct Bone {
     pub name: String,
     pub uuid: String,
     pub parent: Option<usize>,
-    /// 旋转/缩放中心（像素，模型绝对坐标）。
     pub origin: Vec3,
-    /// 静态欧拉角（度，ZYX 顺序）。
     pub rotation: Vec3,
-    /// 文件中的初始可见性。
     pub visible: bool,
     pub children: Vec<usize>,
     pub elements: Vec<usize>,
@@ -43,11 +35,8 @@ pub struct Bone {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CubeFace {
-    /// `[x0, y0, x1, y1]`，像素，贴图 UV 空间（单帧），左上原点。
     pub uv: [f32; 4],
-    /// 顺时针 90° 的次数（0..=3）。
     pub rotation: u8,
-    /// 材质槽（`Model::textures` 下标）。`None` 为无贴图（纯色白）。
     pub texture: Option<usize>,
 }
 
@@ -56,22 +45,18 @@ pub struct CubeShape {
     pub from: Vec3,
     pub to: Vec3,
     pub inflate: f32,
-    /// 按 [`FACE_NAMES`] 顺序；`None` 表示该面不绘制。
     pub faces: [Option<CubeFace>; 6],
 }
 
 #[derive(Debug, Clone)]
 pub struct MeshFace {
-    /// 3 或 4 个顶点下标（已排序成环）。
     pub vertices: Vec<usize>,
-    /// 与 `vertices` 一一对应的 UV（像素）。
     pub uvs: Vec<[f32; 2]>,
     pub texture: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
 pub struct MeshShape {
-    /// 相对元素 `origin` 的顶点（像素）。
     pub vertices: Vec<Vec3>,
     pub faces: Vec<MeshFace>,
 }
@@ -88,7 +73,6 @@ pub struct Element {
     pub name: String,
     pub uuid: String,
     pub bone: Option<usize>,
-    /// 元素自身旋转中心（像素）。
     pub origin: Vec3,
     pub rotation: Vec3,
     pub visible: bool,
@@ -101,14 +85,12 @@ pub enum LocatorKind {
     NullObject,
 }
 
-/// 挂点（locator / null_object）。
 #[derive(Debug, Clone)]
 pub struct Locator {
     pub name: String,
     pub uuid: String,
     pub kind: LocatorKind,
     pub bone: Option<usize>,
-    /// 像素，模型绝对坐标。
     pub position: Vec3,
     pub rotation: Vec3,
 }
@@ -118,10 +100,8 @@ pub struct Model {
     pub name: String,
     pub format_version: String,
     pub model_format: String,
-    /// 项目默认 UV 尺寸（贴图未声明 uv_width/uv_height 时使用）。
     pub resolution: [f32; 2],
     pub bones: Vec<Bone>,
-    /// 无父骨骼的骨骼。
     pub root_bones: Vec<usize>,
     pub elements: Vec<Element>,
     pub locators: Vec<Locator>,
@@ -131,7 +111,6 @@ pub struct Model {
 }
 
 impl Model {
-    /// 读取 `.bbmodel` 文本。仅当输入不是 JSON 对象时返回错误；其他问题进入 [`Model::diagnostics`]。
     pub fn from_bbmodel_str(src: &str) -> Result<Model, LoadError> {
         let v: Value = serde_json::from_str(src).map_err(|e| LoadError { message: format!("JSON 无效：{e}") })?;
         Self::from_bbmodel_value(&v)
@@ -158,7 +137,6 @@ impl Model {
         self.animations.iter().position(|a| a.name == name)
     }
 
-    /// `bone` 是否为 `ancestor` 本身或其后代。
     pub fn is_descendant(&self, bone: usize, ancestor: usize) -> bool {
         let mut cur = Some(bone);
         while let Some(b) = cur {
@@ -175,7 +153,6 @@ impl Model {
     }
 }
 
-// ---------------------------------------------------------------- JSON 辅助
 
 pub(crate) fn num(v: &Value) -> Option<f32> {
     match v {
@@ -213,7 +190,6 @@ fn bool_of(o: &Map<String, Value>, k: &str, default: bool) -> bool {
     o.get(k).and_then(Value::as_bool).unwrap_or(default)
 }
 
-// ---------------------------------------------------------------- 读取器
 
 #[derive(Default)]
 struct Loader {
@@ -251,7 +227,6 @@ impl Loader {
         let textures = self.load_textures(root.get("textures"), resolution);
         let tex_lookup = TexLookup::new(&textures);
 
-        // 元素
         let mut elements = Vec::new();
         let mut locators = Vec::new();
         let mut by_uuid: HashMap<String, ElemRef> = HashMap::new();
@@ -314,7 +289,6 @@ impl Loader {
             }
         }
 
-        // 骨骼（outliner + 5.x groups）
         let mut groups: HashMap<String, &Map<String, Value>> = HashMap::new();
         if let Some(arr) = root.get("groups").and_then(Value::as_array) {
             for (i, g) in arr.iter().enumerate() {
@@ -448,7 +422,6 @@ impl Loader {
                 ),
             }
 
-            // 序列帧：图片高度是单帧高度的整数倍。
             if t.width > 0 && t.height > 0 {
                 let frame_h = t.width as f32 * t.uv_height / t.uv_width;
                 let n = t.height as f32 / frame_h;
@@ -508,7 +481,6 @@ impl Loader {
             if fo.is_none() && box_faces.is_none() {
                 continue;
             }
-            // texture: null 表示该面被禁用（不绘制）。
             if matches!(texture_v, Some(Value::Null)) {
                 continue;
             }
@@ -555,7 +527,6 @@ impl Loader {
     }
 
     fn origin_rotation(&mut self, eo: &Map<String, Value>, path: &str) -> (Vec3, Vec3) {
-        // 早期 Java 风格：rotation 为 {angle, axis, origin}。
         if let Some(ro) = eo.get("rotation").and_then(Value::as_object) {
             let origin = vec3_of(ro.get("origin").or(eo.get("origin")), [0.0; 3], &mut self.d, &format!("{path}.rotation.origin"));
             let angle = ro.get("angle").and_then(num).unwrap_or(0.0);
@@ -648,7 +619,6 @@ impl Loader {
     }
 }
 
-/// 骨骼自身元素（不含子骨骼）引用的第一张序列帧贴图名。
 pub(crate) fn sequence_texture_of(bone: &Bone, elements: &[Element], textures: &[Texture]) -> Option<String> {
     bone.elements.iter().find_map(|&e| {
         let slots: Vec<Option<usize>> = match &elements[e].shape {
@@ -689,7 +659,6 @@ impl TexLookup {
     fn new(t: &[Texture]) -> Self {
         Self { by_uuid: t.iter().enumerate().filter(|(_, t)| !t.uuid.is_empty()).map(|(i, t)| (t.uuid.clone(), i)).collect(), count: t.len() }
     }
-    /// 面的 `texture` 可为下标（数字或数字字符串）或贴图 uuid。
     fn resolve(&self, v: &Value) -> Option<usize> {
         if let Some(s) = v.as_str() {
             if let Some(i) = self.by_uuid.get(s) {
@@ -700,8 +669,6 @@ impl TexLookup {
     }
 }
 
-/// 四边形顶点排序成不自交的环（Blockbench 存储顺序不保证成环）。
-/// 在三种可能的环序中取面积（Newell 法向长度）最大者，并保持与原顺序首三角形同向。
 fn sort_quad(verts: &[Vec3], idx: &[usize]) -> Vec<usize> {
     if idx.len() != 4 {
         return (0..idx.len()).collect();
@@ -736,18 +703,17 @@ fn sort_quad(verts: &[Vec3], idx: &[usize]) -> Vec<usize> {
     best.to_vec()
 }
 
-/// Blockbench box UV 展开（与 Bedrock 实体 UV 布局一致）。尺寸按 Blockbench 默认向下取整。
 pub(crate) fn box_uv_layout(from: Vec3, to: Vec3, off: [f32; 2], mirror: bool) -> [[f32; 4]; 6] {
     let s = [(to[0] - from[0]).abs().floor(), (to[1] - from[1]).abs().floor(), (to[2] - from[2]).abs().floor()];
     let (dx, dy, dz) = (s[0], s[1], s[2]);
     let (u, v) = (off[0], off[1]);
     let mut f = [
-        [u + dz, v + dz, u + dz + dx, v + dz + dy],                     // north
-        [u, v + dz, u + dz, v + dz + dy],                               // east
-        [u + 2.0 * dz + dx, v + dz, u + 2.0 * dz + 2.0 * dx, v + dz + dy], // south
-        [u + dz + dx, v + dz, u + 2.0 * dz + dx, v + dz + dy],          // west
-        [u + dz + dx, v + dz, u + dz, v],                               // up
-        [u + dz + 2.0 * dx, v, u + dz + dx, v + dz],                    // down
+        [u + dz, v + dz, u + dz + dx, v + dz + dy],
+        [u, v + dz, u + dz, v + dz + dy],
+        [u + 2.0 * dz + dx, v + dz, u + 2.0 * dz + 2.0 * dx, v + dz + dy],
+        [u + dz + dx, v + dz, u + 2.0 * dz + dx, v + dz + dy],
+        [u + dz + dx, v + dz, u + dz, v],
+        [u + dz + 2.0 * dx, v, u + dz + dx, v + dz],
     ];
     if mirror {
         f.swap(1, 3);
@@ -801,7 +767,6 @@ impl BoneBuilder<'_> {
                 }
                 None => {
                     if self.groups.contains_key(uuid) {
-                        // 5.x 中少数导出把无子节点的分组写成字符串。
                         self.group(uuid, None, &[], parent, path, depth);
                     } else {
                         self.d.info("dangling_reference", path, format!("outliner 引用了不存在或不支持的元素 {uuid}"));
@@ -822,7 +787,6 @@ impl BoneBuilder<'_> {
             self.d.error("limit_exceeded", path, "骨骼过多，其余丢弃");
             return;
         }
-        // 新结构：属性在顶层 groups；旧结构：属性内嵌在 outliner 节点。两者都有时以 groups 为准。
         let g = self.groups.get(uuid).copied();
         let get = |k: &str| g.and_then(|g| g.get(k)).or_else(|| inline.and_then(|o| o.get(k)));
         let name = get("name").and_then(Value::as_str).unwrap_or("").to_string();
@@ -862,7 +826,6 @@ mod tests {
     fn quad_sorting_fixes_bowtie() {
         let v = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]];
         let o = sort_quad(&v, &[0, 1, 2, 3]);
-        // 0,1,3,2 成环
         let ring: Vec<usize> = o.clone();
         assert!(ring == vec![0, 1, 3, 2] || ring == vec![2, 3, 1, 0], "{ring:?}");
     }

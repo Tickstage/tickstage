@@ -1,15 +1,3 @@
-//! 目标预览的输入层：只读**最终交付目录**（manifest + resourcepack.zip + effects/*.fxp.json），
-//! 不回看 fx 源、不复用打包期的包围盒信息。
-//!
-//! 1. `bundle::verify` 全量校验（哈希、ZIP CRC、播放文件、引用闭合、版本）；有错即拒绝。
-//! 2. 资源包 ZIP 按条目名白名单解压到专用目录（仅交付包内容，包外资源在内存按需读取）。
-//! 3. 播放文件按 StudioFxPlayer 的执行语义转成中立层：
-//!    - item-fx 时间线 v1（`docs/item-fx.md` §4，`Timeline::load_spec` 直接可读）；
-//!    - 原版粒子事件（已展开到锚点坐标，含挂实体时服务端估算的平移）与声音事件。
-//!
-//! 插件语义（`BukkitBackend` / `EffectInstance`）：ItemDisplay、`item_display=none`、`billboard`、
-//! `brightness(b, b)`、生成时插值 0；`transform` 每次 `interpolation_delay=0` + `duration`；
-//! 实例在 `durationTicks` 执行完该 tick 的操作后结束并移除全部实体。
 
 use crate::bundle;
 use crate::hash::{hex, sha256};
@@ -25,7 +13,6 @@ pub use overlay::*;
 
 pub const LAYERS_FORMAT: &str = "studio-fx-target-layers";
 pub const PARTICLES_FORMAT: &str = "studio-fx-vanilla-particles";
-/// 输出目录标记：只有带这个文件的目录才允许被覆盖。
 pub const OUT_MARKER: &str = ".studio-fx-preview";
 
 #[derive(Debug, Clone)]
@@ -48,7 +35,6 @@ pub struct OpenedBundle {
     pub effects: Vec<Effect>,
 }
 
-/// ZIP 条目名白名单：相对路径、`/` 分隔、无空段/`.`/`..`、只允许 `pack.mcmeta`、`pack.png`、`assets/**`。
 pub fn safe_entry_name(name: &str) -> Result<Option<&str>, String> {
     if name.ends_with('/') {
         return Ok(None);
@@ -65,7 +51,6 @@ pub fn safe_entry_name(name: &str) -> Result<Option<&str>, String> {
     Ok(Some(name))
 }
 
-/// 准备输出目录：不存在则创建；已存在则必须为空或带有 [`OUT_MARKER`]（本命令此前的输出）。
 pub fn prepare_out(out: &Path) -> Result<(), String> {
     if out.exists() {
         let marker = out.join(OUT_MARKER);
@@ -84,8 +69,6 @@ pub fn prepare_out(out: &Path) -> Result<(), String> {
     std::fs::write(out.join(OUT_MARKER), b"studio-fx-preview output\n").map_err(|e| e.to_string())
 }
 
-// 重用输出时，必须确认每个现存文件都是上次解压的未改动副本。
-// 遇到旧版混合目录、作者新增文件或符号链接时，保留现场，绝不递归删除。
 fn previous_pack(out: &Path, root: &Path) -> Result<Vec<PathBuf>, String> {
     let refuse = "pack/ 含旧版预览、额外文件或作者改动，已保留原目录，请指定新的 --out";
     if root.is_symlink() {
@@ -118,7 +101,6 @@ fn previous_pack(out: &Path, root: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-/// 校验交付目录并把资源包解压到 `out/pack/`。
 pub fn open_bundle(dir: &Path, out: &Path) -> Result<OpenedBundle, (Issues, Value)> {
     let (iss, summary) = bundle::verify(dir, None);
     if !iss.ok() {
@@ -185,13 +167,11 @@ pub fn open_bundle(dir: &Path, out: &Path) -> Result<OpenedBundle, (Issues, Valu
     Ok(OpenedBundle { manifest, verify_summary: summary, warnings: extra, pack_dir, pack_files: extracted.len(), effects })
 }
 
-/// 播放时的锚点姿态。预览把锚点放在原点；`yaw` 只在 `followYaw` 时生效（与插件一致）。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AnchorOpts {
     pub yaw: f64,
 }
 
-/// 与 `AnchorPose.toWorld` 相同：局部（+Z 为前方）→ 世界。
 pub fn to_world(l: [f64; 3], yaw_deg: f64) -> [f64; 3] {
     let r = yaw_deg.to_radians();
     let (c, s) = (r.cos(), r.sin());
@@ -204,7 +184,6 @@ fn vec3(v: &Value) -> [f64; 3] {
     [g(0), g(1), g(2)]
 }
 
-/// 插件 `EffectInstance.EntityState`：服务端只估算平移，用于挂实体的粒子/声音位置。
 #[derive(Clone)]
 struct ServerTrack {
     from: [f64; 3],
@@ -223,7 +202,6 @@ impl ServerTrack {
     }
 }
 
-/// 一条待诊断的说明（不支持 / 近似 / 未渲染）。
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Note {
     pub kind: &'static str,
@@ -237,9 +215,7 @@ fn note(kind: &'static str, code: &str, message: impl Into<String>) -> Note {
 
 #[derive(Debug)]
 pub struct Layers {
-    /// item-fx 时间线 v1（JSON）。`pack` 字段由调用方按输出位置填写。
     pub timeline: Value,
-    /// 原版粒子事件（锚点世界坐标）。
     pub particles: Vec<Value>,
     pub sounds: Vec<Value>,
     pub duration: u32,
@@ -255,7 +231,6 @@ fn transformation(t: &Value) -> Value {
     })
 }
 
-/// 播放文件 → 中立层。只认 `validate_playback` 通过的文件（调用方保证已校验）。
 pub fn layers_from_playback(fxp: &Value, anchor: AnchorOpts) -> Layers {
     let mut notes = Vec::new();
     let duration = fxp["durationTicks"].as_u64().unwrap_or(0) as u32;
@@ -272,7 +247,6 @@ pub fn layers_from_playback(fxp: &Value, anchor: AnchorOpts) -> Layers {
     let specs: BTreeMap<String, &Value> =
         fxp["entities"].as_array().into_iter().flatten().filter_map(|e| Some((e["id"].as_str()?.to_string(), e))).collect();
 
-    // 实体实例（同一 id 被移除后再次生成时编号递增）
     let mut out_entities: Vec<Map<String, Value>> = Vec::new();
     let mut live: BTreeMap<String, (usize, ServerTrack)> = BTreeMap::new();
     let mut gen: BTreeMap<String, u32> = BTreeMap::new();
@@ -364,7 +338,6 @@ pub fn layers_from_playback(fxp: &Value, anchor: AnchorOpts) -> Layers {
             }
         }
     }
-    // 实例在 durationTicks 结束时移除全部实体
     for e in &mut out_entities {
         let end = e.get("cancelTick").and_then(Value::as_u64).map(|c| c.min(duration as u64)).unwrap_or(duration as u64);
         e.insert("cancelTick".into(), json!(end));
@@ -438,7 +411,6 @@ mod tests {
         assert_eq!(es[0]["brightness"], json!({"block": 15, "sky": 15}));
         assert_eq!(es[0]["updates"][0]["interpolationDuration"], 4);
         assert_eq!(es[0]["updates"][1]["itemModel"], "t:m1");
-        // 粒子：服务端估算平移 y = 1 + (3-1)*2/4 = 2；局部 x=1 经 yaw 90 → 世界 z=1
         let p = &l.particles[0];
         assert_eq!(p["tick"], 4);
         let pos = vec3(&p["position"]);

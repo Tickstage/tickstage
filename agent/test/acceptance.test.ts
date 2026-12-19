@@ -1,4 +1,3 @@
-/** 协议测试。STUDIO_ROOT 强制指向空夹具目录，永远不调用仓库实机脚本。 */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';

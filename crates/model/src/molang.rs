@@ -1,9 +1,3 @@
-//! 关键帧数值的受限 Molang 子集。
-//!
-//! 支持：数字、`+ - * /`、括号、一元正负号、`query.anim_time`/`q.anim_time`（片段内秒）、
-//! `query.life_time`/`q.life_time`（实例寿命秒）、`math.pi` 与
-//! `math.sin/cos`（参数为度）、`abs/min/max/clamp/lerp/floor/ceil/round/sqrt/mod`。
-//! 其余一律解析失败，由调用方生成 `molang_unsupported` 诊断；不会静默求值。
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
@@ -59,7 +53,6 @@ impl Func {
     }
 }
 
-/// 求值上下文，单位秒。
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct EvalCtx {
     pub anim_time: f32,
@@ -79,7 +72,6 @@ impl Expr {
                     Op::Add => a + b,
                     Op::Sub => a - b,
                     Op::Mul => a * b,
-                    // Molang 除零结果为 0。
                     Op::Div => {
                         if b == 0.0 {
                             0.0
@@ -149,7 +141,6 @@ impl Expr {
     }
 }
 
-/// 解析一个表达式。空串按 Blockbench 约定视为 0。
 pub fn parse(src: &str) -> Result<Expr, String> {
     let s = src.trim().trim_end_matches(';').trim().to_ascii_lowercase();
     if s.is_empty() {
@@ -206,7 +197,6 @@ fn lex(s: &str) -> Result<Vec<Tok>, String> {
                     i += 1;
                 }
             }
-            // Molang 允许 `1.5f` 这类后缀。
             let num = &s[st..i];
             if i < b.len() && b[i] == b'f' {
                 i += 1;

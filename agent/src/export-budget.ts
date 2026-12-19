@@ -1,11 +1,3 @@
-/**
- * 预览预算与交付预算分开报告，并在 validate 阶段对导出目标做静态预检。
- *
- * 预览上限来自 SDK 的 LIMITS（sdk/test/limits-sync.test.ts 与 crates/core 逐项同步）。
- * 交付上限：studio-fx capabilities 目前只公开 target 与 features；若将来公开 limits 会优先使用，
- * 否则用按 target 键控的版本化缺省值，由 agent/test/export-budget.test.ts 与打包器 Rust 常量逐项比对、
- * 并用真实 export 在 64/65 边界核对。
- */
 import * as be from './backend.ts';
 import { EXPORT_TARGET } from './project.ts';
 import { kindStatus, layerSupport, sceneLayerGroups } from './export-layers.ts';
@@ -20,15 +12,12 @@ export interface LimitSource {
 export interface DeliveryLimitDef {
   key: string;
   max: number;
-  /** 打包器源码中的常量（文件:常量名），同步测试逐项比对。 */
   consts: string[];
   scope: string;
   appliesTo: string;
-  /** 能否由场景静态算出用量。 */
   static: boolean;
 }
 
-/** 版本化缺省值：studio-fx-source v1 打包器（delivery/packer）。 */
 export const DELIVERY_DEFAULTS: Record<string, { basis: string; sourceFormat: string; sourceVersion: number; limits: DeliveryLimitDef[] }> = {
   [EXPORT_TARGET]: {
     basis: 'delivery/packer（studio-fx-source v1）的 source.rs / playback.rs 常量',
@@ -75,7 +64,6 @@ export function previewBudget(limits: unknown = be.sdkLimits()): Record<string, 
 
 let capsMemo: { sha?: string; caps: any } | undefined;
 
-/** studio-fx capabilities（按二进制哈希记忆；不可用时 undefined）。 */
 export function deliveryCaps(): any {
   const fp = be.toolchain().studioFx;
   if (!fp.available) return undefined;
@@ -94,14 +82,9 @@ export interface DeliveryBudget {
   scope?: string;
   limits: DeliveryLimit[];
   notes: string[];
-  /** x-layers 能力（来自 studio-fx capabilities；未传 caps 时为 unknown）。 */
   layers: LayerSupport;
 }
 
-/**
- * caps：studio-fx capabilities 的 JSON（undefined 表示后端不可用或未探测）。
- * caps.limits 若存在，按 key 或 Rust 常量名取值，标 source.kind=backend；其余用版本化缺省值。
- */
 export function deliveryBudget(target: string = EXPORT_TARGET, caps?: any): DeliveryBudget {
   const notes: string[] = [];
   const layers = layerSupport(caps);
@@ -124,12 +107,10 @@ export function deliveryBudget(target: string = EXPORT_TARGET, caps?: any): Deli
   return { target, status: 'known', scope: '交付包（studio-fx from-scene → build → verify）', limits, notes, layers };
 }
 
-// ---------------- 场景 → 源文件 ----------------
 
 export interface Where { file: string; pointer?: string; line?: number; column?: number }
 export type WhereFn = (file: string, pointer: string) => Where;
 
-/** 数组元素逐个映射回源文件后按文件聚合（不对整个数组 pointer 映射，避免回落到 base 文件）。 */
 export function groupBySource(scene: Record<string, any> | undefined, key: 'displays' | 'emitters' | 'blocks', map?: SourceMap, where?: WhereFn) {
   const arr: any[] = Array.isArray(scene?.[key]) ? scene![key] : [];
   const groups = new Map<string, { file: string; count: number; ids: string[]; first?: Where; scenePointers: string[]; prefixes: Map<string, number> }>();
@@ -157,7 +138,6 @@ export function groupBySource(scene: Record<string, any> | undefined, key: 'disp
     });
 }
 
-/** id 去掉末尾的序号段与单字母段（calm-outer-0-a → calm-outer），只用于按命名分组计数。 */
 function idPrefix(id: string): string {
   let s = id;
   for (let m = /[-_.](\d+|[a-z])$/i.exec(s); m && m.index > 0; m = /[-_.](\d+|[a-z])$/i.exec(s)) s = s.slice(0, m.index);
@@ -185,7 +165,6 @@ export function locate(ptr: string, map?: SourceMap, where?: WhereFn): Where | u
 
 const same3 = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/** 全程不动的展示体（≤1 个关键帧，或各关键帧变换完全相同）。 */
 export function staticDisplays(scene?: Record<string, any>): string[] {
   const out: string[] = [];
   (Array.isArray(scene?.displays) ? scene!.displays : []).forEach((d: any, i: number) => {
@@ -196,7 +175,6 @@ export function staticDisplays(scene?: Record<string, any>): string[] {
   return out;
 }
 
-/** 展示体实体超限时的结构化方案（validate 预检与 export 诊断共用）。 */
 export function entityOptions(scene: Record<string, any> | undefined, used: number, max: number, byFile: ReturnType<typeof groupBySource>) {
   const over = used - max;
   const stat = staticDisplays(scene);
@@ -210,7 +188,6 @@ export function entityOptions(scene: Record<string, any> | undefined, used: numb
   return { need: `至少减少 ${over} 个展示体（${used} → ≤${max}）`, options: opts, notRelevant: '粒子 count / lifetime / 发射窗口与实体上限无关' };
 }
 
-// ---------------- validate 预检 ----------------
 
 export type CheckStatus = 'within' | 'exceeded' | 'unknown';
 
@@ -238,7 +215,6 @@ export interface PreflightInput {
   where?: WhereFn;
 }
 
-/** from-scene 对 motion 的处理：tick 取整、截到 duration、只保留严格递增。 */
 function motionCount(e: any, duration: number): number {
   let last: number | undefined;
   let n = 0;
@@ -277,7 +253,6 @@ export function preflight(inp: PreflightInput) {
     return c;
   };
 
-  // 实体：展示体 + （未知的）分层实体
   const byFile = groupBySource(scene, 'displays', map, where);
   const ent = push('entities', displays.length, { scenePointer: '/displays', contributors: byFile });
   if (ent) {

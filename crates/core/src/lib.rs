@@ -1,11 +1,3 @@
-//! studio-core: deterministic Minecraft-style content simulator core.
-//!
-//! - [`parse_scene`] / [`load_scene_file`]: read and validate scene v1 JSON (docs/scene.md).
-//! - [`Simulation`]: fixed 20 tps simulation; [`Simulation::frame_at`] samples any time.
-//! - [`Frame`]: renderer-neutral snapshot for the render adapter.
-//!
-//! The physics and emission model is this project's own; it does not claim
-//! numerical parity with any Minecraft version.
 
 pub mod anim;
 pub mod collision;

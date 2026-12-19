@@ -1,4 +1,3 @@
-//! 时间表达式：`80`（tick）、`80t`、`2.5s`（秒）、`50%`（时长比例）、`end`、`peak`（仅封面）。
 
 use studio_core::TICKS_PER_SECOND;
 
@@ -48,7 +47,6 @@ impl TimeSpec {
         Ok(v)
     }
 
-    /// 解析为 tick，超出 `[0, duration]` 报错。
     pub fn resolve(self, duration_ticks: u32) -> Result<f64, String> {
         let d = f64::from(duration_ticks);
         let t = match self {
@@ -64,7 +62,6 @@ impl TimeSpec {
     }
 }
 
-/// 默认条带时刻：把时长等分为 `n` 段，取各段中点（整数 tick）。
 pub fn default_strip_ticks(duration_ticks: u32, n: u32) -> Vec<f64> {
     let n = n.max(1);
     (0..n)

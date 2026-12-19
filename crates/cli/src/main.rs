@@ -1,4 +1,3 @@
-//! `tickstage`（兼容旧名 `studio`）：单条命令出片。stdout 只输出一个 JSON 结果，退出码 0/1/2/3。
 #![allow(clippy::result_large_err)]
 
 use std::panic::AssertUnwindSafe;
@@ -118,7 +117,6 @@ impl Args {
         })
     }
 
-    /// 取出剩余位置参数；残留的 `--xxx` 视为未知选项。
     fn positionals(self) -> Result<Vec<String>, Failure> {
         if let Some(bad) = self.rest.iter().find(|a| a.starts_with('-') && a.len() > 1) {
             return Err(Failure::usage(format!("未知选项 {bad}")));
@@ -212,12 +210,10 @@ fn require_out(out: Option<String>, cmd: &str) -> Result<PathBuf, Failure> {
 
 type Outcome = (Value, u8);
 
-/// 解析（作品目录 / 便携包重定向并校验）后经 core 校验的输入。
 struct Ready {
     p: Prepared,
     info: Option<Value>,
     origin: Option<Origin>,
-    /// 便携包自带的音效配置。
     audio: Option<PathBuf>,
 }
 
@@ -232,7 +228,6 @@ fn ready(spec: InputSpec, env: &Env) -> Result<Ready, Failure> {
     })
 }
 
-/// `--audio / --no-audio / --audio-vanilla`。
 #[derive(Clone, Default)]
 struct AudioCfg {
     path: Option<PathBuf>,
@@ -254,7 +249,6 @@ fn audio_cfg(a: &mut Args) -> Result<AudioCfg, Failure> {
     Ok(c)
 }
 
-/// 本作品用哪份音效配置：显式 `--audio`、便携包自带的配置，或不混音。两者都有且不是同一文件时报冲突。
 fn pick_audio(c: &AudioCfg, bundled: Option<&Path>) -> Result<Option<AudioSpec>, Failure> {
     if c.none {
         return Ok(None);
@@ -282,7 +276,6 @@ fn with_input(mut v: Value, info: Option<Value>) -> Value {
     v
 }
 
-/// render / batch 的便携包设置。
 struct PortableCfg {
     enabled: bool,
     roots: Vec<PathBuf>,
@@ -299,7 +292,6 @@ fn portable_cfg(a: &mut Args) -> Result<PortableCfg, Failure> {
     })
 }
 
-/// 出作品目录；成功后为有依赖（含音效）的作品生成 `<id>/portable/`。便携包失败则本作品算失败（产物保留，report 标明）。
 fn render_one(
     s: &mut Session,
     input: Result<Ready, Failure>,
@@ -451,13 +443,11 @@ fn cmd_validate(mut a: Args, env: Env) -> Result<Outcome, Failure> {
         particles: !no_particles,
         ..Default::default()
     };
-    // 分层只做 CPU 加载（解析、引用解析、依赖哈希、静态警告），与 render 的认领和警告一致。
     let loaded = layers::load(&p, &env)?;
     let mut warnings = p.sdk_warnings.clone();
     let mut list = coverage(&p.raw, &p.core_warnings, &loaded.claims(), &p.scene, &opts);
     list.extend(loaded.notices.iter().cloned());
     warnings.extend(list.iter().map(|n| n.to_value()));
-    // 音效：提取台账并让 studio-audio 做解析、选音、解码检查（不写文件、不混音）。
     let audio_v = match &sound {
         Some(spec) => {
             let ex = audio::extract(&p, spec)?;
@@ -548,7 +538,6 @@ fn cmd_portable(mut a: Args, env: Env) -> Result<Outcome, Failure> {
 struct Job {
     label: String,
     input: Result<InputSpec, Failure>,
-    /// 列表行自己的音效选项（`--audio` 相对列表文件目录）；`None` 用批量命令行的设置。
     audio: Option<AudioCfg>,
 }
 

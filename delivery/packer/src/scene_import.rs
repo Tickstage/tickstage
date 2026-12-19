@@ -1,10 +1,3 @@
-//! `from-scene`：把 studio-core 场景 v1 转成交付源草稿（fx.json + 生成的模型/贴图 + 分层资源副本）。
-//! 场景里原版无法精确表达的内容不会被丢掉，而是以可识别字段保留在草稿中，
-//! 由 `check`/`build` 统一给出能力等级；只有通过 `--accept` 显式确认的项才写入 degrade。
-//!
-//! 入口：[`import_scene_file`] / [`import_scene_json`] 读取**原始 JSON**，逐条认领 `x-layers`
-//! 与其他 `x-` 扩展（core 会忽略它们）。[`import_scene`] 只拿到解析后的 core 场景，看不到扩展，
-//! 它写出的草稿带 `sceneExtensions.checked = false`，在 check/build 时阻断，不对扩展作任何保证。
 
 use crate::capability::{canonical, layer_kind_key};
 use crate::hash::{hex, sha256};
@@ -51,7 +44,6 @@ fn tick_of(t: f64, obj: &mut Map<String, Value>) -> u32 {
     r.max(0.0) as u32
 }
 
-/// 16×16 纯色贴图，边缘略暗以便看清轮廓。
 fn box_texture(color: [f64; 3]) -> Vec<u8> {
     let mut px = Vec::with_capacity(16 * 16 * 4);
     for y in 0..16 {
@@ -80,15 +72,11 @@ pub(crate) fn box_model() -> Value {
 pub struct ImportResult {
     pub fx_path: std::path::PathBuf,
     pub written: Vec<String>,
-    /// 逐层导入记录（id、kind、场景指针、输入哈希、status、复制的资源）。旧接口为空。
     pub layers: Vec<Value>,
-    /// 原始 JSON 的扩展检查结果（写进草稿的 `sceneExtensions`）。
     pub extensions: Value,
-    /// core 解析警告、空层等非阻断提示。
     pub warnings: Issues,
 }
 
-/// 一项显式确认：`feature:action:reason`。
 #[derive(Debug, Clone)]
 pub struct Accept {
     pub feature: String,
@@ -109,7 +97,6 @@ impl Accept {
         Ok(Accept { feature: canonical(f), action: a.to_string(), reason })
     }
 
-    /// 逗号分隔的多项。逗号后不是 `feature:action` 形式时视为上一项原因的一部分，所以原因里可以写逗号。
     pub fn parse_list(list: &str) -> Result<Vec<Accept>, String> {
         let starts_item = |seg: &str| {
             let mut it = seg.splitn(3, ':');
@@ -134,34 +121,27 @@ impl Accept {
 pub struct ImportOptions<'a> {
     pub namespace: &'a str,
     pub accept: &'a [Accept],
-    /// 分层资源路径的基准目录；缺省为场景文件所在目录。
     pub layer_base: Option<&'a Path>,
 }
 
 #[derive(Debug)]
 pub enum ImportError {
-    /// core 场景解析失败。
     Scene(studio_core::SceneError),
-    /// 分层配置 / 资源 / 空场景等内容错误（机器可读，指针为场景 JSON Pointer）。
     Invalid(Issues),
     Io(String),
 }
 
-/// 只看解析后的 core 场景。**看不到 `x-layers` 等扩展**：草稿带 `sceneExtensions.checked = false`，
-/// check/build 会以 `scene.extensions_unchecked` 阻断，除非显式 omit。新代码请用 [`import_scene_file`]。
 pub fn import_scene(scene: &Scene, out: &Path, namespace: &str, accept: &[(String, String)]) -> Result<ImportResult, String> {
     let accept: Vec<Accept> = accept.iter().map(|(f, a)| Accept { feature: canonical(f), action: a.clone(), reason: None }).collect();
     write_draft(scene, out, namespace, &accept, Draft { layers: None, extensions: json!({ "checked": false }) })
 }
 
-/// 读取场景文件原始字节并导入（资源路径默认相对场景文件目录）。
 pub fn import_scene_file(path: &Path, out: &Path, opts: &ImportOptions) -> Result<ImportResult, ImportError> {
     let bytes = std::fs::read(path).map_err(|e| ImportError::Io(format!("{}: {e}", path.display())))?;
     let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
     import_scene_json(&bytes, &base, out, opts)
 }
 
-/// 从原始 JSON 字节导入。`scene_dir` 是场景文件所在目录（`opts.layer_base` 可覆盖）。
 pub fn import_scene_json(bytes: &[u8], scene_dir: &Path, out: &Path, opts: &ImportOptions) -> Result<ImportResult, ImportError> {
     let text = std::str::from_utf8(bytes).map_err(|e| ImportError::Io(format!("场景不是 UTF-8: {e}")))?;
     let parsed = studio_core::parse_scene(text).map_err(ImportError::Scene)?;
@@ -191,7 +171,6 @@ pub fn import_scene_json(bytes: &[u8], scene_dir: &Path, out: &Path, opts: &Impo
     Ok(r)
 }
 
-/// core 的问题路径（`displays[0].keyframes`）→ JSON Pointer（`/displays/0/keyframes`）。
 fn json_pointer_of(path: &str) -> String {
     if path.is_empty() {
         return String::new();
@@ -213,7 +192,6 @@ fn json_pointer_of(path: &str) -> String {
     out
 }
 
-/// `x-layers` 以外的 `x-` 扩展（任意深度）：语义未知，逐条记录，check/build 时以 `scene.extension` 阻断。
 pub fn ignored_extensions(raw: &Value) -> Vec<Value> {
     let mut ignored = Vec::new();
     collect_extensions(raw, "", &mut ignored);
@@ -244,19 +222,15 @@ fn collect_extensions(v: &Value, at: &str, out: &mut Vec<Value>) {
 }
 
 pub const LAYERS_KEY: &str = "x-layers";
-/// 与 `./studio` 的 x-layers 公共字段一致。
 const COMMON_FIELDS: &[&str] = &["kind", "id", "enabled", "startTick", "endTick", "timeScale", "loopTicks", "offset", "yawDeg", "scale", "acknowledge", "note"];
 const ITEM_FX_FIELDS: &[&str] = &["pack", "timeline", "daylight", "cull"];
 const MODEL_FIELDS: &[&str] = &["model", "play", "director"];
 const PLAY_FIELDS: &[&str] = &["animation", "startTick", "mode", "speed", "weight", "stopTick"];
-/// 不导出的轨道里会被哈希进 `inputSha256` 的资源字段（存在且可读时）。
 const RESOURCE_FIELDS: &[(&str, &str)] = &[("model", "model"), ("choreography", "timeline"), ("choreography", "inputs"), ("spatial-fx", "scene")];
 
 struct LayerPlan {
     record: Value,
-    /// 写进草稿 `layers[i]` 的对象（资源路径在复制后改写）。
     entry: Map<String, Value>,
-    /// (角色, 源路径, 是否目录)
     copies: Vec<(&'static str, PathBuf, bool)>,
 }
 
@@ -273,8 +247,6 @@ fn walk_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Result
             walk_files(root, &e.path(), out)?;
         } else if ft.is_file() {
             let rel = e.path().strip_prefix(root).unwrap_or(&e.path()).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
-            // 旧预览可能只写出一部分 overlay，甚至没有 report 或 marker。先审核完整的复制清单，
-            // 不能等到导出闭包发现冲突；未使用的残留文件和独立的 .mcmeta 也不能进入草稿。
             let lower = rel.to_ascii_lowercase();
             if lower.ends_with(".jar") || lower.ends_with(".zip") {
                 return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,
@@ -292,7 +264,6 @@ fn walk_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Result
     Ok(())
 }
 
-/// 目录哈希：与 `./studio` 的依赖记录相同（排序后每个非隐藏文件的「相对路径\0sha256\n」再求 sha256）。
 fn dir_digest(dir: &Path) -> std::io::Result<(String, Vec<String>)> {
     let mut files = Vec::new();
     walk_files(dir, dir, &mut files)?;
@@ -405,7 +376,6 @@ fn analyze_layers(raw: &Value, scene: &Scene, base: &Path, accept: &[Accept], is
         let feature = format!("layer.{}", layer_kind_key(&kind));
         let omit = accept.iter().find(|a| a.feature == feature && a.action == "omit");
 
-        // 输入哈希：层对象原文 + 可读的资源
         let mut digest = format!("layer\0{}\n", serde_json::to_string(e).unwrap_or_default());
         let mut copies = Vec::new();
         let mut entry = Map::new();
@@ -467,7 +437,6 @@ fn analyze_layers(raw: &Value, scene: &Scene, base: &Path, accept: &[Accept], is
                     Ok(b) => digest.push_str(&format!("timeline\0{}\0{}\n", map["timeline"].as_str().unwrap_or(""), hex(&sha256(&b)))),
                     Err(err) => iss.err("layer_resource_unreadable", at("timeline"), format!("{}: {err}", tl.display())),
                 }
-                // 用 item-fx 本身校验资源包与时间线（与预览同一套规则），失败则不写任何草稿
                 match fx::AssetLibrary::open_with_fallback(pack, crate::fidelity::Overlay::offline()) {
                     Err(d) => iss.err("layer_resource_invalid", at("pack"), d.to_string()),
                     Ok(mut lib) => match fx::Timeline::load_spec(tl) {
@@ -536,7 +505,6 @@ fn analyze_layers(raw: &Value, scene: &Scene, base: &Path, accept: &[Accept], is
                 if yaw != 0.0 || scale != 1.0 {
                     iss.err("layer_bad_value", p.clone(), "spatial-fx 只支持 offset 摆放");
                 }
-                // Match the preview's projection against the parent scene, not the FX test ground.
                 let cols: Vec<_> = scene.blocks.iter().map(|b| {
                     let lo = b.position - b.size * 0.5;
                     let hi = b.position + b.size * 0.5;
@@ -560,7 +528,6 @@ fn analyze_layers(raw: &Value, scene: &Scene, base: &Path, accept: &[Accept], is
                 iss.err("layer_missing_field", at("model"), "缺少必填字段 model");
             }
             let model_path = resolve("model", iss);
-            // 与不导出存根相同的哈希项（模型文件）；导出时另加导演事件脚本
             if let (Some(mp), Some(Value::String(rel))) = (&model_path, map.get("model")) {
                 match std::fs::read(mp) {
                     Ok(b) => digest.push_str(&format!("model\0{rel}\0{}\n", hex(&sha256(&b)))),
@@ -749,7 +716,6 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
             let mut ko = Map::new();
             let t = tick_of(k.tick, &mut ko);
             if last_tick.is_some_and(|lt| t <= lt) {
-                // 取整后与上一帧重合：保留源 tick 便于追溯，并顺延 1 tick 保持严格递增
                 ko.insert("sourceTick".into(), num(k.tick));
             }
             let t = match last_tick {
@@ -783,7 +749,6 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
         p.insert("pattern".into(), json!(pattern));
         p.insert("start".into(), json!(e.start));
         p.insert("end".into(), json!(e.end));
-        // 发射速率：每次发射的数量与间隔
         let (per, every) = if base_count >= 1.0 { (base_count.round().max(1.0), 1.0) } else { (1.0, (1.0 / base_count.max(1e-3)).round()) };
         if (per.min(256.0) / every.min(1200.0) - base_count).abs() > 1e-9 {
             p.insert("sourceRate".into(), num(base_count));
@@ -830,8 +795,6 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
         }
         p.insert("offset".into(), vec_json(&e.position.to_array()));
         if !e.motion.is_empty() {
-            // Sample the original easing, even when several authored keys
-            // land on the same tick. Never discard a key while rounding.
             let mut keys = Vec::new();
             let step = (e.end - e.start).div_ceil((crate::source::MAX_KEYFRAMES - 1) as u32).max(1);
             for t in (e.start..e.end).step_by(step as usize).chain([e.end]) {
@@ -856,7 +819,6 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
         if e.kind == EmitterKind::Burst && e.speed > 0.0 {
             p.insert("speed".into(), num(e.speed.min(4.0)));
         }
-        // 原版无法逐粒子控制的属性：保留为可识别字段
         p.insert("lifetime".into(), json!(e.lifetime));
         if e.gravity != 0.0 {
             p.insert("gravity".into(), num(e.gravity));
@@ -923,7 +885,6 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
             .collect();
         fx.insert("blocks".into(), Value::Array(blocks));
     }
-    // 分层：资源按内容哈希复制到 layers/ 下（同一资源包只复制一份），草稿路径相对 fx.json
     let mut layer_records = Vec::new();
     if let Some(plans) = draft.layers.or_else(|| scene.displays.is_empty().then(Vec::new)) {
         let mut entries = Vec::new();
@@ -943,7 +904,6 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
                 } else {
                     let data = std::fs::read(from).map_err(|e| format!("{}: {e}", from.display()))?;
                     let h = hex(&sha256(&data));
-                    // .json 沿用旧写法；其他扩展名（.bbmodel）原样保留
                     let rel = match name.strip_suffix(".json") {
                         Some(stem) => format!("layers/{}-{}.json", &h[..12], strip_hash_prefix(stem, &h)),
                         None => format!("layers/{}-{}", &h[..12], strip_hash_prefix(&name, &h)),
@@ -985,7 +945,6 @@ fn write_draft(scene: &Scene, out: &Path, namespace: &str, accept: &[Accept], dr
     Ok(ImportResult { fx_path, written, layers: layer_records, extensions: draft.extensions, warnings: Issues::default() })
 }
 
-/// 源名已带同一哈希前缀（如 portable 资源目录）时不重复加。
 fn strip_hash_prefix<'a>(name: &'a str, h: &str) -> &'a str {
     name.strip_prefix(&h[..12]).and_then(|r| r.strip_prefix('-')).filter(|r| !r.is_empty()).unwrap_or(name)
 }

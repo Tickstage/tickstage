@@ -16,14 +16,11 @@
     <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <paper.api.version>1.21.11-R0.1-SNAPSHOT</paper.api.version>
     <junit.version>5.11.4</junit.version>
-    <!-- 只读引用：核心 jar 打进插件；StudioFxPlayer jar 只用于编译和测试，不打包 -->
     <combat.core.jar>${project.basedir}/../core/target/studio-combat-core-1.0.0.jar</combat.core.jar>
     <studiofx.jar>${project.basedir}/../../delivery/dist/plugin/studio-fx-player-0.1.0.jar</studiofx.jar>
     <combat.examples>${project.basedir}/../../examples/combat</combat.examples>
-    <!-- AI 运行时：从 combat/ai 与 bridge-core 的源码编译进本插件（只读引用，不写它们的 target；core 只来自上面那一个 jar） -->
     <combat.ai.dir>${project.basedir}/../ai</combat.ai.dir>
     <paper.ai.examples>${project.basedir}/../../examples/combat-paper-ai</paper.ai.examples>
-    <!-- 构建目录可改到别处（-Dpaper.build.dir=...），避免与同目录的其他构建互相覆盖 -->
     <paper.build.dir>${project.basedir}/target</paper.build.dir>
   </properties>
 
@@ -86,7 +83,6 @@
           <exclude>plugin.yml</exclude>
         </excludes>
       </resource>
-      <!-- 内置场景直接取自 examples/combat，与 CLI 读的是同一份文件 -->
       <resource>
         <directory>${combat.examples}</directory>
         <targetPath>scenarios</targetPath>
@@ -96,12 +92,10 @@
           <include>bramble-gate.encounter.json</include>
         </includes>
       </resource>
-      <!-- combat-ai 的 JSON schema（SchemaValidator 从类路径读取） -->
       <resource>
         <directory>${combat.ai.dir}/src/main/resources</directory>
         <filtering>false</filtering>
       </resource>
-      <!-- 可独立交付的 AI 配置示例：首次启用时释放到数据目录 ai/ -->
       <resource>
         <directory>${paper.ai.examples}</directory>
         <targetPath>ai-examples</targetPath>
@@ -140,7 +134,6 @@
         <artifactId>maven-compiler-plugin</artifactId>
         <version>3.13.0</version>
         <configuration>
-          <!-- 插件只需要 AI 运行时；combat-ai 自带的玩具模拟器、命令行与旧桥接不进插件 -->
           <excludes>
             <exclude>studio/combat/ai/sim/**</exclude>
             <exclude>studio/combat/ai/cli/**</exclude>
@@ -164,14 +157,12 @@
         </configuration>
       </plugin>
       <plugin>
-        <!-- 把核心 jar 解包进 classes，使插件为单个自包含 jar（同一 JVM 内的核心） -->
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-antrun-plugin</artifactId>
         <version>3.2.0</version>
         <executions>
           <execution>
             <id>embed-core</id>
-            <!-- process-classes：测试与打包用的是同一份刚解包的核心 -->
             <phase>process-classes</phase>
             <goals><goal>run</goal></goals>
             <configuration>

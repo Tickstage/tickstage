@@ -28,10 +28,6 @@ import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * 有玩家输入的局：录下真实控制、位姿与技能输入，导出 inputs.json，按真实输入无画面重演到同一 tick，
- * 与录制逐项（摘要、逐 tick 摘要、逐帧、逐事件、检查点、回放字节）比对。
- */
 class RerunTest {
     static final UUID U = TakeoverTest.U;
 
@@ -47,13 +43,11 @@ class RerunTest {
         return new Rig(s, stage, port, events);
     }
 
-    /** 场景坐标处的玩家位姿（世界坐标经本局变换得到）。 */
     static PlayerPort.Pose poseAt(CombatSession s, double sx, double sz, float yaw) {
         double[] w = s.transform().toWorld(new Vec3(sx, s.encounter().arena().center().y(), sz));
         return new PlayerPort.Pose(s.transform().world(), w[0], w[1], w[2], yaw, w[1] + 1.62, 0, -0.5, 0.866, false);
     }
 
-    /** 玩家站在角色当前位置附近，每 tick 绕场地中心缓慢走动 0.12 格，朝向也在变。 */
     static void walk(Rig r, String actor, int k) {
         Vec3 c = r.s.encounter().arena().center(), p = r.s.simulation().actor(actor).pos();
         double ang = k / 40.0, tx = c.x() + 6 * Math.cos(ang), tz = c.z() + 6 * Math.sin(ang);
@@ -69,7 +63,6 @@ class RerunTest {
         }
     }
 
-    /** 每 tick 尝试一次，直到核心试判通过并提交；返回提交时的 tick。 */
     static int until(Rig r, String walking, java.util.function.Supplier<String> action) {
         for (int k = 0; k < 400; k++) {
             String msg = action.get();
@@ -113,7 +106,6 @@ class RerunTest {
             assertEquals(Boolean.TRUE, ((Map<String, Object>) checks.get(k)).get("ok"), k + "：" + JsonWriter.pretty(checks.get(k)));
     }
 
-    /** 导出里没有账号名、UUID 和本机路径。 */
     static void assertAnonymous(Exported e, Fakes.FakePort port) {
         String name = port.name(U);
         for (Map.Entry<String, String> d : e.docs.entrySet()) {
@@ -134,11 +126,6 @@ class RerunTest {
         return null;
     }
 
-    /**
-     * 实机 hand 局的时间线：tick 14 接管星术师（此时 AI 已在拉 nova_lance）→ 156 star_bolt → 358 nova_lance → 391 松手
-     * → 416 交还并由 AI 继续行动 → 452 强停。录下的输入按处理顺序导出，离线重演到 452 与录制逐字节一致。
-     * 注：实机那份 hand 导出没有录位姿，不能重演；这里用替身玩家走同样形状的时间线。
-     */
     @Test
     @SuppressWarnings("unchecked")
     void handTimelineTakeCastReleaseUntakeForcedStopReplaysToSameTick() throws Exception {
@@ -169,7 +156,6 @@ class RerunTest {
 
         Exported e = export(r.s, "hand-");
         assertAnonymous(e, r.port);
-        // 输入按处理顺序：控制切换、逐 tick 位姿、技能、松手、交还
         List<Object> in = e.inputs;
         Map<String, Object> takeCtl = find(in, m -> "director".equals(m.get("kind")) && "scripted".equals(m.get("control")));
         Map<String, Object> backCtl = find(in, m -> "director".equals(m.get("kind")) && "auto".equals(m.get("control")));
@@ -207,7 +193,6 @@ class RerunTest {
         assertNotEquals(Rerun.run(new Rerun.Recorded(r.s.source().json(), "[]", 7, 452, false, null, null, null, null, null)).report().get("freshDigest"),
                 r.s.digest(), "接管确实改变了战斗，不是拿纯自动结果充数");
 
-        // 离线入口：重新模拟到 452，与导出逐字节一致，--out 写出的是新模拟的回放
         Path fresh = e.dir.resolve("fresh.replay.json");
         Cli ok = offline(e.dir.resolve(e.base + ".outcome.json").toString(), "--out", fresh.toString());
         assertEquals(0, ok.code, JsonWriter.pretty(ok.out));
@@ -217,7 +202,6 @@ class RerunTest {
         assertFalse(Files.readString(fresh).contains("\"summary\""), "截断重演没有补造结局");
     }
 
-    /** 离线入口拒绝伪造尾部和被篡改的录制，旧版没有录输入的导出明确报告不可重现。 */
     @Test
     @SuppressWarnings("unchecked")
     void offlineEntryRefusesFabricatedTailsAndTampering() throws Exception {
@@ -242,7 +226,6 @@ class RerunTest {
         assertEquals(2, offline(outcome, "--out", e.dir.resolve(e.base + ".replay.json").toString()).code, "不能覆盖录制的回放");
         assertEquals(2, offline().code);
 
-        // 截断回放被补上 summary（拼接/补造的结局）
         Path t1 = copy(e, "t1-");
         Map<String, Object> replay = (Map<String, Object>) Json.parse(e.docs.get(e.base + ".replay.json"));
         replay.put("summary", Map.of("winner", "party"));
@@ -251,7 +234,6 @@ class RerunTest {
         assertEquals(2, c1.code);
         assertTrue(String.valueOf(c1.out.get("refused")).contains("summary"));
 
-        // 输入越过终止点
         Path t2 = copy(e, "t2-");
         List<Object> in = new ArrayList<>(e.inputs);
         Map<String, Object> late = new java.util.LinkedHashMap<>();
@@ -262,14 +244,12 @@ class RerunTest {
         Files.writeString(t2.resolve(e.base + ".inputs.json"), JsonWriter.write(in));
         assertEquals(2, offline(t2.resolve(e.base + ".outcome.json").toString()).code);
 
-        // 换了场景
         Path t3 = copy(e, "t3-");
         Files.writeString(t3.resolve(e.base + ".encounter.json"), e.docs.get(e.base + ".encounter.json").replaceFirst("\\{", "{ "));
         Cli c3 = offline(t3.resolve(e.base + ".outcome.json").toString());
         assertEquals(2, c3.code);
         assertTrue(String.valueOf(c3.out.get("refused")).contains("sha256"));
 
-        // 丢掉一部分真实输入：重演结果不同，报告第一处差异
         Path t4 = copy(e, "t4-");
         List<Object> fewer = e.inputs.stream().filter(o -> !"pose".equals(((Map<?, ?>) o).get("kind")) || (Long) ((Map<?, ?>) o).get("tick") < 40).toList();
         Files.writeString(t4.resolve(e.base + ".inputs.json"), JsonWriter.write(fewer));
@@ -281,7 +261,6 @@ class RerunTest {
         Map<String, Object> trail = (Map<String, Object>) ((Map<String, Object>) c4.out.get("checks")).get("digestTrail");
         assertEquals(40L, trail.get("firstDiffTick"));
 
-        // 旧版导出（只有 controlHistory，没有 inputs.json），如实报告不可重现
         Path t5 = copy(e, "t5-");
         Map<String, Object> legacy = new java.util.LinkedHashMap<>(e.side);
         legacy.remove("rerun");
@@ -297,7 +276,6 @@ class RerunTest {
         return d;
     }
 
-    /** 掉线：接管中玩家下线，自动退出并交还；之后正常 stop 保留最终帧再回收。重演到同一 tick。 */
     @Test
     @SuppressWarnings("unchecked")
     void disconnectThenNormalStopReplays() throws Exception {
@@ -332,7 +310,6 @@ class RerunTest {
         assertEquals(0, offline(e.dir.resolve(e.base + ".outcome.json").toString()).code);
     }
 
-    /** 正常终局：有接管和技能输入的局跑到结局，CLI simulate --inputs 的输出与插件导出逐字节一致。 */
     @Test
     @SuppressWarnings("unchecked")
     void naturalEndWithInputsMatchesCliByteForByte() throws Exception {
@@ -368,7 +345,6 @@ class RerunTest {
         assertEquals(0, offline(e.dir.resolve(e.base + ".outcome.json").toString()).code);
     }
 
-    /** 场景自带 inputs（bramble-gate 的导演脚本）与录下的玩家输入合并后，重演仍一致。 */
     @Test
     void scenarioWithOwnInputsReplays() throws Exception {
         Rig r = rig("bramble-gate", 0, 0);
@@ -391,7 +367,6 @@ class RerunTest {
         assertEquals(0, offline(e.dir.resolve(e.base + ".outcome.json").toString()).code);
     }
 
-    /** 纯自动：inputs.json 为空数组，标记 auto；截断时用离线入口复现。 */
     @Test
     @SuppressWarnings("unchecked")
     void pureAutoIsMarkedAndTruncatedAutoReplaysOffline() throws Exception {
@@ -406,7 +381,6 @@ class RerunTest {
         assertEquals(0, offline(e.dir.resolve(e.base + ".outcome.json").toString()).code);
     }
 
-    /** 无法用场景格式表达的外部输入（核心当时已拒绝）：录制不完整，标为不可重现，离线入口不给结论。 */
     @Test
     void inexpressibleInputMakesTheRunIrreproducible() throws Exception {
         Rig r = rig("prism-choir", 0, 0);
@@ -420,7 +394,6 @@ class RerunTest {
         assertEquals(4, offline(e.dir.resolve(e.base + ".outcome.json").toString()).code);
     }
 
-    /** 接管正在蓄力的角色：只告知，不中止施法、不动冷却；AI 发起的蓄力到点自动释放后提示一次。 */
     @Test
     void takeDuringAiChargeInformsWithoutResetting() throws Exception {
         Rig r = rig("prism-choir", 0, 0);
@@ -444,7 +417,6 @@ class RerunTest {
         assertEquals(1, r.port.msgs(U).stream().filter(m -> m.contains("AI 发起的 nova_lance 已在 tick " + end + " 释放")).count(), r.port.msgs(U).toString());
     }
 
-    /** /scb untake：命令回显一次，会话不再另发；自动交还恰好通知一次；/scb leave 一条消息说清两件事。 */
     @Test
     void untakeMessageIsSentExactlyOnce() throws Exception {
         Rig r = rig("prism-choir", 0, 0);
@@ -471,7 +443,6 @@ class RerunTest {
         assertEquals(1, r.port.msgs(U).stream().filter(m -> m.contains("已交还")).count());
     }
 
-    /** 离线入口只靠插件 classes（核心已内嵌）就能运行：子进程的类路径上没有 Bukkit/Paper。 */
     @Test
     void offlineEntryRunsWithoutBukkitInASeparateJvm() throws Exception {
         Path classes = Path.of(Rerun.class.getProtectionDomain().getCodeSource().getLocation().toURI());

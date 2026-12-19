@@ -1,4 +1,3 @@
-//! 格式兼容与诊断：旧/新分组结构、变换约定、box UV、mesh、插值、受限 Molang、异常输入。
 
 use serde_json::{json, Value};
 use studio_model::math;
@@ -46,7 +45,6 @@ fn anim_rot_y(deg: f32) -> Value {
         ] } } })
 }
 
-/// 旧结构（4.x）：分组属性内嵌在 outliner。
 fn old_format() -> Value {
     json!({
         "meta": { "format_version": "4.5", "model_format": "free", "box_uv": false },
@@ -67,7 +65,6 @@ fn old_format() -> Value {
     })
 }
 
-/// 新结构（5.x）：顶层 groups 保存属性，outliner 只保存 uuid 树。
 fn new_format() -> Value {
     let mut v = old_format();
     v["meta"]["format_version"] = json!("5.0");
@@ -113,22 +110,16 @@ fn pivot_and_animation_rotation_conventions() {
         let pb = Playback { layers: vec![Layer::new(0, 0.0)], ..Default::default() };
         m.sample(&pb, t, Mat4::IDENTITY).locator_by_name(&m, "hand").unwrap().position
     };
-    // 静止：手在 (12,9,0) 像素。
     assert!(near(hand(0.0), [12.0 / 16.0, 9.0 / 16.0, 0.0]));
-    // 动画 Y 旋转 +90 按 Blockbench 约定取反为 -90（绕 arm 的 pivot (4,9,0)）：
-    // 从 pivot 指向 +X 的 8 像素臂，绕 Y 转 -90° 后指向 +Z。
     assert!(near(hand(20.0), [4.0 / 16.0, 9.0 / 16.0, 8.0 / 16.0]), "{:?}", hand(20.0));
-    // 中点线性插值 45°。
     let h = hand(10.0);
     let r = 8.0 / 16.0 * std::f32::consts::FRAC_1_SQRT_2;
     assert!(near(h, [4.0 / 16.0 + r, 9.0 / 16.0, r]), "{h:?}");
 
-    // 静态元素旋转：90° Z 旋转绕 origin。
     let mut v = old_format();
     v["elements"][0] = cube("c-body", [0.0, 0.0, 0.0], [4.0, 1.0, 1.0], [0.0, 0.0, 0.0], [0.0, 0.0, 90.0]);
     let m = load(&v);
     let g = m.frame(&Playback::default(), 0.0, Mat4::IDENTITY);
-    // (4,0,0) 绕 Z 转 90° 到 (0,4,0)：长条竖起来。
     let verts: Vec<Vec3> = g.batches.iter().flat_map(|b| b.vertices.iter().map(|v| v.position)).collect();
     assert!(verts.iter().any(|p| near(*p, [0.0, 0.25, 0.0])), "旋转后应竖起来");
     assert!(!verts.iter().any(|p| (p[0] - 0.25).abs() < 1e-4 && p[1].abs() < 1e-4), "原 +X 端点不应保留");
@@ -145,7 +136,6 @@ fn position_x_is_negated_and_scale_is_about_pivot() {
     let m = load(&v);
     let pb = Playback { layers: vec![Layer::new(0, 0.0)], ..Default::default() };
     let p = m.sample(&pb, 1.0, Mat4::IDENTITY).locator_by_name(&m, "hand").unwrap().position;
-    // pivot (4,9,0) + 位移 (-2,3,4) + 缩放 2×(8,0,0)
     assert!(near(p, [(4.0 - 2.0 + 16.0) / 16.0, 12.0 / 16.0, 4.0 / 16.0]), "{p:?}");
 }
 
@@ -153,7 +143,6 @@ fn position_x_is_negated_and_scale_is_about_pivot() {
 fn face_uv_winding_and_normals() {
     let m = load(&old_format());
     let g = m.frame(&Playback::default(), 0.0, Mat4::IDENTITY);
-    // 2 个 cube × 6 面 × 2 三角形
     assert_eq!(g.triangle_count(), 24);
     for b in &g.batches {
         for t in b.indices.chunks_exact(3) {
@@ -165,7 +154,6 @@ fn face_uv_winding_and_normals() {
             assert!(v.uv[0] >= 0.0 && v.uv[0] <= 0.25 + 1e-6 && v.uv[1] <= 0.25 + 1e-6, "uv [0,0,4,4] / 16");
         }
     }
-    // 北面（-Z）：从外看左上角在 +X，uv 左上 (0,0)。
     let north = g.batches[0].vertices.iter().filter(|v| v.normal[2] < -0.9 && (v.position[2] + 2.0 / 16.0).abs() < 1e-5).collect::<Vec<_>>();
     assert_eq!(north.len(), 4);
     let tl = north.iter().find(|v| v.uv == [0.0, 0.0]).unwrap();
@@ -202,7 +190,6 @@ fn box_uv_mesh_and_old_java_rotation() {
     let Shape::Mesh(ms) = &m.elements[2].shape else { panic!() };
     assert_eq!(ms.faces.len(), 2);
     assert!(codes(&m).contains(&"mesh_face_unsupported"));
-    // 四边形顶点顺序 a,b,c,d 是蝶形，排序后成环（相邻顶点不对角）。
     let q = ms.faces.iter().find(|f| f.vertices.len() == 4).unwrap();
     let p: Vec<Vec3> = q.vertices.iter().map(|&i| ms.vertices[i]).collect();
     for k in 0..4 {
@@ -229,10 +216,8 @@ fn interpolation_from_json_step_catmull_and_two_data_points() {
     assert!((y(19.0) - 0.0).abs() < 1e-4, "step 保持前值");
     assert!((y(20.0) - 16.0).abs() < 1e-4, "到达值");
     assert!((y(30.0) - 16.0).abs() < 1e-4, "离开值 32 → 0 的中点");
-    // 任一端为 catmullrom 即用 Catmull-Rom：3s→4s 段 p0=0,p1=16,p2=0,p3=0（无后邻点取 p2），中点 = 9
     let mid = y(70.0);
     assert!((mid - 9.0).abs() < 1e-3, "catmull 中点 {mid}");
-    // 循环：tick 80 回到片段起点
     assert!((y(80.0) - y(0.0)).abs() < 1e-4);
 }
 
@@ -240,23 +225,18 @@ fn interpolation_from_json_step_catmull_and_two_data_points() {
 fn segments_override_and_weight() {
     let m = load(&old_format());
     let hand = |pb: &Playback, t: f64| m.sample(pb, t, Mat4::IDENTITY).locator_by_name(&m, "hand").unwrap().position;
-    // 分段播放 0.5..1.0 循环：t=0 相当于片段 0.5s（-45°）
     let seg = Playback { layers: vec![Layer::new(0, 0.0).segment(0.5, 1.0).mode(LoopMode::Loop)], ..Default::default() };
     let full = Playback { layers: vec![Layer::new(0, 0.0)], ..Default::default() };
     assert!(near(hand(&seg, 0.0), hand(&full, 10.0)));
     assert!(near(hand(&seg, 5.0), hand(&full, 15.0)));
-    // Once：结束后不贡献
     let once = Playback { layers: vec![Layer::new(0, 0.0).mode(LoopMode::Once)], ..Default::default() };
     assert!(near(hand(&once, 40.0), [0.75, 9.0 / 16.0, 0.0]));
-    // 叠加：两层 90° 叠成 180°；覆盖层只剩最上层 90°
     let add = Playback { layers: vec![Layer::new(0, 0.0), Layer::new(0, 0.0)], ..Default::default() };
     assert!(near(hand(&add, 20.0), [-4.0 / 16.0, 9.0 / 16.0, 0.0]));
     let ov = Playback { layers: vec![Layer::new(0, 0.0), Layer::new(0, 0.0).overriding(true)], ..Default::default() };
     assert!(near(hand(&ov, 20.0), hand(&full, 20.0)));
-    // 权重 0.5 → 45°
     let half = Playback { layers: vec![Layer::new(0, 0.0).weight(0.5)], ..Default::default() };
     assert!(near(hand(&half, 20.0), hand(&full, 10.0)));
-    // 停止 tick 之后层被移除
     let stop = Playback { layers: vec![Layer::new(0, 0.0).stop_at(15.0)], ..Default::default() };
     assert!(near(hand(&stop, 15.0), [0.75, 9.0 / 16.0, 0.0]));
 }
@@ -288,9 +268,7 @@ fn legacy_ember_channels_life_time_and_unresolved_reported() {
     let pb = Playback { layers: vec![Layer::new(0, 0.0)], life_origin_tick: -10.0, ..Default::default() };
     let pose = m.sample(&pb, 0.0, Mat4::IDENTITY);
     let arm = pose.bones[1];
-    // life_time = 0.5s → uv = (8, -2) 像素
     assert_eq!(arm.uv_offset, [8.0, -2.0]);
-    // 颜色继承：root (2, 1, −1→下限 0) × arm (1, 0.5, 0.25)，不提前裁限；透明度：root 0.5 × arm 无法计算 → 1
     assert_eq!(arm.color, [2.0, 0.5, 0.0]);
     assert_eq!(arm.opacity, 0.5);
     assert_eq!(pose.bones[0].opacity, 0.5);
@@ -321,7 +299,6 @@ fn materials_from_render_mode_and_alpha() {
     pb.tints.push((0, [0.8, 0.8, 0.8, 0.25]));
     let g = a.frame(&pb, 0.0, Mat4::IDENTITY);
     assert!(g.batches.iter().all(|b| b.color == [0.2, 0.2, 0.2, 1.0]), "{:?}", g.batches[0].color);
-    // 贴图 UUID 引用
     let mut v = old_format();
     v["elements"][0]["faces"]["north"]["texture"] = json!("tex-1");
     v["elements"][0]["faces"]["south"]["texture"] = Value::Null;
@@ -397,7 +374,6 @@ fn diagnostics_for_broken_input() {
     assert!(m.diagnostics.iter().any(|d| d.path.ends_with(".stretch")));
     assert!(m.diagnostics.iter().any(|d| d.path.ends_with(".ignore_inherited_scale")));
     assert_eq!(std::mem::size_of::<Vertex>(), 48);
-    // 降级后仍能出几何：cube 仍在（无贴图）。
     let g = m.frame(&Playback { layers: vec![Layer::new(0, 0.0)], ..Default::default() }, 5.0, Mat4::IDENTITY);
     assert_eq!(g.triangle_count(), 2);
     assert_eq!(g.batches[0].material.texture, None);

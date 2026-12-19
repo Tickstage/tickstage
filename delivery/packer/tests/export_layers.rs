@@ -1,9 +1,3 @@
-//! 场景 x-layers 导出：逐层识别与阻断、显式省略、item-fx 物品动画交付，以及“交付包重放 ↔ 源 item-fx”独立对照。
-//!
-//! 对照不经过导出器的采样代码：源端按 CLI 渲染语义（`(t − startTick) × timeScale`、`loopTicks` 取模、
-//! `T(offset)·Ry(yawDeg)·S(scale)`）直接读场景 JSON + item-fx 时间线；交付端只读交付目录
-//! （`fidelity::open_bundle` → `layers_from_playback` → item-fx，itemDisplay 恒为 none）。
-//! 设置 `EXPORT_LAYERS_QA_DIR` 时把对照报告写入该目录；`EXPORT_LAYERS_QA_PAIRS="名称|场景|交付目录;…"` 追加外部样例。
 
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,7 +50,6 @@ fn fx_path(v: &Value) -> PathBuf {
     PathBuf::from(v["fx"].as_str().expect("应写出草稿"))
 }
 
-/// from-scene（附确认）→ build → verify，返回 (from-scene 输出, 交付目录)。
 fn export(scene: &Path, name: &str, accepts: &[&str]) -> (Value, PathBuf) {
     let draft = tmp(&format!("{name}-draft"));
     let (code, v) = from_scene(scene, &draft, accepts);
@@ -73,7 +66,6 @@ fn fxp_of(bundle_dir: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(bundle_dir.join(m["effects"][0]["playback"]["path"].as_str().unwrap())).unwrap()).unwrap()
 }
 
-// ---------- 识别与阻断 ----------
 
 #[test]
 fn crystal_ripple_pure_layers_are_delivered_as_item_display_animation() {
@@ -104,7 +96,6 @@ fn crystal_ripple_pure_layers_are_delivered_as_item_display_animation() {
     let models: Vec<&str> = m["effects"][0]["itemModels"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
     assert_eq!(models, (0..6).map(|i| format!("crystal_ripple:ripple/f{i}")).collect::<Vec<_>>(), "无普通 display，只交付真实物品模型");
 
-    // 中央涟漪 5 倍慢放：场景 tick 10,15,…,35 依次为 f0…f5（同一实体的换模型 + 错峰实体）
     let fxp = fxp_of(&out);
     let mut shown: BTreeMap<i64, BTreeSet<String>> = BTreeMap::new();
     for st in fxp["timeline"].as_array().unwrap() {
@@ -119,7 +110,6 @@ fn crystal_ripple_pure_layers_are_delivered_as_item_display_animation() {
     }
     assert!(fxp["entities"].as_array().unwrap().iter().all(|e| e["brightness"].is_u64()));
 
-    // 确定性：同一草稿重复构建逐字节一致
     let out2 = tmp("cr-bundle-2");
     bundle::build(&[fx_path(&v)], &BuildOptions { out: out2.clone(), description: None, vanilla: None }).unwrap();
     for f in ["manifest.json", "resourcepack.zip"] {
@@ -134,7 +124,6 @@ fn baked_layers_block_on_specific_losses_and_allow_explicit_omission() {
     let (code, v) = from_scene(&scene, &draft, &APPROX_ACCEPTS);
     assert_eq!(code, 1);
     let b = blocked(&v);
-    // model 层可以导出（见 tests/model_layers.rs）：不再整层阻断，而是阻断未确认的 model.* 近似项
     for f in ["choreography.cue", "choreography.part_particles", "spatial_fx.decal", "spatial_fx.ribbon", "post_effects", "model.cues", "model.opacity"] {
         assert!(b.contains(f), "{b:?}");
     }
@@ -143,22 +132,18 @@ fn baked_layers_block_on_specific_losses_and_allow_explicit_omission() {
     assert_eq!(by_id["rite"]["decision"], "blocked");
     assert_eq!(by_id["rite"]["scenePointer"], "/x-layers/0");
     assert_eq!(by_id["ripple-core"]["decision"], "approximated");
-    // 写出的草稿本身也过不了 check / build
     let fx = fx_path(&v);
     let (code, c) = cli(&["check", fx.to_str().unwrap()]);
     assert_eq!(code, 1, "{c}");
     let pointers: BTreeSet<(String, String)> = error_codes(&c["results"][0]);
     assert!(pointers.contains(&("capability_blocked".into(), "/layers/0/timeline".into())), "{pointers:?}");
-    // model 层（/layers/1）的阻断落在其字段上（model / director / timeScale），而不是整层
     assert!(pointers.iter().any(|(c, p)| c == "capability_blocked" && p.starts_with("/layers/1/")), "{pointers:?}");
     assert!(bundle::build(&[fx.clone()], &BuildOptions { out: tmp("ensemble-blocked-bundle"), description: None, vanilla: None }).is_err());
-    // 删掉草稿里已有的 degrade（近似项确认）后仍被阻断：阻断不依赖某条 degrade 是否存在
     let mut src: Value = serde_json::from_slice(&std::fs::read(&fx).unwrap()).unwrap();
     src.as_object_mut().unwrap().remove("degrade");
     std::fs::write(&fx, serde_json::to_vec(&src).unwrap()).unwrap();
     assert!(bundle::check(&fx).is_err());
 
-    // 明示降级：layer.<kind>:omit 带原因 → 通过，原因保留到报告
     let mut acc = APPROX_ACCEPTS.to_vec();
     acc.extend([
         "layer.choreography:omit:编舞角色交给服务端 NPC 插件",
@@ -173,7 +158,6 @@ fn baked_layers_block_on_specific_losses_and_allow_explicit_omission() {
     let draft2 = tmp("ensemble-omit");
     let (code, v) = from_scene(&scene, &draft2, &acc);
     if code != 0 {
-        // 发射器可能带有更多需要确认的特性：把剩余非分层阻断项列出来，便于定位
         panic!("{}", serde_json::to_string_pretty(&v["errors"]).unwrap());
     }
     let by_id: BTreeMap<&str, &Value> = v["layers"].as_array().unwrap().iter().map(|l| (l["id"].as_str().unwrap(), l)).collect();
@@ -185,12 +169,10 @@ fn baked_layers_block_on_specific_losses_and_allow_explicit_omission() {
 
 #[test]
 fn unknown_kind_and_bad_layers_are_machine_readable() {
-    // 未知类型：阻断为 layer.hologram，不是静默跳过
     let (code, v) = from_scene(&fixture("hologram.json"), &tmp("holo"), &[]);
     assert_eq!(code, 1);
     assert!(blocked(&v).contains("layer.hologram"), "{v}");
     assert_eq!(v["layers"][0]["decision"], "blocked");
-    // 全部省略后没有可导出的内容 → nothing_to_export（区别于空场景）
     let (code, v) = from_scene(&fixture("hologram.json"), &tmp("holo-omit"), &["layer.hologram:omit:未来再做"]);
     assert_eq!(code, 1);
     assert!(error_codes(&v).iter().any(|(c, _)| c == "nothing_to_export"), "{v}");
@@ -205,7 +187,6 @@ fn unknown_kind_and_bad_layers_are_machine_readable() {
         std::fs::write(&p, serde_json::to_vec_pretty(&s).unwrap()).unwrap();
         p
     };
-    // 空场景
     let p = write("empty.json", &|s| {
         s.as_object_mut().unwrap().remove("x-layers");
     });
@@ -214,7 +195,6 @@ fn unknown_kind_and_bad_layers_are_machine_readable() {
     assert!(error_codes(&v).iter().any(|(c, _)| c == "scene_empty"), "{v}");
     assert_eq!(v["written"], json!([]));
     assert!(!dir.join("empty-out").exists());
-    // 资源缺失：在读取阶段拒绝，不写任何文件
     let p = write("missing.json", &|s| {
         s["x-layers"] = json!([{ "id": "a", "kind": "item-fx", "pack": "no_such_pack", "timeline": "no.timeline.json" }]);
     });
@@ -222,7 +202,6 @@ fn unknown_kind_and_bad_layers_are_machine_readable() {
     assert_eq!(code, 1);
     assert!(error_codes(&v).iter().any(|(c, p)| c == "layer_resource_missing" && p.starts_with("/x-layers/0")), "{v}");
     assert!(!dir.join("missing-out").exists());
-    // 缺 kind / 重复 id / 未知字段
     let p = write("shape.json", &|s| {
         s["x-layers"] = json!([
             { "id": "a" },
@@ -237,7 +216,6 @@ fn unknown_kind_and_bad_layers_are_machine_readable() {
     for c in ["layer_missing_field", "layer_duplicate_id", "layer_unknown_field"] {
         assert!(codes.contains(c), "{codes:?}");
     }
-    // 非 x-layers 的 x- 扩展：阻断，需显式确认
     let p = write("ext.json", &|s| {
         s["x-layers"] = json!([]);
         s["displays"] = json!([{ "id": "d", "color": [1, 1, 1], "size": [1, 1, 1], "keyframes": [{ "tick": 0, "translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] }] }]);
@@ -250,7 +228,6 @@ fn unknown_kind_and_bad_layers_are_machine_readable() {
     let (code, v) = from_scene(&p, &dir.join("ext-ok"), &["scene.extension:omit:厂商私有字段不影响观感"]);
     assert_eq!(code, 0, "{v}");
 
-    // capabilities 机器可读：声明支持的层、调用格式与错误码
     let (code, caps) = cli(&["capabilities"]);
     assert_eq!(code, 0);
     assert!(caps["layers"]["call"].as_str().unwrap().contains("--layer-base"));
@@ -271,7 +248,6 @@ fn unknown_kind_and_bad_layers_are_machine_readable() {
 #[test]
 fn legacy_api_cannot_vouch_for_extensions() {
     use studio_delivery::scene_import::import_scene;
-    // 旧接口只拿到类型化场景（x-layers 已被 core 丢弃），不能保证扩展被处理 → 草稿必须阻断
     let scene = studio_core::load_scene_file(fixture("dual.json")).unwrap().scene;
     let r = import_scene(&scene, &tmp("legacy"), "qa", &[]).unwrap();
     let (_, report) = bundle::check(&r.fx_path).err().expect("旧接口导出必须阻断");
@@ -281,7 +257,6 @@ fn legacy_api_cannot_vouch_for_extensions() {
 
 #[test]
 fn conflicting_resource_paths_are_rejected() {
-    // 两个特效引用同一路径但内容不同的物品模型 → resource_conflict
     let pack_src = studio().join("examples/item-fx/crystal_ripple_pack");
     let work = tmp("conflict");
     let pack2 = work.join("pack2");
@@ -319,7 +294,6 @@ fn conflicting_resource_paths_are_rejected() {
 
 #[test]
 fn instant_update_after_spawn_stays_exact() {
-    // 生成后下一 tick 瞬时改变换（不是连续运动）：不应被中点生成姿态变成近似
     let work = tmp("instant");
     std::fs::create_dir_all(&work).unwrap();
     let tf = |t: [f64; 3], s: f64| json!({ "translation": t, "left_rotation": [0, 0, 0, 1], "scale": [s, s, s], "right_rotation": [0, 0, 0, 1] });
@@ -365,7 +339,6 @@ fn walk(d: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// `to` 相对 `from` 目录的路径（两者都是绝对路径）。
 fn pathdiff(to: &Path, from: &Path) -> String {
     let to = to.canonicalize().unwrap();
     let from = from.canonicalize().unwrap();
@@ -377,8 +350,6 @@ fn pathdiff(to: &Path, from: &Path) -> String {
     parts.join("/")
 }
 
-// ---------- 交付包重放 ↔ 源 item-fx 独立对照 ----------
-// 交付端重放依赖 fidelity（preview 特性）：`cargo test --features preview --test export_layers`。
 #[cfg(feature = "preview")]
 mod replay {
     use super::*;
@@ -388,7 +359,6 @@ mod replay {
     type M4 = [[f64; 4]; 4];
 
     fn m4(m: &fx::Mat4) -> M4 {
-        // Mat4 为列主序：cols[c][r]
         let mut o = [[0.0; 4]; 4];
         for (c, col) in m.cols.iter().enumerate() {
             for (r, v) in col.iter().enumerate() {
@@ -409,7 +379,6 @@ mod replay {
     fn apply(m: &M4, p: [f64; 3]) -> [f64; 3] {
         [0, 1, 2].map(|r| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3])
     }
-    /// 模型单位立方体 8 个角点的最大位移（方块）。
     fn corner_err(a: &M4, b: &M4) -> f64 {
         let mut e: f64 = 0.0;
         for i in 0..8 {
@@ -536,7 +505,6 @@ mod replay {
         json!(m.iter().map(|r| r.iter().map(|v| (v * 1e5).round() / 1e5).collect::<Vec<_>>()).collect::<Vec<_>>())
     }
 
-    /// 逐采样点配对（同物品模型 + 同图层模型，按角点误差贪心最近），返回报告。
     fn compare(name: &str, scene: &Path, bundle_dir: &Path, key_ticks: &[f64]) -> Value {
         let src = source_layers(scene);
         let src_items: BTreeSet<String> = {
@@ -558,7 +526,6 @@ mod replay {
         let mut worst = json!(null);
         let mut max_err: f64 = 0.0;
         let (mut samples, mut pairs, mut unmatched, mut other) = (0usize, 0usize, 0usize, 0usize);
-        // 逐通道（方块光、天空光）源 vs 交付的最大差
         let mut light_gap = (0u8, 0u8);
         let mut models: BTreeMap<String, Value> = BTreeMap::new();
         let mut examples = Vec::new();
@@ -649,7 +616,6 @@ mod replay {
         }
     }
 
-    /// from-scene 输出里各层自报的最大单位立方体角点误差（+ 采样容差）。
     fn self_reported(v: &Value) -> f64 {
         v["layers"].as_array().unwrap().iter().filter_map(|l| l["stats"]["maxError"]["unitCubePoint"].as_f64()).fold(0.0, f64::max) + 1e-3
     }
@@ -667,11 +633,9 @@ mod replay {
         let (v, cr) = export(&studio().join("examples/layers/crystal-ripple.json"), "cmp-cr", &acc);
         let r = compare("crystal-ripple", &studio().join("examples/layers/crystal-ripple.json"), &cr, &[10.0, 15.0, 20.0, 25.0, 30.0, 35.0]);
         qa_write("crystal-ripple", &r);
-        // 6 帧模型依次出现
         for (k, t) in ["10", "15", "20", "25", "30", "35"].iter().enumerate() {
             assert!(r["keyTickModels"][t].as_array().unwrap().contains(&json!(format!("crystal_ripple:ripple/f{k}"))), "{}", r["keyTickModels"]);
         }
-        // 误差集中在重新生成实例的前 2 tick（item_fx.spawn_lag），独立测量不得超过导出器自报
         check_report(&r, self_reported(&v));
         assert!(r["maxCornerError"].as_f64().unwrap() < 0.08);
 

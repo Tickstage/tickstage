@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-"""预览改动前后的多段实拍对照（只读；标准库 + ffmpeg）。诊断用，不参与、不改变 compare-real.py 的判定。
-
-  python3 -I preview-parity.py pool --manifest <lantern-noon.manifest.json> \\
-      --set base=<渲染根> --set new=<渲染根> --seeds 0-15 --out <输出目录>
-
-manifest 只取 captures（video、offset）、ticks 与第一个 compare.json 的几何参数（多段间断言一致）；
-渲染根下为 seed<N>/<bundle 名>/frames/tick_<T>.png 与 background.png（studio-fx-preview --particle-seed N 的输出）。
-同口径：旧口径（legacy）取帧 offset + T/20 + 0.001、背景帧 realBackgroundSeconds、预览 yuv420p 往返、按面积缩放、
-差分阈值、ROI、地平线行、灯身框都由 compare-real.py / multi-real.py 的同名函数计算。
-每段实拍 × 每个种子求面积与 IoU；面积比为 mean(预览)/mean(实拍)，区间为对数尺度 Welch 95%（multi-real.ratio_ci）。
-"""
 import argparse
 import importlib.util
 import json

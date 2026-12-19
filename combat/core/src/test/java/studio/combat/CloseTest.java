@@ -22,11 +22,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Session end and resource release: close() after a natural end, a timeout, or a forced exit at any moment. */
 class CloseTest {
     static final Encounter PRISM = DeterminismTest.PRISM;
 
-    /** Counts everything that reaches a listener, to prove nothing fires after close. */
     static final class Probe implements CombatListener {
         final List<CloseReport> closes = new ArrayList<>();
         int events, ticks, afterClose;
@@ -193,8 +191,6 @@ class CloseTest {
         assertTrue(sim.closeReport().midTick());
         assertEquals(200, sim.closeReport().tick());
 
-        // The natural pattern: a host listener sees finished() and closes inside the last onTickEnd. A recorder registered
-        // after it still gets the final frame, and the outcome is the normal one.
         Simulation fin = new Simulation(PRISM, SimOptions.defaults().withSeed(PRISM.seed()));
         fin.addListener(new CombatListener() {
             @Override public void onTickEnd(int tick, WorldView w) { if (fin.finished()) fin.close("match_over"); }
@@ -220,7 +216,6 @@ class CloseTest {
         assertEquals(golden, again.digest(), "closing one session leaves no shared state behind");
     }
 
-    /** The 200-seed sweep digest from the v1 acceptance run, with close() after every run. */
     @Test
     void sweepAggregateIsUnchangedWhenEveryRunIsClosed() {
         long agg = 0xcbf29ce484222325L;

@@ -1,8 +1,3 @@
-//! 事件 → 视觉基元实例（一次性预计算，可追溯）→ 逐帧几何。
-//!
-//! 基元词表（`kind`）：decal · projectile · beam · burst · ring · pillar · bubble · summon · shatter ·
-//! model · choreography · sparks · flash · vanish · pose · shake · slowmo · caption。
-//! 每个基元的生命周期只由回放事件（以及配对出的技能实例）决定，渲染任意时刻都是纯函数。
 
 use std::collections::HashMap;
 
@@ -30,30 +25,22 @@ pub struct FxInst {
     pub prim: Prim,
     #[serde(skip)]
     pub decal: Option<DecalConfig>,
-    /// 解析时确定的固定点（事件 pos / 当时的目标位置）。
     #[serde(skip)]
     pub fixed: Option<V3>,
-    /// 弹道/光束到达的命中事件下标。
     pub arrival: Option<usize>,
-    /// 护盾被打破（而非自然到期）。
     pub broken: bool,
     pub seed: u64,
-    /// 合同投射物被 `cancel` 结算：弹道按取消时刻 / 取消点终止，而不是飞到目标。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop: Option<FxStop>,
 }
 
-/// 被取消的合同对象的终止信息，全部取自回放（cancel 事件），导演不推断撞墙时刻。
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FxStop {
-    /// cancel 事件下标。
     pub event: usize,
     pub tick: f64,
-    /// cancel 事件的 `pos`（脚底坐标）；没有时弹头按名义时长飞到取消时刻为止，停在半途。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pos: Option<V3>,
-    /// 名义到达 tick（`tick + duration`）。
     pub planned: f64,
 }
 
@@ -172,9 +159,7 @@ impl FxPlan {
         let mut claimed = std::collections::HashSet::new();
         for (ei, e) in events.iter().enumerate() {
             let r = vis.resolve(e);
-            // 合同投射物被取消：之后不允许出现任何"到达目标"的表现。
             let cancelled = (e.kind == "projectile" && e.object_key().is_some()).then(|| ix.object_end.get(&ei)).flatten().filter(|o| o.cancelled).copied();
-            // 命中按对象（事件）认领一次，同一事件上的多个弹道基元共用。
             let mut arrival: Option<Option<usize>> = None;
             if r.source == "none" {
                 *unbound.entry(format!("{}/{}", e.kind, e.ability.as_deref().unwrap_or("-"))).or_insert(0usize) += 1;
@@ -220,7 +205,6 @@ impl FxPlan {
                         }
                     },
                     "projectile" | "beam" if e.kind == "projectile" && e.object_key().is_some() => {
-                        // 合同投射物：tick+duration 命中；被 cancel 则在取消时刻、取消点结束，没有命中。
                         let hit_at = e.tick + e.duration.unwrap_or(p.f("travel", 8.0) as f64);
                         match cancelled {
                             Some(o) => {
@@ -250,7 +234,6 @@ impl FxPlan {
                     "bubble" => {
                         let target = e.target.as_deref().or(e.actor.as_deref());
                         if let Some(tg) = target {
-                            // 护盾结束：shield_break，或合同里 shield 的 op=break/expire（同一目标）。
                             let close = events.iter().skip(ei + 1).find(|x| {
                                 let tgt = x.target.as_deref().or(x.actor.as_deref());
                                 tgt == Some(tg) && x.tick > start && (x.kind == "shield_break" || (x.kind == "shield" && matches!(x.text("op"), Some("break" | "expire"))))
@@ -298,7 +281,6 @@ impl FxPlan {
         (FxPlan { insts, slow, mods, max_life }, resolved)
     }
 
-    /// 演员受击/治疗闪光与消散的时间（供骨架使用）。返回 (hit_age, heal_age, vanish_age, pose 覆盖)。
     pub fn actor_mods(&self, actor: &str, t: f64) -> (Option<f32>, Option<f32>, Option<f32>, Option<(String, f32)>) {
         let (mut hit, mut heal, mut vanish, mut pose) = (None, None, None, None);
         if let Some(v) = self.mods.get(actor) {
@@ -325,7 +307,6 @@ impl FxPlan {
         (hit, heal, vanish, pose)
     }
 
-    /// 某时刻活跃的实例下标。
     pub fn active_at(&self, t: f64) -> impl Iterator<Item = usize> + '_ {
         let hi = self.insts.partition_point(|i| i.start <= t);
         let lo = self.insts.partition_point(|i| i.start < t - self.max_life - 1.0);
@@ -358,7 +339,6 @@ fn find_arrival(events: &[Event], ei: usize, start: f64) -> Option<usize> {
     })
 }
 
-/// 合同投射物的命中：同施法者 / 目标 / 技能、尚未被别的对象认领、最接近名义到达时刻的那次 hit。
 fn find_object_arrival(events: &[Event], ei: usize, start: f64, hit_at: f64, claimed: &mut std::collections::HashSet<usize>) -> Option<usize> {
     let e = &events[ei];
     let tgt = e.target.as_deref()?;
@@ -385,7 +365,6 @@ fn default_anchor(kind: &str) -> &'static str {
     }
 }
 
-/// 基元是否落在目标身上（弹道、目标锚点、目标闪光 / 消散 / 姿态）。被取消的投射物在取消之后不再画这些。
 fn hits_target(p: &Prim) -> bool {
     match p.kind.as_str() {
         "projectile" | "beam" => true,
@@ -398,9 +377,6 @@ fn hits_target(p: &Prim) -> bool {
     }
 }
 
-/// 弹道两端：通常是 `from` / `to` 锚点。被取消且 cancel 带 `pos` 时两端都按回放冻结——
-/// 起点取发射点（事件 `pos`，施法者之后怎么走都不影响已发出的弹体），终点取撞墙点，
-/// 高度沿原飞行线插值，再沿来向退回 `back`（弹头半径），弹头贴墙而不嵌进墙里。
 fn flight_ends(inst: &FxInst, e: &Event, from: Option<V3>, to: Option<V3>, back: f32) -> Option<(V3, V3)> {
     let Some(stop) = inst.stop.and_then(|s| s.pos) else { return Some((from?, to?)) };
     let launch = e.pos.map(math::f3).or(from)?;
@@ -416,7 +392,6 @@ fn flight_ends(inst: &FxInst, e: &Event, from: Option<V3>, to: Option<V3>, back:
     Some((a, b))
 }
 
-/// 弹道进度 0..1。被取消但不知道取消点：按名义时长推进，到取消时刻停在半途。
 fn flight_u(inst: &FxInst, age: f32, u: f32) -> f32 {
     match inst.stop {
         Some(s) if s.pos.is_none() => (age / (s.planned - inst.start).max(1e-3) as f32).clamp(0.0, 1.0),
@@ -426,7 +401,6 @@ fn flight_u(inst: &FxInst, age: f32, u: f32) -> f32 {
 
 fn decal_config(ix: &ReplayIndex, e: &Event, ei: usize, p: &Prim, stage: &Stage) -> Option<DecalConfig> {
     let pos = e.pos.map(math::f3).or_else(|| ix.event_anchor(e, e.tick))?;
-    // 合同对象（带 id）：同 id 的 area 结算 / cancel 取消；否则按技能实例（cast→release/interrupt）。
     let (charge, cancel) = if e.object_key().is_some() {
         let dur = e.duration.unwrap_or(p.f("charge", 30.0) as f64);
         match ix.object_end.get(&ei) {
@@ -502,7 +476,6 @@ fn decal_config(ix: &ReplayIndex, e: &Event, ei: usize, p: &Prim, stage: &Stage)
     Some(cfg)
 }
 
-/// 锚点：`pos`/`actor`/`target` 前缀 + 可选 `Feet|Chest|Hand|Head|Overhead|Eye` 后缀。
 fn anchor(spec: &str, inst: &FxInst, e: &Event, c: &FxCtx) -> Option<V3> {
     let (who, part) = if let Some(r) = spec.strip_prefix("actor") {
         (e.actor.as_deref(), r)
@@ -539,7 +512,6 @@ fn anchor(spec: &str, inst: &FxInst, e: &Event, c: &FxCtx) -> Option<V3> {
     })
 }
 
-/// 合同里的终点字段 `to:[x,y,z]`（projectile / displace）。
 fn event_to(e: &Event) -> Option<V3> {
     let a = e.extra.get("to")?.as_array()?;
     (a.len() == 3).then(|| [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(0.0) as f32))
@@ -560,18 +532,14 @@ fn with_a(c: [f32; 4], a: f32) -> [f32; 4] {
     [c[0], c[1], c[2], c[3] * a]
 }
 
-/// 近视点碎片渐隐的角尺寸区间：投影半径 / 到视点距离（≈ 视角半径的正切）。
-/// 低于起点原样绘制；到终点完全淡出。与视场角、观察者模式无关。
 pub const NEAR_FADE_START: f32 = 0.25;
 pub const NEAR_FADE_END: f32 = 0.5;
 
-/// 碎片在视点附近的可见系数（0..1）。只依赖视点、中心、投影半径，是纯函数。
 pub fn near_fade(eye: V3, center: V3, radius: f32) -> f32 {
     let ang = radius / math::dist(eye, center).max(1e-4);
     1.0 - smooth((ang - NEAR_FADE_START) / (NEAR_FADE_END - NEAR_FADE_START))
 }
 
-/// 部件的近似投影半径：最长两个半轴的几何平均（细长晶片不按长轴高估；只看轴长，与自转无关）。
 pub fn part_radius(p: &Part) -> f32 {
     let c = &p.m.cols;
     let half = if p.unit == Unit::Cube { 0.5 } else { 1.0 };
@@ -580,7 +548,6 @@ pub fn part_radius(p: &Part) -> f32 {
     (ax[0] * ax[1]).sqrt()
 }
 
-/// 输出一块碎片：飞近视点、投影过大时转半透明并淡出，远处逐字节不变。
 fn push_fragment(out: &mut FxOut, c: &FxCtx, p: Part) {
     let v = near_fade(c.eye, p.center(), part_radius(&p));
     if v >= 1.0 {
@@ -623,7 +590,6 @@ fn draw_inst(inst: &FxInst, e: &Event, c: &FxCtx, out: &mut FxOut) {
                         bucket.tri(a, b, cc, ca, cb, ccc);
                     }
                 }
-                // 预警中心竖向光标：让远景也能看到落点。
                 let st = sfx::decal_state(cfg, t);
                 if st.is_visible() && p.b("beacon", true) {
                     let base = [cfg.position[0] as f32, c.stage.ground_y(cfg.position[0] as f32, cfg.position[2] as f32), cfg.position[2] as f32];
@@ -690,7 +656,6 @@ fn draw_inst(inst: &FxInst, e: &Event, c: &FxCtx, out: &mut FxOut) {
                 _ => smooth(age / 3.0),
             };
             let tip = math::lerp(a, b, grow);
-            // 镜头贴着光束轴线时，面向镜头的条带会糊满画面：按镜头到光束的距离淡出。
             let near = {
                 let ab = math::sub(tip, a);
                 let k = (math::dot(math::sub(c.eye, a), ab) / math::dot(ab, ab).max(1e-6)).clamp(0.0, 1.0);
@@ -714,17 +679,14 @@ fn draw_inst(inst: &FxInst, e: &Event, c: &FxCtx, out: &mut FxOut) {
         }
         "burst" | "ring" | "shatter" => {
             let Some(at) = anchor(p.s("anchor").unwrap_or(default_anchor(&p.kind)), inst, e, c) else { return };
-            // 绑定里写了 radius 就用绑定的；没写才跟随事件半径（例如 area 的结算范围）。
             let r = p.num("radius").or(e.radius.map(|v| v as f32)).unwrap_or(1.6) * scale;
             let gy = if p.kind == "shatter" { at[1] } else { c.stage.ground_y(at[0], at[2]).max(at[1] - 0.5) + 0.06 };
             let k = smooth(u);
             let fade = 1.0 - smooth((u - 0.35) / 0.65);
-            // 冲击环。
             let rr = r * (0.25 + 0.95 * k);
             let band = (0.18 + 0.25 * (1.0 - k)) * r.max(1.0) * 0.5;
             out.add.annulus([at[0], gy, at[2]], (rr - band).max(0.0), rr, gy, with_a(color, 0.0), with_a(color, 0.9 * fade), 0.0, std::f32::consts::TAU, 40);
             if p.kind != "ring" {
-                // 中心闪光与晶片飞散。
                 let flash = 1.0 - smooth(age / 6.0);
                 let fr = (r * 0.6).min(p.f("flashMax", 1.6)) * (0.5 + k);
                 out.parts.push(Part::new(Unit::Sphere, trs(math::add(at, [0.0, if p.kind == "shatter" { 0.0 } else { 0.5 }, 0.0]), [0.0; 3], [fr; 3]), [color2[0], color2[1], color2[2]]).additive(0.6 * flash));
@@ -743,7 +705,6 @@ fn draw_inst(inst: &FxInst, e: &Event, c: &FxCtx, out: &mut FxOut) {
                     push_fragment(out, c, Part::new(Unit::Bipyramid, trs(pos, [age * 15.0 + h1 * 360.0, h2 * 360.0, age * 9.0], [s * 0.5, s * 1.2, s * 0.5]), [cc[0], cc[1], cc[2]]).glow(0.8));
                 }
                 if p.kind == "shatter" {
-                    // 打断：在施法者胸前画一个碎裂的叉。
                     let a = fade;
                     for s in [-1.0f32, 1.0] {
                         let dir = math::norm(math::add(math::mul(c.cam_right, s), c.cam_up));

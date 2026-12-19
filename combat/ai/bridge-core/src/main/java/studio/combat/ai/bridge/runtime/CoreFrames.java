@@ -19,11 +19,6 @@ import studio.combat.sim.ActorView;
 import studio.combat.sim.TelegraphView;
 import studio.combat.sim.WorldView;
 
-/**
- * core 世界 → combat-ai 公开帧。只投影任何旁观者都能看到的东西（位置、朝向、血量、正在读的技能与目标、已发布的地面预警），
- * 按 tick 存档供感知层按反应延迟回看；永远只交出 ≤ 请求 tick 的帧。
- * 自身状态（冷却、资源、仇恨表、被嘲讽、阶段、自己的召唤物数）只给本人。
- */
 final class CoreFrames {
     private final GridMap map;
     private final Projection proj;
@@ -54,7 +49,6 @@ final class CoreFrames {
 
     GridMap map() { return map; }
 
-    /** tick 结束后的状态就是下一 tick 开始时大家能看到的样子。 */
     void record(int tick, WorldView world) {
         history.put(tick + 1, frame(tick + 1, world));
         history.remove(tick + 1 - PerceptionConfig.MAX_REACTION_DELAY - 2);
@@ -72,7 +66,6 @@ final class CoreFrames {
                 proj.statuses() ? visibleStatuses(a) : null);
     }
 
-    /** 旁观者看得到的状态：遭遇里配了可见特效（fx）的那些。没有特效的状态只有本人知道。 */
     private List<String> visibleStatuses(ActorView a) {
         List<String> out = new ArrayList<>();
         for (String id : a.statuses()) {
@@ -97,7 +90,6 @@ final class CoreFrames {
         return new WorldFrame(tick, as, hs);
     }
 
-    /** 历史里没有的帧用 ≤ 请求 tick 的最近一帧补，绝不取更新的。 */
     WorldFrame frameAt(int tick, WorldView w) {
         WorldFrame f = history.get(tick);
         if (f != null) return f;
@@ -105,7 +97,6 @@ final class CoreFrames {
             WorldFrame g = history.get(t);
             if (g != null) return new WorldFrame(tick, g.actors(), g.hazards());
         }
-        // 不应发生（第 0 帧在构造时就存了，延迟上限也在加载时校验）；万一发生也只给最旧的存档帧，绝不拿当前真值顶替
         fallbacks++;
         int oldest = Integer.MAX_VALUE;
         for (int t : history.keySet()) oldest = Math.min(oldest, t);
@@ -138,10 +129,8 @@ final class CoreFrames {
         if (a.shield() > 0) extras.put("shield", a.shield());
         a.resources().forEach((k, v) -> extras.put("resource." + k, v));
         extras.put("ownSummons", (double) ownSummons);
-        // 自身受控状态（本人当然知道自己被定身/沉默/眩晕）；恒给 0/1，档案可以直接做条件
         for (String flag : List.of("root", "silence", "stun")) extras.put("flag." + flag, a.hasFlag(flag) ? 1.0 : 0.0);
         if (a.phase() != null) extras.put("phase." + a.phase(), 1.0);
-        // 本人进入当前阶段的真实 tick（core phase 事件当 tick，含 transition），self.phaseTicks 由它算
         if (a.phase() != null && phaseEnteredTick >= 0) extras.put("phase.enteredTick", (double) phaseEnteredTick);
         if (proj.statuses()) {
             List<String> st = a.statuses();
@@ -153,10 +142,6 @@ final class CoreFrames {
                 : Math.max(0, a.castStageEndTick() - tick), sv, extras);
     }
 
-    /**
-     * 技能真正结算效果的那层 area 的半径（area 里套 area 时取内层，如「选 3 个目标各落一个小圈」取小圈）。
-     * 多个时取最大；没有 area 为 0。
-     */
     static double effectRadius(List<Effect> effects) {
         double best = 0;
         for (Effect e : effects == null ? List.<Effect>of() : effects) {
@@ -176,7 +161,6 @@ final class CoreFrames {
         return best;
     }
 
-    /** 技能类别取第一个「实质」效果（穿透 area/projectile/delay/repeat 包装），所有效果类型记为标签。 */
     private static String kind(List<Effect> effects, List<String> tags) {
         String first = null;
         for (Effect e : effects == null ? List.<Effect>of() : effects) {

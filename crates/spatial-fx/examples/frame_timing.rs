@@ -1,4 +1,3 @@
-//! 每帧求值耗时（不含光栅化）。`cargo run --release --example frame_timing`
 use std::time::Instant;
 use studio_spatial_fx::{FxScene, FxTimeline, Vec3, ViewContext};
 
@@ -22,7 +21,7 @@ fn main() {
             worst = worst.max(s.elapsed().as_secs_f64());
             max_v = max_v.max(f.vertex_count);
             frames += 1;
-            t += 1.0 / 3.0; // 60 fps
+            t += 1.0 / 3.0;
         }
         let avg = start.elapsed().as_secs_f64() / frames as f64;
         println!(

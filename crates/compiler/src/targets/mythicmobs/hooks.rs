@@ -1,5 +1,3 @@
-//! Model hook boundary. Provider targets own asset ids and the Ember
-//! animation bridge. Never set Options.Invisible on the underlying entity.
 use super::*;
 pub(super) fn spawn(strategy: ModelHookStrategy, model: &str, scale: f64) -> Option<String> {
     match strategy {
@@ -31,8 +29,6 @@ pub(super) fn animation(strategy: ModelHookStrategy, model: &str, slot: &str) ->
     }
 }
 
-// Use the same resolution in analysis and emission. In particular, never
-// generate a state just because a skill's symbolic cue looks like a clip name.
 pub(super) fn bound_animation(ctx: &CompileContext, model: &str, slot: &str) -> Option<String> {
     let strategy = ctx.plan.model_hook;
     if strategy != ModelHookStrategy::EmberEngine {
@@ -57,7 +53,6 @@ pub(super) fn target_cue(ctx: &CompileContext, effect: &Value) -> bool {
 }
 
 pub(super) fn missing_ember_animation(ctx: &CompileContext, t: &Track, node: &Value) -> bool {
-    // The model attached to a skill target is not statically known.
     if target_cue(ctx, node) {
         return true;
     }
@@ -127,8 +122,6 @@ fn providers_are_mutually_exclusive_and_vanilla_never_emits_hooks() {
     assert!(animation(EmberEngine, "lantern", "cast;other=true").is_none());
 }
 
-// Resolve against the same prepared models as the blueprint backend. Include
-// phase-only abilities and shared skills, which can have different casters.
 pub(super) fn analyze(
     ctx: &CompileContext,
     combat: &Value,
@@ -191,8 +184,6 @@ pub(super) fn state(
     if ctx.plan.model_hook != ModelHookStrategy::ModelEngine {
         return bound_animation(ctx, model, anim.as_str()?);
     }
-    // A hit clip is opt-in: status ticks and plain damage must not gain
-    // an animation just because the model happens to contain "hit".
     if anim.is_null() && (stage == "hit" || matches!(stage, "transition" | "cast") && duration == 0)
     {
         return None;
@@ -210,8 +201,6 @@ pub(super) fn state(
             speed = format!(";speed={}", clip.length as f64 * 20. / duration as f64);
         }
     }
-    // Explicit action modes take precedence. Otherwise play a transient
-    // skill once, even when the source clip holds its last frame offline.
     let mode = match string(&action["mode"]) {
         "hold" => "HOLD",
         "loop" => "LOOP",

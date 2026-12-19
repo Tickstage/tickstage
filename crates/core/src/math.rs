@@ -1,5 +1,3 @@
-//! Small deterministic math kit. Trigonometry is pure arithmetic (no libm) so
-//! results are bit-identical on every IEEE-754 platform.
 
 use std::ops::{Add, Mul, Neg, Sub};
 
@@ -7,7 +5,6 @@ pub const TAU: f64 = std::f64::consts::TAU;
 const PI: f64 = std::f64::consts::PI;
 const FRAC_PI_2: f64 = std::f64::consts::FRAC_PI_2;
 
-/// Sine via range reduction plus a degree-17 Taylor polynomial (|err| < 1e-11).
 pub fn sin(x: f64) -> f64 {
     if !x.is_finite() {
         return f64::NAN;
@@ -19,7 +16,6 @@ pub fn sin(x: f64) -> f64 {
         r = -PI - r;
     }
     let r2 = r * r;
-    // Nested Horner form of r - r³/3! + r⁵/5! - …, denominators (2k)(2k+1).
     const D: [f64; 8] = [6.0, 20.0, 42.0, 72.0, 110.0, 156.0, 210.0, 272.0];
     let mut acc = 1.0;
     for d in D.iter().rev() {
@@ -98,9 +94,6 @@ impl Vec3 {
     pub fn mul_elem(self, o: Vec3) -> Vec3 {
         Vec3::new(self.x * o.x, self.y * o.y, self.z * o.z)
     }
-    /// Ring/spiral basis for a unit normal `n`: `e1` is +X projected onto the
-    /// plane (+Z when `n` is nearly ±X) and `e2 = n × e1`, so increasing angle is a
-    /// right-handed rotation about `n`. For `n = +Y`: `e1 = +X`, `e2 = −Z`.
     pub fn basis(n: Vec3) -> (Vec3, Vec3) {
         let r = if n.x.abs() < 0.99 {
             Vec3::X
@@ -137,14 +130,12 @@ impl Neg for Vec3 {
     }
 }
 
-/// Row-major 3x3 rotation matrix.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mat3(pub [[f64; 3]; 3]);
 
 impl Mat3 {
     pub const IDENTITY: Mat3 = Mat3([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
 
-    /// `R = Rz · Ry · Rx` from Euler degrees (X applied first, extrinsic).
     pub fn from_euler_deg(deg: Vec3) -> Mat3 {
         let k = PI / 180.0;
         let (sx, cx) = (sin(deg.x * k), cos(deg.x * k));
@@ -166,7 +157,6 @@ impl Mat3 {
         )
     }
 
-    /// Quaternion `[x, y, z, w]` of a proper rotation matrix.
     pub fn to_quat(&self) -> [f64; 4] {
         let m = &self.0;
         let trace = m[0][0] + m[1][1] + m[2][2];
@@ -211,7 +201,6 @@ impl Mat3 {
     }
 }
 
-/// Affine transform `T · R · S`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
     pub translation: Vec3,
@@ -230,7 +219,6 @@ impl Transform {
         self.rotation.mul_vec(p.mul_elem(self.scale)) + self.translation
     }
 
-    /// Column-major 4x4 of `T · R · S · diag(extra)`.
     pub fn to_cols(&self, extra: Vec3) -> [f32; 16] {
         let r = &self.rotation.0;
         let s = self.scale.mul_elem(extra);
@@ -269,7 +257,6 @@ mod tests {
 
     #[test]
     fn euler_rotation_order_is_x_then_y_then_z() {
-        // 90° about X sends +Y to +Z; then 90° about Y sends +Z to +X.
         let r = Mat3::from_euler_deg(Vec3::new(90.0, 90.0, 0.0));
         let v = r.mul_vec(Vec3::Y);
         assert!((v - Vec3::X).length() < 1e-9, "{v:?}");

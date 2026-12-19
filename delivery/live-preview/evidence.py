@@ -1,4 +1,3 @@
-"""Read-only input checks and visual review. No Java, game runtime or MC Pilot imports."""
 from __future__ import annotations
 
 import hashlib
@@ -96,7 +95,6 @@ def number(x):
 
 
 def profile(offline):
-    """Use the selected offline render's actual inputs. Never derive the camera from image content."""
     report_path, layers_path = member(offline, "report.json"), member(offline, "layers.json")
     report, layers = read(report_path), read(layers_path)
     require(report["format"] == "studio-fx-target-preview-report" and report["formatVersion"] == 2
@@ -149,7 +147,6 @@ def match_bundle(identity, view):
 
 
 def check_sample(sample, view, tick, run_id):
-    """Check the observed camera and timeline, not the appearance of the effect."""
     require(sample["runId"] == run_id and sample["tick"] == tick
             and sample["serverTick"] - sample["startTick"] == math.floor(tick)
             and abs(sample["partialTick"] - (tick % 1)) < 1e-6, "采样时间与服务端事件不一致")
@@ -196,12 +193,10 @@ def validate_contents(root, doc, bundle=None):
 
 
 def compare(root, offline, destination, *, pending=None):
-    """Produce native-size A/B pairs; visual review belongs to the viewer."""
     if pending is None:
         doc = verify(root)
         report_hash = sha(root / "report.json")
     else:
-        # Do not publish a complete report until every review image has been written.
         doc = validate_contents(root, pending)
         report_hash = hashlib.sha256(encode(doc)).hexdigest()
     view = profile(offline)

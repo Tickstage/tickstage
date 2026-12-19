@@ -3,7 +3,6 @@ package studio.combat.ai.geom;
 import java.util.List;
 import studio.combat.ai.json.JsonException;
 
-/** 世界坐标：右手系，Y 向上，1.0 = 1 格。 */
 public record Vec3(double x, double y, double z) {
     public static final Vec3 ZERO = new Vec3(0, 0, 0);
 
@@ -13,13 +12,11 @@ public record Vec3(double x, double y, double z) {
     public double length() { return StrictMath.sqrt(x * x + y * y + z * z); }
     public double dist(Vec3 o) { return sub(o).length(); }
 
-    /** 水平面（XZ）距离，战斗判定用。 */
     public double flatDist(Vec3 o) {
         double dx = x - o.x, dz = z - o.z;
         return StrictMath.sqrt(dx * dx + dz * dz);
     }
 
-    /** 朝向约定：yaw=0 面向 +Z，yaw=90 面向 -X（与 Minecraft 一致），单位度。 */
     public static double yawTowards(Vec3 from, Vec3 to) {
         double dx = to.x - from.x, dz = to.z - from.z;
         if (dx == 0 && dz == 0) return 0;

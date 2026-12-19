@@ -1,5 +1,3 @@
-// Only the player's inputs change. The exact materialized encounter, including both
-// actors, their effects and the encounter clock, is loaded by the combat core.
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -33,13 +31,11 @@ class A8Basic {
                             && target.alive() && target.targetable()) {
                         boolean approach = me.pos().distXZ(target.pos()) > 3 || !sim.canSee(player, boss);
                         if (!approach && !primary.isEmpty()) {
-                            // Do not mix in vanilla fallback hits while the mapped attack is cooling down.
                             var attack = Decision.cast(primary, boss, "primary");
                             var rejection = sim.check(player, attack);
                             if (rejection == null) sim.submit(Input.actor(tick, player, attack));
                             else approach = "out_of_range".equals(rejection.code());
                         } else if (!approach && tick >= ready) {
-                            // Unarmed, fully charged ordinary attacks. The Paper adapter applies scale and cap.
                             sim.submit(Input.externalDamage(tick, player, boss, rules.attack(1, 1), "melee"));
                             ready = tick + 5;
                         }
@@ -56,6 +52,6 @@ class A8Basic {
                 }
             }
         }
-        System.exit(4); // No ordinary-attack win in this seed set.
+        System.exit(4);
     }
 }

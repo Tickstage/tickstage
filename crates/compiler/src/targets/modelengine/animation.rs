@@ -27,8 +27,6 @@ pub(super) fn actions(m: &PreparedModel, spec: &Value) -> Value {
     map
 }
 
-// Used by both capability analysis and YAML emission. Never fabricate a state
-// name from a combat cue. A missing clip can only fall back to its own stage.
 pub(crate) fn resolve(
     ctx: &CompileContext,
     model: &str,
@@ -93,8 +91,6 @@ pub(super) fn bone(m: &PreparedModel, id: &str, t: &Value) -> Option<usize> {
         .filter(|&i| m.model.bones[i].name != "hitbox")
 }
 
-// studio-model accepts both JSON numbers and trimmed decimal strings.
-// Reuse the same interpretation when classifying and emitting a key.
 fn number(v: &Value) -> Option<f64> {
     v.as_f64()
         .or_else(|| v.as_str()?.trim().parse().ok())
@@ -186,7 +182,6 @@ pub(super) fn clips(m: &PreparedModel, spec: &Value, actions: &Value, tr: Transf
         };
         let mut value = json!({"name":clip.name,"uuid":uuid("clip",i),"length":clip.length,"loop":mode,
             "snapping":20,"override":src["override"]==true,"animators":animators});
-        // Retain expressions as well as numbers, including on generated aliases.
         for (key, _) in PLAYBACK {
             if src[key].is_number() || src[key].is_string() {
                 value[key] = src[key].clone();

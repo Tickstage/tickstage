@@ -1,8 +1,3 @@
-/**
- * 战斗工具（encounter_*）在真实后端上的测试：combat/core jar、bridge-core 的 BridgeMain、combat/director。
- * 覆盖：默认/外部策略、混合输入、单局与批测、只改 warnTicks 的 diff、未支持能力、缓存、坏输入、stdio MCP。
- * 后端产物缺失时相关用例跳过并注明原因。
- */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -75,11 +70,9 @@ describe('自描述', () => {
     const c = tool(ws, 'encounter_capabilities');
     assert.equal(c.exitCode, 0);
     assert.equal(c.data.backends.core.available, true);
-    // studio-ai 按实际后端探测（STUDIO_COMBAT_AI_RUNTIME，未设置时查共享 bridge jar），不写死；两种结果的回归见下方「studio-ai 可用性」
     const sai = aiRuntime();
     assert.equal(c.data.policies['studio-ai'].available, sai.available, sai.reason);
     assert.equal(c.data.backends.studioAi.available, sai.available);
-    // director render/still 已接线（encounter_direct），不再列为未支持；fixture 仍不接
     assert.ok(!c.data.unsupported.some((u: any) => /director render/.test(u.feature)));
     assert.ok(c.data.unsupported.some((u: any) => /director fixture/.test(u.feature)));
     assert.ok(c.data.workflow.some((w: string) => /render/.test(w)));
@@ -191,7 +184,6 @@ describe('校验与坏输入', () => {
 
   test('坏输入：拼写、语法、覆盖、输入文件、档案挂错角色、档案内容、未知 run/种子、越界写入', { skip: skipBridge }, () => {
     const P = create('bad');
-    // 字段拼写：core 的 unknown_field 映射回 combat/skills/core.json 的行列并带建议
     let r = P('encounter_write', { path: 'combat/skills/core.json', ops: [{ op: 'set', pointer: '/@facet_cleave/effects/0/warnTiks', value: 20 }] });
     assert.equal(r.data.status, 'invalid');
     assert.equal(r.data.written, false);
@@ -202,7 +194,6 @@ describe('校验与坏输入', () => {
     assert.equal(uf.source.file, 'combat/skills/core.json');
     assert.ok(uf.source.line > 1);
     assert.match(uf.hint, /warnTicks/);
-    // 外部策略也先过 core validate：BridgeMain 只会打印散文错误，这里要拿到带行列的诊断而非 backend_error
     const skills = path.join(ws, 'bad/combat/skills/core.json');
     const original = readFileSync(skills, 'utf8');
     writeFileSync(skills, original.replace('"warnTicks": 26', '"warnTiks": 26'));
@@ -211,7 +202,6 @@ describe('校验与坏输入', () => {
     assert.equal(us.data.diagnostics[0].code, 'unknown_field');
     assert.equal(us.data.diagnostics[0].source.file, 'combat/skills/core.json');
     assert.equal(P('encounter_write', { path: 'combat/skills/core.json', content: original }).data.status, 'written');
-    // JSON 语法错误：照写并警告，validate 给行列
     const good = readFileSync(path.join(ws, 'bad/inputs/mixed.json'), 'utf8');
     r = P('encounter_write', { path: 'inputs/mixed.json', content: good.replace('"tick": 200', '"tick": 200,,') });
     assert.equal(r.data.warnings[0].code, 'json_syntax');
@@ -222,7 +212,6 @@ describe('校验与坏输入', () => {
     P('encounter_write', { path: 'inputs/mixed.json', content: '{"not":"array"}' });
     assert.equal(P('encounter_validate', { variants: 'mixed' }).data.diagnostics[0].code, 'wrong_type');
     P('encounter_write', { path: 'inputs/mixed.json', content: good });
-    // 覆盖路径、档案挂错角色、studio-ai
     P('encounter_write', { path: 'tickstage.project.json', ops: [
       { op: 'set', pointer: '/preview/encounterVariants/oops', value: { set: { 'abilities[id=nope].cooldownTicks': 3 } } },
       { op: 'set', pointer: '/preview/policies/typo', value: { kind: 'utility', profiles: { wardn: 'profiles/warden.json' } } },
@@ -238,7 +227,6 @@ describe('校验与坏输入', () => {
     const sim = P('encounter_simulate', { policy: 'typo' });
     assert.equal(sim.data.status, 'invalid');
     assert.equal(sim.data.diagnostics[0].code, 'unknown_actor');
-    // 档案内容错误：combat-ai validate 的结果定位到档案文件
     P('encounter_write', { path: 'profiles/binder.json', ops: [{ op: 'set', pointer: '/bogus', value: 1 }] });
     v = P('encounter_validate', { policies: 'utility' });
     const pi = v.data.diagnostics.find((d: any) => d.code === 'profile_invalid');
@@ -248,7 +236,6 @@ describe('校验与坏输入', () => {
     const ps = P('encounter_simulate', { policy: 'utility' });
     assert.equal(ps.data.status, 'invalid');
     assert.equal(ps.data.diagnostics.find((d: any) => d.code === 'profile_invalid').source.file, 'profiles/binder.json');
-    // 原型链键一律拒绝，进程内的 Object.prototype 不受影响
     for (const pointer of ['/__proto__/polluted', '/actors/0/constructor/prototype/polluted']) {
       const w = P('encounter_write', { path: 'combat/skills/core.json', ops: [{ op: 'set', pointer, value: 1 }] });
       assert.notEqual(w.exitCode, 0, pointer);
@@ -257,9 +244,7 @@ describe('校验与坏输入', () => {
     const pv = P('encounter_validate', { variants: 'proto' });
     assert.ok(pv.data.diagnostics.filter((d: any) => d.code === 'bad_override').length >= 1, JSON.stringify(pv.data.diagnostics).slice(0, 400));
     assert.equal(({} as any).polluted, undefined);
-    // 产物目录不走 encounter_read
     assert.equal(P('encounter_read', { path: 'out/encounter/runs' }).data.errors[0].code, 'path_reserved');
-    // 引用与写入边界
     assert.equal(P('encounter_query', { run: 'nope@0000000000' }).data.errors[0].code, 'unknown_run');
     assert.equal(P('encounter_sweep', { seeds: '9..1' }).data.errors[0].code, 'bad_seeds');
     assert.equal(P('encounter_simulate', { variant: 'zzz' }).data.errors[0].code, 'unknown_variant');
@@ -306,10 +291,8 @@ describe('模拟、批测、查询、diff、导演（真实后端）', () => {
     assert.ok(u.data.replay.decisions.count > 100);
     assert.ok(u.data.reproduce.argv.includes('studio.combat.ai.bridge.BridgeMain'));
     utilityRun = u.data.runId;
-    // 外部策略的回放符合 core 的 studio.replay（core validate 按 format 识别回放）
     const rv = spawnSync(ctc.java.path, ['-jar', combatPaths().coreJar, 'validate', path.join(ws, 'main', u.data.replay.file)], { encoding: 'utf8' });
     assert.equal(JSON.parse(rv.stdout).ok, true, rv.stdout.slice(0, 500));
-    // 同种子同档案命中缓存（与直接调用 BridgeMain 的 digest 对照见 docs/agent.md §12.8 验收）
     assert.equal(P('encounter_simulate', { policy: 'utility', seed: 11 }).data.cache, 'hit');
   });
 
@@ -411,7 +394,6 @@ describe('模拟、批测、查询、diff、导演（真实后端）', () => {
     const dv = P('encounter_direct', { run: builtinRun, mode: 'validate' });
     assert.equal(dv.exitCode, 0, JSON.stringify(dv.data));
     assert.ok(dv.data.summary.frames > 0 && dv.data.summary.instances > 0);
-    // 新增一个镜头文件：只动导演配置
     const overview = { format: 'studio.director.shot', version: 1, id: 'overview', output: { width: 640, height: 360, fps: 24 }, camera: { mode: 'overview' }, particles: false, hud: false };
     assert.equal(P('encounter_write', { path: 'director/shots/overview.json', content: JSON.stringify(overview, null, 2) }).data.status, 'written');
     P('encounter_write', { path: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/director/shots/overview', value: 'director/shots/overview.json' }] });
@@ -424,19 +406,16 @@ describe('模拟、批测、查询、diff、导演（真实后端）', () => {
     assert.equal(p2.data.cache, 'miss');
     assert.equal(p2.data.simulation.replaySha256, p1.data.simulation.replaySha256);
     assert.notDeepEqual(p2.data.summary.shotKinds, p1.data.summary.shotKinds);
-    // 改决策档案：utility 必须重算，builtin 不受影响
     P('encounter_write', { path: 'profiles/warden.json', ops: [{ op: 'set', pointer: '/options/@taunt/weight', value: 0.1 }] });
     const u2 = P('encounter_simulate', { policy: 'utility', seed: 11 });
     assert.equal(u2.data.cache, 'miss');
     assert.notEqual(u2.data.runId, utilityRun);
     assert.equal(P('encounter_simulate', { seed: 7 }).data.cache, 'hit');
-    // 改规则：两种策略都必须重算
     P('encounter_write', { path: 'combat/mobs/core.json', ops: [{ op: 'set', pointer: '/@prism_colossus/hp', value: 6800 }] });
     assert.equal(P('encounter_simulate', { seed: 7 }).data.cache, 'miss');
     assert.equal(P('encounter_simulate', { policy: 'utility', seed: 11 }).data.cache, 'miss');
   });
 
-  // studio-ai 已接入；这里只验省略 config 的旧占位写法，它不论后端是否可用都报 policy_unavailable
   test('未支持能力：studio-ai 旧占位写法（无 config）、外部策略的检查点参数、超量外部批测；导演出片已接线（只计划不调 GPU）', { skip: skipBridge }, () => {
     const Q = create('unsup');
     Q('encounter_write', { path: 'tickstage.project.json', ops: [{ op: 'set', pointer: '/preview/policies/sai', value: { kind: 'studio-ai' } }] });
@@ -451,7 +430,6 @@ describe('模拟、批测、查询、diff、导演（真实后端）', () => {
     assert.equal(ck.data.errors[0].code, 'unsupported');
     assert.equal(Q('encounter_sweep', { policy: 'utility', seeds: '1..40' }).data.errors[0].code, 'unsupported');
     const r = Q('encounter_simulate', { seed: 3 });
-    // 以前 render/still 报 unavailable；现在接到 director 的 render/still。这里只验 dryRun（不调 GPU），真出片见 combat-direct.test.ts
     for (const mode of ['render', 'still']) {
       const d = Q('encounter_direct', { run: r.data.runId, mode, dryRun: true, ...(mode === 'still' ? { tick: 100 } : {}) });
       if (!canDirector) {

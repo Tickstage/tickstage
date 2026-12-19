@@ -1,8 +1,3 @@
-/**
- * iterate_*：真实后端（studio + ffmpeg，导出另需 studio-fx）端到端，外加纯函数。
- * 新范例 spore-bloom 从真实画面量出问题 → 定向修改 → 量化提升 → 写回 → 导出复核 → 逐字节回退；
- * lantern-orbit 换一张参数表跑无改善停止与失败候选，证明不特判样例。
- */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -44,7 +39,6 @@ function assertEventStream(evs: any[], runId: string, ws: string): void {
   assert.ok(!/\/Users\/|\/private\/|\/home\//.test(text), '事件里没有本机路径');
 }
 
-/** 事件流 + 快照 + 每个候选明细都不含本机路径。 */
 function assertRunClean(proj: string, runId: string, ws: string): void {
   assertEventStream(events(proj, runId), runId, ws);
   const dir = path.join(proj, 'out/iterations', runId);
@@ -55,7 +49,6 @@ function assertRunClean(proj: string, runId: string, ws: string): void {
   }
 }
 
-// 人逐项写下的确认理由（不是按模板批量生成）
 const OPERATOR_ACCEPT: Record<string, string> = {
   'particle.alpha_fade': '孢子淡出在原版里直接省略：粒子寿命短，硬消失可以接受',
   'particle.color_end': '颜色渐变用 dust_color_transition 近似，色相走向一致即可',
@@ -247,7 +240,6 @@ describe('真实后端：另一张参数表（lantern-orbit）— 失败候选�
     const g2 = { ...goal, objectives: [{ metric: 'coverage.peak', max: 0.001 }], budget: { maxEvaluations: 30, patience: 10, minImprovement: 0 } };
     must(tool(ws, 'iterate_start', { project: 'lo', goal: g2, runId: 'ctl-1' }));
     const dir = path.join(proj, 'out/iterations/ctl-1');
-    // 模拟另一个活着的进程持锁
     writeFileSync(path.join(dir, 'lock'), JSON.stringify({ pid: process.ppid, tool: 'iterate_auto', since: 'x' }));
     const busy = tool(ws, 'iterate_step', { project: 'lo', runId: 'ctl-1', values: { 'embers.lifetime': 35 }, reason: '试一下' });
     assert.equal(busy.data.errors[0].code, 'run_busy');

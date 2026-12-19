@@ -30,7 +30,6 @@ function select(doc: Request['manifest'], o: ReviewOptions): ReviewOptions {
   throw new ToolError('no_visual_asset', '没有可预览的场景、模型、粒子或带导演配置的遭遇');
 }
 
-/** projectDir 是调用方准备的可写副本。工具缓存留在副本，交付文件全部独立放入 outDir。 */
 export function review(projectDir: string, outDir: string, options: ReviewOptions): ReviewResult {
   try {
     return runReview(projectDir, outDir, options);

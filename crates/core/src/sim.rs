@@ -1,5 +1,3 @@
-//! Fixed-step 20 tps particle simulation with frame sampling at any time.
-//! Model and ordering are specified in docs/scene.md §4–§6.
 
 use crate::anim::{camera_at, display_pose_at, emitter_frame_at, pose_transform};
 use crate::collision::World;
@@ -14,7 +12,6 @@ const MAX_VELOCITY: f64 = 16.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Particle {
     pub pos: Vec3,
-    /// Position at the previous state; equals `pos` on the spawn tick.
     pub prev: Vec3,
     pub vel: Vec3,
     pub birth: u32,
@@ -29,7 +26,6 @@ pub struct Simulation {
     particles: Vec<Particle>,
 }
 
-/// Number of particles emitted on tick `t` (count may be fractional).
 pub fn spawn_count(e: &Emitter, t: u32) -> u32 {
     if t < e.start || t >= e.end {
         return 0;
@@ -46,7 +42,6 @@ fn random_dir(rng: &mut Rng) -> Vec3 {
 }
 
 impl Simulation {
-    /// Creates the simulation at state `S(0)`.
     pub fn new(scene: Scene) -> Self {
         let world = World::new(&scene);
         let emitter_keys = scene
@@ -79,7 +74,6 @@ impl Simulation {
         &self.particles
     }
 
-    /// Particles visible at the current integer state.
     pub fn visible_count(&self) -> usize {
         self.particles
             .iter()
@@ -91,7 +85,6 @@ impl Simulation {
         p.birth <= t && t - p.birth < self.scene.emitters[p.emitter as usize].lifetime
     }
 
-    /// Advances one tick. Returns false once `durationTicks` is reached.
     pub fn step(&mut self) -> bool {
         if self.tick >= self.scene.duration_ticks {
             return false;
@@ -130,7 +123,6 @@ impl Simulation {
         true
     }
 
-    /// Moves to state `S(tick)`; seeking backwards re-simulates from 0.
     pub fn seek(&mut self, tick: u32) -> Result<(), SimError> {
         if tick > self.scene.duration_ticks {
             return Err(SimError::TimeOutOfRange {
@@ -211,7 +203,6 @@ impl Simulation {
         }
     }
 
-    /// FNV-1a over the bit patterns of the current state.
     pub fn state_hash(&self) -> u64 {
         let mut bytes = Vec::with_capacity(16 + self.particles.len() * 56);
         bytes.extend_from_slice(&self.tick.to_le_bytes());
@@ -228,7 +219,6 @@ impl Simulation {
         fnv1a(&bytes)
     }
 
-    /// Samples the scene at `tick` (fractional ticks allowed, `0..=durationTicks`).
     pub fn frame_at(&mut self, tick: f64) -> Result<Frame, SimError> {
         let max = f64::from(self.scene.duration_ticks);
         if !(0.0..=max).contains(&tick) {
@@ -245,7 +235,6 @@ impl Simulation {
         self.frame_at(seconds * f64::from(TICKS_PER_SECOND))
     }
 
-    /// Frame `index` of a fixed-fps sequence (exact integer time arithmetic).
     pub fn frame_for(&mut self, clock: &FrameClock, index: u32) -> Result<Frame, SimError> {
         let ft = clock.time(index);
         self.frame_parts(ft.tick, ft.alpha())

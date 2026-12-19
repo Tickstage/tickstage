@@ -1,4 +1,3 @@
-"""Create a controlled one-on-one encounter in a copy of the supplied unified project."""
 import hashlib
 import json
 import shutil
@@ -89,7 +88,6 @@ def choose(root, manifest, default):
                 if override.get("at", fx.get("anchor", {}).get("at", "actor")) == "actor":
                     candidates.append((mob, skill, path, doc, stage, fx))
     require(candidates, "需要两阶段 Boss 自身单次伤害技能的 bbmodel 施法者绑定，阶段特效不计")
-    # Prefer direct hits to delayed area hits if the author supplies both.
     return min(candidates, key=lambda c: not any(e["type"] == "damage" for e in c[1]["effects"]))
 
 
@@ -110,8 +108,6 @@ def make_project(source, root, default):
     require(any(a["animation"] in animated for a in fx["play"]), "技能没有引用 bbmodel 中的动画关键帧")
     drop = next((d for d, _, _ in records(root, manifest, "drops") if d["id"] == mob.get("drops")), None)
     require(drop and drop.get("delivery", "inventory") == "inventory", "Boss 需要背包奖励表")
-    # Keep the authored skill, including its effect list, animation and target. Only
-    # change timing/range/damage for one unambiguous hit before the first melee.
     damage, = damages(skill)
     damage.update(amount=4, variance=0)
     skill.update(range=max(skill.get("range", 0), 3), cooldownTicks=1000, windupTicks=12)
@@ -126,9 +122,6 @@ def make_project(source, root, default):
         return {"rangeMax": 4, "dodge": False, "rules": [
             {"ability": ability, "target": selector, "when": {"afterTick": when}}]}
 
-    # The slot's AI only acts in the autonomous A4 control. A real player takes
-    # scripted control before that and has no primaryAbility, so melee goes
-    # through Paper's interaction entity and the external_damage input path.
     encounter = {"id": "accept_live", "seed": 7, "maxTicks": 900, "decisionIntervalTicks": 2,
                  "arena": {"shape": "circle", "center": [0, 64, 0], "radius": 16},
                  "live": {"damageMode": "core", "hpSyncMode": "scaled", "allowVanillaWeaponDamage": True},
@@ -145,7 +138,6 @@ def make_project(source, root, default):
         require(not (root / name).exists(), f"与验收文件重名 {name}")
         save(root / name, data)
         manifest["combat"][kind].append(name)
-    # Original preview variants address the original encounter only.
     manifest.pop("preview", None)
     save(file, manifest)
     return {"project": manifest["id"], "encounter": encounter["id"], "mob": mob["id"],
@@ -166,7 +158,6 @@ def change_damage(root, case):
 
 
 def inspect_bundle(dist, case):
-    """Tie both shapes and the resolved release key to the verified compiler output."""
     report = load(dist / "compile-report.json")
     project = dist / "plugins/StudioCombat/projects" / case["project"]
     enc = load(project / "encounters/accept_live.encounter.json")
@@ -196,8 +187,6 @@ def inspect_bundle(dist, case):
 
 
 def preview_bundle(dist, target, info):
-    # studio-fx-preview consumes the standalone delivery manifest. Index the
-    # verified artifacts and apply the same per-play yaw override as StudioFxBridge.
     target.mkdir()
 
     def artifact(source, playback=None):

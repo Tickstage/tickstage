@@ -20,10 +20,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-/**
- * 角色包部件：每个部件一个 ItemDisplay（纸 + {@code item_model} 组件，{@code item_display=none}），
- * 都站在角色脚底、跟随 yaw，形状和动作全部来自 transformation 矩阵；外加一个名牌。实体标签与回收规则同 {@link DisplayStage}。
- */
 final class ItemDisplayParts implements ActorModels.Spawned {
     private final World world;
     private final List<ItemDisplay> parts = new ArrayList<>();
@@ -48,7 +44,6 @@ final class ItemDisplayParts implements ActorModels.Spawned {
                 d.setInterpolationDelay(0);
                 d.setInterpolationDuration(interp);
                 d.setTransformationMatrix(m);
-                // 部件偏离实体原点很远：按骨架包围盒设置剔除盒，避免原点出屏时整块消失。
                 d.setDisplayWidth(w);
                 d.setDisplayHeight(h);
                 if (p.fullbright()) d.setBrightness(new Display.Brightness(15, 15));
@@ -64,7 +59,6 @@ final class ItemDisplayParts implements ActorModels.Spawned {
         return s;
     }
 
-    /** 3×4 行主序 → JOML（列主序构造）。 */
     static Matrix4f matrix(float[] r) {
         return new Matrix4f(
                 r[0], r[4], r[8], 0f,

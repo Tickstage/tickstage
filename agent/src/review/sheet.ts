@@ -2,7 +2,6 @@ import path from 'node:path';
 import { readPng, writePng } from '../png.ts';
 import type { ReviewResult } from './shared.ts';
 
-// 五列七行点阵，按列从低位向高位读。联系表无需系统字体或 ffmpeg 的 drawtext 扩展。
 const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_.+ ';
 const glyphs = [
   '3e5149453e','00427f4000','4261514946','2141454b31','1814127f10',

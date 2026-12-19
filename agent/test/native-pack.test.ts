@@ -99,7 +99,7 @@ test('拒绝空根目录、空子目录和不受支持的条目，预检失败�
 test('拒绝非法路径、双向重叠和已存在的空目录或文件', t => {
   const { root, dir, out, put } = fixture(t);
   const file = put('Items/a.yml');
-  // @ts-expect-error Raw CLI values must not implicitly authorize an emission.
+  // @ts-expect-error
   assert.throws(() => nativePack(root, out, 'false'), { code: 'native_emit' });
   for (const [src, dst, code] of [
     ['native', out, 'native_path'], [root, 'run', 'native_path'],

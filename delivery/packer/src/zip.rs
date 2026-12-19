@@ -1,4 +1,3 @@
-//! 确定性 ZIP 写入（条目按路径排序、固定时间戳、无额外字段）与只读解析（用于校验产物和读取客户端 jar）。
 
 use crate::hash::crc32;
 use flate2::read::DeflateDecoder;
@@ -8,9 +7,8 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 
-/// 1980-01-01 00:00:00（DOS 时间的最小值），保证同输入同字节。
 const DOS_TIME: u16 = 0;
-const DOS_DATE: u16 = (1 << 5) | 1; // 年偏移 0、1 月 1 日
+const DOS_DATE: u16 = (1 << 5) | 1;
 
 pub fn write_zip(files: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
     let mut out = Vec::new();
@@ -27,10 +25,10 @@ pub fn write_zip(files: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
             let mut h = Vec::new();
             h.extend_from_slice(&sig.to_le_bytes());
             if central {
-                h.extend_from_slice(&20u16.to_le_bytes()); // version made by
+                h.extend_from_slice(&20u16.to_le_bytes());
             }
-            h.extend_from_slice(&20u16.to_le_bytes()); // version needed
-            h.extend_from_slice(&0x0800u16.to_le_bytes()); // UTF-8 names
+            h.extend_from_slice(&20u16.to_le_bytes());
+            h.extend_from_slice(&0x0800u16.to_le_bytes());
             h.extend_from_slice(&method.to_le_bytes());
             h.extend_from_slice(&DOS_TIME.to_le_bytes());
             h.extend_from_slice(&DOS_DATE.to_le_bytes());
@@ -38,12 +36,12 @@ pub fn write_zip(files: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
             h.extend_from_slice(&(body.len() as u32).to_le_bytes());
             h.extend_from_slice(&(data.len() as u32).to_le_bytes());
             h.extend_from_slice(&(name.len() as u16).to_le_bytes());
-            h.extend_from_slice(&0u16.to_le_bytes()); // extra
+            h.extend_from_slice(&0u16.to_le_bytes());
             if central {
-                h.extend_from_slice(&0u16.to_le_bytes()); // comment
-                h.extend_from_slice(&0u16.to_le_bytes()); // disk
-                h.extend_from_slice(&0u16.to_le_bytes()); // internal attr
-                h.extend_from_slice(&0u32.to_le_bytes()); // external attr
+                h.extend_from_slice(&0u16.to_le_bytes());
+                h.extend_from_slice(&0u16.to_le_bytes());
+                h.extend_from_slice(&0u16.to_le_bytes());
+                h.extend_from_slice(&0u32.to_le_bytes());
                 h.extend_from_slice(&offset.to_le_bytes());
             }
             h.extend_from_slice(name.as_bytes());
@@ -133,7 +131,6 @@ impl<'a> ZipReader<'a> {
         Ok(ZipReader { data: Cow::Borrowed(data), entries })
     }
 
-    /// 持有压缩字节，供多个惰性读者共享同一份索引和数据。
     pub fn open_owned(data: Vec<u8>) -> Result<ZipReader<'static>, String> {
         let entries = ZipReader::open(&data)?.entries;
         Ok(ZipReader { data: Cow::Owned(data), entries })

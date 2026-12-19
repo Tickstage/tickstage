@@ -1,7 +1,5 @@
 package main
 
-// 特效工作区：x-layers 分层轨道与粒子发射器。图层列表、图层时间线（拖动条改起点）、选中项的参数（走本地修改）、
-// 慢放预览、逐 tick 粒子数（viewd scan 实测）与分层运行报告。
 
 import (
 	"encoding/json"
@@ -17,7 +15,7 @@ import (
 )
 
 type fxUI struct {
-	leftTab  int // 0 图层，1 样例
+	leftTab  int
 	samples  []card
 	scanned  bool
 	dragKey  string
@@ -36,7 +34,6 @@ type scanState struct {
 	ErrText string
 }
 
-// ensureScan 让分析用的 viewd 对当前生效版本（含本地修改）逐 tick 求值；结果用于粒子曲线与出画检查。
 func (a *App) ensureScan() {
 	if a.eff == nil || a.accepted == 0 || a.scan.Rev == a.accepted {
 		return
@@ -81,7 +78,6 @@ func (a *App) onScan(r ScanResult) {
 	a.logf("scan done rev=%d samples=%d %.0fms", r.Rev, len(r.Samples), r.Ms)
 }
 
-// scanAt：不晚于 tick 的最近采样。
 func (a *App) scanAt(t float64) *ScanSample {
 	r := a.scan.Res
 	if r == nil || len(r.Samples) == 0 || a.scan.Rev != a.accepted {
@@ -108,7 +104,6 @@ func (a *App) scanPeak() (int, float64) {
 	return best, at
 }
 
-// fxSamples：仓库里真实的分层 / 粒子样例（只列有 x-layers 或发射器的场景，以及效果脚本）。
 func (a *App) fxSamples() []card {
 	if a.fx.scanned {
 		return a.fx.samples
@@ -194,7 +189,6 @@ func (it fxItem) Name() string {
 	return it.Key[2:]
 }
 
-// fxItems：分层与发射器，含时间线区间。
 func (a *App) fxItems() []fxItem {
 	if a.model == nil || a.effRoot == nil {
 		return nil
@@ -363,7 +357,6 @@ func (a *App) fxSampleList(c *ui.Context) {
 	}
 }
 
-// ---- 图层时间线 ----
 
 func (a *App) fxTimeline(c *ui.Context) {
 	items := a.fxItems()
@@ -442,7 +435,6 @@ func (a *App) SetRate(r float64) {
 	a.logf("play rate %s", fmtNum(r))
 }
 
-// drawSpark：粒子数随时间的曲线；emitter ≥ 0 时只画该发射器。
 func (a *App) drawSpark(p *ui.Painter, r ui.Rect, emitter int, col ui.Color) {
 	res := a.scan.Res
 	if res == nil || a.scan.Rev != a.accepted || len(res.Samples) < 2 {
@@ -586,7 +578,6 @@ func (a *App) fxLaneInput(ev ui.InputEvent, items []fxItem) bool {
 	return false
 }
 
-// ShiftFxItem 把分层的 startTick（或发射器的 start/end 区间）平移 dt tick。
 func (a *App) ShiftFxItem(it fxItem, dt float64) {
 	if it.Node == nil {
 		return
@@ -609,7 +600,6 @@ func (a *App) ShiftFxItem(it fxItem, dt float64) {
 	a.logf("shift layer %s startTick %s → %s", it.Key, fmtNum(it.Start), fmtNum(ns))
 }
 
-// setFields 修改对象的若干字段：磁盘版本里已有的字段逐个改；有字段不存在时整体替换该对象（取含本地修改的当前值）。
 func (a *App) setFields(objPtr string, vals map[string]any, label string) {
 	if a.base == nil {
 		return
@@ -636,7 +626,6 @@ func (a *App) setFields(objPtr string, vals map[string]any, label string) {
 	a.SetEdit(objPtr, cur, label)
 }
 
-// ---- 右侧 ----
 
 func (a *App) fxRight(c *ui.Context) {
 	ui.Column(c).Width(320).Background(cPanel).MinHeight(0).Children(func() {
@@ -759,7 +748,6 @@ func (a *App) fxPerf(c *ui.Context) {
 	ui.Text(c, "studio-core 逐 tick 实测的可见粒子数；core 对估算峰值的上限为 200000（docs/scene.md §7）。").FontSize(11).TextColor(cDim).Wrap().Padding(2, 10)
 }
 
-// emitterMarks：特效工作区在视口里标出未挂点发射器的位置与半径（选中项高亮）。
 func (a *App) drawEmitterMarks(p *ui.Painter, r ui.Rect) {
 	if a.ws != WsFx || a.effRoot == nil {
 		return

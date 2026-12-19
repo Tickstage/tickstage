@@ -1,34 +1,4 @@
 #!/usr/bin/env bash
-# 本机隔离实机测试台：Paper 1.21.11（只监听 127.0.0.1、离线模式）+ mct 驱动的 Fabric 1.21.11 客户端。
-#
-#   acceptance/bench/bench.sh up [--no-build] [--no-client] [--plugin PATH]... [--extra-mods DIR]
-#   acceptance/bench/bench.sh scenario [场景名] [种子] [--expect-digest HEX] [--expect-tick N]
-#   acceptance/bench/bench.sh mct <参数...>              绑定本测试台 MCT_HOME 与工程的 mct
-#   acceptance/bench/bench.sh mods-probe                 验证客户端能否加载额外 Mod 目录（Fabric API）
-#   acceptance/bench/bench.sh status
-#   acceptance/bench/bench.sh down
-#
-# 目录：mct 工程与服务器在 out/acceptance/bench/（gitignore），下载缓存在 acceptance/.cache/（gitignore）。
-# 每次 up 都清空服务器 plugins/，只装从源码构建的 StudioFxPlayer、StudioCombat 和本次 --plugin 指定的 jar 或目录（目录内容合并进 plugins/）。
-# 环境变量：TICKSTAGE_BENCH_PORT（服务器起始端口，默认 25591）、TICKSTAGE_BENCH_WS_PORT（客户端控制端口起点，默认 25700），被占用时都向上找；
-#           TICKSTAGE_BENCH_CLIENT（客户端实例名）、TICKSTAGE_BENCH_ACCOUNT（离线账号名）、TICKSTAGE_PAPER_BUILD（固定 Paper 构建号，默认取最新稳定版）。
-# 需要 macOS、Python 3、mct 0.20.2、jq、curl、lsof、shasum、Java 21。首次构建先在 agent 下运行 npm ci。
-# 若覆盖 TICKSTAGE_BENCH_MCT_HOME 或实例名，后续命令也要沿用原值。mct 透传仅供游戏操作。
-# 只在身份核验通过后由 mct 停止实例。mct 失败时有意不补发信号，保留测试台记录，残留由人处理。
-# mods-probe 通过初次归属检查后，任何失败都会尝试完整 down，服务器也会停止。
-# 已退出目标先从 mct 记录移除。对存活目标，核验后到 mct 实际发信号之间仍有 PID 复用风险。
-# mct 创建进程后，写入记录报错或被中断都可能留下孤儿进程。先用 bench.sh down 停止可核验的角色。
-# 不要直接运行 mct down、mct server stop 或 mct client stop，它们可能按过期 PID 向整个进程组发信号。
-# 人工恢复时对照 state.env、启动日志与实例目录，用 ps -Aww -o pid,ppid,pgid,lstart,command 和
-# lsof -a -p PID -d cwd 检查遗留进程，用 lsof -nP -iTCP -sTCP:LISTEN 核对两个端口。
-# “身份不符”指向的进程不能关闭。端口被外部进程占用时等对方释放，不要干预。
-# 若强制中断后 MCT_HOME/state/clients.lock 残留，先确认没有并发操作，并用 ps 核实 owner.json
-# 中的 PID 已不存在，再删除该 owner.json，用 rmdir 移除空锁目录。缺少 owner.json 时也必须先确认无人持锁。
-# 仅人工关闭确认属于本实例的残留后重试 bench.sh down。若记录的 PID 为 0，切勿按它操作进程。
-# 确认没有本实例进程、两端口空闲且没有并发操作后，备份记录，仅移除本实例的无效记录
-# （run/paper-12111/.mct-runtime.json 或 MCT_HOME/state/clients.json 中本实例条目及其默认选择）。
-# 再确认 mct 中没有本实例的记录，删除测试台目录中残留的 server.cmdline、launcher.cmdline、
-# client.cmdline，最后删除 state.env。
 set -euo pipefail
 umask 077
 
@@ -42,7 +12,6 @@ CLIENT="${TICKSTAGE_BENCH_CLIENT:-fabric-tickstage-bench-12111}"
 ACCOUNT="${TICKSTAGE_BENCH_ACCOUNT:-TsBench}"
 SERVER_DIR="$HOME_DIR/run/$SERVER"
 UA="tickstage-acceptance-bench/0.1"
-# 独立的 mct 主目录：客户端实例、运行状态、下载缓存都不与本机其他 mct 工程共用。
 export MCT_HOME="${TICKSTAGE_BENCH_MCT_HOME:-$CACHE/mct-home}"
 
 log() { printf '[bench] %s\n' "$*" >&2; }
@@ -63,7 +32,6 @@ need() { command -v "$1" >/dev/null || die "缺少 $1"; }
 
 client_game_dir() { echo "$MCT_HOME/clients/$CLIENT/minecraft"; }
 
-# 首次使用时，若本机 ~/.mct 已缓存同版本客户端运行时（原版库与资源），用 APFS 克隆复制一份，省去重新下载。
 seed_runtime() {
   local src="$HOME/.mct/cache/client/runtime/$MC_VERSION" dst="$MCT_HOME/cache/client/runtime/$MC_VERSION"
   [ -d "$dst" ] && return
@@ -74,7 +42,6 @@ seed_runtime() {
   fi
 }
 
-# 文件描述符由当前 shell 持有。异常退出时内核释放锁，无需猜测锁的持有者是否还活着。
 lock_bench() {
   mkdir -p "$HOME_DIR" "$MCT_HOME"
   MCT_HOME="$(cd "$MCT_HOME" && pwd -P)"
@@ -94,7 +61,6 @@ PY
   [ "$version" = 0.20.2 ] || die "进程核验仅适配 mct 0.20.2，当前为 $version"
 }
 
-# mct 0.20 的运行记录与进程身份。一次停止只加载一份快照，mct 删除记录后仍按原快照复查。
 guard() {
   python3 - "$HOME_DIR" "$SERVER" "$CLIENT" "$@" <<'PY'
 import ctypes, errno, json, locale, os, re, struct, subprocess, sys, time
@@ -140,7 +106,6 @@ def run(*cmd):
     return stdout.rstrip("\n")
 
 def sockets():
-    # 查询全部监听再筛选，避免把 lsof 指定端口时的 rc=1 当成空闲。
     found = {}
     pid = None
     for line in run("lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn").splitlines():
@@ -161,7 +126,6 @@ def table():
     require(os.getpid() in rows and 1 in rows, "ps 进程表不完整")
     return rows
 
-# Darwin PROC_PIDTBSDINFO 的 pbi_start_tvsec / pbi_start_tvusec，精确到微秒。
 bsd = struct.Struct("=12I48s6IQQ")
 lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
 
@@ -267,7 +231,6 @@ def check_runtime(raw, entries):
                   entry["startedAt"] == s[role + "_started"], f"{role} 的 mct PID 或启动时间与测试台不一致")
 
 def verify_rejection(role, code):
-    # 0.20.2 在创建进程后才写运行记录。只有明确在创建前抛出的错误才可撤销 pending。
     errors = {
         "server": {"SERVER_NOT_FOUND", "SERVER_JAR_NOT_FOUND", "SERVER_ALREADY_RUNNING",
                    "PORT_IN_USE", "EULA_NOT_ACCEPTED", "ONLINE_MODE_ENABLED", "INVALID_PARAMS",
@@ -277,14 +240,12 @@ def verify_rejection(role, code):
     if code not in errors[role]:
         return False
 
-    # 路径只用于否决清理，不能据此收编进程。客户端启动前已核验的 Paper 单独排除。
     known = None
     if role == "launcher":
         info = saved("server")
         pid = int(info["pid"])
         if identity("server", pid, table()) == info:
             known = pid
-    # 路径若被系统工具转义，未匹配到原文也不能证明没有残留进程。
     def escaped(output):
         return not (str(paper).isascii() and str(game).isascii()) and ("M-" in output or r"\x" in output)
 
@@ -322,7 +283,6 @@ def note_orphan(launcher, rows):
         print(f"[bench] 启动器 {launcher} 已退出，可能有孤儿客户端，请人工确认", file=sys.stderr)
 
 def capture(role, entries):
-    # 只有本轮启动前已写入 pending，才能从 mct 的运行记录补录身份。
     require(role in entries, f"{role} 启动未完成，缺少 mct 运行记录，请人工确认")
     entry = entries[role]
     pid = entry["pid"]
@@ -337,7 +297,6 @@ def capture(role, entries):
             note_orphan(pid, rows)
         else:
             require(not any(g == pid for _, g in rows.values()), f"{role} PID {pid} 已退出，但进程组仍有成员")
-        # 未能采集完整身份的 PID 只用于确认退出，永远不能据此授权停止存活进程。
         s[role + "_pid"] = str(pid)
         s[role + "_started"] = entry["startedAt"]
         s.update(pending="", failed=role)
@@ -348,7 +307,6 @@ def capture(role, entries):
         return
     start = int(info["start"])
     stamp = datetime.fromisoformat(entry["startedAt"].replace("Z", "+00:00")).timestamp()
-    # mct 在创建进程后写入毫秒时间。只允许补录该次调用附近启动的实例。
     match(0 <= start - int(s["since"]) < 30_000_000 and -1000 <= stamp * 1_000_000 - start < 2_000_000,
           f"{role} 启动时间不在本轮窗口")
     remember(role, info)
@@ -399,7 +357,6 @@ def inspect(snapshot, ports, after=False):
             live[role] = pid
         if action != "starting":
             print(f"[bench] {role} PID {pid} " + ("确认归属" if actual else "已退出"), file=sys.stderr)
-    # Paper 初始化期间会临时派生子进程。轮询只看服务器身份，停止前仍核对整个进程组。
     if action == "starting":
         return live
     for role in ("server", "launcher"):
@@ -419,14 +376,12 @@ def inspect(snapshot, ports, after=False):
                 s.pop("orphan_launcher", None)
         if role == "launcher" and "client" in live:
             expected.add(live["client"])
-            # 启动器退出后只能识别已记录且仍在原组内、被系统接管的 Java，不能授权 mct 按端口停止它。
             match(rows[live["client"]][0] == live.get(role, 1), "客户端父进程")
         match(group == expected, f"{role} 进程组成员与记录不同，实际 {group}，预期 {expected}")
     listeners = sockets()
     for role, number in ports.items():
         bound = listeners.get(number, set())
         if role == "client" and "launcher" not in live and s.get("orphan_launcher"):
-            # 该目标不会交给 mct，保留记录并在服务器停止后报告失败。
             continue
         if after:
             require(not bound, f"端口 {number} 仍有监听 {bound}")
@@ -439,7 +394,6 @@ def inspect(snapshot, ports, after=False):
     return live
 
 def retire_exited(raw, entries, live):
-    # 先核对整份快照，再移除已证实退出的目标，避免 mct 再次按这些 PID 判活和发信号。
     require(all(read(p) == data for p, data in raw.items()), "核验期间 mct 记录发生变化")
     if "launcher" in entries and "launcher" not in live:
         lock = clients_file.parent / "clients.lock"
@@ -471,7 +425,6 @@ def stop(raw, snapshot, ports, gap):
     client_only = action == "stop-client"
     command = ["client", "stop", client] if client_only else ["down"]
     log = home / ("client-stop.json" if client_only else "down.json")
-    # 还要对照原始字节，拒绝检查期间被其他工具改写的 mct 目标。
     require(all(read(p) == data for p, data in raw.items()), "核验期间 mct 记录发生变化")
     with log.open("w") as out:
         rc = subprocess.Popen(["mct", "--project", root, *command], stdout=out, pass_fds=(8, 9)).wait()
@@ -599,7 +552,6 @@ except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
 PY
 }
 
-# ---- Paper：在线时按 API 校验 sha256 并把元数据存在 jar 旁边；离线时只用带元数据且重新校验通过的缓存 ----
 paper_verify() {
   local sha
   [ -f "$1" ] && [ -f "$1.meta.json" ] || return 1
@@ -661,7 +613,6 @@ prepare_server() {
   rm -f "$SERVER_DIR"/paper-*.jar
   cp "$jar" "$SERVER_DIR/"
   [ -f "$HOME_DIR/build/jars/studio-fx-player-0.1.0.jar" ] || die "没有插件产物，先不带 --no-build 运行 up"
-  # 插件目录每轮清空重装，上一轮验收项装的第三方插件和它们的数据不会带到下一轮。
   rm -rf "$plugins"
   mkdir -p "$plugins"
   cp "$HOME_DIR/build/jars/studio-fx-player-0.1.0.jar" "$HOME_DIR/build/jars/studio-combat-paper-0.1.0.jar" "$plugins/"
@@ -670,9 +621,7 @@ prepare_server() {
   done
   (cd "$plugins" && find . -maxdepth 1 -name '*.jar' | sort) > "$HOME_DIR/plugins.txt"
   log "插件：$(tr '\n' ' ' < "$HOME_DIR/plugins.txt")"
-  # 每次 up 都重写这些键：只监听回环地址、离线模式、平坦世界、无怪物。
   local props="$SERVER_DIR/server.properties" kv k
-  # 世界从 Y=-64 开始，四层方块让脚下地面与测试场景的 Y=-60 对齐。
   local flat='{"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}]}'
   touch "$props"
   for kv in "server-ip=127.0.0.1" "server-port=$port" "online-mode=false" "enable-rcon=false" "enable-query=false" \
@@ -704,7 +653,6 @@ ensure_client() {
   fi
 }
 
-# 0.20.2 通常将失败 JSON 写到 stderr。只有明确的普通报错才允许撤销尚未登记的启动。
 launch_mct() {
   local role="$1" file="$HOME_DIR/$2" rc=0 code
   shift 2
@@ -723,7 +671,6 @@ start_server() {
   log "启动 Paper（127.0.0.1:${port}，离线模式）"
   guard begin-server "$port" "$(basename "$jar")"
   launch_mct server server-start.json server start "$SERVER" --eula --no-wait
-  # mct 每次启动都会截断控制台日志。
   for ((i=0; i<180; i++)); do
     if grep -qF 'Done (' "$console"; then
       guard ready
@@ -797,7 +744,6 @@ cmd_up() {
   trap - EXIT INT TERM HUP
 }
 
-# 执行服务器命令，mct 失败或没有输出都算失败。
 server_say() {
   local out
   out="$(mctp server exec "$1")" || { printf '%s\n' "$out" >&2; return 1; }
@@ -832,7 +778,6 @@ check_outcome() {
   [ -z "$3" ] || [ "$3" = "$tick" ] || die "tick 期望 $3，实际 $tick"
 }
 
-# 同时核对全局扫描和会话明细，缺项不能当作零。
 check_residue() {
   local f="$1" key sessions
   for key in owned orphansBySession; do
@@ -872,7 +817,6 @@ cmd_scenario() {
   guard scenario
   mkdir -p "$shots"
   ts="$(date +%Y%m%d-%H%M%S)"
-  # 玩家身份执行 help，确认命令对玩家可用；聊天记录留作证据。
   mctp chat clear >/dev/null || true
   mctp chat command "studiocombat help" --via client >"$HOME_DIR/help.json" || die "客户端执行 /studiocombat help 失败"
   mctp chat wait --match "StudioCombat" --timeout 10 >/dev/null || die "玩家没有收到 /studiocombat help 的回复"
@@ -895,7 +839,6 @@ cmd_scenario() {
   lines "$HOME_DIR/start.json" >&2
   grep -q "开局 bench" "$HOME_DIR/start.json" || die "开局失败（见 $HOME_DIR/start.json）"
   say_or_die "tp $ACCOUNT 0.5 -55 13.5 180 22" /dev/null
-  # 战斗按服务器 tick 推进：先等进入中段截一张，再等整局结束截一张；等不到就失败。
   for ((i=0; i<=8; i++)); do
     st="$(bench_state)"
     [ "$st" = running/running ] || die "未能取得运行中画面，局状态 $st"
@@ -924,7 +867,6 @@ cmd_scenario() {
   say_or_die "studiocombat status bench" "$HOME_DIR/status.json"
   lines "$HOME_DIR/status.json" | grep -E "^(state|result|tick|digest|outcome):" >&2 \
     || die "状态输出里没有结算信息（见 $HOME_DIR/status.json）"
-  # 已结束的局默认保留最终帧一段时间再回收；force 立即回收，然后核对没有残留。
   say_or_die "studiocombat stop bench force" "$HOME_DIR/stop.json"
   lines "$HOME_DIR/stop.json" | grep -v actor-perf >&2 || true
   grep -qE "已强制停止并回收|本局已回收" "$HOME_DIR/stop.json" || die "强制回收没有确认（见 $HOME_DIR/stop.json）"
@@ -986,7 +928,6 @@ cmd_mods_probe() {
   fi
 }
 
-# 透传游戏操作，禁止通过全局参数或子命令绕过测试台的生命周期和目标核验。
 cmd_mct() {
   local arg
   case "${1:-}" in

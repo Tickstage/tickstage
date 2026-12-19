@@ -1,8 +1,3 @@
-//! 样例「棱光守护」五片晶体护盾的事件导演。
-//!
-//! 动作状态（Dormant → Deploying → Active → Dissipating → Cleared）由事件与 [`WardTiming`]
-//! 决定，与动画片段长度无关：片段只负责“看起来怎样”，状态机决定“何时开始/结束/清场”。
-//! 任意 tick 的状态都由事件表从头推导，因此随机访问可重复。
 
 use serde_json::Value;
 
@@ -16,18 +11,14 @@ pub const SHARD_COUNT: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HitStyle {
-    /// 碎裂：晶体闪白后崩成四枚碎片飞散。
     Shatter,
-    /// 熄灭：晶体变暗、下沉、收缩后消失。
     Dim,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum WardEvent {
     Deploy,
-    /// `shard = None` 时取编号最小的完好晶片。
     Hit { shard: Option<usize>, style: HitStyle },
-    /// `immediate = false` 播放消散后清场；`true` 立即清场。
     Cancel { immediate: bool },
 }
 
@@ -37,20 +28,13 @@ pub struct TimedEvent {
     pub event: WardEvent,
 }
 
-/// 动作状态时长（tick），与动画片段长度相互独立。
 #[derive(Debug, Clone, PartialEq)]
 pub struct WardTiming {
-    /// 展开状态持续多久后转为 Active（deploy 片段本身 20 tick，可继续在 Active 中播完）。
     pub deploy_ticks: u32,
-    /// 碎裂后多久移除整片子树。
     pub shatter_clear_ticks: u32,
-    /// 熄灭后多久移除整片子树。
     pub dim_clear_ticks: u32,
-    /// 最后一片失去后多久自动消散。
     pub collapse_delay_ticks: u32,
-    /// 消散状态持续多久后清场（片段 28 tick；更长则停在末帧，更短则提前截断）。
     pub dissipate_ticks: u32,
-    /// 跟随平滑窗口（tick），0 为硬跟随。
     pub follow_lag_ticks: u32,
 }
 
@@ -89,12 +73,9 @@ pub struct WardState {
     pub deploy_tick: f64,
     pub dissipate_tick: Option<f64>,
     pub shards: [ShardState; SHARD_COUNT],
-    /// 被忽略的事件（tick, 原因），便于调试脚本。
     pub ignored: Vec<(u32, String)>,
 }
 
-/// 效果提示（来自动画 effects 关键帧），带触发时刻挂点世界坐标。接线方可选择生成粒子/声音；
-/// 忽略它们不影响护盾形体与动画。
 #[derive(Debug, Clone, PartialEq)]
 pub struct EffectCue {
     pub tick: f64,
@@ -130,7 +111,6 @@ pub struct WardDirector<'a> {
 }
 
 impl<'a> WardDirector<'a> {
-    /// 按名字解析样例模型中的动画与骨骼；缺失时返回错误说明。
     pub fn new(model: &'a Model, mut events: Vec<TimedEvent>, timing: WardTiming) -> Result<Self, String> {
         let anim = |n: &str| model.animation_index(n).ok_or_else(|| format!("模型缺少动画 `{n}`"));
         let bone = |n: &str| model.bone_index(n).ok_or_else(|| format!("模型缺少骨骼 `{n}`"));
@@ -159,7 +139,6 @@ impl<'a> WardDirector<'a> {
         &self.events
     }
 
-    /// 推导 `tick` 时刻的动作状态。事件在其 tick（含）起生效。
     pub fn state_at(&self, tick: f64) -> WardState {
         let tm = &self.timing;
         let mut st = WardState {
@@ -172,7 +151,6 @@ impl<'a> WardDirector<'a> {
         };
         let mut ev = self.events.iter().filter(|e| e.tick as f64 <= tick).peekable();
         loop {
-            // 下一个内部转换时刻
             let mut next: Option<f64> = None;
             let mut consider = |t: f64| next = Some(next.map_or(t, |n: f64| n.min(t)));
             match st.phase {
@@ -312,7 +290,6 @@ impl<'a> WardDirector<'a> {
         }
     }
 
-    /// 由状态构造播放描述。`None` 表示此刻没有任何可见内容（未展开或已清场）。
     pub fn playback_at(&self, tick: f64) -> Option<Playback> {
         let st = self.state_at(tick);
         self.playback_for(&st)
@@ -352,7 +329,6 @@ impl<'a> WardDirector<'a> {
         Some(pb)
     }
 
-    /// 跟随：对锚点（持有者位置，方块）取最近 `follow_lag_ticks` 的加权平均，纯函数。
     pub fn root_at(&self, tick: f64, anchor: &dyn Fn(f64) -> Vec3) -> Mat4 {
         let n = self.timing.follow_lag_ticks;
         let (mut sum, mut wsum) = ([0.0f32; 3], 0.0f32);
@@ -367,7 +343,6 @@ impl<'a> WardDirector<'a> {
         Mat4::translation([sum[0] / wsum, sum[1] / wsum, sum[2] / wsum])
     }
 
-    /// 一帧：几何 + 挂点。已清场或未展开时几何与挂点都为空。
     pub fn frame(&self, tick: f64, anchor: &dyn Fn(f64) -> Vec3) -> WardFrame {
         let st = self.state_at(tick);
         let geometry = match self.playback_for(&st) {
@@ -377,7 +352,6 @@ impl<'a> WardDirector<'a> {
         WardFrame { tick, phase: st.phase, geometry }
     }
 
-    /// `(from, to]` 时间窗内触发的效果提示（粒子/声音），按时间排序。
     pub fn effects_between(&self, from: f64, to: f64, anchor: &dyn Fn(f64) -> Vec3) -> Vec<EffectCue> {
         let mut out = Vec::new();
         let st = self.state_at(to);
@@ -400,11 +374,9 @@ impl<'a> WardDirector<'a> {
     }
 }
 
-/// 事件脚本（`examples/models/prism_ward.events.json`）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct WardScript {
     pub events: Vec<TimedEvent>,
-    /// 持有者路径关键点 (tick, 位置)，线性插值，两端保持。
     pub owner_path: Vec<(f64, Vec3)>,
     pub duration_ticks: u32,
 }

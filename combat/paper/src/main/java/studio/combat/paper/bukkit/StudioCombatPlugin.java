@@ -54,7 +54,6 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
     private final ProjectRegistry<Settings> projects = new ProjectRegistry<>();
     private AiConfigs aiConfigs;
     private Jobs jobs;
-    /** Tab 补全用的配置名缓存：启用、重载和每次 /scb ai list 后刷新，补全本身不读盘。 */
     private volatile List<String> aiNames = List.of();
 
     @Override
@@ -80,7 +79,6 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
             t.setPriority(Thread.NORM_PRIORITY - 1);
             return t;
         }), r -> {
-            // 回执回到主线程的下一 tick；插件已停用时丢弃
             if (isEnabled()) getServer().getScheduler().runTask(this, r);
             else throw new IllegalStateException("plugin disabled");
         }, settings.jobsMaxPending());
@@ -98,7 +96,6 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         if (sessions != null) sessions.stopAll("plugin_disable");
-        // 在途的复演/导出会被中断；文件都是先写临时文件再改名，不会留下半个文件
         if (jobs != null) jobs.shutdown(2000);
     }
 
@@ -167,7 +164,6 @@ public final class StudioCombatPlugin extends JavaPlugin implements Listener {
             getLogger().info("若更换了播放文件，请同步重载 StudioFxPlayer 的效果表。");
     }
 
-    /** 把 jar 内 ai-examples/ 释放到数据目录 ai/；已存在的文件一律不覆盖。 */
     private void installAiExamples() {
         Path dir = getDataFolder().toPath().resolve("ai").toAbsolutePath().normalize();
         int n = 0;

@@ -23,7 +23,7 @@ type editorUI struct {
 	lastPt     [2]float32
 	scrubbing  bool
 	laneW      float32
-	pending    map[string]func() // 输入中尚未提交的草稿（切换工作区时结算）
+	pending    map[string]func()
 }
 
 func (a *App) secState(key string, def bool) *bool {
@@ -90,7 +90,6 @@ func (a *App) shortcuts(c *ui.Context) {
 	}
 }
 
-// ---- 顶栏 ----
 
 func (a *App) header(c *ui.Context) {
 	ui.Row(c).MinHeight(28).Background(cBar).BorderWidth(0, 0, 1, 0).BorderColor(cEdge).Padding(0, 6, 0, 10).Gap(4).Children(func() {
@@ -253,7 +252,6 @@ func (a *App) openDialog(dir bool) {
 	}()
 }
 
-// headerStatus：顶栏右侧只放作品名，状态交给视口里的反馈与底部状态栏。
 func (a *App) headerStatus(c *ui.Context) {
 	ui.Row(c).Width(180).Justify(ui.End).Padding(0, 4).Children(func() {
 		if a.doc != nil && a.ws.needsDoc() {
@@ -262,7 +260,6 @@ func (a *App) headerStatus(c *ui.Context) {
 	})
 }
 
-// ---- 大纲 ----
 
 func (a *App) visibleNodes() []*Node {
 	if a.model == nil || a.model.Root == nil {
@@ -318,7 +315,6 @@ func (a *App) outlineRow(c *ui.Context, n *Node) {
 	if a.chgFresh(c) {
 		ch, sub, cnt = a.rowChange(n)
 	}
-	// 行用 Box 而非按钮：点击后不抢键盘焦点，空格、方向键仍控制播放。
 	row := ui.Row(c.Key("row:" + n.Key)).Height(22).PaddingStart(float32(6 + n.Depth*14)).PaddingEnd(8).Gap(5).Label(n.Label)
 	sel := a.sel == n.Key
 	if sel {
@@ -383,7 +379,6 @@ func (a *App) outlineRow(c *ui.Context, n *Node) {
 		ui.Text(c, n.Label).FontSize(12).TextColor(tc).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		switch {
 		case ch > 0 && sub:
-			// 父级已整组标出：子行只留小点，避免整列徽标。
 			dc := cAmber
 			if ch == 2 {
 				dc = cGreen
@@ -404,7 +399,6 @@ func (a *App) outlineRow(c *ui.Context, n *Node) {
 	})
 }
 
-// rowChange：大纲行的变更状态。sub=true 表示父级已整组变化、本行只需弱提示；cnt 为节点下有变化的成员数。
 func (a *App) rowChange(n *Node) (ch int, sub bool, cnt int) {
 	cs := a.changes
 	ch = changeFor(cs, n)
@@ -422,7 +416,6 @@ func (a *App) rowChange(n *Node) (ch int, sub bool, cnt int) {
 			cnt++
 		}
 	}
-	// 编号组、命名空间带计数徽标；其下单个对象只留小点。
 	if p := n.Parent; n.Kind != KGroup && n.Kind != KNamespace && p != nil && p.Kind != KScene && changeFor(cs, p) > 0 {
 		sub = true
 	}
@@ -464,7 +457,6 @@ func (a *App) selectChanged() {
 	}
 }
 
-// ---- 视口 ----
 
 func (a *App) viewportSection(c *ui.Context) {
 	ui.Column(c).Grow(1).MinHeight(0).Background(cPanel).Children(func() {
@@ -473,7 +465,6 @@ func (a *App) viewportSection(c *ui.Context) {
 }
 
 func (a *App) viewport(c *ui.Context) {
-	// 画布是底层可交互元素；HUD 作为兄弟元素叠在上面，其按钮才能先收到指针事件。
 	outer := ui.Box(c).Grow(1).MinHeight(120).Clip().Background(cViewBg)
 	outer.Children(func() { a.viewportCanvas(c); a.viewportHUD(c) })
 }
@@ -559,8 +550,6 @@ func (a *App) drawOverlays(p *ui.Painter, r ui.Rect) {
 		byID[d.ID] = d
 	}
 	visible := func(d DisplayState) bool { return !(d.S[0] == 0 && d.S[1] == 0 && d.S[2] == 0) }
-	// 外部修改：只在载入后短暂强调（每个改动对象一个细虚线环，随时间淡出），不在主体上叠文字；
-	// 字段、关键帧明细在视口左下聚合卡、属性栏与「文件与修改」中查。
 	if a.showChg && a.changes != nil {
 		if k := changeEmphasis(a.changes.At, p.Now()); k > 0 {
 			p.After(time.Second / 30)
@@ -591,7 +580,6 @@ func (a *App) drawOverlays(p *ui.Painter, r ui.Rect) {
 	if !a.detail && a.pane == nil {
 		return
 	}
-	// 选中标记。
 	if a.showMark && a.sel != "" {
 		if n := a.model.ByKey[a.sel]; n != nil {
 			for _, id := range n.Members {
@@ -615,7 +603,6 @@ func (a *App) drawOverlays(p *ui.Painter, r ui.Rect) {
 		return
 	}
 	a.drawEmitterMarks(p, r)
-	// 导航 gizmo。
 	a.drawGizmo(p, ui.Rect{X: r.X + r.W - 84, Y: r.Y + 8, W: 76, H: 76})
 }
 
@@ -666,7 +653,6 @@ func (a *App) drawGizmo(p *ui.Painter, g ui.Rect) {
 }
 
 func (a *App) viewportHUD(c *ui.Context) {
-	// 右上 gizmo 的点击区 + 视图按钮。
 	ui.Column(c).Absolute().Right(8).Top(8).Gap(6).AlignItems(ui.Center).Children(func() {
 		gz := ui.Box(c).Size(76, 76).Label("视图方向").Tooltip("点轴端：沿该轴查看")
 		if gz.Clicked() && a.hasFrame {
@@ -702,7 +688,6 @@ func (a *App) viewportHUD(c *ui.Context) {
 			}
 		})
 	})
-	// 左下反馈：持续的问题、冲突、短暂的外部更新提示。
 	now := c.Now()
 	a.feedbackTimers(c)
 	ui.Column(c).Absolute().Left(10).Bottom(10).Gap(6).MaxWidth(620).AlignItems(ui.Start).Children(func() {
@@ -729,7 +714,6 @@ func (a *App) TrustCurrent() {
 	a.reload(loadInitial)
 }
 
-// ---- 摄影表 ----
 
 type track struct {
 	node    *Node
@@ -799,7 +783,7 @@ func (a *App) dopesheet(c *ui.Context) {
 				muted(c, "Tick")
 				a.numField(c, "ds-tick", "当前 Tick", math.Round(a.tick*10)/10, "", ui.Color{}, 56, func(v float64) { a.SetTick(v) })
 				if a.narrow() {
-					return // 窄窗口只留当前 tick；播放范围在宽窗口里调
+					return
 				}
 				muted(c, "起")
 				a.numField(c, "ds-lo", "播放起点", a.rangeLo, "", ui.Color{}, 44, func(v float64) {
@@ -819,7 +803,6 @@ func (a *App) dopesheet(c *ui.Context) {
 	})
 }
 
-// dopesheetBody：标尺与轨道（布局、动画工作区共用）。
 func (a *App) dopesheetBody(c *ui.Context) {
 	tracks := a.tracks()
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
@@ -849,7 +832,6 @@ func (a *App) dopesheetBody(c *ui.Context) {
 
 func (a *App) scrubInput(e ui.Element) {
 	e.HandleInput(func(ev ui.InputEvent) bool {
-		// 事件坐标相对元素；宽度取自上一次绘制（标尺与轨道等宽）。
 		local := ui.Rect{W: a.ed.laneW}
 		if local.W <= 12 {
 			return false
@@ -977,7 +959,6 @@ func (a *App) drawLanes(p *ui.Painter, r ui.Rect, tracks []track) {
 	if a.model == nil {
 		return
 	}
-	// 网格线。
 	d := a.model.Duration
 	step := 20.0
 	for step*float64(r.W-12)/math.Max(d, 1) < 40 {
@@ -1008,7 +989,6 @@ func (a *App) drawLanes(p *ui.Painter, r ui.Rect, tracks []track) {
 				for _, tt := range ct {
 					changed[tt] = true
 				}
-				// 常驻提示：行底一条细刻度，相邻的变化 tick 合并成区段，不再逐个画高亮菱形。
 				x0 := a.tickToX(ct[0], r)
 				x1 := x0
 				flush := func() { p.Fill(ui.Rect{X: x0 - 1.5, Y: y + 16, W: x1 - x0 + 3, H: 2}, cAmber.Alpha(0.85), 1) }
@@ -1064,7 +1044,6 @@ func diamond(p *ui.Painter, x, y, s float32, col ui.Color) {
 	p.StrokePath(&path, 1, cLine)
 }
 
-// ---- 数字输入 ----
 
 func (a *App) numField(c *ui.Context, key, name string, val float64, axis string, axisCol ui.Color, width float32, commit func(float64)) {
 	if a.ed.wasFocused == nil {
@@ -1163,7 +1142,6 @@ func (a *App) colorField(c *ui.Context, key, name string, rgb []float64, commit 
 	})
 }
 
-// ---- 状态栏 ----
 
 func (a *App) statusBar(c *ui.Context) {
 	if a.ws == WsCombat || a.ws == WsCompare {
@@ -1219,7 +1197,6 @@ func toggle(c *ui.Context, v *bool, label string) {
 	})
 }
 
-// sideStatusBar：战斗与评审不围绕当前作品，状态栏只留画面来源与必要提醒。
 func (a *App) sideStatusBar(c *ui.Context) {
 	ui.Row(c).MinHeight(22).Padding(0, 10).Gap(14).Background(cBar).BorderWidth(1, 0, 0, 0).BorderColor(cEdge).Children(func() {
 		if a.ws == WsCombat {
@@ -1236,7 +1213,6 @@ func (a *App) sideStatusBar(c *ui.Context) {
 	})
 }
 
-// narrow：窗口窄于 1200 时编辑侧栏收窄、摄影表只留必要控件。
 func (a *App) narrow() bool { return a.winW > 0 && a.winW < 1200 }
 
 func (a *App) sideW(wide, narrow float32) float32 {

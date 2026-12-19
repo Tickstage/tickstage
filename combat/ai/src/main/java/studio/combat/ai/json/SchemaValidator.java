@@ -7,11 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * JSON Schema（2020-12）子集校验器：type / required / properties / additionalProperties / items /
- * enum / const / minimum / maximum / minItems / maxItems / minLength / anyOf / oneOf / $ref(#/$defs/..)。
- * 只为让仓库里的 schema 与实例保持一致，不追求完整实现。
- */
 public final class SchemaValidator {
     public static final List<String> NAMES = List.of("profile", "scenario", "decisions", "replay", "summary", "experiment");
     private static final int MAX_ERRORS = 50;

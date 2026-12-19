@@ -1,11 +1,3 @@
-"""内置合成试听：没有任何资源层定义某个声音事件时的离线回退（docs/audio-builtin-synth.md）。
-
-- 只按**资源键**选一种原创程序合成音色（衰减正弦、FM、Karplus-Strong、确定性噪声），不含、不读取、不转录任何外部音频；
-- 只填补空缺：真实资源层（用户/项目资源包、交付包自带资源包、显式本机原版索引）里有定义的键一律用真实层；
-  给了本机原版索引时整个回退关闭，不与原版混用；
-- 不改事件的资源键，报告里逐条标注 `origin: builtin-synth`；
-- 按需懒生成，只在进程内缓存，不落盘、不联网。目录之外的键仍报 `unknown_sound_event`，不做前缀或近似替代。
-"""
 
 import cmath
 import hashlib
@@ -28,11 +20,9 @@ APPROXIMATION = ("内置合成试听（" + LABEL + "）：没有资源定义的�
 RATE = 48000
 
 
-# ---------------------------------------------------------------- 基础件
 
 
 class Rng:
-    """xorshift64*：确定性、跨进程稳定（不用 Python 的 hash/random）。"""
 
     def __init__(self, text: str):
         self.s = int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "big") or 1
@@ -60,7 +50,6 @@ def buf(seconds):
 
 
 def ping(x, t0, f, amp, decay, attack=0.002, phase=0.0):
-    """在 x 的 t0 秒处叠加一个指数衰减正弦，衰减到约 −60 dB 截止。"""
     i0 = int(round(t0 * RATE))
     if i0 >= len(x) or f <= 0 or f >= RATE * 0.45 or amp == 0:
         return
@@ -80,7 +69,6 @@ def ping(x, t0, f, amp, decay, attack=0.002, phase=0.0):
 
 
 def noise_burst(x, rng, t0, dur, amp, decay, hp=0.0, lp=1.0):
-    """t0 起一段衰减噪声；hp/lp 为一阶滤波系数（0 = 不高通，1 = 不低通）。"""
     i0 = int(round(t0 * RATE))
     n = min(len(x) - i0, int(dur * RATE))
     lo = prev = hy = 0.0
@@ -100,7 +88,6 @@ def noise_burst(x, rng, t0, dur, amp, decay, hp=0.0, lp=1.0):
 
 
 def sweep_tone(x, t0, dur, f_from, f_to, harmonics, amp, attack, release, trem_hz=0.0, trem=0.0, vib_hz=0.0, vib=0.0):
-    """频率指数滑动的谐波叠音，带起音/释放包络与颤音。"""
     i0 = int(round(t0 * RATE))
     n = min(len(x) - i0, int(dur * RATE))
     ph = [0.0] * len(harmonics)
@@ -123,7 +110,6 @@ def sweep_tone(x, t0, dur, f_from, f_to, harmonics, amp, attack, release, trem_h
 
 
 def bandpass_noise(x, rng, t0, dur, f_from, f_to, amp, q=1.2, shape="arch"):
-    """Chamberlin 状态变量带通噪声，中心频率指数滑动；shape：arch（先强后弱的拱形）/ decay / swell。"""
     i0 = int(round(t0 * RATE))
     n = min(len(x) - i0, int(dur * RATE))
     lo = bp = 0.0
@@ -149,21 +135,18 @@ def finish(x, peak=0.7):
     k = peak / p
     for i in range(len(x)):
         x[i] *= k
-    # 末尾 3 ms 淡出，防止截断爆音
     m = min(len(x), int(0.003 * RATE))
     for i in range(m):
         x[len(x) - 1 - i] *= i / m
     return x
 
 
-# ---------------------------------------------------------------- 音色配方（每个返回单声道 array("d")）
 
 CRYSTAL = ((1.0, 1.0, 1.0), (2.32, 0.45, 1.7), (4.25, 0.22, 2.6), (6.63, 0.10, 3.6))
 SCALE = (1.0, 1.122, 1.26, 1.498, 1.682, 2.0)
 
 
 def crystal(rng, f0=1400.0, notes=3, spread=0.25, dur=1.2, decay=5.0, bright=1.0):
-    """晶体：非谐分音的短促清亮叮声，若干音随机错开。"""
     x = buf(dur)
     for i in range(notes):
         t0 = 0.0 if i == 0 else rng.uniform(0.03, spread)
@@ -176,7 +159,6 @@ def crystal(rng, f0=1400.0, notes=3, spread=0.25, dur=1.2, decay=5.0, bright=1.0
 
 
 def resonate(rng, f0=620.0, dur=2.2):
-    """共鸣：缓起的两组微失谐晶体分音，产生拍频。"""
     x = buf(dur)
     for det in (1.0, 1.0045):
         for mul, amp, dm in CRYSTAL:
@@ -185,7 +167,6 @@ def resonate(rng, f0=620.0, dur=2.2):
 
 
 def shatter(rng, dur=0.9, pings=14, lo=1800.0, hi=6500.0, noise=0.7, tonal=1.0, cracks=3):
-    """碎裂：高通噪声爆裂（几道裂响）+ 大量高频碎片叮声。"""
     x = buf(dur)
     for c in range(cracks):
         t0 = 0.0 if c == 0 else rng.uniform(0.01, 0.12)
@@ -197,7 +178,6 @@ def shatter(rng, dur=0.9, pings=14, lo=1800.0, hi=6500.0, noise=0.7, tonal=1.0, 
 
 
 def hum(rng, f_from, f_to, dur, attack=0.25, release=0.35, trem_hz=5.0, trem=0.25, shimmer=0, bright=1.0):
-    """能量嗡鸣：滑音谐波叠音 + 颤幅，可选晶体闪光。"""
     x = buf(dur)
     harm = ((1.0, 1.0), (2.0, 0.45 * bright), (3.0, 0.22 * bright), (4.01, 0.12 * bright))
     sweep_tone(x, 0.0, dur, f_from, f_to, harm, 0.6, attack, release, trem_hz=trem_hz, trem=trem)
@@ -211,7 +191,6 @@ BELL = ((0.5, 0.35, 0.8), (1.0, 1.0, 1.0), (1.19, 0.5, 1.4), (1.5, 0.35, 1.7), (
 
 
 def bell(rng, f0=520.0, dur=2.5, decay=1.6, strike=0.25):
-    """钟：近谐分音（含小三度色彩）缓慢衰减 + 敲击噪声。"""
     x = buf(dur)
     for mul, amp, dm in BELL:
         ping(x, 0.0, f0 * mul * (1 + rng.uniform(-0.002, 0.002)), amp, decay * dm, attack=0.001, phase=rng.uniform(0, 6.28))
@@ -220,7 +199,6 @@ def bell(rng, f0=520.0, dur=2.5, decay=1.6, strike=0.25):
 
 
 def pluck(rng, f0=440.0, dur=1.0, damp=0.996, bright=0.6, tone=0.0):
-    """拨弦：Karplus-Strong；tone>0 时叠加正弦以得到电钢琴式音头。"""
     x = buf(dur)
     period = max(2, int(round(RATE / f0)))
     line = array("d", (rng.noise() for _ in range(period)))
@@ -242,7 +220,6 @@ def pluck(rng, f0=440.0, dur=1.0, damp=0.996, bright=0.6, tone=0.0):
 
 
 def spell(rng, f0=520.0, dur=1.4, steps=6, air=0.35, fall=False):
-    """施法：FM 叮声琶音（上行或下行）+ 渐起的气声。"""
     x = buf(dur)
     span = dur * 0.6
     for i in range(steps):
@@ -263,7 +240,6 @@ CLANK = ((1.0, 1.0, 6.0), (2.71, 0.7, 8.0), (4.13, 0.5, 11.0), (5.43, 0.35, 14.0
 
 
 def clank(rng, f0=330.0, dur=1.0, thud=0.8, ring=1.0):
-    """金属撞击：非谐金属分音 + 低频闷响 + 撞击噪声。"""
     x = buf(dur)
     for mul, amp, dec in CLANK:
         ping(x, 0.0, f0 * mul * (1 + rng.uniform(-0.01, 0.01)), amp * ring, dec / max(ring, 0.3), attack=0.0005)
@@ -273,7 +249,6 @@ def clank(rng, f0=330.0, dur=1.0, thud=0.8, ring=1.0):
 
 
 def whoosh(rng, dur=0.45, f_lo=400.0, f_hi=2400.0, q=1.3, twang=0.0):
-    """挥动/投掷：带通噪声扫频，可叠一声弓弦。"""
     x = buf(dur)
     bandpass_noise(x, rng, 0.0, dur, f_lo, f_hi, 1.0, q=q, shape="arch")
     if twang:
@@ -282,7 +257,6 @@ def whoosh(rng, dur=0.45, f_lo=400.0, f_hi=2400.0, q=1.3, twang=0.0):
 
 
 def boom(rng, dur=1.6, f0=55.0, rumble=0.8, crack=0.7, flutter=True):
-    """爆炸/雷：下坠低频 + 低通噪声隆隆（带起伏）+ 起始裂响。"""
     x = buf(dur)
     sweep_tone(x, 0.0, min(dur, 0.9), f0 * 2.2, f0, ((1.0, 1.0), (2.0, 0.3)), 0.9, 0.002, 0.7)
     lo = lo2 = 0.0
@@ -301,7 +275,6 @@ def boom(rng, dur=1.6, f0=55.0, rumble=0.8, crack=0.7, flutter=True):
 
 
 def click(rng, f=2200.0, dur=0.08, body=0.6):
-    """点击：极短的正弦嗒声 + 噪声刺。"""
     x = buf(dur)
     ping(x, 0.0, f, body, 120, attack=0.0003)
     ping(x, 0.0, f * 0.5, body * 0.6, 90, attack=0.0003)
@@ -310,7 +283,6 @@ def click(rng, f=2200.0, dur=0.08, body=0.6):
 
 
 def blip(rng, f_from=900.0, f_to=1800.0, dur=0.14, notes=1, gap=0.06):
-    """拾取：短促上滑音，可连两声。"""
     x = buf(dur + gap * (notes - 1))
     for i in range(notes):
         sweep_tone(x, gap * i, dur, f_from * (1.26 ** i), f_to * (1.26 ** i), ((1.0, 1.0), (2.0, 0.2)), 0.7, 0.003, dur * 0.7)
@@ -318,7 +290,6 @@ def blip(rng, f_from=900.0, f_to=1800.0, dur=0.14, notes=1, gap=0.06):
 
 
 def arpeggio(rng, f0=523.25, step=0.11, tail=1.1, notes=(1.0, 1.26, 1.498, 2.0)):
-    """大三和弦琶音钟声。"""
     x = buf(step * len(notes) + tail)
     for i, m in enumerate(notes):
         for mul, amp, dm in ((1.0, 1.0, 1.0), (2.0, 0.35, 1.6), (3.0, 0.15, 2.4)):
@@ -327,7 +298,6 @@ def arpeggio(rng, f0=523.25, step=0.11, tail=1.1, notes=(1.0, 1.26, 1.498, 2.0))
 
 
 def thump(rng, f0=110.0, dur=0.35, noise=0.5, hp=0.0):
-    """打击：下坠低频闷击 + 短噪声。"""
     x = buf(dur)
     sweep_tone(x, 0.0, dur, f0 * 1.8, f0, ((1.0, 1.0), (2.0, 0.25)), 0.9, 0.001, dur * 0.8)
     noise_burst(x, rng, 0.0, min(dur, 0.12), noise, 45, hp=hp, lp=0.35)
@@ -335,7 +305,6 @@ def thump(rng, f0=110.0, dur=0.35, noise=0.5, hp=0.0):
 
 
 def hiss(rng, dur=0.7, bright=0.9, crackle=0):
-    """嘶声：高通噪声快速起、缓慢消退，可夹杂噼啪。"""
     x = buf(dur)
     noise_burst(x, rng, 0.0, dur, 0.8, 4.0 / dur, hp=bright)
     for _ in range(crackle):
@@ -344,7 +313,6 @@ def hiss(rng, dur=0.7, bright=0.9, crackle=0):
 
 
 def crackle(rng, dur=1.4, pops=28, delay=0.25):
-    """烟花闪烁：延时后的大量随机噼啪。"""
     x = buf(dur)
     for _ in range(pops):
         t0 = delay + rng.uniform(0.0, dur - delay - 0.05) ** 1.2
@@ -354,7 +322,6 @@ def crackle(rng, dur=1.4, pops=28, delay=0.25):
 
 
 def rocket(rng, dur=1.1):
-    """升空：上扬哨音 + 渐弱喷射噪声。"""
     x = buf(dur)
     sweep_tone(x, 0.0, dur, 700, 2300, ((1.0, 1.0), (2.0, 0.15)), 0.25, 0.05, 0.3)
     bandpass_noise(x, rng, 0.0, dur, 2500, 700, 1.0, q=0.9, shape="decay")
@@ -362,7 +329,6 @@ def rocket(rng, dur=1.1):
 
 
 def warp(rng, f0=330.0, dur=1.0, wobble=11.0, rise=False):
-    """传送/传送门：剧烈颤音的滑音 + 颤动带通噪声。"""
     x = buf(dur)
     f_from, f_to = (f0 * 0.6, f0 * 1.6) if rise else (f0 * 1.8, f0 * 0.7)
     sweep_tone(x, 0.0, dur, f_from, f_to, ((1.0, 1.0), (1.5, 0.4), (2.0, 0.3)), 0.6, 0.02, dur * 0.4,
@@ -372,7 +338,6 @@ def warp(rng, f0=330.0, dur=1.0, wobble=11.0, rise=False):
 
 
 def chord(rng, f0=392.0, dur=2.2, notes=(1.0, 1.26, 1.498, 2.0), shimmer=10):
-    """宏大和弦：缓起的钟式和弦 + 闪光。"""
     x = buf(dur)
     for m in notes:
         for mul, amp, dm in ((1.0, 1.0, 1.0), (2.0, 0.4, 1.5), (3.0, 0.2, 2.2)):
@@ -383,7 +348,6 @@ def chord(rng, f0=392.0, dur=2.2, notes=(1.0, 1.26, 1.498, 2.0), shimmer=10):
 
 
 def crunch(rng, dur=0.3, grains=9, lp=0.25):
-    """石块：成簇的低通噪声颗粒。"""
     x = buf(dur)
     for i in range(grains):
         t0 = 0.0 if i == 0 else rng.uniform(0.0, dur * 0.5) ** 1.3
@@ -392,7 +356,6 @@ def crunch(rng, dur=0.3, grains=9, lp=0.25):
 
 
 def mixdown(*parts, gains=None):
-    """把几个配方结果叠在一起（长度取最长）。"""
     n = max(len(p) for p in parts)
     x = array("d", bytes(8 * n))
     for p, g in zip(parts, gains or [1.0] * len(parts)):
@@ -401,8 +364,6 @@ def mixdown(*parts, gains=None):
     return finish(x)
 
 
-# ---------------------------------------------------------------- 目录：资源键 → (配方, 参数, 变体数, 条目音量)
-# 只收录精确键；键名据公开的命名习惯手写，未读取任何游戏资源。
 
 RECIPES = {f.__name__: f for f in (crystal, resonate, shatter, hum, bell, pluck, spell, clank, whoosh, boom, click,
                                    blip, arpeggio, thump, hiss, crackle, rocket, warp, chord, crunch)}
@@ -426,7 +387,6 @@ def _combo(kind):
 
 
 C = {
-    # 紫水晶
     "block.amethyst_block.chime": ("crystal", {"f0": 1480, "notes": 3}, 3, 1.0),
     "block.amethyst_block.hit": ("crystal", {"f0": 1250, "notes": 1, "dur": 0.5, "decay": 9.0}, 2, 1.0),
     "block.amethyst_block.resonate": ("resonate", {"f0": 620}, 2, 1.0),
@@ -435,7 +395,6 @@ C = {
     "block.amethyst_block.step": ("crystal", {"f0": 1600, "notes": 1, "dur": 0.3, "decay": 16.0, "bright": 0.6}, 3, 0.5),
     "block.amethyst_cluster.break": ("shatter", {"pings": 18, "lo": 1600, "hi": 5200, "noise": 0.45, "tonal": 1.4}, 2, 1.0),
     "block.amethyst_cluster.place": ("crystal", {"f0": 1350, "notes": 2, "dur": 0.6, "decay": 8.0}, 2, 1.0),
-    # 信标 / 能量
     "block.beacon.activate": ("hum", {"f_from": 110, "f_to": 220, "dur": 2.6, "shimmer": 8}, 1, 1.0),
     "block.beacon.deactivate": ("hum", {"f_from": 220, "f_to": 82, "dur": 2.0, "attack": 0.05, "release": 0.9}, 1, 1.0),
     "block.beacon.ambient": ("hum", {"f_from": 110, "f_to": 112, "dur": 3.0, "attack": 0.6, "release": 0.6, "trem": 0.35, "bright": 0.6}, 1, 0.9),
@@ -444,14 +403,12 @@ C = {
     "block.respawn_anchor.charge": ("hum", {"f_from": 140, "f_to": 280, "dur": 1.3, "attack": 0.05, "release": 0.5, "trem_hz": 9.0, "trem": 0.5}, 2, 1.0),
     "block.portal.trigger": ("warp", {"f0": 180, "dur": 3.5, "wobble": 5.0, "rise": True}, 1, 1.0),
     "block.end_portal.spawn": ("chord", {"f0": 98, "dur": 3.5, "notes": (1.0, 1.5, 2.0, 3.0), "shimmer": 16}, 1, 1.0),
-    # 玻璃 / 钟 / 音符盒
     "block.glass.break": ("shatter", {}, 3, 1.0),
     "block.bell.use": ("bell", {"f0": 520, "dur": 3.0}, 1, 1.0),
     "block.note_block.bell": ("bell", {"f0": 784, "dur": 1.6, "decay": 2.8, "strike": 0.1}, 1, 1.0),
     "block.note_block.chime": ("crystal", {"f0": 1568, "notes": 1, "dur": 1.6, "decay": 2.4}, 1, 1.0),
     "block.note_block.harp": ("pluck", {"f0": 370, "dur": 1.2}, 1, 1.0),
     "block.note_block.pling": ("pluck", {"f0": 370, "dur": 1.2, "damp": 0.998, "tone": 0.6}, 1, 1.0),
-    # 附魔 / 施法 / 传送
     "block.enchantment_table.use": ("spell", {"f0": 660, "dur": 1.4, "steps": 7}, 2, 1.0),
     "entity.illusioner.cast_spell": ("spell", {"f0": 440, "dur": 1.2, "steps": 5, "air": 0.5, "fall": True}, 2, 1.0),
     "entity.evoker.cast_spell": ("spell", {"f0": 330, "dur": 1.3, "steps": 5, "air": 0.55}, 2, 1.0),
@@ -459,10 +416,8 @@ C = {
     "item.chorus_fruit.teleport": ("warp", {"f0": 420, "dur": 0.8, "wobble": 14.0}, 2, 1.0),
     "item.totem.use": ("chord", {"f0": 392, "dur": 2.6}, 1, 1.0),
     "ui.toast.challenge_complete": ("arpeggio", {"f0": 659.25, "step": 0.13, "tail": 1.4, "notes": (1.0, 1.26, 1.498, 2.0, 2.52)}, 1, 1.0),
-    # 铁砧 / 金属
     "block.anvil.land": ("clank", {"f0": 300, "dur": 1.2}, 1, 1.0),
     "block.anvil.use": ("clank", {"f0": 420, "dur": 0.7, "thud": 0.3, "ring": 0.7}, 1, 1.0),
-    # 投掷 / 挥击 / 射击
     "entity.snowball.throw": ("whoosh", {"dur": 0.35, "f_lo": 500, "f_hi": 2600}, 2, 1.0),
     "entity.egg.throw": ("whoosh", {"dur": 0.3, "f_lo": 600, "f_hi": 2800}, 2, 1.0),
     "entity.ender_pearl.throw": ("whoosh", {"dur": 0.4, "f_lo": 450, "f_hi": 2200}, 2, 1.0),
@@ -474,7 +429,6 @@ C = {
     "entity.player.attack.crit": ("mix_crit", {}, 2, 1.0),
     "entity.player.hurt": ("thump", {"f0": 130, "dur": 0.3, "noise": 0.5}, 2, 1.0),
     "entity.generic.hurt": ("thump", {"f0": 120, "dur": 0.3, "noise": 0.55}, 2, 1.0),
-    # 爆炸 / 雷电 / 烟花
     "entity.generic.explode": ("boom", {}, 3, 1.0),
     "entity.lightning_bolt.thunder": ("boom", {"dur": 4.5, "f0": 40, "rumble": 1.0, "crack": 0.5}, 2, 1.0),
     "entity.lightning_bolt.impact": ("boom", {"dur": 1.4, "f0": 70, "rumble": 0.5, "crack": 1.0, "flutter": False}, 2, 1.0),
@@ -482,21 +436,18 @@ C = {
     "entity.firework_rocket.blast": ("boom", {"dur": 0.9, "f0": 90, "rumble": 0.4, "crack": 1.0, "flutter": False}, 2, 1.0),
     "entity.firework_rocket.large_blast": ("boom", {"dur": 1.6, "f0": 60, "rumble": 0.7, "crack": 1.0}, 2, 1.0),
     "entity.firework_rocket.twinkle": ("crackle", {}, 2, 1.0),
-    # 火 / 熔岩
     "block.fire.extinguish": ("hiss", {"dur": 0.7}, 2, 1.0),
     "block.lava.extinguish": ("hiss", {"dur": 0.9, "bright": 0.8, "crackle": 8}, 2, 1.0),
     "entity.generic.extinguish_fire": ("hiss", {"dur": 0.6}, 2, 1.0),
     "item.firecharge.use": (_combo("firecharge"), {}, 2, 1.0),
     "entity.blaze.shoot": (_combo("blaze"), {}, 2, 1.0),
     "entity.splash_potion.break": (_combo("potion"), {}, 2, 1.0),
-    # 拾取 / 升级 / 界面 / 机关
     "entity.experience_orb.pickup": ("blip", {"f_from": 1400, "f_to": 2100, "dur": 0.1}, 3, 0.8),
     "entity.item.pickup": ("blip", {"f_from": 700, "f_to": 1300, "dur": 0.08}, 2, 0.8),
     "entity.player.levelup": ("arpeggio", {}, 1, 1.0),
     "ui.button.click": ("click", {}, 1, 0.8),
     "block.lever.click": ("click", {"f": 1500, "dur": 0.1}, 1, 0.8),
     "block.stone_button.click_on": ("click", {"f": 1800, "dur": 0.09, "body": 0.5}, 1, 0.8),
-    # 石头
     "block.stone.break": ("crunch", {"dur": 0.35, "grains": 11}, 3, 1.0),
     "block.stone.place": ("crunch", {"dur": 0.22, "grains": 5, "lp": 0.2}, 3, 1.0),
     "block.stone.hit": ("crunch", {"dur": 0.15, "grains": 3, "lp": 0.3}, 3, 0.6),
@@ -519,7 +470,6 @@ def recipe_name(spec) -> str:
 
 
 def synthesize(key: str, variant: int):
-    """资源键 + 变体号 → 单声道 array("d")，48 kHz。同一 (目录版本, 键, 变体) 恒得同一结果。"""
     r, params, _, _ = CATALOG[key]
     fn = RECIPES[r] if isinstance(r, str) else r
     return fn(Rng(f"{CATALOG_ID}@{CATALOG_VERSION}|{key}|{variant}"), **params)
@@ -534,7 +484,6 @@ def wav_bytes(x) -> bytes:
 
 
 class BuiltinSynth(Layer):
-    """回退层：不参与 sounds.json 合并，只为所有真实层都没定义的目录键提供注册与合成文件。"""
 
     origin = ORIGIN
     label = LABEL
@@ -547,7 +496,6 @@ class BuiltinSynth(Layer):
         return []
 
     def read(self, rel):
-        """rel = `<FILE_NS>/<ns>/<path>/<variant>`。"""
         if rel in self._files:
             return self._files[rel]
         parts = rel.split("/")
@@ -570,7 +518,6 @@ class BuiltinSynth(Layer):
                 "recipe": recipe_name(CATALOG[key]) if key in CATALOG else None}
 
     def registrations(self):
-        """(键, 条目列表)：条目指向内部命名空间的合成文件。"""
         for key, (_, _, variants, vol) in CATALOG.items():
             ns, path = key.split(":", 1)
             ents = []
@@ -582,7 +529,6 @@ class BuiltinSynth(Layer):
 
 
 def suggest(key: str):
-    """目录内与 key 最接近的键（只用于诊断提示，从不自动替代）。"""
     import difflib
 
     m = difflib.get_close_matches(key, list(CATALOG), n=1, cutoff=0.85)

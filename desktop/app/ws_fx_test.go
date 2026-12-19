@@ -14,7 +14,6 @@ func (h *harness) scanned() bool {
 	return h.idle() && a.scan.Res != nil && a.scan.Rev == a.accepted && !a.scan.Busy
 }
 
-// 特效工作区：真实分层样例、逐 tick 粒子数、选发射器改参数、拖动图层起点、慢放。
 func TestFxWorkspace(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -68,7 +67,6 @@ func TestFxWorkspace(t *testing.T) {
 		t.Fatalf("count 3→9 后粒子数未增加：%d → %d", before, got)
 	}
 
-	// 拖动 bands 图层条右移。
 	lane, ok := h.w.Find("图层时间线轨道")
 	if !ok {
 		t.Fatal("找不到图层时间线")
@@ -109,7 +107,6 @@ func TestFxWorkspace(t *testing.T) {
 	h.pump(h.scanned, "拖动后重新求值")
 }
 
-// 交付工作区：预检不自动接受降级；逐项确认 + 理由后重新预检；确认后打包并独立核验；问题行导航到对象。
 func TestDeliverWorkspace(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -137,7 +134,6 @@ func TestDeliverWorkspace(t *testing.T) {
 		t.Fatalf("packReady=%v %q", ok, why)
 	}
 
-	// 问题行：点一条指向分层的交付问题，选中对应对象。
 	var target diagIssue
 	for _, is := range a.diagIssues() {
 		if is.Cat == "deliver" && strings.HasPrefix(is.ObjKey, "l:") {
@@ -154,7 +150,6 @@ func TestDeliverWorkspace(t *testing.T) {
 		t.Fatalf("导航后 sel=%q，期望 %q", a.sel, target.ObjKey)
 	}
 
-	// 只勾选不写理由不算接受。
 	var feats []string
 	for f := range a.dl.accept {
 		feats = append(feats, f)
@@ -184,7 +179,7 @@ func TestDeliverWorkspace(t *testing.T) {
 
 	out := filepath.Join(t.TempDir(), "pkg")
 	a.dl.outDir = out
-	h.w.Frame() // 预检结果改变了右栏布局，多走一帧再按位置点击
+	h.w.Frame()
 	h.click("打包并核验…")
 	if a.confirm == nil || !strings.Contains(a.confirm.Body, "不部署") {
 		ok, why := a.packReady()

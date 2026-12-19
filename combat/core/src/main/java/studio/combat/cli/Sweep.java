@@ -14,7 +14,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-/** Parallel batch of light runs. Results are reported in seed order, independent of thread scheduling. */
 final class Sweep {
     private Sweep() {}
 

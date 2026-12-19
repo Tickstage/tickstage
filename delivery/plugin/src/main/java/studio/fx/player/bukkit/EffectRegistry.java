@@ -16,16 +16,11 @@ import studio.fx.player.format.Op;
 import studio.fx.player.format.Playback;
 import studio.fx.player.format.PlaybackParser;
 
-/**
- * 从目录加载 *.fxp.json。每个文件独立校验：格式/生命周期（PlaybackParser）→ 版本匹配 →
- * 资源包哈希匹配 → 服务器能力（粒子数据类型、原版声音键）。任何一步失败该特效都不会被加载。
- */
 final class EffectRegistry {
     record LoadProblem(String file, List<Issue> issues) {}
 
     record Settings(String serverVersion, boolean allowVersionMismatch, String packSha1, boolean enforcePackMatch) {}
 
-    /** 服务器侧能力查询，便于测试替换。返回 null 表示通过，否则返回错误说明。 */
     interface ServerCheck {
         String particle(String key, Class<?> expectedData);
 

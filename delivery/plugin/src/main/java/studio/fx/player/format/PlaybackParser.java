@@ -18,11 +18,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/**
- * studio-fx-playback v1 的严格解析与校验。规则与打包器 {@code studio-fx validate-playback} 一致，
- * 两端用 {@code delivery/fixtures/playback/} 共享夹具保证报出相同的 {code, pointer} 集合。
- * 未知字段一律报错（以 {@code x-} 开头的键除外），不静默忽略任何内容。
- */
 public final class PlaybackParser {
     public static final String FORMAT = "studio-fx-playback";
     public static final int VERSION = 1;
@@ -50,7 +45,6 @@ public final class PlaybackParser {
 
     private PlaybackParser() {}
 
-    /** 解析 JSON 文本；不抛异常，所有问题收集在结果中（成功时 playback 非 null）。 */
     public static Result parse(String json) {
         PlaybackParser p = new PlaybackParser();
         if (json.length() > MAX_INPUT_BYTES) {
@@ -68,7 +62,6 @@ public final class PlaybackParser {
         return new Result(p.errors.isEmpty() ? pb : null, List.copyOf(p.errors), List.copyOf(p.warnings));
     }
 
-    /** 解析并在有错误时抛出。 */
     public static Playback parseOrThrow(String json) throws PlaybackException {
         Result r = parse(json);
         if (!r.ok()) {
@@ -77,7 +70,6 @@ public final class PlaybackParser {
         return r.playback();
     }
 
-    // ---------------------------------------------------------------- 基础读取
 
     private void err(String code, String pointer, String msg) {
         errors.add(new Issue(code, pointer, msg));
@@ -315,7 +307,6 @@ public final class PlaybackParser {
         return s.length() == n && s.chars().allMatch(c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
     }
 
-    // ---------------------------------------------------------------- 文档
 
     private enum St { PENDING, LIVE, GONE }
 
@@ -537,7 +528,6 @@ public final class PlaybackParser {
             List.copyOf(omitted), List.copyOf(approximated), Collections.unmodifiableMap(frozen), total);
     }
 
-    /** op() 解析出的最新 rank（op 解析失败时保持不变）。 */
     private int lastRankHolder;
 
     private static int rank(String kind) {

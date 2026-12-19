@@ -1,4 +1,3 @@
-/** Exercise the public commands, using only a local build and the checked-in source example. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, cpSync, appendFileSync, existsSync, rmSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';

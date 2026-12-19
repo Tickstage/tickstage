@@ -1,4 +1,3 @@
-"""命令行：events / check / mix / synth-demo。stdout 只输出 JSON；退出码 0 成功、1 输入或核对失败、2 用法错误。"""
 
 import argparse
 import json
@@ -108,7 +107,7 @@ def main(argv=None):
         return _main(argv)
     except SystemExit:
         raise
-    except Exception as e:  # noqa: BLE001  畸形输入不得以 traceback 结束，stdout 仍给 JSON
+    except Exception as e:  # noqa: BLE001
         emit({"ok": False, "errors": [{"severity": "error", "code": "internal_error", "pointer": "",
                                        "message": f"{type(e).__name__}: {e}"}], "warnings": []})
         return 1

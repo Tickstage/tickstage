@@ -1,5 +1,3 @@
-//! Only the active editor view can borrow local materials. The author pack,
-//! source bytes, dependency hashes, thumbnails and delivery inputs stay intact.
 use serde_json::Value;
 use std::path::Path;
 use studio_cli::{

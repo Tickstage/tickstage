@@ -1,6 +1,5 @@
 import { tile } from '#stage'
 
-// 阳面抛光、阴面氧化，左上铆钉和两处磕痕故意不做镜像。
 function plate(id: string, [black, shade, base, light, rim]: string[]) {
   return tile(id, [16, 10], (x, y) => {
     if (!y || !x) return rim
@@ -30,7 +29,6 @@ export const bearing = tile('bearing', [16, 16], (x, y) => {
   return x + y < 15 ? '#ffda76' : '#c76b2b'
 })
 
-// 每侧用一幅连续的翼面图。左舷有三道白色识别杠，右舷有断环日纹与缝补线。
 export function sail(side: number) {
   return tile(side > 0 ? 'sun' : 'stripes', [66, 48], (x, y) => {
     const u = side > 0 ? x : 65 - x
@@ -50,7 +48,6 @@ export function sail(side: number) {
   })
 }
 
-// 眼梢压暗，让狭长瞳孔在正面、侧面都能辨识。
 export const lens = tile('lens', [12, 6], (x, y) => {
   if (!y || y === 5 || !x || x === 11) return dark
   if (x === 5 || x === 6) return y === 1 ? '#fffbd7' : '#123048'

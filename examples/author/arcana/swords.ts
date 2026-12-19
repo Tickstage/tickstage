@@ -38,7 +38,6 @@ function sword(b: Bone) {
   b.box('glint', { center: origin, size: [1.5, 1.5, 4.3], rotation: [0, 0, 45], paint: teal })
 }
 
-// 围绕中心顺序拔剑，随后每四把一组，从不同深度刺向前方同一点。
 const spin = follow(t => 4 * Math.max(0, t - 2) - 2.6 * Math.max(0, t - 34) + 27 * glide(t, lock, fire), end, { period: 6 })
 function stroke(i: number, t: number) {
   const start = draw + i * 3
@@ -46,7 +45,6 @@ function stroke(i: number, t: number) {
   const delay = 3 * (i % 3)
   const travel = progress(t, fire + delay, hit + delay, ease.inQuad)
   const ready = glide(t, start + 10, start + 19)
-  // 命中后以剑尖为缩放中心，剑柄沿原方向追至落点。
   const size = 1 - glide(t, hit + delay, hit + delay + 3)
   const radius = lerp(33 + 22 * pull - 17 * ready + 4 * glide(t, lock, fire), tip * size * Math.cos(pitch), travel)
   const z = lerp(4 * (i % 3 - 1) + 4 * ready, target[2] - tip * size * Math.sin(pitch), travel)
@@ -75,7 +73,6 @@ const asset = model('swords', m => {
     c.sample(id, 'rotation', [lock, fire], 1, t => [-tilt * glide(t, lock, fire), 0, 0])
     c.sample(id, 'scale', [impact, impact + 3], 1, t => unit(stroke(i, t).size))
 
-    // 剑穗出鞘时一闪，冲刺时沿剑脊拉长。碎金和绸带共用一个部件。
     const ribbon = 'ribbon' + i
     const tail = m.bone(ribbon, { parent: id, origin: [0, 8, 0] })
     tail.box('silk', { center: [0, 15, 0], size: [.8, 14, .8], paint: teal })
@@ -97,7 +94,6 @@ const asset = model('swords', m => {
   star(light, 'sun', target, 74, gold)
   c.track('nova', 'scale', [[hit - 2, unit(0)], [hit, unit(.8)], [hit + 3, unit(.4)], [hit + 6, unit(1)], [end - 1, unit(0)]])
   c.sample('nova', 'rotation', [hit, end], 2, t => [0, 0, 23 + t * 2])
-  // 命中后两拨断环飞散，单独收细每片，避免圆环停留到片尾。
   for (let i = 0; i < 16; i++) {
     const id = 'wave' + i, t = hit - 1 + i % 2 * 6
     const b = m.bone(id, { origin })

@@ -30,7 +30,6 @@ func newHarness(t *testing.T) *harness {
 	if !fileExists(env.ViewdBin) {
 		t.Skip("未构建 tickstage-viewd")
 	}
-	// Existing scene tests always use an empty, isolated resource provider.
 	env.visuals.run = func(...string) resourceReply { return resourceReply{OK: true, State: "missing"} }
 	a := NewApp(env)
 	a.postQ = make(chan func(), 4096)
@@ -91,7 +90,6 @@ func rewriteJSON(t *testing.T, path string, fn func(m map[string]any)) {
 	}
 }
 
-// edit：从默认的观看界面点「编辑」进入进阶编辑（旧的编辑交互都在这里测）。
 func (h *harness) edit() {
 	h.t.Helper()
 	h.click("编辑")
@@ -106,7 +104,6 @@ func (h *harness) selectAllType(s string) {
 	h.w.Frame()
 }
 
-// 属性输入框：回车提交、失焦提交、输入中途外部写入不打断、⌘Z、⌘S。
 func TestPropertyFieldsAndExternalWrites(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -117,7 +114,6 @@ func TestPropertyFieldsAndExternalWrites(t *testing.T) {
 	a.Select("d:lotus.stone0")
 	h.w.Frame()
 
-	// 颜色：回车提交
 	h.click("颜色 十六进制")
 	h.selectAllType("#ff2020")
 	h.w.Key(0, ui.KeyEnter)
@@ -127,17 +123,15 @@ func TestPropertyFieldsAndExternalWrites(t *testing.T) {
 	}
 	h.pump(func() bool { return h.settled() && len(a.pending) == 0 }, "本地修改出帧")
 
-	// 尺寸 X：失焦提交
 	h.click("尺寸 X")
 	h.selectAllType("2")
-	h.w.Key(0, ui.KeyTab) // 焦点移到下一个输入框 = 失焦提交
+	h.w.Key(0, ui.KeyTab)
 	h.w.Frame()
 	if !strings.Contains(edPtrs(a), "/displays/@lotus.stone0/size") {
 		t.Fatalf("尺寸失焦后 edits=%s", edPtrs(a))
 	}
 	h.pump(func() bool { return h.settled() && len(a.pending) == 0 }, "尺寸出帧")
 
-	// 尺寸 Y：输入到一半时外部写入另一个字段
 	h.click("尺寸 Y")
 	h.selectAllType("0.5")
 	key := "f:/displays/@lotus.stone0/size:Y"
@@ -164,8 +158,6 @@ func TestPropertyFieldsAndExternalWrites(t *testing.T) {
 		}
 	}
 
-	// ⌘Z 撤销最后一次，⌘S 保存
-	// 输入框聚焦时 ⌘Z 属于文字撤销；点视口让输入框失焦后，⌘Z 撤销本地修改。
 	vp, _ := h.w.Find("3D 视口")
 	h.w.ClickAt(vp.X+vp.W-150, vp.Y+vp.H-60)
 	h.w.Frame()
@@ -199,7 +191,6 @@ func edPtrs(a *App) string {
 	return strings.Join(s, ",")
 }
 
-// 拖动进行中发生外部写入：环绕连续、选中不变。
 func TestDragAcrossExternalWrite(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -224,7 +215,6 @@ func TestDragAcrossExternalWrite(t *testing.T) {
 	}
 	h.w.Release(cx+100, cy)
 	h.w.Frame()
-	// 前 3px 是点击判定阈值，其后每像素 0.4°。
 	got := math.Abs(a.orbit.Yaw - yaw0)
 	if got < 35 || got > 41 || a.sel != "g:lotus.stone" || !a.ed.dragMoved {
 		t.Fatalf("Δyaw=%.1f sel=%q", got, a.sel)
@@ -234,7 +224,6 @@ func TestDragAcrossExternalWrite(t *testing.T) {
 	}
 }
 
-// 文本框聚焦时，无修饰键快捷键不应触发播放、跳帧、框选。
 func TestShortcutsYieldToTextInput(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -254,7 +243,6 @@ func TestShortcutsYieldToTextInput(t *testing.T) {
 	if !strings.HasPrefix(a.ed.filter, "f s") {
 		t.Fatalf("搜索框内容=%q", a.ed.filter)
 	}
-	// 失去焦点后空格应播放
 	h.w.Key(0, ui.KeyEscape)
 	a.ed.filter = ""
 	h.w.Frame()
@@ -266,7 +254,6 @@ func TestShortcutsYieldToTextInput(t *testing.T) {
 	}
 }
 
-// 文件菜单保存、数据项目的变体与机位菜单。
 func TestMenusAndVariants(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -312,7 +299,6 @@ func TestMenusAndVariants(t *testing.T) {
 	}
 }
 
-// 仓库外的 TS 脚本：未受信时不运行 node，点「信任」后构建。
 func TestUntrustedScript(t *testing.T) {
 	h := newHarness(t)
 	a := h.a

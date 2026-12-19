@@ -3,8 +3,6 @@ use studio_model::{
     model::FACE_NAMES, Bone, Element, Mat4, Model, Playback, PIXELS_PER_BLOCK as PX,
 };
 
-// Tags are removed by ME when deriving the runtime part ID. "mount" is
-// an exact bone name, not a prefix. See MythicCraft, Modeling/Bone-Behaviors.
 fn part_id(name: &str) -> &str {
     match name.split_once('_') {
         Some((
@@ -133,8 +131,6 @@ pub(super) fn validate(m: &PreparedModel, spec: &Value, id: &str) -> Result<Valu
         })?;
         let w = (hi[0] - lo[0]).max(hi[2] - lo[2]) * PX * tr.scale;
         let h = (hi[1] - lo[1].min(0.)) * PX * tr.scale;
-        // Locator coordinates are pre-pose pixels. Sample the full parent
-        // transform in the same rest pose used for the geometry bounds.
         let eye = model.locator_index("eye").map_or(h * 0.85, |index| {
             let pose = model.sample(&Playback::default(), 0., Mat4::IDENTITY);
             pose.locator(model, index).position[1] * PX * tr.scale
@@ -160,8 +156,6 @@ pub(crate) fn hidden_parts(m: &PreparedModel) -> Vec<&str> {
         .collect()
 }
 
-// Model Engine accepts item-model rotations on a cube. Move any other
-// rotation to a child bone at the same pivot, retaining the parent animation.
 fn needs_pivot(e: &Element) -> bool {
     matches!(e.shape, Shape::Cube(_))
         && (e.rotation.iter().filter(|&&v| v != 0.).count() > 1
@@ -197,8 +191,6 @@ fn cube(e: &Element, i: usize, tr: Transform, white: usize) -> Option<Value> {
     let mut faces = json!({});
     for (i, f) in c.faces.iter().enumerate() {
         let dest = if tr.rotate && i < 4 { (i + 2) % 4 } else { i };
-        // Horizontal faces keep their local up direction. On the caps the
-        // frame itself turns half a revolution, including for mirrored UVs.
         let turn = if tr.rotate && i >= 4 { 2 } else { 0 };
         faces[FACE_NAMES[dest]] = match f {
             Some(f) => {
@@ -288,8 +280,6 @@ pub(super) fn blueprint(
         .enumerate()
         .map(|(i, t)| {
             let source = &prepared.original["textures"][i];
-            // R4.0.9 reads the space-delimited frame_order when writing
-            // .png.mcmeta. A backwards tag alone still plays forwards.
             let order = if t.frames > 1 {
                 t.frame_sequence
                     .iter()
@@ -310,10 +300,8 @@ pub(super) fn blueprint(
             })
         })
         .collect::<Vec<_>>();
-    // studio-model defines an untextured face as white, never texture 0.
     if white {
         let i = textures.len();
-        // Single opaque white RGBA pixel, embedded like every source PNG.
         let png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII=";
         textures.push(
             json!({"name":format!("{id}_{i}.png"),"id":i.to_string(),"uuid":uuid("texture",i),

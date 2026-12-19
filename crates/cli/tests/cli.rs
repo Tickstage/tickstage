@@ -1,5 +1,3 @@
-//! studio-cli 集成测试：真实 GPU 像素断言 + 作品目录契约 + 批量隔离。
-//! 没有 GPU 适配器（或 ffmpeg）时打印 SKIP 并跳过相关断言。
 #![allow(clippy::result_large_err)]
 
 use std::path::{Path, PathBuf};
@@ -42,7 +40,6 @@ fn has(tool: &str) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
-/// 俯视相机：屏幕右 = +X，屏幕上 ≈ −Z；200×200 时约 14 px/格。
 fn top_down_scene() -> Value {
     json!({
         "version": 1, "id": "pixel-test", "seed": 1, "durationTicks": 40,
@@ -84,7 +81,6 @@ fn display_transform_particle_color_and_occlusion() {
         AdaptOptions::default(),
         10.0,
     );
-    // 展示体：绕 Y 转 +45°，局部 +X 端落在世界 (+x, −z) → 屏幕右上；右下应为背景。
     let cx = 100 + 28;
     let up_right = px(&img, cx + 20, 100 - 20);
     let down_right = px(&img, cx + 20, 100 + 20);
@@ -93,10 +89,8 @@ fn display_transform_particle_color_and_occlusion() {
         "右上应为红色展示体: {up_right:?}"
     );
     assert!(down_right[0] < 40, "右下应为背景: {down_right:?}");
-    // 粒子：(-3,1,0) 可见且为纯绿（sRGB 值直出，不受光照）。
     let p = px(&img, 100 - 42, 100);
     assert!(p[1] > 230 && p[0] < 20 && p[2] < 20, "粒子应为绿色: {p:?}");
-    // 被 (-3,3,3) 的蓝色方块从上方遮住的粒子不可见。
     let hidden = px(&img, 100 - 42, 100 + 42);
     assert!(
         hidden[2] > 150 && hidden[1] < 60,
@@ -121,7 +115,6 @@ fn display_transform_particle_color_and_occlusion() {
 #[test]
 fn camera_and_time_follow_core() {
     let mut v = top_down_scene();
-    // 相机关键帧：tick 0 正上方，tick 40 平移 +4 格 → 场景整体在屏幕上左移约 56 px。
     v["camera"]["keyframes"] = json!([
         { "tick": 0, "eye": [0, 20.5, 0.5], "target": [0, 0.5, 0], "fov": 40 },
         { "tick": 40, "eye": [4, 20.5, 0.5], "target": [4, 0.5, 0], "fov": 40 }
@@ -132,12 +125,10 @@ fn camera_and_time_follow_core() {
     let info = f.frame_at(20.0, &mut rf).unwrap();
     assert_eq!(info.tick, 20.0);
     assert!((rf.camera.position[0] - 2.0).abs() < 1e-4);
-    // 与 core 直接采样一致：粒子数、位置。
     let mut sim = studio_core::Simulation::new(scene);
     let core = sim.frame_at(20.0).unwrap();
     assert_eq!(rf.particles.len(), core.particles.len());
     assert_eq!(rf.particles[0].position, core.particles[0].position);
-    // 方块数 = 地面 + blocks + displays。
     assert_eq!(rf.cubes.len(), 1 + 1 + 1);
     let Some(mut r) = gpu(200, 200) else { return };
     let img = r.render(&rf).unwrap();
@@ -319,7 +310,6 @@ fn work_directory_contract_conflicts_and_reproducibility() {
         assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "160,96,21");
     }
 
-    // 同一输入再渲染：report 逐字节一致（PNG 与帧摘要都在 report 里）。
     let before = std::fs::read(wd.join("report.json")).unwrap();
     let (_, f) = s.render_work(prep(&scene), &out);
     assert!(f.is_none());
@@ -329,7 +319,6 @@ fn work_directory_contract_conflicts_and_reproducibility() {
         "两次渲染 report 应一致"
     );
 
-    // 同一场景换渲染设置（如 --no-particles）也不能静默覆盖成片。
     let mut s2 = Session::new(
         RenderConfig {
             adapt: AdaptOptions {
@@ -348,7 +337,6 @@ fn work_directory_contract_conflicts_and_reproducibility() {
     );
     assert_eq!(before, std::fs::read(wd.join("report.json")).unwrap());
 
-    // 同 id 不同内容：拒绝覆盖，原版本不动。
     v["seed"] = json!(2);
     let scene_b = write_scene(&dir, "b.json", &v);
     let (res, f) = s.render_work(prep(&scene_b), &out);
@@ -359,7 +347,6 @@ fn work_directory_contract_conflicts_and_reproducibility() {
     );
     assert_eq!(before, std::fs::read(wd.join("report.json")).unwrap());
 
-    // 同 id 的失败（strict 下有警告）不覆盖已有成功版本。
     v["x-unrendered"] = json!(1);
     let scene_c = write_scene(&dir, "c.json", &v);
     s.cfg.strict = true;
@@ -368,13 +355,11 @@ fn work_directory_contract_conflicts_and_reproducibility() {
     assert_eq!(f.map(|f| f.first_code()), Some("strict_warnings".into()));
     assert_eq!(read_json(&wd.join("report.json"))["status"], "preview");
 
-    // --replace 用新内容覆盖。
     s.cfg.strict = false;
     let (_, f) = s.render_work(prep(&scene_b), &out);
     assert!(f.is_none());
     assert_eq!(read_json(&wd.join("report.json"))["seed"], 2);
 
-    // 没有旧版本时，失败留下 status: failed 的报告且没有媒体文件。
     let mut bad = top_down_scene();
     bad["id"] = json!("bad-one");
     bad["emitters"][0]["lifetime"] = json!(0);
@@ -477,7 +462,6 @@ fn binary_usage_validate_and_batch_isolation() {
         "failed"
     );
 
-    // SDK batch manifest：正常 / sha 不符 / ok:false 三类条目。
     let good_sha = studio_cli::imaging::sha256_hex(&std::fs::read(&good).unwrap());
     let mut tampered = top_down_scene();
     tampered["id"] = json!("tampered");

@@ -1,23 +1,4 @@
 #!/usr/bin/env bash
-# 多次实拍粒子评估（诊断补充；只读实拍与已有对照，不改任何校准目录的原判定，不连游戏、不部署）。
-#   1) 用给定的 studio-fx-preview 渲额外粒子种子：冰灯正午 tick 64/75/85/92/98 及各自 ±1 tick（估时间斜率）；
-#      水晶夜间 tick 0..110 逐 1/3 tick（时间序列与相变）。渲染输出按二进制 sha256 分目录，已存在则复用。
-#      或用 PV_RENDERS 只读复用已有渲染目录（不渲染、不写该目录、不需要 jar 与二进制）。
-#   2) multi-real.py pool：5 段冰灯实拍（原始 1 + 补拍 4）× 预览种子，先逐像素复现旧口径参照，再汇总。
-#   3) multi-real.py timeline：水晶实拍逐帧序列，offset 0.2（原判定）与 0.1335（校准参考）并列。
-# 参照一律是旧口径（legacy，-ss offset+T/20+0.001）：校准目录有 <组>/compare-legacy/、summary-legacy.json（新版
-# target-preview.sh 的并列输出）时用它们；没有时（旧目录）用 <组>/compare/、summary.json。所选文件不是旧口径
-# （例如只有新口径主结果）时 multi-real.py 退出，不读错。参照所用的预览目录从参照 compare.json 的 after/seeds 读取。
-# 环境变量：
-#   PV_CAL                  校准目录（默认 studio/out/target-calibration；也可是 target-preview.sh 新输出，如复用模式的 STUDIO_FX_OUT）
-#   PV_RENDERS              只读复用的渲染目录（如 out/particle-validation/renders/34f3cfb4647e）。须含 binary.sha256、
-#                           lantern-noon/seed0..N-1、crystal-third、crystal-seed/seed1..7；缺项即退出
-#   STUDIO_FX_CLIENT_JAR    1.21.11 client.jar（未设 PV_RENDERS 时必需，只读；与原校准同一个）
-#   STUDIO_FX_PREVIEW_BIN   预览二进制（默认 delivery/packer/target/release/studio-fx-preview；该路径会被别人重建，
-#                           复现基线请用留存的 out/particle-validation/bin/studio-fx-preview-34f3cfb4647e）
-#   PV_OUT                  输出根（默认 studio/out/particle-validation）
-#   PV_RUN                  结果子目录名（默认 baseline）。$PV_OUT/$PV_RUN 已存在且非空时退出，不覆盖历史结果
-#   PV_SEEDS                冰灯预览种子数（默认 16，种子 0..N-1；0 = 默认序列，1..3 与原校准同序列）
 set -euo pipefail
 SCRIPTS="$(dirname "$(realpath "$0")")"
 DELIVERY="$(dirname "$SCRIPTS")"
@@ -78,7 +59,6 @@ else
     "$BIN" "$LANTERN_BUNDLE" --out "$d" --size 2560x1440 --ticks "$RTICKS" --no-video --time day --particle-seed "$s" \
       "${LANTERN_CAM[@]}" --client-jar "$JAR" > /dev/null
   done
-  # 水晶：0..110 每 1/3 tick 一帧（覆盖两套 offset 下实拍各帧的等效 tick），另渲 7 个种子的名义 tick 估离散度
   DENSE="$(python3 -I -B -c 'print(",".join(f"{k / 3:.4f}" for k in range(0, 331)))')"
   if [[ ! -f "$RENDERS/crystal-third/rune_crystal/report.json" ]]; then
     "$BIN" "$DELIVERY/dist/rune_crystal" --out "$RENDERS/crystal-third" --size 2560x1440 --ticks "$DENSE" --no-video --time night \
@@ -106,7 +86,6 @@ prev, sets = [], {}
 
 
 def previews_of(compare):
-    """每段实拍用自己参照 compare.json 实际所用的预览；第一组（原始段）记为 gate，其余不同的记为 ref1、ref2…"""
     p = MR.reference_previews(json.loads(Path(compare).read_text()))
     key = (p["after"], tuple(p["seeds"]))
     if key not in sets:

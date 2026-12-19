@@ -1,8 +1,3 @@
-"""内置合成试听回退的测试（docs/audio-builtin-synth.md）。
-
-全部离线：不读游戏资源、不联网。原版相关用例用临时目录伪造的索引 + 测试正弦音，不是真实 Minecraft 文件。
-运行：python3 -m unittest discover -s audio/tests -v
-"""
 
 import hashlib
 import io
@@ -41,7 +36,6 @@ def run_cli(*argv):
 
 
 def sounds_in(doc):
-    """fx 源里所有 {sound: ...} 指令（递归），按出现顺序。"""
     out = []
     if isinstance(doc, dict):
         if isinstance(doc.get("sound"), str):
@@ -73,7 +67,6 @@ def write_ogg(path, freq=700, seconds=0.2):
 
 
 def is_vanilla_marker(res):
-    """gallery（web/lib/audio.mjs）判本机原版的规则：origin 为 vanilla 或 layer 以 vanilla 开头。"""
     return res.get("origin") == "vanilla" or str(res.get("layer", "")).startswith("vanilla")
 
 
@@ -150,7 +143,7 @@ class FallbackTests(Base):
             self.assertEqual(code, 0, rep.get("errors"))
             self.assertEqual(rep["summary"]["mixed"] + rep["summary"]["truncated"], n)
             for e, s in zip(rep["events"], src):
-                self.assertEqual(e["sound"], s["sound"])  # 资源键不变
+                self.assertEqual(e["sound"], s["sound"])
                 self.assertEqual(e["selected"]["file"]["origin"], builtin.ORIGIN)
                 self.assertEqual(e["selected"]["synthetic"]["resourceKey"], s["sound"])
             self.assertEqual(rep["resources"], [{"layer": builtin.LABEL, "origin": builtin.ORIGIN, "synthetic": True}])
@@ -178,7 +171,6 @@ class FallbackTests(Base):
             self.assertEqual(rep["events"][0]["status"], "error")
             self.assertNotIn("selected", rep["events"][0])
             self.assertEqual(os.listdir(out), [])
-        # --allow-missing 只把它降为 omitted 警告，同样不替代
         code, rep, _ = self.mix([{"id": "x", "tick": 0, "sound": "minecraft:block.glas.break"},
                                  {"id": "y", "tick": 5, "sound": "minecraft:block.glass.break"}], "--allow-missing")
         self.assertEqual(code, 0, rep.get("errors"))
@@ -200,7 +192,6 @@ class FallbackTests(Base):
         self.assertNotIn("builtinSynth", rep["tool"])
         self.assertEqual(rep["approximations"], mix.APPROXIMATIONS)
         self.assertEqual(rep["warnings"], [])
-        # 包里定义了键但文件缺失：照常报缺文件，不偷偷换成合成音
         code, rep, _ = self.mix([{"id": "b", "tick": 0, "sound": "minecraft:block.bell.use"}], "--pack", pack)
         self.assertEqual(code, 1)
         self.assertIn("missing_sound_file", [e["code"] for e in rep["errors"]])
@@ -233,7 +224,6 @@ class FallbackTests(Base):
         self.assertEqual(rep["events"][0]["selected"]["sha1"], want)
 
     def test_explicit_vanilla_index_disables_builtin(self):
-        """伪造的“原版”索引（测试正弦音，不是游戏文件）：给了原版就不回退，标记仍是 vanilla。"""
         assets = os.path.join(self.tmp, "fake-assets")
         ogg = os.path.join(self.tmp, "fake.ogg")
         write_ogg(ogg, 500)
@@ -264,7 +254,6 @@ class FallbackTests(Base):
         self.assertTrue(all(is_vanilla_marker(r) for r in rep["resources"]))
 
     def test_switch_off_restores_old_behaviour(self):
-        """tickstage 对登记了需本机原版的便携包传 --no-builtin-synth：行为与没有回退时完全相同。"""
         code, rep, out = self.mix([{"id": "g", "tick": 0, "sound": "minecraft:block.glass.break"}], "--no-builtin-synth")
         self.assertEqual(code, 1)
         err = [e for e in rep["errors"] if e["code"] == "unknown_sound_event"][0]

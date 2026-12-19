@@ -8,17 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 战斗 fx id → 交付特效的映射（JSON，格式 {@code studio.combat.fxmap} v1）：
- * <pre>{@code
- * { "format": "studio.combat.fxmap", "version": 1,
- *   "defaults": { "cooldownTicks": 10 },
- *   "map": { "fx.crystal_requiem": { "effect": "rune_crystal", "at": "actor", "on": ["release"], "cooldownTicks": 40 } } }
- * }</pre>
- * 字段：{@code effect}（必填，交付特效 id）、{@code at}（actor/target/pos，默认 pos，事件没有坐标时退回 actor）、
- * {@code on}（只在这些事件类型触发，默认全部）、{@code cooldownTicks}、{@code timeoutTicks}、{@code yOffset}。
- * 解析问题逐条记录在 {@link #problems()}，坏条目被跳过，其余照常生效。
- */
 public final class FxMap {
     public record Entry(String fx, String effect, String at, List<String> on, int cooldownTicks, Integer timeoutTicks, double yOffset,
                         String bone, Boolean followYaw, String channel) {

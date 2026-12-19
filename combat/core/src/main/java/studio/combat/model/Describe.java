@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Compact, AI-readable overview of a compiled encounter: who, what each ability does, phases, and unused content. */
 public final class Describe {
     private Describe() {}
 

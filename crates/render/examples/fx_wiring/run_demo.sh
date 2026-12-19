@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# 在临时目录镜像 studio，追加一个只含演示 bin 的 crate，构建并在真实 GPU 上运行 render-fx 演示。
-# 不修改仓库内任何 Cargo.toml / Cargo.lock，构建产物也只落在临时目录。
-#
-# 用法：run_demo.sh [输出目录]        默认输出到 studio/out/render-fx-demo
-# 环境变量：RENDER_FX_WORK=<目录> 复用同一临时目录以加快重复构建。
 set -euo pipefail
 
 STUDIO="$(cd "$(dirname "$0")/../../../.." && pwd)"
@@ -33,7 +28,6 @@ studio-item-fx = { path = "../item-fx" }
 serde_json = "1"
 EOF
 
-# 只改镜像里的根清单：把演示 crate 加入 members。
 grep -q 'crates/render-fx-demo' "$MIRROR/Cargo.toml" ||
   perl -0pi -e 's/members = \[/members = [\n    "crates\/render-fx-demo",/' "$MIRROR/Cargo.toml"
 

@@ -6,7 +6,6 @@ import studio.combat.model.Vec3;
 import java.util.List;
 import java.util.Map;
 
-/** Read-only view of one actor. Snapshot semantics are not guaranteed: read it during the callback only. */
 public interface ActorView {
     String id();
     String name();
@@ -14,10 +13,8 @@ public interface ActorView {
     String role();
     String owner();
     int index();
-    /** Template id for spawned actors, else null. */
     String template();
     int spawnTick();
-    /** Tick the actor was removed (despawned summon), or -1. */
     int removedTick();
     Encounter.ActorDef def();
     Vec3 pos();
@@ -31,13 +28,11 @@ public interface ActorView {
     boolean targetable();
     String phase();
     boolean transitioning();
-    /** Current cast ability id or null; stage is "windup", "charge" or "recovery". */
     String castAbility();
     String castStage();
     String castTarget();
     boolean castInterruptible();
     int castStageEndTick();
-    /** Ability ids usable in the current phase. */
     List<String> abilities();
     int cooldownReadyTick(String ability);
     int gcdReadyTick();
@@ -46,11 +41,9 @@ public interface ActorView {
     boolean hasStatus(String id);
     boolean hasFlag(String flag);
     List<String> statuses();
-    /** Applier of the most recent active status with the taunt flag, or null. */
     String forcedFocus();
     double moveSpeed();
     Vec3 moveTarget();
     String control();
-    /** Frame action name: idle, move, cast, charge, release, recover, stunned, transition, dead. */
     String action();
 }

@@ -1,5 +1,3 @@
-// 目标预览发布：作品库直接核对 scene.json 登记的预览视频、封面、胶片条。
-// 复现输入是 out/acceptance 下的三个合成夹具（只读，先拷到 web/ 下的点前缀临时目录再改）。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -128,7 +126,6 @@ describe('目标预览产物核对（合成夹具）', { skip: !HAS_FIXTURES && 
   });
 });
 
-// 不落盘的内存目录：键为相对路径，值为 { sha, size } 或 JSON 文档。夹具缺失时这组仍然生效。
 describe('inspectTargetOutputs（内存目录）', () => {
   const H = (c) => c.repeat(64);
   const SCENE = H('5');

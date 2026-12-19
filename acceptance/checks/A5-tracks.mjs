@@ -37,8 +37,6 @@ function cli(...args) {
   return v;
 }
 
-// Test-only policy. A newly reported loss must first get a reviewed entry.
-// Never turn all acceptTemplate placeholders into approvals automatically.
 const policy = {
   approximate: {
     'choreography.part_particles':'按小部件中心逐刻发射尘埃，保留其运动轨迹',
@@ -117,8 +115,6 @@ function validate(report, expected, cap, blocked) {
   return counts;
 }
 
-// Join the logical FX registry to the emitted document by its playback ID.
-// A filename, a slug substring or the output directory is not a source key.
 function playbackId(project, key) {
   const slug=(name,n)=>name.slice(0,n).replace(/[.-]/g,'_');
   const hash=createHash('sha256').update([project.id,project.namespace,key].join('\0')).digest('hex').slice(0,16);
@@ -169,8 +165,6 @@ function inspectPerformance(project, fx, ops) {
   assert.equal(dust.length,ring.length+arc.length);
 }
 
-// A static, single-layer choreography can also serve as an independent
-// oracle for over-budget delivery, including per-tick small part positions.
 function inspectBudget(project,fx,doc,ops) {
   const source=project.readAsset(fx.source);
   const layer=source.layers?.[0];
@@ -324,8 +318,6 @@ try {
             assert.equal(placeholder,'<reason>');
             const spec=cap.features.find(f=>f.id===feature);
             if (spec) assert.equal(spec.acceptAction,action,entry);
-            // Each optional backend owns its capability list. Test only its
-            // advertised loss mode, with the specific consequence as reason.
             const reason=playback.includes(t) ? policy[action]?.[feature] :
               spec?.summary && ('A5 隔离导出允许'+(action==='omit'?'省略':'近似')+'该能力，影响为'+spec.summary);
             assert(reason,'A5 requires a reviewed test policy for '+entry);

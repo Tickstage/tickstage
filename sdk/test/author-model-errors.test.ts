@@ -48,7 +48,7 @@ test('拦截空模型、错误边界、退化尺寸及非有限向量', () => {
   rejects(m => root(m).box('bad', { ...unit, to: [1, 0, 1] as Vec3 }), path, /from/);
   rejects(m => root(m).box('bad', { center: origin, size: [1, -2, 1], paint: unit.paint }), path + '/size');
   rejects(m => root(m).box('bad', { center: [1e20, 0, 0], size: [1, 1, 1], paint: unit.paint }), path, /精度/);
-  // @ts-expect-error JS 调用同样应拒绝混用两种边界。
+  // @ts-expect-error
   rejects(m => root(m).box('bad', { ...unit, center: origin, size: [1, 1, 1] }), path, /混用/);
 });
 
@@ -76,9 +76,9 @@ test('轨道和程序采样共享边界、重复键及通道预算检查', () =>
     return origin;
   }), path + '/4', /bad curve/);
   rejects(m => m.clip('turn', 4096).sample('root', 'position', [0, 4096], 1, () => origin), path + '/4096', /4096/);
-  // @ts-expect-error 检查未经过 tsc 的调用。
+  // @ts-expect-error
   rejects(m => clip(m).track('root', 'angle', [[0, origin]]), 'dial/clip/turn/root/angle');
-  // @ts-expect-error 不支持的插值不能悄悄变成线性。
+  // @ts-expect-error
   rejects(m => clip(m).track('root', 'position', [[0, origin, 'bogus']]), path + '/0');
 });
 

@@ -1,4 +1,3 @@
-"""Private, atomic cache files. No caller-selected destination in the CLI."""
 import contextlib
 import hashlib
 import json

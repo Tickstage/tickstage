@@ -5,7 +5,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** JSON 树的读取与构造小工具。读取失败抛出带路径的 JsonException。 */
 public final class J {
     private J() {}
 

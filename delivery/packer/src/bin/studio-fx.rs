@@ -1,4 +1,3 @@
-//! studio-fx 命令行。退出码：0 成功；1 内容非法或能力阻断；2 用法错误；3 IO 错误。
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -205,7 +204,6 @@ fn main() -> ExitCode {
                     return ExitCode::from(1);
                 }
                 Err(ImportError::Invalid(iss)) => {
-                    // 分层配置/资源错误、空场景：不写任何草稿
                     let (errors, warnings) = issues_json(&iss);
                     print(&json!({ "ok": false, "stage": "layers", "written": [], "errors": errors, "warnings": warnings }));
                     return ExitCode::from(1);
@@ -215,7 +213,6 @@ fn main() -> ExitCode {
                     return ExitCode::from(3);
                 }
             };
-            // 生成后立即做能力检查，让未确认的不可导出内容一目了然
             let (ok, errors, mut warnings, report) = match bundle::check(&res.fx_path) {
                 Ok((c, w)) => (true, json!([]), issues_json(&w).1, json!(c.report)),
                 Err((e, r)) => {
@@ -226,7 +223,6 @@ fn main() -> ExitCode {
             if let Value::Array(w) = &mut warnings {
                 w.splice(0..0, issues_json(&res.warnings).1.as_array().cloned().unwrap_or_default());
             }
-            // 逐层：导入记录（场景指针、输入哈希、复制的资源）+ 能力评估后的决定与统计
             let decided = report["layers"].as_array().cloned().unwrap_or_default();
             let layers: Vec<Value> = res
                 .layers
@@ -259,7 +255,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// 对 agent 公开的分层能力：哪些轨道能进交付包、字段、调用格式、路径语义。
 fn layers_capabilities() -> Value {
     json!({
         "field": "x-layers",

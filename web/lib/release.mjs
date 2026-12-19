@@ -1,5 +1,3 @@
-// delivery/release 作品：呈现方式（仅草稿 / 按资源包渲染 / 未知）与分项验收记录（acceptance.json）的只读解读。
-// 查看器不重新渲染、不推断结论；只按记录与当前文件的哈希对应关系“降级”，从不把记录抬成通过。
 
 export const DIMENSIONS = [
   ['install', '安装'],
@@ -29,10 +27,6 @@ export function isReleaseReport(report) {
   return !!(kind?.startsWith('release') || (report?.release && typeof report.release === 'object') || report?.artifacts?.acceptance || report?.artifacts?.release);
 }
 
-/**
- * 呈现方式。只有字段齐全、互相一致、且预览视频与发布记录对应时才算“按资源包渲染”。
- * 未知模式一律不当作真实预览。
- */
 export function describePresentation(report, { previewSha256 = null, releaseDoc = null } = {}) {
   const release = isReleaseReport(report);
   const declared = str(report?.presentation?.mode) ?? str(report?.render?.presentation);
@@ -63,10 +57,6 @@ export function describePresentation(report, { previewSha256 = null, releaseDoc 
   return { release, mode: 'unknown', trusted: false, label: `未知呈现方式 ${JSON.stringify(declared)}：查看器不认识，不当作按资源包渲染`, problems: [`呈现方式 ${declared} 未登记`] };
 }
 
-/**
- * 解读 acceptance.json。ctx：{ sceneSha256, sceneShaActual, packages: [{sha256}], previewSha256, presentation, now,
- * fileHash(rel) → Promise<sha256|null> }。
- */
 export async function readAcceptance(doc, ctx) {
   const out = { present: true, schema: str(doc?.schema), recognized: false, bound: false, overall: 'unknown', recordedOverall: null, recordedLabel: null, dims: [], problems: [], passed: false };
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
@@ -90,8 +80,6 @@ export async function readAcceptance(doc, ctx) {
   else if (!ctx.packages.some((p) => p.sha256 === pkgSha)) bind.push(ctx.packages.length ? '验收记录对应的安装包不是当前的安装包（sha256 不同）。' : '验收记录绑定了安装包，但当前作品没有可用的安装包。');
   if (!sceneSha) bind.push('验收记录缺少 release.sceneSha256。');
   else if (sceneSha !== ctx.sceneSha256 || sceneSha !== ctx.sceneShaActual) bind.push('验收记录对应的场景与当前 scene.json / report.sceneSha256 不同。');
-  // 与 studio-release verify 同口径：安装包与场景决定记录是否对应当前版本；预览视频（视觉对照对象）变了只作废视觉一项。
-  // 只有目标预览 / 草稿真正混用时才整体不对应。
   const visualStale = [];
   const recordTarget = str(rel.presentation) === 'target-preview';
   const workTarget = ctx.presentation?.mode === 'target-preview' || ctx.presentation?.mode === 'target-preview-unverified';
@@ -108,7 +96,6 @@ export async function readAcceptance(doc, ctx) {
   out.problems.push(...bind);
   if (visualStale.length) out.problems.push(`${visualStale.join('；')}：视觉结论作废，安装、播放等其余分项保留。`);
 
-  // 记录文件：按批次登记的 sha256 逐个核对；缺失或改动则该批作废（stale）。私有记录只核对，不提供下载。
   const batchRecords = new Map();
   const badBatches = new Map();
   for (const b of Array.isArray(doc.batches) ? doc.batches : []) {

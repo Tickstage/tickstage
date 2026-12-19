@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""生成示例「符文水晶」的原创贴图、模型与交付源文件（确定性输出，仅用标准库）。
-
-用法：python3 -I generate.py   （在任意目录运行，输出写到本脚本所在目录）
-"""
 import json
 import math
 import struct
@@ -29,7 +25,6 @@ def png(path, w, h, pixel):
 
 
 def rune_disc(color, glow):
-    """64×64 透明底的符文法阵：三道同心环、12 条放射刻线、6 个方形符印。"""
     n = 64
 
     def px(x, y):

@@ -1,9 +1,3 @@
-//! 动画：通道、关键帧与插值（linear / step / Catmull-Rom / bezier）。
-//!
-//! 与 Blockbench 预览一致的约定（见 docs/model.md §动画约定）：
-//! - 关键帧时间单位为秒；采样时由 tick（20/s）换算。
-//! - 同一关键帧可有两个 data_points：`[0]` 为到达值，`[1]` 为离开值（不连续跳变）。
-//! - 旋转/位移在套用到骨骼时取反 X、Y 旋转与 X 位移（见 `pose.rs`），此处只存原值。
 
 use std::collections::HashMap;
 
@@ -15,27 +9,18 @@ use crate::molang::{self, EvalCtx, Expr};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoopMode {
-    /// 播完后不再贡献（回到静止姿态）。
     Once,
-    /// 播完后停在最后一帧。
     Hold,
-    /// 循环。
     Loop,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ChannelKind {
-    /// 欧拉角增量（度）。
     Rotation,
-    /// 位移增量（像素）。
     Position,
-    /// 缩放倍数。
     Scale,
-    /// `color`（兼容 `ember_color`）：RGB 乘数，1 为原色，可大于 1，下限 0。
     Color,
-    /// `opacity`（兼容 `ember_opacity`）：透明度乘数，1 为原值，可大于 1，下限 0。
     Opacity,
-    /// `uv_offset`（兼容 `ember_uv`）：UV 偏移，单位为贴图 UV 空间（`uv_width/uv_height`），x 向右、y 向下。
     Uv,
 }
 
@@ -61,7 +46,6 @@ impl ChannelKind {
             Self::Uv => "uv_offset",
         }
     }
-    /// 材质通道（颜色、透明度、UV 偏移）。sidecar 只能覆盖这类通道。
     pub fn is_material(self) -> bool {
         matches!(self, Self::Color | Self::Opacity | Self::Uv)
     }
@@ -98,12 +82,9 @@ pub struct BezierHandles {
 
 #[derive(Debug, Clone)]
 pub struct Keyframe {
-    /// 秒。
     pub time: f32,
     pub interp: Interp,
-    /// 到达值，每轴一个表达式（长度 = `ChannelKind::axes`）。
     pub pre: Vec<Expr>,
-    /// 离开值（第二个 data_point）；`None` 表示与到达值相同。
     pub post: Option<Vec<Expr>>,
     pub bezier: BezierHandles,
 }
@@ -120,14 +101,12 @@ impl Keyframe {
 #[derive(Debug, Clone)]
 pub struct Channel {
     pub kind: ChannelKind,
-    /// 按时间排序。
     pub keys: Vec<Keyframe>,
 }
 
 const EPS: f32 = 1.0 / 1200.0;
 
 impl Channel {
-    /// 在片段时间 `ctx.anim_time`（秒）采样，返回 3 轴（不足 3 轴的补默认值）。
     pub fn sample(&self, ctx: &EvalCtx) -> [f32; 3] {
         let mut out = [self.kind.default_value(); 3];
         for (axis, o) in out.iter_mut().enumerate().take(self.kind.axes()) {
@@ -180,7 +159,6 @@ impl Channel {
     }
 }
 
-/// 均匀 Catmull-Rom（张力 0.5），与 Blockbench 使用的 three.js SplineCurve 一致。
 pub fn catmull_rom(t: f32, p0: f32, p1: f32, p2: f32, p3: f32) -> f32 {
     let v0 = (p2 - p0) * 0.5;
     let v1 = (p3 - p1) * 0.5;
@@ -188,7 +166,6 @@ pub fn catmull_rom(t: f32, p0: f32, p1: f32, p2: f32, p3: f32) -> f32 {
     (2.0 * p1 - 2.0 * p2 + v0 + v1) * t3 + (-3.0 * p1 + 3.0 * p2 - 2.0 * v0 - v1) * t2 + v0 * t + p1
 }
 
-/// 时间-数值平面上的三次贝塞尔：控制点时间被夹到区间内保证单调，二分求参数。
 fn bezier(t: f32, p0: [f32; 2], p1: [f32; 2], p2: [f32; 2], p3: [f32; 2]) -> f32 {
     let (t0, t1) = (p0[0], p3[0]);
     let c1 = p1[0].clamp(t0, t1);
@@ -221,11 +198,9 @@ impl Track {
     }
 }
 
-/// effects 动画器里的粒子/声音/脚本关键帧，原样暴露给接线方（本 crate 不生成粒子）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct EffectEvent {
     pub time: f32,
-    /// `particle` / `sound` / `timeline`。
     pub channel: String,
     pub effect: String,
     pub locator: String,
@@ -237,13 +212,10 @@ pub struct Animation {
     pub name: String,
     pub uuid: String,
     pub loop_mode: LoopMode,
-    /// 秒。
     pub length: f32,
-    /// bbmodel `override`：播放时清除更低层在同一骨骼同一通道上的贡献。
     pub override_previous: bool,
     pub start_delay: f32,
     pub loop_delay: f32,
-    /// `blend_weight`，空为 1。
     pub blend_weight: Expr,
     pub tracks: Vec<Track>,
     pub events: Vec<EffectEvent>,
@@ -254,19 +226,15 @@ impl Animation {
         self.tracks.iter().find(|t| t.bone == bone)
     }
 
-    /// 片段时间窗 `[from, to)` 内（秒）触发的效果事件。
     pub fn events_between(&self, from: f32, to: f32) -> impl Iterator<Item = &EffectEvent> {
         self.events.iter().filter(move |e| e.time >= from && e.time < to)
     }
 }
 
-// ---------------------------------------------------------------- 读取
 
-/// 读取动画所需的模型上下文。
 pub(crate) struct LoadCtx<'a> {
     pub bones: &'a [Bone],
     pub bone_by_uuid: &'a HashMap<&'a str, usize>,
-    /// 每根骨骼自身元素引用的序列帧贴图名（`None` 为没有），用于 V 偏移警告。
     pub sequence_texture: &'a [Option<String>],
 }
 
@@ -418,7 +386,6 @@ fn load_animation(ao: &Map<String, Value>, path: &str, cx: &LoadCtx, d: &mut Dia
 }
 
 impl Track {
-    /// 通道按种类排序，关键帧按时间排序。
     pub(crate) fn finish(&mut self) {
         self.channels.sort_by_key(|c| c.kind);
         for ch in &mut self.channels {
@@ -427,8 +394,6 @@ impl Track {
     }
 }
 
-/// 把一组 bbmodel 格式的关键帧读入轨道。`material_only` 时只接受材质通道（sidecar）。
-/// `sequence` 为该骨骼自身元素引用的序列帧贴图名：V 偏移在序列帧上会被忽略，此处给出可定位警告。
 pub(crate) fn ingest_keyframes(tr: &mut Track, kfs: &[Value], apath: &str, material_only: bool, sequence: Option<&str>, d: &mut Diagnostics) {
     for (k, kv) in kfs.iter().enumerate() {
         let kpath = format!("{apath}.keyframes[{k}]");
@@ -532,7 +497,6 @@ fn load_point(p: &Value, kind: ChannelKind, path: &str, d: &mut Diagnostics) -> 
         let v = po.and_then(|o| o.get(*ax));
         let e = match v {
             None => {
-                // 缩放只给 x 时按等比处理。
                 if kind == ChannelKind::Scale && i > 0 {
                     if let Some(x) = out.first().cloned() {
                         out.push(x);
@@ -609,7 +573,6 @@ mod tests {
             kind: ChannelKind::Position,
             keys: vec![key(0.0, 0.0, Interp::CatmullRom), key(1.0, 10.0, Interp::CatmullRom), key(2.0, 0.0, Interp::CatmullRom)],
         };
-        // 经过关键帧且在峰值附近平滑
         assert_eq!(at(&cr, 1.0), 10.0);
         let a = at(&cr, 0.9);
         let b = at(&cr, 1.1);

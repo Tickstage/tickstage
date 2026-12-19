@@ -1,11 +1,3 @@
-//! 实机演示：spatial-fx 三个样例场景 + item-fx「水晶涟漪」+ 两者同场，在真实 GPU 上经扩展绘制 API 出图/出片，
-//! 并做归零、非目标观察者、结束后清空与资源清理检查。
-//!
-//! 构建方式（不改仓库 Cargo.toml）：在临时目录建一个只含本 bin 的 crate，
-//! 依赖 `studio-render`、`studio-spatial-fx`、`studio-item-fx`、`serde_json`，`[[bin]] path` 指向本文件。
-//! 详见 `studio/docs/render-fx.md`「实机演示」。
-//!
-//! 用法：`render-fx-demo <studio 根目录> <输出目录>`
 
 mod item;
 mod spatial;
@@ -72,7 +64,6 @@ fn main() -> Res<()> {
         ..Default::default()
     })?;
     println!("GPU: {}", r.adapter_summary());
-    // 预编译 spatial-fx（三层贴花偏置 + 拖尾）与 item-fx（剔除的 cutout / 半透明）会用到的管线。
     let mut warm = Vec::new();
     for base in [gpu::ExtMaterial::alpha(), gpu::ExtMaterial::additive()] {
         warm.push(base);
@@ -145,7 +136,6 @@ fn eye_of(pose: &sfx::CameraPose) -> Option<sfx::Vec3> {
     Some(sfx::Vec3::from_array(pose.eye))
 }
 
-/// 一个 spatial-fx 样例：每位观察者一段 MP4 + 关键帧拼图，外加归零/非目标/结束/清理检查。
 fn spatial_scene(
     r: &mut gpu::Renderer,
     root: &Path,
@@ -215,7 +205,6 @@ fn spatial_scene(
         enc.finish()?;
         save_sheet(&sheet, 4, &dir.join(format!("{name}_{}_sheet.png", obs.id)))?;
 
-        // 归零：作用于该观察者的镜头效果全部结束后，画面与“无效果相机 + 无叠层”逐字节一致。
         let own_end = scene
             .camera_effects
             .iter()
@@ -240,7 +229,6 @@ fn spatial_scene(
                 json!({ "t": t, "ext_draws": ext.draws.len(), "identity": identity }),
             );
         }
-        // 非目标观察者：其他人的镜头效果生效期间，本观察者得到恒等采样，画面与无效果一致。
         for c in scene.camera_effects.iter().filter(|c| c.observer != obs.id) {
             let t = c.start_tick + 2.0;
             let fxf = tl.evaluate(t, &view, &*ground);
@@ -258,7 +246,6 @@ fn spatial_scene(
                 json!({ "t": t }),
             );
             if c.id == "caster-flash" {
-                // 同一 tick 两位观察者并排：只有施法者有闪白。
                 let other = scene
                     .observers
                     .iter()
@@ -290,7 +277,6 @@ fn spatial_scene(
         observers.push(json!({ "id": obs.id, "frames": frames, "overlay_frames": overlay_frames, "camera_fx_frames": shake_frames }));
     }
 
-    // 结束：寿命全部过去后没有任何扩展绘制，画面等于只有地面的旧帧渲染。
     let pose = scene
         .observers
         .first()
@@ -361,7 +347,6 @@ fn stone_floor() -> gpu::Cube {
     gpu::Cube::new([-4.0, -1.0, -4.0], [4.0, 0.0, 4.0]).with_color([0.36, 0.37, 0.42, 1.0])
 }
 
-/// 水晶涟漪：60fps × 4 倍慢放，背面剔除开/关对比，结束后释放。
 fn item_demo(r: &mut gpu::Renderer, root: &Path, out: &Path, checks: &mut Checks) -> Res<Value> {
     let s = load_item(root)?;
     let dir = out.join("item");
@@ -387,7 +372,6 @@ fn item_demo(r: &mut gpu::Renderer, root: &Path, out: &Path, checks: &mut Checks
     let mut timing = Timing::default();
     let mut sheet = Vec::new();
     let mut draws_max = 0;
-    // 背面剔除的前提：item-fx 批次的三角形以逆时针为正面（几何绕序与面法线同侧）。
     let mut seen = std::collections::HashSet::new();
     let (mut ccw, mut cw, mut degenerate) = (0usize, 0usize, 0usize);
     for i in 0..=total {
@@ -439,7 +423,6 @@ fn item_demo(r: &mut gpu::Renderer, root: &Path, out: &Path, checks: &mut Checks
         json!({ "batches": seen.len(), "ccw": ccw, "cw": cw, "degenerate": degenerate }),
     );
 
-    // 背面剔除对比：同一 tick 剔除（原版）与双面（旧 API 行为）。
     let data = s.tl.sample(&s.lib, fx::TickTime { tick: 3, frac: 0.5 });
     let mut cull_imgs = Vec::new();
     for mode in [item::ItemCull::Back, item::ItemCull::None] {
@@ -466,7 +449,6 @@ fn item_demo(r: &mut gpu::Renderer, root: &Path, out: &Path, checks: &mut Checks
         &dir.join("crystal_ripple_cull_back_vs_none.png"),
     )?;
 
-    // 结束后：没有实体，扩展绘制为空。
     let end = s.tl.sample(
         &s.lib,
         fx::TickTime {
@@ -503,8 +485,6 @@ fn item_demo(r: &mut gpu::Renderer, root: &Path, out: &Path, checks: &mut Checks
     }))
 }
 
-/// 同场：星象仪贴地预警 + 镜头效果，释放时刻（tick 40）在中心播放水晶涟漪（2 倍慢放、放大 1.6 倍），
-/// 旧帧方块地面与几颗旧粒子共用深度缓冲。
 fn combined_demo(
     r: &mut gpu::Renderer,
     root: &Path,
@@ -524,7 +504,6 @@ fn combined_demo(
     let mut item_bridge = item::ItemFxBridge::new();
     let h0 = ground.height_at(0.5, 0.5).unwrap_or(0.0) as f32;
     item_bridge.world = gpu::Mat4::translation([0.0, h0, 0.0]) * gpu::Mat4::scale([1.6; 3]);
-    // 物品在贴花（100..102）与拖尾（200）之后绘制：半透明涟漪环比地面贴花更靠近相机。
     item_bridge.order = 300;
     let obs = &scene.observers[0];
     let pose = obs.pose();
@@ -553,7 +532,6 @@ fn combined_demo(
         if item_t >= 0.0 && item_t <= item.tl.duration_ticks() as f64 {
             let data = item.tl.sample(&item.lib, fx::TickTime::from_ticks(item_t));
             item_bridge.append(r, &item.lib, &data, &mut ext)?;
-            // 旧 API 粒子与扩展绘制同帧：几颗加色火花。
             for k in 0..6 {
                 let a = k as f32 * 1.047 + item_t as f32;
                 let rad = 1.2 + item_t as f32 * 0.25;
@@ -601,7 +579,6 @@ fn combined_demo(
     Ok(json!({ "frames": frames, "max_ext_draws": max_draws, "frame_total": timing.summary() }))
 }
 
-/// 2× 缩小后按网格拼图。
 fn save_sheet(images: &[gpu::Image], cols: usize, path: &Path) -> Res<()> {
     if images.is_empty() {
         return Ok(());

@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""生成第二个示例「霜灯」的原创贴图、模型与交付源文件（确定性输出，仅用标准库）。
-
-与 rune_crystal 刻意不同，用来证明目标预览不依赖某个具体特效：
-- 命名空间 glacierfx、锚点 fixed（不跟随朝向）；
-- 半透明冰壳贴图（alpha ≈ 0.45 → Translucent 材质）、镂空笼条、shade:false 灯芯；
-- 元素旋转 45° / 22.5° / -22.5°（y 轴与 x 轴）、面 rotation 90；
-- parent minecraft:item/generated 的平面精灵（按 layer0 逐像素挤出）；
-- 未设 brightness 的实体（取世界光照）；
-- 粒子 soul_fire_flame / snowflake / end_rod / dust，声音两条。
-
-用法：python3 -I generate.py   （输出写到本脚本所在目录）
-"""
 import json
 import math
 import struct
@@ -38,7 +26,6 @@ def png(path, w, h, pixel):
 
 
 def ice_glass(x, y):
-    """半透明冰壳：霜纹略亮略实，其余 alpha ≈ 0.45。"""
     frost = (x * 5 + y * 3) % 13 == 0 or (x - y) % 11 == 0
     edge = x in (0, 15) or y in (0, 15)
     if edge:
@@ -61,7 +48,6 @@ def core(lit):
 
 
 def cage(x, y):
-    """笼条：两列镂空（alpha 0），其余深铁色。"""
     if x in (5, 6, 9, 10):
         return (0, 0, 0, 0)
     shade = 60 + (y % 4) * 8
@@ -69,12 +55,11 @@ def cage(x, y):
 
 
 def glyph(x, y):
-    """雪花符：六臂 + 中心，镂空背景（item/generated 会按非透明像素挤出侧面）。"""
     cx, cy = x - 7.5, y - 7.5
     r = math.hypot(cx, cy)
     a = math.atan2(cy, cx)
     f = (a / (math.pi / 3)) % 1.0
-    off_arm = min(f, 1.0 - f) * r  # 到最近一条臂的近似距离（像素）
+    off_arm = min(f, 1.0 - f) * r
     on = (r < 7.4 and off_arm < 0.75) or r < 1.6 or (3.2 < r < 4.4 and off_arm < 1.8)
     if not on:
         return (0, 0, 0, 0)
@@ -116,7 +101,6 @@ def write_models():
         "elements": [
             {"from": [6, 3, 6], "to": [10, 11, 10], "shade": False, "faces": faces("#core", (4, 4, 12, 12))},
             {"from": [4, 1, 4], "to": [12, 13, 12], "faces": faces("#glass")},
-            # 四根笼条绕 y 转 45°，组成菱形笼
             *[
                 {"from": [7, 0, z], "to": [9, 14, z + 1], "rotation": {"origin": [8, 8, 8], "axis": "y", "angle": 45},
                  "faces": faces("#cage", (4, 0, 12, 16))}
@@ -127,10 +111,8 @@ def write_models():
                  "faces": faces("#cage", (4, 0, 12, 16))}
                 for x in (2.5, 12.5)
             ],
-            # 顶盖：y 22.5° 扭转，上表面贴图转 90°
             {"from": [3, 14, 3], "to": [13, 15.5, 13], "rotation": {"origin": [8, 14, 8], "axis": "y", "angle": 22.5},
              "faces": faces("#cage", (0, 0, 16, 16), rot={"up": 90})},
-            # 吊环：x 轴 -22.5°
             {"from": [7, 15.5, 7.5], "to": [9, 18, 8.5], "rotation": {"origin": [8, 15.5, 8], "axis": "x", "angle": -22.5},
              "faces": faces("#cage", (6, 0, 10, 4))},
         ],

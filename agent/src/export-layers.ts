@@ -1,14 +1,3 @@
-/**
- * x-layers 导出：能力来自 studio-fx 自报（capabilities.layers 与 from-scene 的 layers[] 报告），不按提示文字或种类名猜。
- *
- * 三种模式：
- *   reported  capabilities.layers.kinds[] 逐种给出 exported；from-scene 返回逐层 decision / inputSha256 / stats
- *   legacy    capabilities 只有 target/features、没有 layers 字段：旧版二进制，from-scene 只读 core 场景、不带出分层
- *   unknown   capabilities 不可用或 layers 结构不认识：含 x-layers 的场景一律阻断
- *
- * targets.vanillaFx.accept 里的 layer.<kind>:omit 的含义（与后端约定一致）：交付包里不含该类分层的任何实体、模型与资源。
- * reported 模式原样转交后端并核对它确实省略；legacy 模式后端本来就不带出分层，同样核对包内没有多出的实体。
- */
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { isDir, tryReadJson } from './util.ts';
@@ -27,10 +16,8 @@ export interface LayerSupport {
   source: string;
   reason?: string;
   kinds: KindSupport[];
-  /** capabilities.layers.kinds 里的「<其他>」通配项（只认 exported=false）。 */
   other?: KindSupport;
   doc?: string;
-  /** legacy：后端 capabilities.features 列出的能力名（旧版拒绝不认识的 accept）。 */
   features?: string[];
 }
 
@@ -60,14 +47,12 @@ export function layerSupport(caps: unknown): LayerSupport {
     }
     const e: KindSupport = { kind: k.kind, feature: k.feature, exported: k.exported, level: typeof k.level === 'string' ? k.level : undefined };
     if (k.kind.includes('<')) {
-      // 通配项只用来确认「其他种类不导出」；声称其他种类可导出时无法知道它会怎样导出，不采信
       if (!k.exported) other = e;
     } else kinds.push(e);
   }
   return { mode: 'reported', source: 'studio-fx capabilities.layers', kinds, other, doc: typeof L.doc === 'string' ? L.doc : undefined };
 }
 
-/** 后端对该种类的结论：exportable / not_exportable / unknown（没有报告）。 */
 export function kindStatus(s: LayerSupport, kind: string): { status: 'exportable' | 'not_exportable' | 'unknown'; source: string } {
   if (s.mode === 'legacy') return { status: 'not_exportable', source: s.source };
   if (s.mode !== 'reported') return { status: 'unknown', source: s.source };
@@ -102,9 +87,7 @@ export interface LayerProblem {
   feature?: string;
   message: string;
   hint: string;
-  /** 阻断类问题：可粘贴的 accept 条目。 */
   acceptEntry?: AcceptEntry;
-  /** blocked：确认/改内容即可；invalid：请求本身与后端矛盾或不合法。 */
   kind: 'blocked' | 'invalid' | 'warning';
 }
 
@@ -118,11 +101,9 @@ export interface LayerPlan {
   support: LayerSupport;
   items: LayerPlanItem[];
   problems: LayerProblem[];
-  /** 转交给后端的 accept（legacy 去掉 layer.*；reported 带上原因）。 */
   forward: string[];
 }
 
-/** 原因里的逗号会被后端当成下一条 accept 的分隔：换成全角。 */
 const cleanReason = (r: string) => r.replace(/[,\r\n]+/g, '，').trim();
 
 export function planLayers(scene: Record<string, any>, accept: AcceptEntry[], support: LayerSupport): LayerPlan {
@@ -171,7 +152,6 @@ export function planLayers(scene: Record<string, any>, accept: AcceptEntry[], su
   return { support, items, problems, forward };
 }
 
-// ---------------- from-scene 报告与实际产物核对 ----------------
 
 export interface LayerRecord {
   id: string;
@@ -189,7 +169,6 @@ export interface LayerRecord {
   stats?: Record<string, unknown>;
 }
 
-/** from-scene 的 layers[] 与场景 x-layers 逐条对应；不对应或 decision 不认识就报 problem。 */
 export function reconcileReport(scene: Record<string, any>, plan: LayerPlan, fromScene: any): { records: LayerRecord[]; problems: LayerProblem[] } {
   const problems: LayerProblem[] = [];
   const sceneLayers: any[] = Array.isArray(scene['x-layers']) ? scene['x-layers'] : [];
@@ -265,15 +244,12 @@ export interface PackageFacts {
   effect?: string;
   entities: string[];
   models: string[];
-  /** 源草稿里的展示体实体（from-scene 由 displays 生成）。 */
   draftEntities?: string[];
   draftLayers?: { scenePointer?: string; id?: string; kind?: string; status?: string; inputSha256?: string }[];
   degrade?: unknown[];
-  /** 播放文件 notes：后端实际应用的降级（omitted / approximated 能力名）。 */
   applied?: string[];
 }
 
-/** 读交付目录（package/effects/*.fxp.json 与 source/*.fx.json）的实际内容。 */
 export function packageFacts(pkgRoot: string): PackageFacts | undefined {
   const eff = path.join(pkgRoot, 'package', 'effects');
   if (!isDir(eff)) return undefined;
@@ -300,10 +276,6 @@ export function packageFacts(pkgRoot: string): PackageFacts | undefined {
   return facts;
 }
 
-/**
- * 包内实际实体 = 展示体实体 + 已导出分层的实例；省略/空的分层不得留下实体。
- * displayCount 未知（verify 时无场景）时用源草稿的 entities。
- */
 export function checkPackage(facts: PackageFacts, records: LayerRecord[], displayCount: number | undefined, mode: LayerMode): LayerProblem[] {
   const problems: LayerProblem[] = [];
   const displays = displayCount ?? facts.draftEntities?.length;
@@ -323,9 +295,7 @@ export function checkPackage(facts: PackageFacts, records: LayerRecord[], displa
   return problems;
 }
 
-// ---------------- capabilities：分层导出说明与可实跑范例 ----------------
 
-/** 范例资源（examples/item-fx）与它实测需要确认的近似项；由 .layer-export-test 按这些步骤实跑核对。 */
 const EXAMPLE_ACCEPT: AcceptEntry[] = [
   { feature: 'item_fx.brightness_pair', action: 'approximate', reason: '范例：echo 实体 block≠sky，插件取较大值' },
   { feature: 'item_fx.spawn_lag', action: 'approximate', reason: '范例：亮度变化重生实体的首 tick 滞后可接受' },
@@ -399,14 +369,11 @@ export function layerExportGuide(caps: unknown, studioRoot: string): Record<stri
 }
 
 export interface DegradeRecord {
-  /** 后端实际应用（播放文件 notes）或 agent 代为执行（legacy 的 layer.* omit）的确认。 */
   applied: AcceptEntry[];
-  /** 请求了但内容里没有用上的确认（后端 degrade_unused）。 */
   unused: AcceptEntry[];
   source: string;
 }
 
-/** 请求的 accept 按实际产物分成「已应用 / 未用上」。applied 读不到时如实标记，不按请求推断。 */
 export function splitDegrade(accept: AcceptEntry[], facts: PackageFacts, mode: LayerMode): DegradeRecord {
   if (!facts.applied) return { applied: [], unused: [], source: '播放文件没有 notes：无法确认实际应用了哪些降级' };
   const set = new Set(facts.applied);
@@ -414,7 +381,6 @@ export function splitDegrade(accept: AcceptEntry[], facts: PackageFacts, mode: L
   return { applied: accept.filter(isApplied), unused: accept.filter((a) => !isApplied(a)), source: mode === 'legacy' ? 'package/effects/*.fxp.json notes（layer.* omit 由 agent 按旧版约定执行）' : 'package/effects/*.fxp.json notes' };
 }
 
-// ---------------- 导出意图（targets.vanillaFx.accept）比较与交付内容摘要 ----------------
 
 const acceptLine = (a: AcceptEntry) => `${a.feature}:${a.action}${a.reason === undefined ? '' : `:${a.reason}`}`;
 
@@ -422,20 +388,14 @@ export function normAccept(list: unknown): AcceptEntry[] {
   return (Array.isArray(list) ? list : []).map((a: any) => ({ feature: String(a?.feature), action: String(a?.action), ...(a?.reason === undefined || a?.reason === null ? {} : { reason: String(a.reason) }) }));
 }
 
-/** 两份 accept 的差（与顺序无关；原因也算意图的一部分）。 */
 export function acceptDiff(recorded: unknown, current: unknown): { onlyRecorded: string[]; onlyCurrent: string[] } {
   const a = normAccept(recorded).map(acceptLine);
   const b = normAccept(current).map(acceptLine);
   return { onlyRecorded: a.filter((x) => !b.includes(x)).sort(), onlyCurrent: b.filter((x) => !a.includes(x)).sort() };
 }
 
-/** 意图里显式省略的分层能力名（layer.<kind>:omit）。 */
 export const omittedLayerFeatures = (accept: unknown) => new Set(normAccept(accept).filter((a) => a.feature.startsWith('layer.') && a.action === 'omit').map((a) => a.feature));
 
-/**
- * export / verify_package / report 共用的可机读交付摘要：逐层结论、实际实体、模型、降级与文件指针。
- * 给了 facts（读自包内播放文件）时实体、模型与已应用降级以包内实际内容为准，否则来自 delivery.json。
- */
 export function packageContents(pkgRel: string, d: any, facts?: PackageFacts): Record<string, unknown> {
   const layers: LayerRecord[] = Array.isArray(d?.layers) ? d.layers : [];
   const entities: string[] = facts?.entities ?? [...(d?.entities?.displays ?? []), ...Object.values<string[]>(d?.entities?.layers ?? {}).flat()];
@@ -461,7 +421,6 @@ export function packageContents(pkgRel: string, d: any, facts?: PackageFacts): R
   };
 }
 
-/** 未用上的确认：从记录生成（缓存命中也给出），提示两个方向的纠正。 */
 export function unusedDegradeProblem(rec: DegradeRecord, layers: LayerRecord[]): LayerProblem | undefined {
   if (!rec.unused.length) return undefined;
   const omittedKinds = layers.filter((l) => l.decision === 'omitted').map((l) => l.feature);

@@ -1,12 +1,9 @@
-//! Tickstage 自有粒子贴图。用局部像素坐标构造轮廓、色带和消散序列，
-//! 与场景、播放文件、随机种子及任何外部资源均无关。透明区保留在四边形内。
 
 use studio_render::Image;
 
 const WHITE: [u8; 4] = [255; 4];
 const CLEAR: [u8; 4] = [0; 4];
 
-/// 返回行优先 RGBA8 帧。顺序与 `Sprite` 一致；非白名单粒子返回空列表。
 pub fn original_sprites(kind: &str) -> Vec<Image> {
     let kind = kind.strip_prefix("minecraft:").unwrap_or(kind);
     let draw = |count: usize, side: u32, paint: &dyn Fn(usize, f32, f32) -> [u8; 4]| {
@@ -47,7 +44,6 @@ pub fn original_sprites(kind: &str) -> Vec<Image> {
             }
         }),
         "flash" => draw(FLASH_LEVELS - 1, 32, &|i, x, y| {
-            // 光晕有柔边。保留中心对称性，负半宽时旋转半圈不会改变外观。
             let v = (1.0 - (x * x + y * y) / 64.0).max(0.0);
             let a = (255.0 * v * v * v.sqrt()).round() as u8;
             if f32::from(a) / 255.0 < (i + 1) as f32 / FLASH_LEVELS as f32 {
@@ -81,7 +77,6 @@ pub fn original_sprites(kind: &str) -> Vec<Image> {
             let [r, g, b] = rgb.map(|c| (c * light) as u8);
             [r, g, b, 255]
         }),
-        // 以下类型仅有通用运动模型，贴图也只按形态分组。
         "gust" | "small_gust" | "sonic_boom" | "entity_effect" => draw(8, 16, &|i, x, y| {
             let radius = 1.0 + i as f32 * 0.9;
             if (x.hypot(y) - radius).abs() < 1.0 {
@@ -122,8 +117,6 @@ pub fn original_sprites(kind: &str) -> Vec<Image> {
     }
 }
 
-// 通用渲染器仅剔除接近全透明的像素。闪光是在顶点色调制后按 0.1 截断，
-// 将贴图 alpha 下限离散到若干档，避免消散时低亮度光晕覆盖整个四边形。
 const FLASH_LEVELS: usize = 32;
 
 pub(super) fn flash_frame(count: u32, alpha: f32) -> u32 {
@@ -133,9 +126,7 @@ pub(super) fn flash_frame(count: u32, alpha: f32) -> u32 {
     ((0.1 / alpha * FLASH_LEVELS as f32).round() as u32).clamp(1, count) - 1
 }
 
-// 初生亮斑收为有棱角的星点，末帧留下方形余烬。
 fn glint(i: usize, x: f32, y: f32) -> [u8; 4] {
-    // 亮点逐渐收成紧凑的菱形，余辉不留细十字。
     let radius = [6., 5., 4., 3., 3., 2., 2., 1.][i];
     if x.abs() + y.abs() <= radius {
         WHITE
@@ -170,7 +161,6 @@ fn flame(x: f32, y: f32, soul: bool) -> [u8; 4] {
             [255, 255, 201, 255],
         ]
     };
-    // 火舌向上收尖，内焰靠近底部，少量离散火星。
     if (x == -3.5 && y == -5.5) || (x == -2.5 && y == -6.5) {
         return palette[1];
     }
@@ -188,7 +178,6 @@ fn flame(x: f32, y: f32, soul: bool) -> [u8; 4] {
     }
 }
 
-// 双竖线间按位组合短横、斜笔和悬点，构造一组原创抽象符号。
 fn glyph(i: usize, x: f32, y: f32) -> [u8; 4] {
     let (u, v) = (x as i32, y as i32);
     let bits = i + 1;
@@ -206,8 +195,6 @@ fn glyph(i: usize, x: f32, y: f32) -> [u8; 4] {
     }
 }
 
-/// 解析一个完整的粒子序列。作者包始终优先，单帧缺失时由调用端显式决定回退策略。
-/// read_missing 只接收校验过的逻辑路径。常规场景使用空回调，不会查找本机文件。
 pub fn pack_sprites(
     root: Option<&std::path::Path>,
     kind: &str,

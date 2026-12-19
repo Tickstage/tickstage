@@ -4,7 +4,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** 每局性能统计：step 与渲染耗时（纳秒）、实体创建和粒子预算。 */
 public final class SessionStats {
     private static final int RING = 1200;
     private final long[] stepRing = new long[RING];

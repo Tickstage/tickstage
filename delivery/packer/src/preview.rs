@@ -1,6 +1,3 @@
-//! “导出预览”草稿：把**实际会被播放**的时序（烘焙后的插值段、换模型、展开后的粒子）
-//! 转回 studio-core 场景 v1。模型只用平均色 + 包围盒方块表示（镂空、贴图、元素形状全部丢失），
-//! 因此**不是目标预览**；以交付目录为准的目标预览见 `studio-fx-preview`（docs/delivery.md §13）。
 
 use crate::bake::{slerp, Pose};
 use crate::pack::ModelInfo;
@@ -11,7 +8,6 @@ use serde_json::{json, Value};
 use studio_core::math::Vec3;
 
 fn quat_to_euler(q: [f64; 4]) -> [f64; 3] {
-    // R = Rz·Ry·Rx；与 studio_core::math::Mat3::from_euler_deg 互逆
     let [x, y, z, w] = q;
     let r20 = 2.0 * (x * z - w * y);
     let r21 = 2.0 * (y * z + w * x);
@@ -22,7 +18,6 @@ fn quat_to_euler(q: [f64; 4]) -> [f64; 3] {
     let (rx, rz) = if r20.abs() < 0.999_999 {
         (r21.atan2(r22), r10.atan2(r00))
     } else {
-        // 万向锁：令 rz = 0，则 R = Ry·Rx，rx = atan2(-r12, r11)
         let r12 = 2.0 * (y * z - w * x);
         let r11 = 1.0 - 2.0 * (x * x + z * z);
         ((-r12).atan2(r11), 0.0)
@@ -42,7 +37,6 @@ fn unwrap(prev: [f64; 3], mut e: [f64; 3]) -> [f64; 3] {
     e
 }
 
-/// 客户端显示的位姿在整数 tick 的取值（按烘焙段重建）。
 fn displayed(spawn: Pose, segs: &[crate::bake::Segment], t: u32) -> Pose {
     let mut cur = spawn;
     for s in segs {
@@ -93,7 +87,6 @@ pub fn preview_scene(src: &Source, baked: &Baked, models: &[ModelInfo]) -> Value
     let info = |key: &str| models.iter().find(|m| m.key == key);
     for (e, b) in src.entities.iter().zip(&baked.per_entity) {
         let Some(spawn) = b.spawn else { continue };
-        // 模型区间
         let mut spans = Vec::new();
         let mut start = e.spawn;
         let mut model = e.model.clone();
@@ -103,7 +96,6 @@ pub fn preview_scene(src: &Source, baked: &Baked, models: &[ModelInfo]) -> Value
             model = m.clone();
         }
         spans.push((start, e.despawn, model));
-        // model 分层：材质状态逐 tick 换模型，包围盒相同的相邻区间合并为一个方块（取首段颜色），空模型区间不画
         if e.layer.is_some_and(|l| matches!(src.layers.get(l).map(|l| &l.status), Some(crate::source::LayerStatus::ExportModel(_) | crate::source::LayerStatus::Sampled(_)))) {
             let boxed = |m: &String| info(&src.entity_model_key(e, m)).map(|i| (i.size, i.center));
             let mut merged: Vec<(u32, u32, String)> = Vec::new();
@@ -116,7 +108,6 @@ pub fn preview_scene(src: &Source, baked: &Baked, models: &[ModelInfo]) -> Value
             merged.retain(|(_, _, m)| boxed(m).map_or(true, |(size, _)| size.iter().any(|v| *v > 0.0)));
             spans = merged;
         }
-        // 采样位姿：每段断点 + 段内每 2 tick
         let mut ticks: Vec<u32> = vec![e.spawn, e.despawn];
         for s in &b.segments {
             ticks.push(s.tick);
@@ -145,7 +136,6 @@ pub fn preview_scene(src: &Source, baked: &Baked, models: &[ModelInfo]) -> Value
                 ticks.iter().copied().chain([*a, *z]).filter(|t| *t >= *a && *t <= *z).collect();
             for t in span_ticks {
                 if t == *z && *z < src.duration && k + 1 < spans.len() {
-                    // 下一个模型接管，本段在 z 处隐藏
                     continue;
                 }
                 let p = displayed(spawn, &b.segments, t);
@@ -168,7 +158,6 @@ pub fn preview_scene(src: &Source, baked: &Baked, models: &[ModelInfo]) -> Value
             if *z < src.duration {
                 keys.push(hidden(*z));
             }
-            // 去掉 tick 重复（隐藏帧与可见帧同 tick 时保留后者语义：先可见后隐藏不可能同 tick）
             keys.dedup_by(|b2, a2| a2["tick"] == b2["tick"]);
             if keys.len() > 1024 {
                 let step = keys.len().div_ceil(1000);
@@ -232,7 +221,6 @@ pub fn preview_scene(src: &Source, baked: &Baked, models: &[ModelInfo]) -> Value
         if let Some(tc) = p.to_color {
             em["colorEnd"] = crate::jsonv::vec_json(&tc);
         }
-        // 挂到实体：把实体平移路径 + 发射器 motion 采样为 motion 关键帧
         let ent = p.entity.as_ref().and_then(|id| src.entities.iter().zip(&baked.per_entity).find(|(e, _)| &e.id == id));
         if ent.is_some() || !p.motion.is_empty() {
             let mut keys = Vec::new();

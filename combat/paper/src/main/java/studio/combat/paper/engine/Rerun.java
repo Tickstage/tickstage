@@ -27,28 +27,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/**
- * 无画面重演：同一份场景 + 录下的真实输入（{@code *.inputs.json}，核心 {@code InputRecorder} 格式）+ 同一种子，
- * 用核心 {@code Simulation} 恰好 step N 次（N = 录制的终止点），再与录制结果逐项比对。
- * 只依赖核心与 JDK，不引用 Bukkit，所以插件内的 {@code scb verify} 和 jar 外的离线入口 {@link #main} 用的是同一段代码。
- *
- * <p>结果永远来自重新模拟：录制的回放只作比对目标，绝不拿来当结果。不会超过终止点继续模拟（那样的尾部没有真实输入，是伪造的）。
- */
 public final class Rerun {
     private Rerun() {}
 
     public static final String SIDECAR_FORMAT = "studio.combat.paper.session";
 
-    /**
-     * 一局录制的事实。
-     *
-     * @param naturalEnd  true：核心自然结束于第 N tick（victory/wipe/timeout）；false：被停止/强停/回收截断于 N
-     * @param trail       每个已处理 tick 结束时的链式摘要（可为 null）
-     * @param outcome     {@code Reports.outcome} 形状的结局（截断时为 null）
-     * @param replay      录制的 studio.replay 文档（未录制时为 null）
-     * @param replayText  回放文件原文，用于逐字节比对（可为 null）
-     * @param ai          本局用的 AI 配置（null = 全部 core 策略）
-     */
     public record Recorded(String encounterJson, String inputsJson, long seed, int ticks, boolean naturalEnd, String digest,
                            List<String> trail, Object outcome, Map<String, Object> replay, String replayText, AiSpec ai) {
         public Recorded(String encounterJson, String inputsJson, long seed, int ticks, boolean naturalEnd, String digest,
@@ -57,20 +40,10 @@ public final class Rerun {
         }
     }
 
-    /**
-     * 录制时挂在同一 Simulation 上的 AI 运行时配置。
-     *
-     * @param entry       落在磁盘上的配置入口（快照字节，不是服务器上的活文件）
-     * @param fingerprint 录制时的指纹；重新加载后必须逐项相同，否则拒绝（不允许悄悄换策略）
-     * @param stats       录制时的 AI 统计（与账本级别无关），复演后逐项比对；null 跳过
-     * @param finish      录制方已关账（结束局）；运行中的局比对时两边都不关账
-     */
     public record AiSpec(Path entry, Map<String, Object> fingerprint, Object stats, boolean finish) {}
 
-    /** {@code refused} 非空表示输入本身不可信或不自洽，没有执行比对。 */
     public record Result(Map<String, Object> report, Map<String, Object> freshReplay, boolean match, String refused) {}
 
-    /** 逐 tick 记录链式摘要（tick 结束、摘要已更新之后）。 */
     public static final class Trail implements CombatListener {
         private final Simulation sim;
         private final List<String> digests = new ArrayList<>();
@@ -133,7 +106,6 @@ public final class Rerun {
         Simulation sim = new Simulation(lr.encounter(), SimOptions.defaults().withSeed(r.seed()));
         ReplayRecorder recorder = new ReplayRecorder(sim, 100);
         Trail trail = new Trail(sim);
-        // 与录制时一样：AI 运行时挂在同一个 Simulation 上，在第一次 step 之前
         StudioAiHost.Session ai = aiCfg == null ? null : SessionAi.attach(aiCfg, sim, SessionAi.Ledger.NONE);
         for (int k = 0; k < r.ticks() && !sim.finished(); k++) {
             if ((k & 255) == 255 && Thread.currentThread().isInterrupted()) throw new IllegalStateException("复演被中断（插件停用）");
@@ -176,7 +148,6 @@ public final class Rerun {
         return new Result(rep, fresh, match, null);
     }
 
-    /** 录制自身不自洽时拒绝：输入越过终止点、回放帧数不符、截断局带 summary 等。 */
     private static String preflight(Recorded r) {
         if (r.ticks() < 0) return "终止点为负";
         Object in;
@@ -218,7 +189,6 @@ public final class Rerun {
         return m;
     }
 
-    /** 逐项比对，报告数量与第一处差异（frames 按 tick 定位，events 按下标并附 tick）。 */
     private static Map<String, Object> listCheck(List<?> expected, List<?> actual, String locator) {
         Map<String, Object> m = new LinkedHashMap<>();
         int n = Math.min(expected.size(), actual.size()), first = -1;
@@ -246,7 +216,6 @@ public final class Rerun {
 
     private static String canon(Object o) { return o == null ? null : JsonWriter.write(o); }
 
-    /** 键排序后的深拷贝：两边 Map 实现与数字类型不同也能按内容比对。 */
     static Object sorted(Object o) {
         if (o instanceof Map<?, ?> m) {
             Map<String, Object> t = new java.util.TreeMap<>();
@@ -275,12 +244,10 @@ public final class Rerun {
         }
     }
 
-    // ================================================================== 离线入口（jar 外，无 Bukkit）
 
     static final String USAGE = "用法：java -cp studio-combat-paper-0.1.0.jar " + Rerun.class.getName()
             + " <局>.<场景>.s<种子>.outcome.json [--out 重演.replay.json] [--ticks N]";
 
-    /** 退出码：0 一致；1 不一致；2 用法错误或拒绝（录制不自洽、要求越过终止点）；3 读写失败；4 本局按设计不可重现。 */
     public static void main(String[] args) { System.exit(cli(args, System.out)); }
 
     @SuppressWarnings("unchecked")
@@ -315,7 +282,6 @@ public final class Rerun {
             boolean natural;
             String encFile, inputsFile, replayFile;
             if (rr == null) {
-                // 旧版导出：没有录输入。纯自动局可以按空输入重演；有外部输入的局按设计不可重现
                 if (!Boolean.TRUE.equals(side.get("pureAuto")))
                     return refuse(out, 4, "这份导出没有 inputs.json（旧版插件只记了 controlHistory），玩家实际输入与位姿没有录下，无法重演；"
                             + "controlHistory 只有接管/交还时刻，不能当作输入补造");
@@ -408,7 +374,6 @@ public final class Rerun {
         }
     }
 
-    /** 录制文件名只能是 outcome.json 同目录下的普通文件名。 */
     private static Path safe(Path dir, String name) throws IOException {
         if (name == null || name.isEmpty() || name.contains("/") || name.contains("\\") || name.equals("..") || name.equals("."))
             throw new IOException("非法文件名 " + name);

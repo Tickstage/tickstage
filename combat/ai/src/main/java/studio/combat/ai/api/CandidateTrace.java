@@ -6,10 +6,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import studio.combat.ai.json.J;
 
-/**
- * 一个候选（行为 × 目标）的完整评分记录。rejectReason 非空表示被条件或可行性检查拒绝。
- * score = weight × 补偿后的考量乘积 × 偏好乘数 ×（1+噪声）。
- */
 public record CandidateTrace(String optionId, String target, String intent, double weight, double base,
                              Map<String, Double> multipliers, double noise, double score,
                              List<Map<String, Object>> considerations, List<Map<String, Object>> conditions,

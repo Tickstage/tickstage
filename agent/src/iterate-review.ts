@@ -1,15 +1,3 @@
-/**
- * 逐 tick 复核（iterate_control action:"review"）与换采样集（action:"resample"）。
- *
- * 普通评估只在采样集（变体 × 少量采样时刻）上出帧，得分 0 只说明这些帧满足目标。复核对一个已评估候选
- * 按整数 tick 逐帧出图度量（可选变体、范围、步长），用同一组目标判定：
- *  - passed：所选变体的 0..durationTicks 每个整数 tick 都扫完且全部目标满足；
- *  - failed：任何一帧超出「取各帧最大值」类目标的上限（与未扫的帧无关即可判定），或扫完整段后其他目标不满足，或候选在某变体上无效；
- *  - incomplete：其余情况（预算截断、范围不全、步长 > 1、暂停/取消/冲突/中断），不下整段结论。
- * 复核不产生候选、不动最佳/得分/预算/敏感度，不改源文件、不写回、不导出；结果写在 reviews/<id>/。
- * 失败时给出新采样集（加入各失败项的最差 tick 与失败变体）：resample 在本运行里用它重评基线与原候选
- * （新 epoch，旧采样集上的得分不再比较），或用 next-goal.json 另开一轮。
- */
 import path from 'node:path';
 import * as be from './backend.ts';
 import { METRICS, combineVariants, contactSheet, evaluate as score, penaltyOf, type Objective, type TickMetrics } from './iterate-metrics.ts';
@@ -59,7 +47,6 @@ interface ReviewRecord {
   ticks: Record<string, TickMetrics[]>;
   frames: Record<string, Record<string, string>>;
   errors: { variant: string; code: string; message: string }[];
-  /** variants:["*"] 时跳过的变体（参数来源与主变体不同，写回改不到，复核不代表写回结果） */
   skipped?: { variant: string; problems: string[] }[];
   calls: number;
   verdict: Verdict | 'running';
@@ -94,7 +81,6 @@ function resolveCandidate(st: it.RunState, ref: string): it.Candidate {
   return c;
 }
 
-/** 某变体要扫的整数 tick（升序）。 */
 function requested(rec: ReviewRecord, variant: string): number[] {
   const dur = rec.durations[variant];
   const to = rec.range.to === 'end' ? dur : Math.min(rec.range.to, dur);
@@ -136,10 +122,6 @@ function tickValue(metric: string, t: TickMetrics): number {
 
 type Judged = 'pass' | 'fail' | 'undetermined';
 
-/**
- * 按同一组目标判定已扫的帧：每个变体单独判定，任一变体不满足即该目标失败（不把变体混在一起平均）。
- * 导出给单测用：只读 rec 的 variants / errors / ticks / frames / durations / range / objectives。
- */
 export function judgeReview(rec: Pick<ReviewRecord, 'variants' | 'errors' | 'ticks' | 'frames' | 'durations' | 'range' | 'objectives'>) {
   const r = rec as ReviewRecord;
   const variants = rec.variants.filter((v) => !rec.errors.some((e) => e.variant === v));
@@ -149,7 +131,7 @@ export function judgeReview(rec: Pick<ReviewRecord, 'variants' | 'errors' | 'tic
   const comb = combineVariants(rec.objectives, Object.fromEntries(scanned.map((v) => [v, rec.ticks[v]])));
   const objectives = rec.objectives.map((o) => {
     const meta = METRICS[o.metric];
-    const high = o.max !== undefined; // 坏的方向：有上限看最大，只有下限看最小
+    const high = o.max !== undefined;
     const worstOf = (list: TickMetrics[]) => {
       const xs = list.filter((t) => relevant(o.metric, t));
       if (!xs.length) return undefined;
@@ -204,7 +186,6 @@ export function judgeReview(rec: Pick<ReviewRecord, 'variants' | 'errors' | 'tic
 
 const judge = judgeReview;
 
-/** 失败项（按严重程度）：每个失败目标 × 失败变体；value 是该变体上的度量值，tick/frame 是证据帧（最差的一帧）。 */
 export function failedFrames(rec: Pick<ReviewRecord, 'objectives'>, j: ReturnType<typeof judge>) {
   const out: { metric: string; variant: string; tick: number; value: number; tickValue: number; bound: 'min' | 'max'; limit: number; severity: number; frame?: string; failingTicks?: string }[] = [];
   for (const o of j.objectives) {
@@ -222,10 +203,6 @@ export function failedFrames(rec: Pick<ReviewRecord, 'objectives'>, j: ReturnTyp
   return out.sort((a, b) => b.severity - a.severity);
 }
 
-/**
- * 反馈给下一轮的采样集：沿用原采样时刻，加入每个失败目标 × 变体的每段失败区间里最差的 tick，并加入失败的变体。
- * 受采样集上限约束（时刻 ≤ 24、变体×时刻 ≤ 48），按严重程度取。
- */
 function nextSampling(ctx: it.Ctx, rec: ReviewRecord, j: ReturnType<typeof judge>) {
   const g = ctx.state.goal;
   const fails = j.objectives.filter((o) => o.verdict === 'fail');
@@ -282,7 +259,6 @@ function writeNextGoal(ctx: it.Ctx, rec: ReviewRecord, ns: NonNullable<ReturnTyp
   return ctx.run.rel(file);
 }
 
-/** 证据：失败帧（无失败时取各目标最接近上限的帧）的成片与诊断图，联系表 + 单帧诊断图。 */
 function writeEvidence(ctx: it.Ctx, rec: ReviewRecord, j: ReturnType<typeof judge>, fails: ReturnType<typeof failedFrames>) {
   const picks: { variant: string; tick: number; why: string }[] = fails.map((f) => ({ variant: f.variant, tick: f.tick, why: `${f.metric}=${f.value} ${f.bound === 'max' ? '>' : '<'} ${f.limit}` }));
   if (!picks.length) {
@@ -366,7 +342,6 @@ export function runReview(ctx: it.Ctx, args: ReviewArgs) {
     };
   }
   const budget = Math.min(args.maxFrames ?? DEFAULT_REVIEW_FRAMES, MAX_REVIEW_FRAMES);
-  // 每个变体：覆盖参数 → 校验（结果绑定场景哈希；续扫时必须一致）
   const preps = new Map<string, it.Prepared>();
   for (const v of rec.variants) {
     if (rec.errors.some((e) => e.variant === v)) continue;
@@ -403,7 +378,6 @@ export function runReview(ctx: it.Ctx, args: ReviewArgs) {
   });
   let stop: string | undefined;
   let infra: unknown;
-  // 按变体、每块 ≤ 20 tick 出帧；块之间读暂停/取消请求并检查源文件
   for (let i = 0; i < plan.length && !stop; ) {
     if (i > 0) {
       stop = controlStop(ctx);
@@ -440,7 +414,6 @@ export function runReview(ctx: it.Ctx, args: ReviewArgs) {
   const j = judge(rec);
   const fails = failedFrames(rec, j);
   let evidence: ReturnType<typeof writeEvidence>;
-  // 冲突/源文件变了时不补证据图：它会按改动后的内容重新合成，和已测的数对不上
   if (!infra && stop !== 'conflict' && stop !== 'sources_changed') {
     try {
       evidence = writeEvidence(ctx, rec, j, fails);
@@ -489,14 +462,9 @@ function claimOf(rec: ReviewRecord, j: ReturnType<typeof judge>, fails: ReturnTy
   return `没有整段结论：只扫了 ${j.frames.done}/${j.frames.total} 帧（${Object.entries(j.verified).map(([v, x]) => `${v} ${x.ticks || '无'}${x.wholeSegment ? '' : ''}`).join('；')}）${j.complete ? '' : '，所选范围/步长/进度不覆盖整段每个整数 tick'}；已扫的帧里没有超出上限的（${where}）`;
 }
 
-// ---------------- 换采样集 ----------------
 
 export interface ResampleArgs { review?: string; variants?: string[]; ticks?: (string | number)[]; candidate?: string; by: string; addEvaluations?: number }
 
-/**
- * 在本运行里换采样集：新 epoch；用新采样集重评基线参数（仍是 baseline，回退语义不变）与被带过来的候选，
- * 之后的改善判断只与新采样集上的得分比较。旧候选的得分保留在历史里，不再参与比较。
- */
 export function resample(ctx: it.Ctx, args: ResampleArgs) {
   const st = ctx.state;
   const g = st.goal;
@@ -571,7 +539,6 @@ export function resample(ctx: it.Ctx, args: ResampleArgs) {
   return { started: true as const, ok: true, previous: prevSampling, sampling: st.sampling, baseline: base.candidate, carriedFrom: carried.id, carried: carry?.candidate, improved: carry?.improved, fromReview };
 }
 
-/** 运行的覆盖范围声明（摘要用）：采样集 + 最佳候选最近一次复核。 */
 export function verificationOf(st: it.RunState, p?: Project) {
   const best = it.cand(st, st.best);
   const scope = it.samplingScope(st, best);

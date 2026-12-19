@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { PROJECT_SCHEMA } from '../src/project.ts';
 import { tmpWorkspace, tool } from './helpers.ts';
 
-// Same rules as tickstage-project's load::safe: non-empty segments, no "." or "..", no "\", ":" or NUL.
 const CASES: [string, boolean][] = [
   ['scene/base.json', true],
   ['.hidden/a.json', true],

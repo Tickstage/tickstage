@@ -1,14 +1,3 @@
-//! 作品音效：`--audio <配置>`（`studio-scene-audio` v1，docs/audio.md §13）。
-//!
-//! 1. [`load`]：严格解析配置、按配置文件目录解析音源包并做目录摘要；
-//! 2. [`extract`]：从场景 `x-layers` 取全部声音来源——编舞的 sound / cue / camera 事件（带该层 `inputs`，
-//!    提前释放、打断由 choreography 计划本身决定）、模型的 effects 关键帧、配置里的中立事件——按层的
-//!    `startTick/timeScale/loopTicks/endTick` 换算到场景 tick，按 `offset/yawDeg/scale` 换算到世界坐标，
-//!    按层的 `viewer` 过滤；每个来源事件在台账里恰好有一个结论；
-//! 3. [`mix`]：把排队的事件写成 `studio-audio-cues`，调用 `audio/bin/studio-audio mix`，视频流原样复制，
-//!    有声 MP4 替换作品目录的 `preview.mp4`。
-//!
-//! 听者始终是场景相机（关键帧按发声时刻插值），与画面一致；不使用 studio-audio 的全局 `--anchor/--viewer`。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -26,35 +15,26 @@ use crate::layers::{self, Common};
 
 pub const FORMAT: &str = "studio-scene-audio";
 pub const FORMAT_VERSION: u64 = 1;
-/// 作品目录里的文件：配置原始字节、交给 studio-audio 的事件清单、母带、混音报告。
 pub const CONFIG: &str = "audio.json";
 pub const CUES: &str = "audio.cues.json";
 pub const WAV: &str = "preview.wav";
 pub const MIX_REPORT: &str = "preview.report.json";
-/// 静音视频的临时名（混音成功后删除，`preview.mp4` 换成有声版本）。
 pub const SILENT: &str = "preview.silent.mp4";
 
 const CATEGORIES: &[&str] = &[
     "master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient",
     "voice", "ui",
 ];
-/// studio-audio 默认会读这两个环境变量加载原版资源；只有 `--audio-vanilla` 时才放行。
 const VANILLA_ENV: [&str; 2] = ["STUDIO_AUDIO_ASSETS_ROOT", "STUDIO_AUDIO_ASSET_INDEX"];
-/// 模型 effects 关键帧的取样步长（层内 tick）。
 const MODEL_STEP: f64 = 0.25;
 const MAX_OCCURRENCES: u32 = 4096;
 const EPS: f64 = 1e-9;
 
-// ---------------------------------------------------------------- 配置
 
-/// 尾音在什么时刻被切断（默认不切：与原版一致，已发出的声音放完）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Cut {
-    /// 编舞事件所在 scope 被取消（`cancel` 输入或 `op: cancel`）。
     Cancel,
-    /// 层的 `endTick`。
     End,
-    /// 层的下一次循环回绕（`loopTicks`）。
     Loop,
 }
 
@@ -123,7 +103,6 @@ pub struct Config {
     pub events: Vec<NeutralEvent>,
 }
 
-/// 一个音源包引用（配置 `packs[i]`）。
 #[derive(Clone, Debug)]
 pub struct PackRef {
     pub pointer: String,
@@ -148,7 +127,6 @@ impl PackRef {
     }
 }
 
-/// 已加载、已校验的音效配置。
 #[derive(Clone, Debug)]
 pub struct AudioSpec {
     pub path: PathBuf,
@@ -157,11 +135,8 @@ pub struct AudioSpec {
     pub base: PathBuf,
     pub config: Config,
     pub packs: Vec<PackRef>,
-    /// 本机原版资源仅作试听（`--audio-vanilla`）：产物不可分发，不进便携包。
     pub vanilla: bool,
-    /// 配置 + 音源包摘要 + 是否用原版；作品版本冲突按它判断。
     pub inputs_sha256: String,
-    /// 配置来自登记了“重放需本机原版”的便携包：不许 studio-audio 用内置合成音顶替原版声音。
     pub requires_vanilla: bool,
 }
 
@@ -178,7 +153,6 @@ fn audio_fail(code: &str, message: impl Into<String>) -> Failure {
     Failure::new("audio", exit::INVALID, code, message)
 }
 
-/// `ns:path`，省略命名空间时补 `ns`；非法 id 返回 `None`。
 pub fn qualify(id: &str, ns: &str) -> Option<String> {
     let (n, p) = id.split_once(':').unwrap_or((ns, id));
     let ok_ns = !n.is_empty()
@@ -273,7 +247,6 @@ fn vec3(errs: &mut Errs, v: &Value, ptr: &str) -> Option<[f64; 3]> {
 
 const MAP_KINDS: &[&str] = &["cue", "camera", "model"];
 
-/// 映射 / 忽略键：`[<层 id>/]<cue|camera|model>:<名字>`。
 fn valid_key(k: &str) -> bool {
     let rest = match k.split_once('/') {
         Some((layer, rest)) if !layer.is_empty() && !layer.contains(':') => rest,
@@ -641,7 +614,6 @@ fn parse_config(doc: &Value, errs: &mut Errs) -> Option<Config> {
     })
 }
 
-/// 非隐藏文件逐个哈希，`rel\0sha\n` 拼接后再哈希（与分层依赖、便携包目录摘要同一口径）。符号链接拒绝。
 pub fn dir_digest(root: &Path) -> Result<(String, u64, u64), String> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String> {
         let rd = std::fs::read_dir(dir).map_err(|e| format!("遍历 {}: {e}", dir.display()))?;
@@ -683,7 +655,6 @@ pub fn dir_digest(root: &Path) -> Result<(String, u64, u64), String> {
     Ok((sha256_hex(manifest.as_bytes()), bytes, files.len() as u64))
 }
 
-/// 读取并校验音效配置（`--audio`）。音源包按配置文件目录解析，必须是相对路径。
 pub fn load(path: &Path, vanilla: bool) -> Result<AudioSpec, Failure> {
     let abs = path.canonicalize().map_err(|e| {
         audio_fail(
@@ -700,8 +671,6 @@ pub fn load(path: &Path, vanilla: bool) -> Result<AudioSpec, Failure> {
     Ok(spec)
 }
 
-/// 配置旁的 `portable.json` 是否登记了重放需要本机原版。宁严勿宽：有 `audio` 块但 `audio.vanilla`
-/// 不是“未使用”（含缺失），或 `replay.render` 含 `--audio-vanilla`，都算需要。
 fn package_requires_vanilla(dir: &Path) -> bool {
     let Ok(bytes) = std::fs::read(dir.join(crate::portable::MANIFEST)) else {
         return false;
@@ -716,7 +685,6 @@ fn package_requires_vanilla(dir: &Path) -> bool {
     note || flag
 }
 
-/// 同 [`load`]，配置字节与音源包解析基准分开给出（旧作品目录里的 `audio.json` 副本按原配置目录解析）。
 pub fn from_bytes(
     bytes: Vec<u8>,
     abs: PathBuf,
@@ -804,9 +772,7 @@ pub fn from_bytes(
     })
 }
 
-// ---------------------------------------------------------------- 事件提取
 
-/// 台账里的一条：一个来源事件（循环层里是它的一次出现）。
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub id: String,
@@ -823,7 +789,6 @@ pub struct Entry {
     pub position: Option<[f64; 3]>,
     pub seed: Option<i64>,
     pub stop: Option<(f64, &'static str)>,
-    /// `queued`（交给 studio-audio）或最终结论：mixed / truncated / inaudible / omitted / filtered / unmapped / ignored / disabled / error。
     pub status: String,
     pub reason: Option<String>,
     pub detail: Value,
@@ -901,7 +866,6 @@ impl Entry {
         v
     }
 
-    /// studio-audio-cues 里的一条。
     fn cue(&self) -> Value {
         let mut v = json!({
             "id": self.id, "tick": tick_json(self.tick.unwrap_or(0.0)), "sound": self.sound,
@@ -917,7 +881,6 @@ impl Entry {
     }
 }
 
-/// 整数 tick 写成 JSON 整数：studio-audio 按 `f"{tick}|{sound}"` 派生种子，`20` 与 `20.0` 会选到不同变体。
 pub fn tick_json(t: f64) -> Value {
     if t.fract() == 0.0 && t.abs() < 9.0e15 {
         json!(t as i64)
@@ -926,7 +889,6 @@ pub fn tick_json(t: f64) -> Value {
     }
 }
 
-/// 层空间 → 世界：`offset + Ry(yawDeg) · (scale · p)`，与 [`Common::to_layer`] 互逆（f64，不经 f32 矩阵）。
 pub fn to_world(c: &Common, p: [f64; 3]) -> [f64; 3] {
     let q = [p[0] * c.scale, p[1] * c.scale, p[2] * c.scale];
     let (s, co) = c.yaw_deg.to_radians().sin_cos();
@@ -937,8 +899,6 @@ pub fn to_world(c: &Common, p: [f64; 3]) -> [f64; 3] {
     ]
 }
 
-/// 层内 tick `local` 在场景时间轴上的全部出现：`startTick + (local + n·loopTicks) / timeScale`，
-/// 落在 `[startTick, min(endTick, 场景末))`（场景末 tick 本身含在视频里）。失败给出原因。
 pub fn occurrences(c: &Common, local: f64, scene_end: f64) -> Result<Vec<(u32, f64)>, String> {
     let within = |t: f64| t <= scene_end + EPS && c.end_tick.is_none_or(|e| t < e - EPS);
     match c.loop_ticks {
@@ -974,7 +934,6 @@ pub fn occurrences(c: &Common, local: f64, scene_end: f64) -> Result<Vec<(u32, f
     }
 }
 
-/// 未排队的条目也给出（第一次出现的）场景 tick，便于对照画面。
 fn first_tick(c: &Common, local: f64, scene_end: f64) -> Option<f64> {
     occurrences(c, local, scene_end)
         .ok()
@@ -988,7 +947,6 @@ fn why_outside(c: &Common, t: f64, scene_end: f64) -> String {
     }
 }
 
-/// 提前停止时刻：按层的 `cut` 设置取最早的一个（必须晚于发声时刻）。
 fn stop_for(
     c: &Common,
     opt: &LayerOpt,
@@ -1028,7 +986,6 @@ fn stop_for(
     best
 }
 
-/// 一个 x-layers 项（`layers::load` 已校验过，这里只按同样的默认值取公共字段）。
 struct LayerItem<'a> {
     common: Common,
     map: &'a Map<String, Value>,
@@ -1078,7 +1035,6 @@ fn layer_items(raw: &Value) -> Vec<LayerItem<'_>> {
     out
 }
 
-/// 提取结果：台账、每层概况、需要作者处理的警告。
 pub struct Extracted {
     pub entries: Vec<Entry>,
     pub layers: Vec<Value>,
@@ -1098,7 +1054,6 @@ impl Ctx<'_> {
         self.cfg.layers.get(layer).cloned().unwrap_or_default()
     }
 
-    /// cue / camera / model 键的映射：先找 `<层>/<键>`，再找 `<键>`。
     fn lookup(&self, layer: &str, key: &str) -> Result<Option<MapEntry>, String> {
         let scoped = format!("{layer}/{key}");
         if self.cfg.ignore.contains(&scoped) || self.cfg.ignore.contains(key) {
@@ -1112,7 +1067,6 @@ impl Ctx<'_> {
             .cloned())
     }
 
-    /// 已确定声音的事件：按层时间映射展开成各次出现并排队（或记为越界）。
     fn place(
         &mut self,
         mut base: Entry,
@@ -1300,7 +1254,6 @@ fn choreo(
         if let Some(cat) = cat {
             en.category = cat;
         }
-        // 镜头事件没有世界位置，按听者自身（非空间化）处理。
         let pos = if e.kind == "camera" { None } else { e.position };
         ctx.place(en, Some(c), f64::from(e.tick), pos, cancel_local);
     }
@@ -1311,7 +1264,6 @@ fn choreo(
     }))
 }
 
-/// 模型 effects 关键帧（层空间位置、层内 tick）。
 struct ModelCue {
     tick: f64,
     channel: String,
@@ -1400,7 +1352,6 @@ fn model_cues(
         life_origin_tick: 0.0,
         ..Default::default()
     };
-    // 循环动画只展开到层在场景里能到达的最大层内 tick（每个事件至少记录第一次出现）。
     let c = &item.common;
     let horizon = c.loop_ticks.unwrap_or(
         ((c.end_tick.unwrap_or(scene_end).min(scene_end) - c.start_tick).max(0.0)) * c.time_scale,
@@ -1494,7 +1445,6 @@ fn model(
                 continue;
             }
             Ok(Some(mp)) => Some((mp.sound, mp.volume, mp.pitch, mp.category)),
-            // sound 通道的效果名本身就是带命名空间的声音 id 时直接用（复用真实声音事件）。
             Ok(None) if cue.channel == "sound" && cue.effect.contains(':') => {
                 qualify(&cue.effect, &ctx.cfg.default_ns).map(|q| (q, 1.0, 1.0, None))
             }
@@ -1515,7 +1465,6 @@ fn model(
     Ok(json!({ "driver": driver, "sources": counts }))
 }
 
-/// 从场景与配置提取全部声音来源，生成台账（尚未混音）。
 pub fn extract(p: &Prepared, spec: &AudioSpec) -> Result<Extracted, Failure> {
     let cfg = &spec.config;
     if let Some(id) = &cfg.scene_id {
@@ -1683,7 +1632,6 @@ impl Extracted {
         })
     }
 
-    /// 各结论计数。`final_` 为混音之后：此时不允许还有 `queued`；混音前（validate）`queued` 表示待混音。
     pub fn summary(&self, final_: bool) -> Value {
         let mut s = BTreeMap::new();
         for k in [
@@ -1710,7 +1658,6 @@ impl Extracted {
     }
 }
 
-// ---------------------------------------------------------------- 混音
 
 fn tool_path(env: &Env) -> PathBuf {
     std::env::var_os("STUDIO_AUDIO")
@@ -1737,8 +1684,6 @@ fn tool_command(env: &Env, spec: &AudioSpec) -> Result<Command, Failure> {
     Ok(cmd)
 }
 
-/// 出片前的依赖检查（不碰 GPU）：`--audio-vanilla` 的环境变量、studio-audio 能否运行及其版本。
-/// 这样缺工具 / 缺原版资源在渲染之前就失败，而不是白渲染一遍。返回工具版本行。
 pub fn probe(env: &Env, spec: &AudioSpec) -> Result<String, Failure> {
     let out = tool_command(env, spec)?.arg("--version").output().map_err(|e| {
         Failure::new("audio", exit::RUNTIME, "audio_tool_missing", format!("无法运行 studio-audio: {e}"))
@@ -1791,7 +1736,6 @@ fn common_args(spec: &AudioSpec) -> Vec<String> {
     a
 }
 
-/// 运行 studio-audio，返回 (stdout JSON, 退出码)。
 fn run_tool(mut cmd: Command, dir: &Path, args: &[String]) -> Result<(Value, i32), Failure> {
     let out = cmd.current_dir(dir).args(args).output().map_err(|e| {
         Failure::new(
@@ -1878,7 +1822,6 @@ fn vanilla_hint(f: Failure, spec: &AudioSpec) -> Failure {
     }
 }
 
-/// 只做解析、选音、解码与时长核对，不写文件（`validate --audio`）。
 pub fn check(p: &Prepared, spec: &AudioSpec, ex: &Extracted, env: &Env) -> Result<Value, Failure> {
     let dir = std::env::temp_dir().join(format!(
         "studio-audio-check-{}-{}",
@@ -1910,8 +1853,6 @@ pub fn check(p: &Prepared, spec: &AudioSpec, ex: &Extracted, env: &Env) -> Resul
     Ok(rep)
 }
 
-/// 在（尚未换入的）作品临时目录 `dir` 里混音：`preview.mp4` 换成有声版本，写入配置副本、事件清单、母带与混音报告。
-/// 返回写进 report.json 的 `audio` 段。任何失败都返回 `Failure`，由调用方丢弃整个临时目录。
 pub fn mix(
     dir: &Path,
     p: &Prepared,
@@ -2046,7 +1987,6 @@ pub fn mix(
     }))
 }
 
-/// 不混音时的台账预览（`validate --audio`）。
 pub fn preview(spec: &AudioSpec, ex: &Extracted, env: &Env, check: Option<Value>) -> Value {
     let mut v = json!({
         "format": format!("{FORMAT}/{FORMAT_VERSION}"),

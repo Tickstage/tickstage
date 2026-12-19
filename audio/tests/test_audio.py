@@ -1,7 +1,3 @@
-"""studio-audio 测试。运行：cd studio && python3 -m unittest discover -s audio/tests -v
-
-只用合成素材与 lavfi 小视频；原版 assets 测试仅在设置 STUDIO_AUDIO_ASSETS_ROOT/STUDIO_AUDIO_ASSET_INDEX 时运行。
-"""
 
 import hashlib
 import io
@@ -57,7 +53,6 @@ class Fixture(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix="studio-audio-test-")
         t = cls.tmp
         base = os.path.join(t, "base", "assets", "t")
-        # 方波起音的短音，便于定位；44.1 kHz 用来测重采样
         write_ogg(os.path.join(base, "sounds", "beep.ogg"), [tone(1000, 0.25, 44100, attack=0)], 44100)
         for i, f in enumerate((300, 600, 900)):
             write_ogg(os.path.join(base, "sounds", f"var{i}.ogg"), [tone(f, 0.2)])
@@ -140,8 +135,8 @@ class DspTests(unittest.TestCase):
         self.assertEqual(list(dst), [0.75, 0.75, 0.25, 0.25, 0, 0, 0, 0, 1.0, 1.0])
 
     def test_pan_right_hand_rule(self):
-        eye, target = [0, 0, 0], [0, 0, 1]  # 面朝 +Z
-        self.assertGreater(dsp.pan_of(eye, target, [-3, 0, 1]), 0.5)   # −X 在右
+        eye, target = [0, 0, 0], [0, 0, 1]
+        self.assertGreater(dsp.pan_of(eye, target, [-3, 0, 1]), 0.5)
         self.assertLess(dsp.pan_of(eye, target, [3, 0, 1]), -0.5)
         self.assertEqual(dsp.pan_of(eye, target, [0, 0, 5]), 0.0)
         gl, gr = dsp.pan_gains(1.0)
@@ -162,7 +157,6 @@ class DspTests(unittest.TestCase):
 
 
 class VerifyTests(unittest.TestCase):
-    """核对器自身要能抓到错位与漏音，否则“核对通过”没有意义。"""
 
     def signal(self):
         t = array("d", [0.0] * 2000) + tone(1000, 0.2) + array("d", [0.0] * 4000)
@@ -195,10 +189,10 @@ class VerifyTests(unittest.TestCase):
 class LibraryTests(Fixture):
     def test_merge_replace_append_and_event_ref(self):
         lib = Library([DirPack(self.base, "base"), DirPack(self.over, "over")])
-        self.assertEqual([e["name"] for e in lib.events["t:var"]["entries"]], ["t:alt"])           # replace
-        self.assertEqual([e["name"] for e in lib.events["t:beep"]["entries"]], ["t:beep", "t:alt"])  # 追加
+        self.assertEqual([e["name"] for e in lib.events["t:var"]["entries"]], ["t:alt"])
+        self.assertEqual([e["name"] for e in lib.events["t:beep"]["entries"]], ["t:beep", "t:alt"])
         self.assertEqual(lib.weight("t:beep"), 4)
-        self.assertEqual(lib.weight("t:ref"), 4)  # event 条目的权重 = 被引用事件的总权重
+        self.assertEqual(lib.weight("t:ref"), 4)
         chain, err = lib.select("t:ref", dsp.JavaRandom(1))
         self.assertIsNone(err)
         self.assertEqual(chain[0]["type"], "event")
@@ -341,7 +335,7 @@ class MixTests(Fixture):
         self.assertIn("unknown_sound_event", [e["code"] for e in rep["errors"]])
         self.assertEqual(os.listdir(out), [])
         code, rep, out = self.mix([{"id": "b", "tick": 0, "sound": "t:broken"}])
-        self.assertEqual(code, 1)  # 即使碰巧选到存在的变体也要失败
+        self.assertEqual(code, 1)
         self.assertIn("missing_sound_file", [e["code"] for e in rep["errors"]])
         code, rep, out = self.mix([{"id": "b", "tick": 0, "sound": "t:broken"}, {"id": "u", "tick": 1, "sound": "t:nope"}],
                                   "--allow-missing")

@@ -1,13 +1,3 @@
-/**
- * encounter_direct 的导演层：把某一局的同一份 studio.replay 交给 combat/director 的 validate / plan / still / render。
- * - 导演依赖：visuals 里 kind=model|choreography 的 path 相对 visuals 文件解析，静态核对（存在、在项目内、大小写精确、
- *   无隐藏段、非产物目录、贴图内嵌、动画存在）。director 只在画到那一帧时才加载这些文件、失败只记一条 gpu 提示，
- *   still 甚至不输出提示，所以出片前必须先过这一关，不能让缺失资产静默变成没画。
- * - 出片请求：以清单里的镜头文件为底，按参数合成（区间 / 聚焦某 tick / 相机 / 多机位 / 慢放 / 关粒子 / 分辨率），
- *   每个机位一个 take，各自按内容寻址缓存；只读回放，不重算战斗。
- * - 产物：<project>/out/encounter/director/<runId>/<mode>.<take>@<key>/；render 另生成 web 作品目录 work/
- *   （report.json、preview.mp4、cover.png、单行 filmstrip.png、replay.json、director.report.json），可发布到 outDir。
- */
 import { copyFileSync, cpSync, existsSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { STUDIO_ROOT } from './backend.ts';
@@ -24,12 +14,7 @@ import type { SoundArg, SoundProbe, SoundSpec } from './combat-direct-sound.ts';
 import type { ActorCheck, ActorDepInfo } from './combat-direct-actors.ts';
 import { EXIT, ToolError, ensureDir, fileSha256, isDir, isFile, isInside, keyOf, nearest, realish, rel, writeJson } from './util.ts';
 
-/** 导演层缓存版本：只进 director 键（run 键用 COMBAT_ADAPTER_VERSION，不动它，战斗缓存不受影响）。 */
 export const DIRECT_VERSION = 'direct-1';
-/**
- * render 作品说明（work/report.json，有声作品由它派生）的生成规则版本：只进 render 键。
- * work-2：回放来源按 policyKind 逐一说明（此前 studio-ai 局被写成内置策略）；旧 render / 配音缓存因此不再命中。
- */
 export const DIRECT_WORK_VERSION = 'work-2';
 
 export const DIRECT_LIMITS = {
@@ -41,7 +26,6 @@ export const DIRECT_LIMITS = {
   filmstripMaxCells: 8,
   filmstripCellHeight: 144,
   renderTimeoutMs: 20 * 60 * 1000,
-  /** 聚焦某 tick 时的缺省提前量 / 停留（与 director keyMoment 的 28/40 tick 窗口对齐并留余量）。 */
   focusLead: 40,
   focusHold: 48,
 };
@@ -89,7 +73,6 @@ export interface DirectArgs {
   segments?: { fromTick: number; toTick: number; camera: CameraArg }[];
   keyframes?: number[];
   cover?: number;
-  /** render 可选配音（studio-combat-sound，原创合成音色）；缺省无声，行为与旧版一致。 */
   sound?: SoundArg | boolean;
 }
 
@@ -99,13 +82,10 @@ export interface RunCtx {
   rec: any;
 }
 
-// ---------------- 依赖 ----------------
 
 export interface DepFile { path: string; kind: string; sha256: string; bytes: number; refs: string[] }
-/** actors：visuals 里 archetype=model 的演员绑定（核对通过的才在列，带 model/sidecar 的项目内路径与哈希）。 */
 export interface DepReport { ok: boolean; files: DepFile[]; diagnostics: Diag[]; actors: ActorDepInfo[] }
 
-/** model / choreography：事件级基元的 path；actor-model / actor-sidecar：演员绑定 archetype=model 的 model / sidecar。 */
 const ASSET_EXT: Record<string, string> = { model: '.bbmodel', choreography: '.json', 'actor-model': '.bbmodel', 'actor-sidecar': '.json' };
 const KIND_LABEL: Record<string, string> = { model: 'model', choreography: 'choreography', 'actor-model': '演员模型', 'actor-sidecar': '演员 sidecar' };
 const FILE_LIKE = /\.(bbmodel|png|jpe?g|gif|ogg|wav|mp3|json|obj|gltf|glb)$/i;
@@ -131,7 +111,6 @@ function listProjectFiles(root: string): string[] {
   return out;
 }
 
-/** 按段精确核对大小写（macOS/Windows 文件系统不区分大小写，Linux 区分；错名在别处会变成丢失）。 */
 function caseMismatch(root: string, relPath: string): { segment: string; actual: string } | undefined {
   let cur = root;
   for (const seg of relPath.split('/')) {
@@ -151,10 +130,6 @@ function caseMismatch(root: string, relPath: string): { segment: string; actual:
   return undefined;
 }
 
-/**
- * 读取项目导演配置的全部明确依赖：visuals、stage、各镜头文件，以及 visuals 里 kind=model|choreography 的 path。
- * 只认这些 director 真会去读的引用；其他像文件名的字符串给 warning（director 不会加载它们）。
- */
 export function directorDeps(p: CombatProject): DepReport {
   const d = p.manifest.director;
   const ds: Diag[] = [];
@@ -286,7 +261,6 @@ export function directorDeps(p: CombatProject): DepReport {
     }
     let doc: any;
     try {
-      // studio-model 按严格 UTF-8 读取模型（非法字节直接载入失败、改画回退外观），这里同样严格
       doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buf));
     } catch (e) {
       err('dep_invalid', `${lexRel} 不是合法的 UTF-8 JSON：${(e as Error).message}`);
@@ -334,7 +308,6 @@ export function directorDeps(p: CombatProject): DepReport {
   return { ok: !ds.some((x) => x.severity === 'error'), files, diagnostics: ds, actors };
 }
 
-/** 模型演员核对结果的摘要（哈希截短）。 */
 export function actorView(a: ActorCheck) {
   return {
     ok: a.ok, evidence: a.evidence, procedural: a.procedural,
@@ -343,7 +316,6 @@ export function actorView(a: ActorCheck) {
   };
 }
 
-/** 结果里的依赖摘要（不带 refs 全表）。 */
 export function depsView(dep: DepReport) {
   return {
     ok: dep.ok,
@@ -354,7 +326,6 @@ export function depsView(dep: DepReport) {
   };
 }
 
-// ---------------- 请求合成 ----------------
 
 interface Take {
   name: string;
@@ -401,7 +372,6 @@ function checkSpan(fromTick: number, toTick: number, max: number, where: string)
   if (toTick > max) usage('bad_range', `${where}: toTick ${toTick} 超出回放（${max}，含片尾留白）`);
 }
 
-/** 以清单镜头文件为底合成每个 take 的出片请求（studio.director.shot v1）。 */
 export function composeTakes(p: CombatProject, idx: ReplayIndex, args: DirectArgs, mode: Mode): { shotName: string; base: Record<string, any>; takes: Omit<Take, 'key' | 'id' | 'dir' | 'shotFile'>[] } {
   const d = p.manifest.director!;
   const shotName = args.shot ?? p.manifest.defaults?.shot ?? Object.keys(d.shots)[0];
@@ -482,7 +452,6 @@ export function composeTakes(p: CombatProject, idx: ReplayIndex, args: DirectArg
   return { shotName, base, takes };
 }
 
-// ---------------- 产物核对 ----------------
 
 interface Artifact { file: string; sha256: string; bytes: number }
 
@@ -500,7 +469,6 @@ function verifyArtifacts(dir: string, arts: Record<string, Artifact | undefined>
   return true;
 }
 
-/** 把 director 报告里的本机绝对路径换成占位符（作品目录要能交给别人看）。 */
 function scrub(v: unknown, roots: [string, string][]): unknown {
   if (typeof v === 'string') {
     let s = v;
@@ -542,7 +510,6 @@ function downscale(img: Image, h: number): Image {
   return { width: w, height: h, rgba: out };
 }
 
-/** 关键帧选格：请求的 tick 必选，其余按帧号均匀补齐。 */
 function pickKeyframes(kfs: any[], max: number): any[] {
   const sorted = [...kfs].sort((a, b) => a.frame - b.frame);
   if (sorted.length <= max) return sorted;
@@ -585,7 +552,6 @@ function compactKeyMoments(rep: any): any[] {
   }));
 }
 
-/** 片段里用到项目资产（model / choreography 基元）的事件数与事件帧上已激活的数量；为 0 说明这段没有验证到资产。 */
 function assetCoverage(rep: any): Record<string, { events: number; active: number }> {
   const out: Record<string, { events: number; active: number }> = {};
   for (const e of rep.events ?? []) {
@@ -602,13 +568,11 @@ function nonInfo(rep: any): any[] {
   return (Array.isArray(rep.diagnostics) ? rep.diagnostics : []).filter((x: any) => x.level !== 'info');
 }
 
-// ---------------- 作品目录（web 约定） ----------------
 
 interface WorkCtx { p: CombatProject; run: RunCtx; take: Take; rep: any; replayKind: 'simulation' | 'director-fixture'; actors: ActorCheck }
 
 export interface ReplaySource { policyKind: string; backend: string; note: string; runtime?: Record<string, unknown> }
 
-/** 回放来源按运行记录的 policyKind 逐一说明；不认识或缺失的种类如实写未核实，不兜底成内置策略。 */
 export function replaySource(rec: any): ReplaySource {
   switch (rec?.policyKind) {
     case 'builtin':
@@ -638,14 +602,12 @@ export function replaySource(rec: any): ReplaySource {
   }
 }
 
-/** 作品外观说明按本片实际核对结果生成（模型演员的路径/哈希来自依赖核对 + director 诊断），不写死。 */
 function appearance(a: ActorCheck): string {
   if (!a.actors.length) return `${a.procedural} 个演员由 visuals 绑定的程序化原型绘制（本局没有演员走 archetype=model 绑定）；事件级 model/choreography 基元加载项目内的真实资产`;
   const models = [...new Set(a.actors.map((r) => r.model))];
   return `${a.actors.length} 个演员由项目内 .bbmodel 模型绘制（${models.join('、')}；${a.evidence} 确认载入、哈希与依赖核对一致、无 actor.model.fallback），${a.procedural} 个由程序化原型绘制；事件级 model/choreography 基元加载项目内的真实资产`;
 }
 
-/** director 报告 notConnected 里与本片实际不符的固定旧文案（原样保留在 director.report.json，不改副本；在 work/report.json 里显式说明）。 */
 function supersededNotes(rep: any, a: ActorCheck): string[] {
   const nc: string[] = Array.isArray(rep.notConnected) ? rep.notConnected.map(String) : [];
   const out: string[] = [];
@@ -706,7 +668,6 @@ function buildWork(takeDir: string, ctx: WorkCtx): { dir: string; report: any; a
       replay: { file: 'replay.json', sha256: rec.artifacts.replay.sha256, digest: rec.outcome.digest, winner: rec.outcome.winner, reason: rec.outcome.reason, durationTicks: rec.outcome.durationTicks },
       replayRange: rep.range,
       reproduce: Array.isArray(rec.reproduce?.argv) ? scrub(rec.reproduce.argv.map((a: string) => a.split(rel(STUDIO_ROOT, p.root)).join('<project>')), roots) : undefined,
-      // studio-ai 的复现命令在暂存目录里跑（<project>/…），不是 studio/
       reproduceCwd: typeof rec.reproduce?.cwd === 'string' ? rec.reproduce.cwd : 'studio/',
       params: {
         seed: rec.seed, policy: rec.policy, variant: rec.variant, take: take.name, camera: cam.mode, actor: cam.actor ?? null,
@@ -755,7 +716,6 @@ function buildWork(takeDir: string, ctx: WorkCtx): { dir: string; report: any; a
   return { dir: work, report, artifacts: arts };
 }
 
-// ---------------- 主流程 ----------------
 
 function relArgv(argv: string[], p: CombatProject, run: RunCtx): string[] {
   return argv.map((a) => (a.startsWith(run.dir) ? `<runDir>${a.slice(run.dir.length)}` : a.startsWith(p.root) ? `<project>${a.slice(p.root.length)}` : a.startsWith(STUDIO_ROOT) ? rel(STUDIO_ROOT, a) : a));
@@ -771,9 +731,6 @@ function planFrames(p: CombatProject, run: RunCtx, vis: string, stage: string, t
   return { frames: r.json.frames, shots: (r.json.shots ?? []).length, segments: r.json.segments };
 }
 
-/**
- * still / render。返回 ToolOutput；validate/plan 仍由 combat-tools.ts 的 directTool 处理（它也复用 composeTakes / directorDeps）。
- */
 export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: ReplayIndex, args: DirectArgs, mode: 'still' | 'render'): ToolOutput {
   const t0 = Date.now();
   const d = p.manifest.director!;
@@ -787,7 +744,6 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
   if (replaySha !== run.rec.artifacts.replay.sha256) {
     return { exitCode: EXIT.INVALID, data: { ok: false, status: 'invalid', errors: [{ code: 'replay_tampered', message: `run ${run.runId} 的 replay.json 与运行记录的 sha256 不一致，拒绝出片`, hint: `重新 encounter_simulate 同一参数（缓存会识别损坏并重跑）` }] } };
   }
-  // 发布目录先校验，免得出完片才发现写不进去
   let publishDir: string | undefined;
   const publishNotes: string[] = [];
   if (args.outDir !== undefined) {
@@ -850,7 +806,6 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
     }
   }
   const baseArgv = ['--replay', replayAbs, '--visuals', visAbs, '--stage', stageAbs];
-  // 模型演员闸门：still 不出报告、render 画完才有报告，所以先用 director validate 的诊断确认每个模型演员都真的载入了核对过的资产
   let gate: ActorCheck | undefined;
   if (deps.actors.length && (misses.length || args.dryRun)) {
     const v = cb.director('validate', baseArgv);
@@ -925,7 +880,6 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
     try {
       rmdirSync(tmp);
     } catch {
-      // 只在空目录时移除；有残留说明某个 take 没有收走，保留作证据
     }
   } else if (misses.length) {
     for (const t of misses) {
@@ -969,7 +923,6 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
       fresh.set(t.name, res);
     }
   }
-  // 配音：只对已提交（新画或命中）的无声 take；画面不重画，声音按自己的键缓存
   const sounds = new Map<string, { cache: string; dir: string; res: any } | { cache: 'failed'; errors: any[] }>();
   let soundMs = 0;
   if (soundSpec && soundProbe && mode === 'render') {
@@ -1076,7 +1029,6 @@ export function renderOrStill(p: CombatProject, env: ToolEnv, run: RunCtx, idx: 
   };
 }
 
-/** 从共享渲染目录收走一个 take 的文件，核对视频，生成作品目录，最后改名提交（result.json 是提交标记）。 */
 function commitRender(p: CombatProject, run: RunCtx, t: Take, tmp: string, plan: { frames: number } | undefined, actx: { looks: Map<string, string>; infos: ActorDepInfo[]; depsUnchanged: () => boolean }): { ok: true; [k: string]: any } | { ok: false; errors: any[] } {
   const id = t.id;
   const takeTmp = `${t.dir}.tmp-${process.pid}-${Date.now()}`;
@@ -1099,7 +1051,6 @@ function commitRender(p: CombatProject, run: RunCtx, t: Take, tmp: string, plan:
   const gpuNotes = nonInfo(rep).filter((x: any) => x.code === 'gpu');
   if (gpuNotes.length) return fail('asset_load_failed', `渲染时有资产没加载上（画面缺了对应基元），不提交为成功：${gpuNotes.map((x: any) => x.message).join('；').slice(0, 600)}`);
   if (rep.replay?.isDirectorFixture) return fail('fixture_replay', 'director 把这份回放识别为导演夹具；encounter_direct 只接真实模拟回放');
-  // 新版 director 报告记录视频 sha256：有就必须与实际文件一致（旧版没有该字段，按帧数核对，结果里如实标注）
   const videoSha = fileSha256(mp4);
   const recorded = typeof rep.video.sha256 === 'string' ? rep.video.sha256 : null;
   if (recorded && recorded !== videoSha) return fail('video_mismatch', `director 报告记录的视频 sha256 ${recorded.slice(0, 16)} 与实际文件 ${videoSha.slice(0, 16)} 不一致`);
@@ -1131,7 +1082,6 @@ function commitRender(p: CombatProject, run: RunCtx, t: Take, tmp: string, plan:
   };
   writeJson(path.join(takeTmp, 'result.json'), res);
   if (existsSync(t.dir)) {
-    // 并发的另一个进程已提交同一个键：以它为准，本次结果留作证据
     renameSync(takeTmp, takeTmp.replace(/\.tmp-/, '.dup-'));
     return readJsonSafe(path.join(t.dir, 'result.json')) ?? res;
   }

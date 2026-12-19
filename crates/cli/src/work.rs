@@ -1,8 +1,3 @@
-//! 出片：单帧 PNG、MP4 流式输出、关键帧条带、作品目录（`<out>/<id>/`）与报告。
-//!
-//! 作品目录先写到同级隐藏临时目录 `.<id>.partial-<pid>`，全部成功后整体换入，
-//! 因此 `<out>/<id>/` 里永远是同一个版本的完整文件；失败只留 `status: failed` 的报告，
-//! 且不会覆盖已有的成功版本。
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -14,10 +9,8 @@ use studio_render::{
     VideoCodec, VideoEncoder, VideoOptions,
 };
 
-// 作品音效（`--audio`）。按任务边界不改 lib.rs，模块挂在这里：`studio_cli::work::audio`。
 #[path = "audio.rs"]
 pub mod audio;
-// 渲染溯源（程序指纹、适配器、编码器）与换入前的画面漂移守卫：`studio_cli::work::provenance`。
 #[path = "provenance.rs"]
 pub mod provenance;
 
@@ -37,23 +30,15 @@ pub const FILMSTRIP: &str = "filmstrip.png";
 pub const SCENE: &str = "scene.json";
 pub const REPORT: &str = "report.json";
 
-/// 封面怎么选。
 #[derive(Clone, Debug, PartialEq)]
 pub enum CoverSpec {
-    /// 在视频遍历中按固定步长取至多 [`COVER_SAMPLES`] 帧候选，对每个候选用同一相机渲染只含环境与方块的背景帧，
-    /// 按 [`cover_score`]（按差异强度加权的覆盖率，覆盖过满递减）取最高分，同分取最早。不看粒子数，
-    /// 展示体、模型、分层轨道、粒子一视同仁；封面就是视频里的那一帧，不额外重渲染整段。
     Auto,
-    /// 指定时刻（tick 可为小数），直接渲染该时刻。
     At(TimeSpec),
-    /// 只在这些关键时刻（就近对齐到视频帧）里按同一评分挑选。
     Among(Vec<TimeSpec>),
 }
 
-/// 自动封面的候选帧上限（每个候选多一次背景渲染与一次 CPU 比较）。
 pub const COVER_SAMPLES: u32 = 48;
 
-/// 选中的封面帧。
 #[derive(Clone, Debug)]
 pub struct CoverPick {
     pub index: u32,
@@ -65,7 +50,6 @@ pub struct CoverPick {
     pub image: Image,
 }
 
-/// 视频遍历中的封面评估器：候选帧升序，逐个比较。
 #[derive(Clone, Debug, Default)]
 pub struct CoverPicker {
     candidates: Vec<u32>,
@@ -75,7 +59,6 @@ pub struct CoverPicker {
 }
 
 impl CoverPicker {
-    /// 固定步长：`stride = ceil(frames / COVER_SAMPLES)`，含首帧与末帧。
     pub fn stride(frames: u32) -> Self {
         let stride = frames.div_ceil(COVER_SAMPLES).max(1);
         let mut c: Vec<u32> = (0..frames).step_by(stride as usize).collect();
@@ -118,16 +101,11 @@ pub struct RenderConfig {
     pub codec: VideoCodec,
     pub bitrate_kbps: Option<u32>,
     pub adapt: AdaptOptions,
-    /// 封面选择，见 [`CoverSpec`]。
     pub cover: CoverSpec,
-    /// 条带时刻；`None` 取 `strip_count` 段中点。
     pub strip: Option<Vec<TimeSpec>>,
     pub strip_count: u32,
-    /// 条带缩略高度；`None` 为输出高度的一半。
     pub thumb_height: Option<u32>,
-    /// 场景有警告（未知字段、未渲染扩展等）即失败。
     pub strict: bool,
-    /// 允许用不同内容覆盖已存在的同 id 作品。
     pub replace: bool,
 }
 
@@ -254,7 +232,6 @@ fn round(x: f64, places: i32) -> f64 {
     (x * k).round() / k
 }
 
-/// 视频遍历中收集的统计。
 #[derive(Clone, Debug, Default)]
 pub struct VideoStats {
     pub frames: u32,
@@ -264,7 +241,6 @@ pub struct VideoStats {
     pub mean_particles: f64,
     pub frames_with_particles: u32,
     pub blank_frames: u32,
-    /// 旧帧 draw call + 扩展 draw call + 叠层（有叠层时 1）。
     pub max_draw_calls: u32,
     pub peak_ext_draws: u32,
     pub peak_ext_triangles: u64,
@@ -274,7 +250,6 @@ pub struct VideoStats {
     pub cover: Option<CoverPicker>,
 }
 
-/// 一个会话持有同一个 Renderer，批量任务在进程内复用（GPU 初始化与编码器探测只付一次）。
 pub struct Session {
     pub cfg: RenderConfig,
     pub env: Env,
@@ -314,13 +289,10 @@ impl Session {
             .map(|r| r.adapter_info().name.clone())
     }
 
-    /// 发生 panic 后丢弃 Renderer，下一任务重新创建。
     pub fn discard_renderer(&mut self) {
         self.renderer = None;
     }
 
-    /// 统一的 scene → frame 转换器：挂上分层实例（[`Loaded::take_layers`]）并做 GPU 准备。
-    /// 准备失败时已释放层的 GPU 资源。
     pub fn frames_for(
         &mut self,
         p: &Prepared,
@@ -338,7 +310,6 @@ impl Session {
         Ok(frames)
     }
 
-    /// 用一个作品的转换器做事，无论成功失败都释放层的 GPU 资源（批量复用同一 Renderer，不串到下一个作品）。
     fn with_frames<T>(
         &mut self,
         p: &Prepared,
@@ -353,7 +324,6 @@ impl Session {
         out
     }
 
-    /// 场景 + 本次渲染选项的全部警告（SDK 警告、未渲染内容、分层静态与运行中警告、关闭粒子）。
     pub fn notices(
         &self,
         p: &Prepared,
@@ -391,7 +361,6 @@ impl Session {
         Ok(())
     }
 
-    /// 渲染一帧已映射好的渲染帧：各层上传本帧网格，旧帧 + 扩展帧一起 `render_ext_into`。
     fn draw_into(
         &mut self,
         frames: &mut SceneFrames,
@@ -402,8 +371,6 @@ impl Session {
         frames.draw(r, rf, img).map_err(adapt_failure)
     }
 
-    /// 同一相机只画环境、方块与全屏叠加（旧式叠加实例 + 同一份 `ScreenOverlay`）的背景帧
-    /// （`rf` 中的效果几何被清掉，扩展绘制不画）。
     fn draw_backdrop(
         &mut self,
         frames: &SceneFrames,
@@ -422,7 +389,6 @@ impl Session {
             .map_err(render_failure)
     }
 
-    /// 渲染任意时刻（tick），按时间升序求值以避免重复仿真，返回顺序与输入一致。
     pub fn render_ticks(
         &mut self,
         frames: &mut SceneFrames,
@@ -444,7 +410,6 @@ impl Session {
             .collect())
     }
 
-    /// 流式渲染整段视频到 `path`（编码器自带临时文件 + 原子改名）。给了 `picker` 时同时评估封面候选帧。
     pub fn encode_video(
         &mut self,
         frames: &mut SceneFrames,
@@ -538,8 +503,6 @@ impl Session {
         }
     }
 
-    /// 生成作品目录内容到 `dir`，返回报告（尚未写盘）。给了音效时，视频编码完成后在同一临时目录里混音，
-    /// 有声 MP4 成为 `preview.mp4`（视频流原样复制）；混音失败整个作品失败，不会换入。
     fn build_work(
         &mut self,
         p: &Prepared,
@@ -623,7 +586,6 @@ impl Session {
             std::fs::write(dir.join(FILMSTRIP), &strip_png)
                 .map_err(|e| Failure::io("io", "写 filmstrip.png", e))?;
 
-            // 运行中才出现的层警告（如某帧超出预算被丢弃）在这里并入，--strict 再查一次，失败则不换入作品目录。
             let mut warnings = s.notices(p, loaded, Some(frames));
             warnings.extend(audio_notices.iter().cloned());
             s.strict_check(&warnings)?;
@@ -752,7 +714,6 @@ impl Session {
             "render": self.render_info(),
         });
         if loaded.present {
-            // 场景 + 全部分层依赖的合成哈希；版本冲突按它判断（依赖文件改了也算新版本）。
             r["inputsSha256"] = json!(loaded.inputs_sha256);
             r["dependencies"] = loaded.dependencies_json();
         }
@@ -780,7 +741,6 @@ impl Session {
         })
     }
 
-    /// 渲染一个作品到 `<out>/<id>/`。返回给 stdout 的结果 JSON（含耗时等不可重现信息）。
     pub fn render_work(
         &mut self,
         input: Result<Prepared, Failure>,
@@ -789,7 +749,6 @@ impl Session {
         self.render_work_with(input, out, None)
     }
 
-    /// 同 [`Session::render_work`]，可带音效配置（`--audio`）。没有配置时行为与产物逐字节不变。
     pub fn render_work_with(
         &mut self,
         input: Result<Prepared, Failure>,
@@ -916,7 +875,6 @@ impl Session {
         let existing: Option<Value> = std::fs::read(final_dir.join(REPORT))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok());
-        // 有分层时比较场景 + 依赖的合成哈希；旧报告没有该字段时退回场景哈希。
         let content = |r: &Value| {
             r.get("inputsSha256")
                 .or_else(|| r.get("sceneSha256"))
@@ -950,7 +908,6 @@ impl Session {
         let mine = settings(&json!({
             "width": self.cfg.width, "height": self.cfg.height, "fps": self.cfg.fps, "render": self.render_info(),
         }));
-        // 音效是作品内容的一部分：任一侧有音效时比较音效输入摘要（配置 + 音源包），没有音效的旧作品保持原判断。
         let audio_of = |r: &Value| r["audio"]["inputsSha256"].as_str().map(str::to_string);
         let mine_audio = sound.map(|a| a.inputs_sha256.clone());
         let what = match &existing {
@@ -997,7 +954,6 @@ impl Session {
         .hint("用 --id 另存为新版本，或加 --replace 覆盖"))
     }
 
-    /// 写 `status: failed` 报告。不覆盖已有的成功版本；id 未知或不安全时不写。
     fn write_failed(&self, out: &Path, f: &Failure, p: Option<&Prepared>) -> Option<PathBuf> {
         let partial = f.partial.as_ref()?;
         let id = partial.id.as_deref().filter(|id| safe_dir_id(id))?;
@@ -1045,7 +1001,6 @@ impl Session {
         Some(final_dir)
     }
 
-    /// 单独输出若干时刻的 PNG。
     pub fn render_pngs(
         &mut self,
         p: &Prepared,
@@ -1073,7 +1028,6 @@ impl Session {
         })
     }
 
-    /// 单独输出关键帧条带。
     pub fn render_strip(&mut self, p: &Prepared, path: &Path) -> Result<Value, Failure> {
         let mut loaded = layers::load(p, &self.env)?;
         self.strict_check(&self.notices(p, &loaded, None))?;
@@ -1099,7 +1053,6 @@ impl Session {
         })
     }
 
-    /// 单独输出 MP4。
     pub fn render_video(&mut self, p: &Prepared, path: &Path) -> Result<Value, Failure> {
         let t0 = Instant::now();
         let mut loaded = layers::load(p, &self.env)?;
@@ -1153,7 +1106,6 @@ pub fn write_json(path: &Path, v: &Value) -> Result<(), Failure> {
     std::fs::write(path, s).map_err(|e| Failure::io("io", &format!("写 {}", path.display()), e))
 }
 
-/// 先写同目录临时文件再改名。
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)
@@ -1172,7 +1124,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
         })
 }
 
-/// 把完整的临时目录换成正式目录；旧版本先移开，换入成功后再删除。
 fn install(tmp: &Path, final_dir: &Path) -> std::io::Result<()> {
     if final_dir.exists() {
         let name = final_dir

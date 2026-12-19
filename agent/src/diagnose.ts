@@ -1,7 +1,3 @@
-/**
- * 诊断富化：后端（SDK / core / 分层 / 渲染 / 打包器）报出的 {code, path|pointer, message}
- * → 合成场景 pointer → 源文件 + 字段 pointer + 行列 + 相关 tick + 修复建议（可能附带可直接调用的 patch_json）。
- */
 import path from 'node:path';
 import { EXPORT_TARGET, MANIFEST } from './project.ts';
 import type { Issue, Project, SourceMap } from './project.ts';
@@ -15,20 +11,16 @@ export interface Diagnostic {
   severity: 'error' | 'warning' | 'info';
   stage: string;
   message: string;
-  /** 合成场景中的位置（后端报的）。 */
   scene?: { pointer: string };
-  /** 源文件中的位置。 */
   source?: { file: string; pointer?: string; line?: number; column?: number; via?: string; nearestPointer?: string };
   tick?: number;
   ticks?: [number, number];
   hint?: string;
   suggestion?: string;
-  /** 可直接调用的修复：tool + args。只在修复方式唯一且安全时给出。 */
   fix?: { tool: string; args: Record<string, unknown>; effect: string };
   [k: string]: unknown;
 }
 
-/** 后端 path（emitters[0].gravty）→ JSON pointer（/emitters/0/gravty）。 */
 export function pathToPointer(p: string): string {
   if (!p) return '';
   if (p.startsWith('/')) return p;
@@ -54,7 +46,6 @@ function getAt(root: unknown, ptr: string): unknown {
   return cur;
 }
 
-/** 场景字段名表（unknown_field 的就近建议）。 */
 export const SCENE_FIELDS: Record<string, string[]> = {
   '': ['version', 'id', 'seed', 'durationTicks', 'camera', 'environment', 'blocks', 'emitters', 'displays', 'meta'],
   camera: ['eye', 'target', 'fov', 'keyframes'],
@@ -64,13 +55,11 @@ export const SCENE_FIELDS: Record<string, string[]> = {
   displays: ['id', 'color', 'size', 'keyframes'],
 };
 
-/** 字段缺省值（missing_field 的修复建议）。 */
 const DEFAULTS: Record<string, unknown> = {
   lifetime: 30, size: 0.15, gravity: 0, speed: 0.1, radius: 0.5, count: 2, color: [1, 1, 1], position: [0, 0, 0],
   fov: 60, sky: [0.5, 0.65, 0.9], ground: [0.3, 0.45, 0.25],
 };
 
-/** 导出能力 → 场景里可能用到它的字段（只用于提示「可能来源」，非权威）。 */
 export const FEATURE_FIELDS: Record<string, string[]> = {
   'particle.alpha_fade': ['alphaEnd'],
   'particle.size_curve': ['sizeEnd'],
@@ -87,15 +76,12 @@ export const FEATURE_FIELDS: Record<string, string[]> = {
 
 export interface DiagContext {
   project: Project;
-  /** 调用方传入的 project 参数原文（fix.args 原样回填，避免泄露绝对路径）。 */
   projectArg?: string;
   stage: string;
   map?: SourceMap;
   scene?: Record<string, any>;
-  /** 当前目标的变体与机位，用于生成修复。 */
   variant?: string;
   shot?: string;
-  /** 导出：from-scene 报告的各分层实体实例数（分层 id → 数量），用于核对实体总额的来源。 */
   layerEntities?: Record<string, number>;
 }
 
@@ -106,12 +92,10 @@ export function enrich(raw: Record<string, any>, ctx: DiagContext): Diagnostic {
   const d: Diagnostic = { code: String(raw.code ?? 'error'), severity: sev, stage: ctx.stage.replace(':warning', ''), message: String(raw.message ?? '') };
   for (const k of ['hint', 'value', 'more', 'stderr']) if (raw[k] !== undefined) d[k] = raw[k];
 
-  // 已经是源文件定位（清单/片段语法等工具层自己的诊断）
   if (raw.file) {
     d.source = { file: raw.file, pointer: raw.pointer, line: raw.line, column: raw.column };
     if (raw.nearestPointer) d.source.nearestPointer = raw.nearestPointer;
   } else if (typeof raw.source === 'string' && /:\d+:\d+$/.test(raw.source)) {
-    // SDK 脚本行：path:line:col（相对 studio 根或 cwd）
     const m = /^(.*):(\d+):(\d+)$/.exec(raw.source)!;
     const abs = path.resolve(ctx.project.root, m[1]);
     const r = path.relative(ctx.project.root, abs);
@@ -130,7 +114,6 @@ export function enrich(raw: Record<string, any>, ctx: DiagContext): Diagnostic {
       const v = getAt(ctx.scene, ptr);
       if (TICK_FIELDS.has(leaf) && typeof v === 'number') d.tick = v;
       if (d.tick === undefined) {
-        // 落在某个发射器 / 关键帧上时，给出它的时间窗口
         const em = /^\/emitters\/(\d+)/.exec(ptr);
         const e = em ? ctx.scene.emitters?.[Number(em[1])] : undefined;
         if (e && typeof e.start === 'number' && typeof e.end === 'number') d.ticks = [e.start, e.end];
@@ -314,10 +297,6 @@ function topEmitters(ctx: DiagContext, cost: CostFn = peakCost, filter: (e: any)
 
 const whereOf = (ctx: DiagContext): WhereFn => (file, pointer) => ctx.project.where(file, pointer) as Where;
 
-/**
- * 打包器的 out_of_range：pointer 在交付源草稿里（/durationTicks、/entities/i/…、/particles/i/…、/layers/i/…），
- * 范围是交付限制（时长 ≤12000、相对锚点 ±64），不是预览范围。按 pointer 分类映回场景，数值只从 message 读。
- */
 function exportOutOfRange(d: Diagnostic, raw: Record<string, any>, ctx: DiagContext): void {
   const ptr = String(raw.pointer ?? '');
   const m = /(-?[\d.e+]+) (?:超出范围|is outside) \[(-?[\d.e+]+), (-?[\d.e+]+)\]/.exec(d.message);
@@ -342,7 +321,6 @@ function exportOutOfRange(d: Diagnostic, raw: Record<string, any>, ctx: DiagCont
   }
   const durMax = deliveryBudget(EXPORT_TARGET, deliveryCaps()).limits.find((l) => l.key === 'durationTicks')?.max;
   if (/(Tick|\/tick|\/start|\/end)$/.test(ptr) && durMax !== undefined && Number.isFinite(dur) && dur > durMax) {
-    // 时长超限时打包器给实体/粒子时间字段套用的是失效的时长：连带错误
     set('export.duration_consequence');
     d.consequenceOf = '/durationTicks';
     d.suggestion = '这是作品时长超出交付上限的连带错误：先修 /durationTicks（见同一次 export 的 export.duration 诊断）';
@@ -376,7 +354,6 @@ function exportOutOfRange(d: Diagnostic, raw: Record<string, any>, ctx: DiagCont
   d.suggestion = `打包器交付范围检查未通过（${ptr || '未给出位置'}，允许 [${lo ?? '?'}, ${hi ?? '?'}]）：这是导出目标的限制，不是预览范围；按 message 调整对应字段`;
 }
 
-/** 从后端 message 取「用量 / 上限」（core 英文、SDK 与打包器中文三种写法）。 */
 function usedMax(msg: string): { used?: number; max?: number } {
   const pats = [
     /(\d+) items, limit is (\d+)/,
@@ -399,11 +376,6 @@ function usedMax(msg: string): { used?: number; max?: number } {
   return {};
 }
 
-/**
- * 播放指令估算（规则同 delivery/packer 的 scene_import.rs + playback.rs）：
- * 粒子：每次发射 ring/spiral 出 points 条（ring 取 round(count)、spiral 取 arms，夹到 1..256），burst/trail 出 1 条；
- * 发射间隔 every = count≥1 ? 1 : round(1/count)。实体：生成 1 条 + 至少 (关键帧数−1) 个插值段。
- */
 function opsEstimate(scene?: Record<string, any>) {
   if (!scene) return undefined;
   const emitters = ((scene.emitters ?? []) as any[]).map((e, i) => {
@@ -418,7 +390,6 @@ function opsEstimate(scene?: Record<string, any>) {
   return { particleOps: emitters.reduce((s, e) => s + e.ops, 0), entityOpsAtLeast, emitters: emitters.sort((a, b) => b.ops - a.ops) };
 }
 
-/** 某个元素的关键帧轨道计数（camera / displays[i] / emitters[i].motion）。 */
 function trackCounts(scene?: Record<string, any>): { scene: string; id?: unknown; count: number }[] {
   const out: { scene: string; id?: unknown; count: number }[] = [];
   const kc = scene?.camera?.keyframes;
@@ -428,10 +399,6 @@ function trackCounts(scene?: Record<string, any>): { scene: string; id?: unknown
   return out.sort((a, b) => b.count - a.count);
 }
 
-/**
- * limit_exceeded 按「阶段 + pointer」分类，再用 message 兜底；分不出来时不附 contributors、不猜原因。
- * 导出阶段的 pointer 是打包器源文件里的（/entities、/particles…）：from-scene 与场景 1:1 同序，映回 displays/emitters。
- */
 function limitExceeded(d: Diagnostic, raw: Record<string, any>, ctx: DiagContext): void {
   const msg = d.message;
   const { used, max } = usedMax(msg);
@@ -465,7 +432,6 @@ function limitExceeded(d: Diagnostic, raw: Record<string, any>, ctx: DiagContext
       return;
     }
     if (!ctx.scene || used === undefined || used !== nDisplays) {
-      // 用量与展示体数对不上（或没有场景）：不把差额归到任何来源
       setLimit(kind, undefined, ctx.scene ? { displays: nDisplays } : {});
       d.suggestion = `导出${what}数 ${used ?? '?'} 超过打包器上限 ${max ?? '?'}${ctx.scene ? `；场景只有 ${nDisplays} 个 displays，其余 ${used !== undefined ? used - nDisplays : '?'} 个来源未知${hasLayers ? '（场景有 x-layers，打包器可能把分层烘焙为实体）' : ''}` : ''}`;
       return;
@@ -516,8 +482,6 @@ function limitExceeded(d: Diagnostic, raw: Record<string, any>, ctx: DiagContext
     return;
   }
 
-  // ---- core / SDK（预览与 validate）----
-  // 数组级/全场景诊断：enrich 的通用映射会回落到 base 文件，改由 contributors 按元素给出源文件
   const arrayLevel = ['', '/', '/displays', '/emitters', '/blocks'].includes(ptr);
   if (arrayLevel && d.source && !raw.file) delete d.source;
   if (ptr === '/displays' && arrayLen) {
@@ -569,7 +533,6 @@ export function centroid(scene?: Record<string, any>): [number, number, number] 
   return c as [number, number, number];
 }
 
-/** 工具层自身的 Issue（清单、片段、语法）直接富化。 */
 export function fromIssues(issues: Issue[], ctx: DiagContext): Diagnostic[] {
   return issues.map((i) => enrich(i as Record<string, any>, ctx));
 }
@@ -582,7 +545,6 @@ export function summarize(ds: Diagnostic[]): { errors: number; warnings: number;
   };
 }
 
-/** 错误码 → 含义/建议，供 schema 工具 topic=errors 自描述。 */
 export const ERROR_CATALOG: Record<string, string> = {
   json_syntax: '项目内 JSON 文件语法错误：source 给出行列',
   manifest_invalid: 'tickstage.project.json 不符合 schema：errors[] 逐条给出 pointer 与行列',

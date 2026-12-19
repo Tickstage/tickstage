@@ -7,15 +7,6 @@ import java.util.TreeMap;
 import studio.combat.ai.api.DecisionTrace;
 import studio.combat.ai.json.J;
 
-/**
- * 一次 AI 决策从「选中」到 core 实际结算的完整生命周期。三段严格分开：
- * <ol>
- *   <li>plan：策略在 perceivedTick 那一帧上选了什么（只代表意图）；</li>
- *   <li>verdict：core 对提交的意图是接受还是拒绝（拒绝码与原文来自 core 的 reject 事件）；</li>
- *   <li>execution / effects：读条、释放或被打断（原因、阶段），以及之后真正落地的命中/治疗/护盾，含迟到结果。</li>
- * </ol>
- * 只有 effects 里有数才算「命中」；被接受不等于成功。
- */
 public final class DecisionRecord {
     public final long seq;
     public final String actor;
@@ -30,7 +21,6 @@ public final class DecisionRecord {
     public final String submitKind, submitAbility, submitTarget;
     public final long rngSeed;
     String obsHash;
-    /** 决策时自身被嘲讽/强制的目标（core 的 forcedFocus，本人可知）；无论是否改写都记下，便于整局核对服从性。 */
     String forcedFocus;
     DecisionTrace trace;
 
@@ -80,7 +70,6 @@ public final class DecisionRecord {
 
     public String id() { return actor + "@" + tick + "#" + n; }
 
-    /** 用于比较两次运行的决策是否相同：谁、何时、选了什么、提交了什么、是否被约束改写。 */
     public String key() {
         return actor + "|" + tick + "|" + label + "|" + submitKind + "|" + submitAbility + "|" + submitTarget + "|"
                 + (constraint == null ? "" : constraint.get("kind"));
@@ -92,7 +81,6 @@ public final class DecisionRecord {
 
     int effects() { return hits + heals + shields + statuses + spawned; }
 
-    /** 一个词的最终结论。 */
     public String outcome() {
         if ("rejected".equals(verdict)) return "rejected";
         if ("pending".equals(verdict)) return "pending";

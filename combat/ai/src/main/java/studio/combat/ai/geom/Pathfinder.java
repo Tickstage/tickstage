@@ -6,16 +6,11 @@ import java.util.Collections;
 import java.util.List;
 import java.util.PriorityQueue;
 
-/**
- * 8 邻接 A*（不切墙角），支持格附加代价（危险区惩罚，+∞ 表示禁止）、目标谓词和展开上限。
- * 平分按 (f, h, 格序号) 决胜，结果确定。
- */
 public final class Pathfinder {
     public enum Status { FOUND, ALREADY_THERE, UNREACHABLE, BUDGET_EXCEEDED, START_BLOCKED }
 
     @FunctionalInterface
     public interface CellCost {
-        /** 进入格 (i,k) 的附加代价，0 表示无，+∞ 表示禁止。 */
         double extra(int i, int k);
         CellCost NONE = (i, k) -> 0;
     }
@@ -35,14 +30,10 @@ public final class Pathfinder {
 
     private Pathfinder() {}
 
-    /** 走到距离 target 不超过 radius 的任一可走格。 */
     public static Result toPoint(GridMap map, Vec3 from, Vec3 target, double radius, CellCost cost, int budget) {
         return search(map, from, (i, k, c) -> c.flatDist(target) <= radius + 1e-9, target, radius, cost, budget);
     }
 
-    /**
-     * 通用搜索：heuristicTarget 为 null 时退化为 Dijkstra（用于找最近安全格、最近射击位等）。
-     */
     public static Result search(GridMap map, Vec3 from, Goal goal, Vec3 heuristicTarget, double goalRadius,
                                 CellCost cost, int budget) {
         int si = map.cellX(from.x()), sk = map.cellZ(from.z());
@@ -131,7 +122,6 @@ public final class Pathfinder {
         return cells;
     }
 
-    /** 拉直：只在直线可走且不经过附加代价更高的格时合并航点。 */
     private static List<Vec3> smooth(GridMap map, Vec3 from, List<Vec3> cells, CellCost cost) {
         List<Vec3> out = new ArrayList<>();
         Vec3 anchor = from;

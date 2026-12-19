@@ -7,9 +7,6 @@ import studio.combat.ai.api.SkillView;
 import studio.combat.ai.geom.Pathfinder;
 import studio.combat.ai.geom.Vec3;
 
-/**
- * 候选的求值上下文：观察 + 档案 + 选项 + 目标。所有事实与检查都只从这里读取。
- */
 public final class EvalContext {
     private final Observation obs;
     private final AgentProfile profile;
@@ -48,14 +45,12 @@ public final class EvalContext {
         return Facts.resolve(name, this);
     }
 
-    /** 模板展开：{target} {self} {skill}。 */
     public String expand(String tpl) {
         return tpl.replace("{target}", target == null ? "none" : target.id())
                 .replace("{self}", obs.self().id())
                 .replace("{skill}", option.skillId() == null ? "none" : option.skillId());
     }
 
-    /** 有效射程：action.range 数值，或 "skill:<id>"，或选项技能射程。 */
     public double effectiveRange() {
         Object r = option.action().get("range");
         if (r instanceof Number n) return n.doubleValue();
@@ -67,10 +62,6 @@ public final class EvalContext {
         return sv == null ? Double.NaN : sv.range();
     }
 
-    /**
-     * 射程判定用的距离：对单位施放（enemy/ally）量到目标体表（与 core 的 edge 距离一致），对地点施放量到中心。
-     * 目标体型未知（radius = 0）时两者相同。
-     */
     public double reachDistance() {
         if (target == null) return Double.NaN;
         SkillView sv = rangeSkill();
@@ -78,7 +69,6 @@ public final class EvalContext {
         return ground ? obs.self().pos().flatDist(target.pos()) : target.edgeDistFrom(obs.self().pos());
     }
 
-    /** 决定射程的技能：action.range 写成 "skill:&lt;id&gt;" 时取该技能，否则取选项本身的技能。 */
     public SkillView rangeSkill() {
         Object r = option.action().get("range");
         if (r instanceof String s && s.startsWith("skill:")) return obs.self().skill(s.substring(6));
@@ -100,7 +90,6 @@ public final class EvalContext {
         return d <= r ? Condition.Check.OK : Condition.Check.fail("out_of_range", String.format("%.1f > %.1f", d, r));
     }
 
-    /** 体表距离换算成中心距离时要加上的量（对地点施放、或目标体型未知时为 0）。 */
     public double reachPad() {
         if (target == null) return 0;
         SkillView sv = rangeSkill();

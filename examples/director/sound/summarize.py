@@ -1,4 +1,3 @@
-"""把 out/combat-sound-qa/ 下各成片的 *.combat-sound.json 汇总成 Markdown 表（stdout）。"""
 
 import glob
 import json

@@ -1,7 +1,3 @@
-//! **导演夹具**：手写脚本生成的测试回放，只用来开发和验证导演/渲染层。
-//!
-//! 这不是 AI 自动战斗，也不是战斗模拟：所有走位、施法、命中、血量都是这里逐条写死的，
-//! 输出的 `meta.source = "director-fixture"`、`meta.notCombatAi = true`。渲染路径不依赖本模块。
 
 use serde_json::{json, Map, Value};
 
@@ -260,7 +256,6 @@ fn round3(v: f32) -> f64 {
     ((v as f64) * 1000.0).round() / 1000.0
 }
 
-/// 主演示夹具：四人小队对晶体巨灵（40 秒，800 tick）。
 pub fn crystal_colossus(stage: &Stage) -> Replay {
     let mut s = Script {
         stage,
@@ -287,7 +282,6 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     for a in [tank, mage, rng, clr] {
         s.look(a, 0.0, Look::Actor(boss));
     }
-    // 入场。
     s.walk(tank, 6.0, 70.0, [0.0, -2.0]);
     s.walk(mage, 12.0, 74.0, [-5.0, 3.5]);
     s.walk(rng, 10.0, 78.0, [7.5, 4.5]);
@@ -295,7 +289,6 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.act(boss, 30.0, 60.0, "awaken");
     s.look(boss, 60.0, Look::Actor(tank));
 
-    // 嘲讽 + 棱晶重击（圆形预警）。
     s.push(ev(76.0, "taunt").by("warden").on("colossus"));
     s.act(tank, 76.0, 88.0, "taunt");
     let slam_at = s.pos3(tank, 80.0);
@@ -307,7 +300,6 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.push(ev(110.0, "hit").by("colossus").on("warden").ab("prism_slam").x("amount", json!(140)));
     s.set_hp(tank, 110.0, 760.0);
 
-    // 秘法长枪（光束）+ 齐射（弹道）。
     s.push(ev(88.0, "cast").by("arcanist").ab("arc_lance").on("colossus"));
     s.act(mage, 88.0, 108.0, "cast");
     s.push(ev(104.0, "release").by("arcanist").ab("arc_lance").on("colossus"));
@@ -320,14 +312,12 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
         s.act(rng, t, t + 10.0, "shoot");
     }
     s.set_hp(boss, 133.0, 2720.0);
-    // 治疗。
     s.push(ev(116.0, "cast").by("cleric").ab("mend").on("warden"));
     s.act(clr, 116.0, 130.0, "cast");
     s.push(ev(124.0, "release").by("cleric").ab("mend").on("warden"));
     s.push(ev(125.0, "heal").by("cleric").on("warden").ab("mend").x("amount", json!(120)));
     s.set_hp(tank, 125.0, 880.0);
 
-    // 碎晶雨：三处圆形预警，按 castId 区分；奶妈和法师躲开，游侠被砸中。
     let rain_ids = ["rain-a", "rain-b", "rain-c"];
     let rain_tgt = [mage, clr, rng];
     for (k, &who) in rain_tgt.iter().enumerate() {
@@ -345,14 +335,12 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.look(mage, 182.0, Look::Actor(boss));
     s.look(clr, 186.0, Look::Actor(tank));
 
-    // 战士顺劈。
     s.push(ev(214.0, "cast").by("warden").ab("cleave").on("colossus"));
     s.push(ev(222.0, "release").by("warden").ab("cleave").on("colossus"));
     s.push(ev(223.0, "hit").by("warden").on("colossus").ab("cleave").x("amount", json!(120)));
     s.act(tank, 214.0, 230.0, "attack");
     s.set_hp(boss, 223.0, 2600.0);
 
-    // 晶刃横扫（扇形）被法师沉默打断。
     let sweep_yaw = math::yaw_of(math::sub(s.pos3(tank, 240.0), s.pos3(boss, 240.0)));
     let bp = s.pos3(boss, 240.0);
     s.push(ev(240.0, "telegraph").by("colossus").ab("crystal_sweep").at(bp).r(8.0).x("shape", json!("sector")).x("angleDeg", json!(110)).x("yaw", json!(-sweep_yaw)));
@@ -364,7 +352,6 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.push(ev(262.0, "interrupt").by("colossus").ab("crystal_sweep").x("by", json!("arcanist")));
     s.act(boss, 262.0, 284.0, "stagger");
 
-    // 护盾。
     s.push(ev(282.0, "cast").by("cleric").ab("aegis").on("ranger"));
     s.act(clr, 282.0, 296.0, "cast");
     s.push(ev(290.0, "release").by("cleric").ab("aegis").on("ranger"));
@@ -372,7 +359,6 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.push(ev(292.0, "heal").by("cleric").on("ranger").ab("aegis").x("amount", json!(60)));
     s.set_hp(rng, 292.0, 410.0);
 
-    // 第二阶段：外壳裂开 + 召唤两只晶卫。
     s.push(ev(310.0, "phase").by("colossus").x("phase", json!(2)));
     s.act(boss, 310.0, 345.0, "transform");
     s.set_hp(boss, 310.0, 1900.0);
@@ -388,7 +374,6 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.look(sb, 334.0, Look::Actor(clr));
     s.walk(sa, 350.0, 395.0, [-6.5, 0.0]);
     s.walk(sb, 350.0, 380.0, [2.0, 4.0]);
-    // 游侠集火 A。
     for (i, t) in [352.0, 366.0, 380.0].into_iter().enumerate() {
         s.push(ev(t, "cast").by("ranger").ab("volley").on("sentinel_a").x("castId", json!(format!("volley-b{i}"))));
         s.push(ev(t + 5.0, "release").by("ranger").ab("volley").on("sentinel_a").x("castId", json!(format!("volley-b{i}"))));
@@ -401,7 +386,6 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.push(ev(392.0, "death").by("sentinel_a"));
     s.push(ev(396.0, "dissipate").by("sentinel_a"));
     s.look(rng, 396.0, Look::Actor(boss));
-    // 战士拦截 B。
     s.push(ev(352.0, "taunt").by("warden").on("sentinel_b"));
     s.walk(tank, 354.0, 376.0, [2.0, 2.4]);
     s.look(tank, 376.0, Look::Actor(sb));
@@ -421,7 +405,6 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.walk(tank, 416.0, 432.0, [0.0, -2.5]);
     s.look(tank, 432.0, Look::Actor(boss));
 
-    // 棱光新星（环形）：贴近巨灵躲避，奶妈慢了一步。
     let bp = s.pos3(boss, 440.0);
     s.push(ev(440.0, "telegraph").by("colossus").ab("prism_nova").at(bp).r(10.0).x("shape", json!("ring")).x("innerRadius", json!(4.0)));
     s.push(ev(440.0, "cast").by("colossus").ab("prism_nova").dur(50.0));
@@ -434,7 +417,6 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.set_hp(clr, 491.0, 390.0);
     s.act(clr, 491.0, 504.0, "stagger");
 
-    // 输出窗口。
     s.push(ev(506.0, "cast").by("arcanist").ab("arc_lance").on("colossus"));
     s.act(mage, 506.0, 526.0, "cast");
     s.push(ev(522.0, "release").by("arcanist").ab("arc_lance").on("colossus"));
@@ -445,16 +427,13 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.act(tank, 512.0, 528.0, "attack");
     s.set_hp(boss, 524.0, 1400.0);
 
-    // 第三阶段：核心外露。
     s.push(ev(540.0, "phase").by("colossus").x("phase", json!(3)));
     s.act(boss, 540.0, 566.0, "transform");
     s.set_hp(boss, 540.0, 900.0);
-    // 散开。
     s.walk(mage, 548.0, 570.0, [-6.0, 2.0]);
     s.walk(rng, 548.0, 572.0, [6.5, 3.5]);
     s.walk(clr, 550.0, 574.0, [0.5, 6.5]);
 
-    // 棱光冲锋（长条）指向奶妈，奶妈侧闪，游侠没有躲开而倒下。
     let bp = s.pos3(boss, 580.0);
     let lane_target = [3.2, 0.0, 7.5];
     let lane_yaw = math::yaw_of(math::sub(lane_target, bp));
@@ -471,7 +450,6 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.death[rng] = Some(622.0);
     s.push(ev(622.0, "death").by("ranger"));
 
-    // 收尾：星陨（友方预警）+ 壁垒重击。
     s.push(ev(640.0, "cast").by("cleric").ab("mend").on("warden"));
     s.act(clr, 640.0, 652.0, "cast");
     s.push(ev(648.0, "release").by("cleric").ab("mend").on("warden"));
@@ -492,7 +470,6 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.push(ev(700.0, "death").by("colossus"));
     s.push(ev(712.0, "dissipate").by("colossus"));
 
-    // 余韵：集合。
     s.walk(mage, 720.0, 760.0, [-2.0, -1.0]);
     s.walk(clr, 712.0, 756.0, [2.5, 2.0]);
     s.walk(tank, 724.0, 760.0, [0.5, -0.5]);
@@ -502,7 +479,6 @@ pub fn crystal_colossus(stage: &Stage) -> Replay {
     s.finish("fixture-crystal-colossus")
 }
 
-/// 第二份夹具：完全不同的技能名、演员与事件组合，用来证明"不改 Rust 只换绑定"即可出片。
 pub fn ember_duel(stage: &Stage) -> Replay {
     let mut s = Script {
         stage,

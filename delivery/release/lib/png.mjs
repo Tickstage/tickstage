@@ -1,4 +1,3 @@
-// 最小 PNG 读写：只支持 8 位、非隔行的 RGB/RGBA（studio-fx-preview 输出的就是 8 位 RGBA），用于把关键帧拼成单行胶片条。
 import zlib from 'node:zlib';
 
 const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -65,7 +64,6 @@ function chunk(type, data) {
   return Buffer.concat([head, data, crc]);
 }
 
-// 写出 8 位 RGB（不透明，alpha 按黑底合成），每行用 Up 过滤；不写时间等可变块，相同像素得到相同字节。
 export function encodePngRgb({ width, height, data }) {
   const stride = width * 3;
   const raw = Buffer.alloc((stride + 1) * height);
@@ -89,7 +87,6 @@ export function encodePngRgb({ width, height, data }) {
   return Buffer.concat([SIG, chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
-// 单行胶片条：每帧按整数倍盒式缩小，横向等宽拼接，无间隔（作品库按 ticks 个数等分成可点击的格子）。
 export function filmstrip(images, factor) {
   const w = Math.floor(images[0].width / factor);
   const h = Math.floor(images[0].height / factor);

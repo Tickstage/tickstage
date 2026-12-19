@@ -34,7 +34,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
-/** 所有局的登记处：每局一个独立的 1-tick 定时任务；局回收时取消自己的任务，不影响其他局。 */
 final class SessionManager {
     static final class Entry {
         final CombatSession session;
@@ -44,7 +43,6 @@ final class SessionManager {
 
         Entry(CombatSession s, DisplayStage st, PlateVisibility<TextDisplay> pv) { session = s; stage = st; plates = pv; }
 
-        /** 推进一 tick，再按会话状态对账名牌可见性（结束保留期不 render，所以放在 tick 之后而不是 render 里）。 */
         void tick() {
             session.tick();
             plates.sync(session.selfHiddenPlates());
@@ -71,12 +69,10 @@ final class SessionManager {
 
     long activeCount() { return sessions.values().stream().filter(e -> e.session.state() != CombatSession.State.CLOSED).count(); }
 
-    /** 开局；返回给发送者的多行说明。失败抛 IllegalArgumentException / EncounterException。 */
     List<String> start(String id, ScenarioSource src, Long seed, World world, double x, double y, double z) {
         return start(id, src, seed, world, x, y, z, null);
     }
 
-    /** ai 非空时本局挂该 AI 配置快照（场景必须是配置里的 encounter 文本）；ai 为 null 与旧入口完全相同。 */
     List<String> start(String id, ScenarioSource src, Long seed, World world, double x, double y, double z, AiBundle ai) {
         return start(id, src, seed, world, x, y, z, ai, false, List.of());
     }
@@ -168,7 +164,6 @@ final class SessionManager {
         return new double[]{ox - hx, oz - hz, ox + hx, oz + hz};
     }
 
-    /** 只读检查：场地内地面是否为实心、上方两格是否可通行。不改任何方块。 */
     private static String groundCheck(World w, Encounter enc, double ox, double oy, double oz) {
         double[] b = bounds(enc, ox, oz);
         int total = 0, bad = 0;
@@ -246,7 +241,6 @@ final class SessionManager {
         return "?";
     }
 
-    /** 残留扫描：已加载区块里带本插件标签的展示实体，按局归类；不属于任何未回收局的计为孤儿。 */
     Map<String, Object> residue(boolean purge) {
         TreeMap<String, Integer> owned = new TreeMap<>(), orphan = new TreeMap<>();
         Map<String, Integer> proxyCounts = new TreeMap<>();

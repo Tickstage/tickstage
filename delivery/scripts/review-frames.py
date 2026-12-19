@@ -1,8 +1,3 @@
-"""Review the same nominal frames from two compare-real.py runs (Pillow, ffmpeg).
-
-No scoring changes, frame search, or time alignment. The foreground below is a
-separate diagnostic on raw RGB. The original gates include a YUV round-trip.
-"""
 import argparse
 import json
 from pathlib import Path
@@ -118,7 +113,7 @@ def compare(old, new, out):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Review the same nominal frames from two compare-real.py runs (Pillow, ffmpeg).')
     parser.add_argument("baseline", type=Path)
     parser.add_argument("current", type=Path)
     parser.add_argument("--out", type=Path, required=True)

@@ -1,36 +1,26 @@
-//! 纹理：PNG 解码为 RGBA8、`.png.mcmeta` 帧动画、透明度分类。
 
 use crate::diag::ResourceLocation;
 use crate::pack::Atlas;
 use serde::Serialize;
 use serde_json::Value;
 
-/// 单帧尺寸上限（像素）。
 pub const MAX_TEXTURE_DIM: u32 = 4096;
-/// 动画帧数上限。
 pub const MAX_ANIMATION_FRAMES: usize = 1024;
 
-/// 纹理在 `MeshBatch` 中的句柄（`AssetLibrary::textures()` 的下标）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 pub struct TextureId(pub u32);
 
-/// 透明度分类（按所有动画帧统计）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AlphaKind {
-    /// 全部 alpha = 255。
     Opaque,
-    /// 只有 0 与 255（镂空，alpha < 0.1 丢弃即可）。
     Cutout,
-    /// 存在半透明像素，需要 alpha 混合。
     Translucent,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AnimationFrame {
-    /// 源帧下标（`TextureAsset::frames` 的下标）。
     pub index: u32,
-    /// 持续 tick 数（≥1）。
     pub time: u32,
 }
 
@@ -38,11 +28,9 @@ pub struct AnimationFrame {
 pub struct Animation {
     pub sequence: Vec<AnimationFrame>,
     pub interpolate: bool,
-    /// 一个循环的总 tick 数。
     pub period: u32,
 }
 
-/// 某个时刻应显示的动画帧。`blend > 0` 时为 `frame` 与 `next` 的线性混合（`interpolate: true`）。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct TextureFrame {
     pub frame: u32,
@@ -56,22 +44,17 @@ impl TextureFrame {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextureAsset {
-    /// 模型里引用的纹理 ID（图集 sprite ID）。
     pub id: ResourceLocation,
-    /// 单帧宽高（像素）。模型 UV 0..16 映射到单帧，而不是整张竖条。
     pub width: u32,
     pub height: u32,
-    /// 每个源帧的 RGBA8（行优先，左上原点）。静态纹理只有 1 帧。
     pub frames: Vec<Vec<u8>>,
     pub animation: Option<Animation>,
     pub alpha: AlphaKind,
     pub atlas: Option<Atlas>,
-    /// 是否为缺失纹理占位（紫黑棋盘）。
     pub missing: bool,
 }
 
 impl TextureAsset {
-    /// 真客户端风格的缺失纹理：16×16 紫黑 2×2 棋盘。
     pub fn missing(id: ResourceLocation) -> Self {
         let mut rgba = Vec::with_capacity(16 * 16 * 4);
         for y in 0..16u32 {
@@ -83,7 +66,6 @@ impl TextureAsset {
         Self { id, width: 16, height: 16, frames: vec![rgba], animation: None, alpha: AlphaKind::Opaque, atlas: None, missing: true }
     }
 
-    /// 全局 tick（20 tick/秒）时应显示的帧。动画按整 tick 推进（与原版一致，不随帧间小数变化）。
     pub fn frame_at(&self, tick: u64) -> TextureFrame {
         let Some(anim) = &self.animation else { return TextureFrame::STILL };
         let mut t = (tick % anim.period as u64) as u32;
@@ -99,7 +81,6 @@ impl TextureAsset {
         TextureFrame::STILL
     }
 
-    /// 合成某一帧的 RGBA8（插值动画按 RGB 线性混合，alpha 取当前帧，与原版插值着色器一致）。
     pub fn rgba(&self, f: TextureFrame) -> std::borrow::Cow<'_, [u8]> {
         let a = &self.frames[(f.frame as usize).min(self.frames.len() - 1)];
         if f.blend <= 0.0 || f.next == f.frame {
@@ -118,7 +99,6 @@ impl TextureAsset {
         std::borrow::Cow::Owned(out)
     }
 
-    /// 以 (u, v) ∈ [0,1]² 最近邻采样某帧，返回 0..1 的 RGBA（CPU 预览与测试用）。
     pub fn sample(&self, frame: &[u8], u: f32, v: f32) -> [f32; 4] {
         let wrap = |x: f32| x - x.floor();
         let (u, v) = (if (0.0..=1.0).contains(&u) { u } else { wrap(u) }, if (0.0..=1.0).contains(&v) { v } else { wrap(v) });
@@ -129,7 +109,6 @@ impl TextureAsset {
     }
 }
 
-/// 解码 PNG 为 RGBA8，返回 (宽, 高, 像素)。
 pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     let mut dec = png::Decoder::new(bytes);
     dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
@@ -155,7 +134,6 @@ pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     Ok((w, h, rgba))
 }
 
-/// 编码 RGBA8 为 PNG（资源包生成与预览图输出用）。
 pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     {
@@ -182,9 +160,6 @@ pub fn classify_alpha<'a>(frames: impl IntoIterator<Item = &'a Vec<u8>>) -> Alph
     kind
 }
 
-/// 解析 `.png.mcmeta` 的 `animation` 段，把整图切成帧。
-/// 返回 (帧宽, 帧高, 各帧像素, 动画)。没有 `animation` 段时整图为单帧。
-/// (帧宽, 帧高, 各帧 RGBA8, 动画)。
 pub type SplitFrames = (u32, u32, Vec<Vec<u8>>, Option<Animation>);
 
 pub fn split_animation(width: u32, height: u32, rgba: &[u8], mcmeta: Option<&Value>) -> Result<SplitFrames, String> {
@@ -274,7 +249,6 @@ mod tests {
 
     #[test]
     fn animation_timing_and_interpolation() {
-        // 2×6 图 → 3 帧 2×2
         let rgba: Vec<u8> = (0..2 * 6).flat_map(|i| [i as u8 * 10, 0, 0, 255]).collect();
         let meta: Value = serde_json::json!({"animation": {"frametime": 2, "interpolate": true, "frames": [0, {"index": 2, "time": 4}, 1]}});
         let (w, h, frames, anim) = split_animation(2, 6, &rgba, Some(&meta)).unwrap();

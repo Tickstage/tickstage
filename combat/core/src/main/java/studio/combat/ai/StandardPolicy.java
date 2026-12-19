@@ -15,12 +15,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Data-driven brain: (1) leave hostile telegraphs it has noticed, (2) first legal priority rule from
- * {@code brain.rules}, approaching if that rule is only out of range, (3) hold a distance band around its focus.
- * Uses only {@link WorldView} and the context RNG, so it is an example of what an external policy can do.
- * One instance per actor (it remembers per-telegraph reaction jitter).
- */
 public final class StandardPolicy implements DecisionPolicy {
     private static final double[] DODGE_DIST = {1.5, 2.5, 3.5, 5, 6.5, 8, 10, 12.5, 15};
     private final Map<Long, Integer> noticeDelay = new HashMap<>();
@@ -98,7 +92,6 @@ public final class StandardPolicy implements DecisionPolicy {
 
     private record Target(ActorView actor, Vec3 point) {}
 
-    // ------------------------------------------------------------------ perception
 
     private TelegraphView danger(DecisionContext ctx, Vec3 p) {
         ActorView me = ctx.self();
@@ -268,7 +261,6 @@ public final class StandardPolicy implements DecisionPolicy {
         return true;
     }
 
-    // ------------------------------------------------------------------ positioning
 
     private static Vec3 towardWithin(Vec3 from, Vec3 to, double within) {
         double d = from.distXZ(to);
@@ -277,9 +269,7 @@ public final class StandardPolicy implements DecisionPolicy {
         return from.add(dir.mul(d - within));
     }
 
-    // ------------------------------------------------------------------ terrain (only reached when WorldView.hasTerrain())
 
-    /** Walking distance to p (straight when nothing is in the way, else the planned route), or -1 if p cannot be stood on or reached. */
     private static double walkLength(WorldView w, ActorView me, Vec3 p) {
         if (!w.walkable(p, me.radius())) return -1;
         if (w.sweep(me.pos(), p, me.radius()).distXZ(p) < 1e-6) return me.pos().distXZ(p);
@@ -289,11 +279,6 @@ public final class StandardPolicy implements DecisionPolicy {
 
     private static final double[] VANTAGE_FRACTION = {1.0, 0.7, 0.45};
 
-    /**
-     * Nearest reachable, safe spot (by walking distance) from which the rule's target can be seen, sampled on circles around
-     * the target no farther than the current distance (sight is checked after range, so range already holds), starting on
-     * the caster's side and fanning out. Null when none.
-     */
     private static Vec3 vantage(DecisionContext ctx, ActorView me, Target t, Encounter.AbilityDef ab) {
         WorldView w = ctx.world();
         Vec3 at = t.actor != null ? t.actor.pos() : t.point;

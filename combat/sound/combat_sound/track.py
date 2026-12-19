@@ -1,12 +1,3 @@
-"""导演报告内嵌的逐帧听者轨迹（`listenerTrack`）→ 每个 cue 在其事件帧上的真实声像与距离。
-
-轨迹是导演层每个输出帧实际送进渲染器的机位（含平滑、摇臂碰撞、切镜、第一人称、事件抖动），
-第 k 帧对应视频 k/fps 秒；慢放已经体现在帧序里。这里只在 cue 所在的那一帧取机位，从不在两帧之间插值，
-所以切镜前后不会混出一个不存在的中间机位。
-
-声像与衰减仍由 studio-audio 计算：本模块把声源沿"听者 → 声源"方向重新摆放（方向决定声像，长度决定衰减），
-再把逐帧机位写成 `--camera-from` 能读的关键帧文件。混音后用 studio-audio 报告里的 pan/distance 反查核对。
-"""
 
 import base64
 import hashlib
@@ -16,16 +7,12 @@ import struct
 from .errors import Diag, Fail
 
 FORMAT = "studio.director.listener-track"
-STRIDE = 7  # eye.xyz, target.xyz, fovDeg
+STRIDE = 7
 
 SPATIAL_DEFAULTS = {
-    # 远景：机位到注视点的距离超过 refDistance 时，所有声源距离按 refDistance/焦距 等比缩小——
-    # 画面主体总在"refDistance 格"处，离主体更远的声源仍相对更弱，镜头拉远不会让整场变哑。
     "refDistance": 10.0,
-    # 衰减下限（相对 studio-audio 的线性衰减，1 = 不衰减）：任何声源都不会远到听不见；关键声音下限更高
     "minAttenuation": 0.3,
     "keyMinAttenuation": 0.8,
-    # 声像宽度：|pan| 乘这个系数（1 = 完全按几何）；关键声音更靠中，避免死亡等关键音被甩到一侧
     "panWidth": 0.85,
     "keyPanWidth": 0.5,
 }
@@ -49,7 +36,6 @@ def _unit(v):
 
 
 def listener_right(eye, target):
-    """与 studio-audio dsp.listener_right、导演层 scene::project 的屏幕 x 同一约定：right = forward × up。"""
     f = _unit(_sub(target, eye)) or [0.0, 0.0, 1.0]
     r = _unit([-f[2], 0.0, f[0]])
     return r or [1.0, 0.0, 0.0]
@@ -57,10 +43,9 @@ def listener_right(eye, target):
 
 class Track:
     def __init__(self, cams, meta):
-        self.cams = cams  # [(eye, target, fov)]
+        self.cams = cams
         self.meta = meta
         self.segments = meta.get("segments") or []
-        # 每帧所在分段的序号，用于判断一个持续音是否跨了硬切或第一人称边界
         self.seg_of = [0] * len(cams)
         for si, s in enumerate(self.segments):
             for k in range(max(0, s["fromFrame"]), min(len(cams), s["toFrame"])):
@@ -70,7 +55,6 @@ class Track:
         return self.cams[max(0, min(len(self.cams) - 1, frame))]
 
     def crosses_cut(self, f0, f1):
-        """[f0, f1) 内是否有硬切或第一人称切换。"""
         a, b = max(0, f0), min(len(self.cams) - 1, f1)
         if b <= a:
             return False
@@ -86,7 +70,6 @@ class Track:
 
 
 def decode(report, frames_expected):
-    """返回 Track，报告没有轨迹时返回 None；轨迹损坏或帧数不符直接失败（不悄悄退回居中）。"""
     tr = report.get("listenerTrack")
     if tr is None:
         return None
@@ -120,11 +103,6 @@ def decode(report, frames_expected):
 
 
 def place(eye, target, pos, *, key, att_distance, cfg):
-    """在给定机位下为一个声源算出交给 studio-audio 的位置。返回 (新位置, 明细)。
-
-    studio-audio 用 pan = (P−eye)·right / |P−eye|、衰减 = 1 − |P−eye| / attenuation_distance。
-    这里保持声源方向所在的竖直半平面，只改它与 right 的夹角（声像宽度）和长度（远景缩放 + 衰减下限）。
-    """
     v = _sub(pos, eye)
     d = _norm(v)
     focus = _norm(_sub(target, eye))
@@ -137,7 +115,6 @@ def place(eye, target, pos, *, key, att_distance, cfg):
     floored = d_eff > d_cap
     d_eff = min(d_eff, d_cap)
     pan = max(-1.0, min(1.0, pan_raw * (cfg["keyPanWidth"] if key else cfg["panWidth"])))
-    # 与 right 正交、尽量保持原方向的单位向量（正前方/上下方向）
     g = _unit(_sub(v, [r[0] * _dot(v, r), r[1] * _dot(v, r), r[2] * _dot(v, r)])) if d > 1e-9 else None
     if g is None:
         g = _unit(_sub(target, eye)) or [0.0, 0.0, 1.0]
@@ -151,8 +128,6 @@ def place(eye, target, pos, *, key, att_distance, cfg):
 
 
 def camera_file(track, fps):
-    """studio-audio `--camera-from` 读的关键帧：每帧一个，tick 与 cue 用同一表达式（frame / fps × 20），
-    ease = step：查询落在两帧之间时取前一帧，绝不跨切镜插值。"""
     keys = [{"tick": f / fps * 20.0, "eye": e, "target": t, "ease": "step"} for f, (e, t, _) in enumerate(track.cams)]
     return {"format": "studio-combat-sound.listener", "version": 1,
             "x-note": "由导演报告 listenerTrack 逐帧展开；tick = 视频秒 × 20，与 cues.json 同一时间轴",
@@ -160,7 +135,6 @@ def camera_file(track, fps):
 
 
 def apply(plan, track, smap, fps):
-    """给计划里每个 cue / 持续音实例算出交给 studio-audio 的位置（`listenPos`）和明细（`spatial`）。"""
     cfg = smap.mix["spatial"]
     key_pri = smap.mix["duck"]["minPriority"]
     att = smap.attenuation
@@ -189,7 +163,6 @@ def apply(plan, track, smap, fps):
         f0 = 0 if s["enteredMidway"] or s["frame0"] is None else s["frame0"]
         f1 = int(round(s["v1"] * fps))
         if s["pos"] is not None and track.crosses_cut(f0, f1):
-            # studio-audio 只在起点定一次位：跨硬切的持续音若沿用切前声像，切后可能左右反向，所以如实居中
             s["listenPos"] = None
             s["spatial"] = {"mode": "centered", "why": f"持续音跨硬切或第一人称切换（帧 {f0}–{f1}），studio-audio 不能动态平移，居中而不沿用切前声像"}
             s["notes"].append("centered:cut")

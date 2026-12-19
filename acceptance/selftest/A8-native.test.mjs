@@ -1,4 +1,3 @@
-// 非正式合成数据。此测试只覆盖创作证据和副本，绝不运行实机检查或写验收报告。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -116,7 +115,6 @@ test('非正式 CLI --trace 合成夹具，重放、复测、源文件清单和�
   renameSync(dir, other);
   assert.throws(run, /ENOENT/);
   renameSync(other, dir);
-  // 只运行 A3/A4 的离线派生函数，核对跨语言的 case 契约。
   const derived = spawnSync('python3', ['-B', '-c', [
     'import json, sys',
     'from pathlib import Path',
@@ -142,7 +140,6 @@ test('非正式 CLI --trace 合成夹具，重放、复测、源文件清单和�
   fake.report.rows[0].digest = '0000000000000000';
   writeFileSync(path.join(source, report), JSON.stringify(fake));
   assert.throws(run, /分析报告/);
-  // 恢复原件，依次通过公开工具生成可通过校验但无法证明目标效果的反例。
   writeFileSync(path.join(source, 'models/marker.bbmodel'), marker);
   const simulate = skills => {
     call('project_apply', { combat: { skills } });

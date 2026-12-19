@@ -169,12 +169,9 @@ impl Generator<'_> {
         if array(&s["onTick"]).next().is_some() {
             let sub = format!("{}_Aura_{}", self.name, key(id));
             if !self.skills.contains_key(&sub) {
-                // Reserve before expanding: an aura may refresh itself.
                 self.skills.insert(sub.clone(), json!({}));
                 let phase = std::mem::take(&mut self.phase);
                 let mut body = self.effects(&s["onTick"], &s)?;
-                // Snapshot once per pulse, before any delayed or re-targeted
-                // descendant. A later pulse can see a different stack count.
                 if max > 1 && !body.is_empty() {
                     let stacks = format!("<target.aura.{name}.stacks>");
                     body.insert(
@@ -257,8 +254,6 @@ impl Generator<'_> {
                     if variance > 0. {
                         amount = format!("{amount}*(1+{variance}*(<random.float.0to1>*2-1))");
                     }
-                    // Core multipliers compound per stack. Only generated
-                    // mechanics can participate in this calculation.
                     let (modifier, scope) = if kind == "damage" {
                         ("damageDealt", "caster")
                     } else {

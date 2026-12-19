@@ -1,7 +1,5 @@
 package main
 
-// 战斗模拟工作区：读真实回放（studio.replay），用 studio-director validate 规范化出技能实例与诊断，
-// studio-director preview 按播放头出导演画面；选角色、点事件定位、时间轴与画面联动。不改动当前作品。
 
 import (
 	"context"
@@ -115,7 +113,6 @@ type combatState struct {
 	lastNow time.Time
 	speed   float64
 	shot    string
-	// 导演画面：最新一帧 + 按 tick 缓存；渲染中再请求只记下最新目标（latest-wins）。
 	bmp            *ui.Bitmap
 	imgTick        float64
 	imgShot        string
@@ -133,11 +130,10 @@ type combatState struct {
 	laneR          ui.Rect
 	scrub          bool
 	tab            int
-	panels         bool   // 单位与事件侧栏；默认收起，先看画面
-	loadSeq        uint64 // 只采用最后一次 LoadReplay 的结果
+	panels         bool
+	loadSeq        uint64
 }
 
-// ---- 数据源发现 ----
 
 func (a *App) combatReplays() []string {
 	var out []string
@@ -160,7 +156,6 @@ func contains(xs []string, x string) bool {
 	return false
 }
 
-// pairFile：按 director 示例的命名约定（visuals.<id 下划线>.json / stage.<id 下划线>.json）在回放旁和仓库示例目录里找。
 func (a *App) pairFile(replay, id, kind string) string {
 	name := kind + "." + strings.ReplaceAll(id, "-", "_") + ".json"
 	dirs := []string{filepath.Dir(replay), filepath.Join(filepath.Dir(replay), "..", "director")}
@@ -200,7 +195,6 @@ func (a *App) combatShots() []string {
 
 func shotName(p string) string { return strings.TrimSuffix(filepath.Base(p), ".json") }
 
-// ---- 载入 ----
 
 func (a *App) combatEnter() {
 	if a.cb.speed == 0 {
@@ -259,7 +253,6 @@ func (a *App) LoadReplay(path string) {
 					if a.cb.shot == "" || shotName(s) == "auto_full" {
 						a.cb.shot = s
 					}
-					// A replay's own shot list takes priority over bundled examples.
 					if shotName(s) == "auto_full" {
 						break
 					}
@@ -321,10 +314,10 @@ func (a *App) validateReplay() {
 			}
 			for i := range v.Instances {
 				in := &v.Instances[i]
-				if in.End < in.Start { // 未收招（回放结束或 null）
+				if in.End < in.Start {
 					in.End = math.Max(in.Release, in.Start)
 				}
-				if in.Release < in.Start { // 未释放（被打断）：整段算起手
+				if in.Release < in.Start {
 					in.Release = in.End
 				}
 			}
@@ -359,9 +352,8 @@ func (a *App) chooseReplayFile(kind string) {
 	}()
 }
 
-// ---- 导演画面 ----
 
-const combatFrameLimit = 8 // 960×540 RGBA，约 16 MiB
+const combatFrameLimit = 8
 
 func (a *App) clearCombatPreview() {
 	c := &a.cb
@@ -380,8 +372,6 @@ func (a *App) setCombatShot(path string) {
 	a.requestStill()
 }
 
-// 由当前播放头决定下一次请求，绝不重放等待期间的中间位置。播放时最多提前
-// 渲染一帧，等时钟走到该 tick 才显示。暂停、拖动和旧版后端不预取。
 func (a *App) requestStill() {
 	c := &a.cb
 	if a.closed || c.rp == nil || c.src.Visuals == "" || c.src.Stage == "" || c.shot == "" {
@@ -412,7 +402,6 @@ func (a *App) requestStill() {
 		c.work.Go(func() {
 			p.loop(previewIdle, func(r combatResult) {
 				a.post(func() {
-					// 即使 A → B → A 或就地重新载入，也不能接收旧会话的帧。
 					if a.cb.preview == p {
 						a.combatFrame(r)
 					}
@@ -422,7 +411,6 @@ func (a *App) requestStill() {
 	}
 	c.rendering = true
 	req := combatRequest{tick: t, seek: c.seekSeq}
-	// Bitmap.Update 直接持有像素。只把已从缓存移除、且不在显示中的旧缓冲交还给渲染线程。
 	if !c.legacy && len(c.order) == combatFrameLimit && float64(c.order[0]) != c.imgTick {
 		req.reuse = c.frames[c.order[0]]
 		delete(c.frames, c.order[0])
@@ -446,8 +434,6 @@ func (a *App) combatFrame(r combatResult) {
 	}
 	c.renderErr, c.renderMs = "", r.ms
 	a.cacheStill(r.tick, r.img)
-	// 慢设备和旧版 still 仍需看到前进的画面。只有同一次连续播放允许
-	// 补上迟到的帧，拖动、暂停、跳转后只显示精确命中当前播放头的帧。
 	if c.playing && !c.scrub && r.seek == c.seekSeq && r.tick < want &&
 		(c.bmp == nil || float64(r.tick) > c.imgTick) && c.frames[want] == nil {
 		a.showStill(r.img, float64(r.tick))
@@ -496,7 +482,6 @@ func readPNG(p string) (*image.RGBA, error) {
 	return rgba, nil
 }
 
-// ---- 播放 ----
 
 func (a *App) CombatSeek(t float64) {
 	if a.cb.rp == nil {
@@ -537,7 +522,6 @@ func (a *App) combatAdvance(now time.Time) {
 	a.requestStill()
 }
 
-// ---- 查询 ----
 
 func (a *App) replayActor(id string) *replayActor {
 	if a.cb.rp == nil {
@@ -587,7 +571,6 @@ func (a *App) phaseAt(id string, t float64) (string, float64) {
 	return ph, at
 }
 
-// laneActors：时间线主行（开场即在的单位）；中途生成的单位并入「召唤物」行。
 func (a *App) laneActors() (main []replayActor, summons []replayActor) {
 	for _, ac := range a.cb.rp.Actors {
 		if ac.Spawn > 0 || strings.Contains(ac.ID, ".") {
@@ -613,7 +596,6 @@ func (a *App) actorColor(id string) ui.Color {
 
 var keyEventTypes = map[string]string{"interrupt": "打断", "phase": "阶段", "death": "阵亡", "spawn": "生成", "cancel": "取消"}
 
-// ---- 界面 ----
 
 func (a *App) combatView(c *ui.Context) {
 	if a.cb.preview == nil && a.cb.renderErr == "" && a.cb.rp != nil {
@@ -839,7 +821,6 @@ func (a *App) combatRules(c *ui.Context) {
 	}
 }
 
-// ---- 时间线 ----
 
 const cbLaneH = 26
 
@@ -994,7 +975,6 @@ type combatHit struct {
 	tick  float64
 }
 
-// hitCombat：点中的技能实例（定位到其起点）或关键事件（定位到事件 tick）。
 func (a *App) hitCombat(row int, t float64, r ui.Rect, main []replayActor) *combatHit {
 	tol := 4 * a.cb.rp.Duration / math.Max(1, float64(r.W-12))
 	if row == len(main)+1 {
@@ -1026,7 +1006,6 @@ func (a *App) hitCombat(row int, t float64, r ui.Rect, main []replayActor) *comb
 	return nil
 }
 
-// ---- 右侧 ----
 
 func (a *App) combatRight(c *ui.Context) {
 	ui.Column(c).Width(320).Background(cPanel).MinHeight(0).Children(func() {
@@ -1179,7 +1158,6 @@ func (a *App) combatUnit(c *ui.Context) {
 	}
 }
 
-// combatEvents：选中单位在播放头附近的事件；点一条定位到它的 tick。
 func (a *App) combatEvents(c *ui.Context) {
 	t := math.Round(a.cb.tick)
 	var idx []int

@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** Mutable per-actor state owned by {@link Simulation}. Exposed to the outside only as {@link ActorView}. */
 final class ActorState implements ActorView {
     final Simulation sim;
     final Encounter.ActorDef def;
@@ -24,7 +23,7 @@ final class ActorState implements ActorView {
     double hp;
     boolean alive = true, removed;
     int removedTick = -1;
-    final TreeMap<String, double[]> res = new TreeMap<>(); // name -> {cur, max, regenPerTick}
+    final TreeMap<String, double[]> res = new TreeMap<>();
     final TreeMap<String, Integer> cooldowns = new TreeMap<>();
     int gcdReady;
     int phaseIdx;
@@ -37,7 +36,7 @@ final class ActorState implements ActorView {
     final TreeMap<String, Double> threat = new TreeMap<>();
     Vec3 moveDest;
     String face;
-    final List<double[]> forced = new ArrayList<>(); // {dx, dz, ticksLeft}
+    final List<double[]> forced = new ArrayList<>();
     String control;
     boolean externalLock;
     int nextDecision;
@@ -46,12 +45,10 @@ final class ActorState implements ActorView {
     String action = "idle", actionAnim, actionAbility;
     int actionTick;
     String lastExplain;
-    // pose bookkeeping (transient; not part of the digest): last tick a pose was seen / applied, sim-authority resync
     int poseSeenTick = -1, posedTick = -1;
     boolean poseMoved, poseResync;
     String lastPoseReject;
     final Map<String, double[]> stats = new TreeMap<>();
-    // terrain only (unused on a flat arena): remaining waypoints of the current move, no-progress counter, who issued the move
     List<Vec3> path;
     Vec3 walkFrom;
     int stuck;
@@ -64,7 +61,7 @@ final class ActorState implements ActorView {
         final Scope scope;
         final int startTick;
         boolean external;
-        String stage; // windup | charge | recovery
+        String stage;
         int stageStart, stageEnd;
 
         Cast(Encounter.AbilityDef ability, String target, Vec3 point, Scope scope, int startTick) {
@@ -120,7 +117,6 @@ final class ActorState implements ActorView {
 
     void stat(String key, double v) { stats.computeIfAbsent(key, k -> new double[1])[0] += v; }
 
-    // ----------------------------------------------------------------- ActorView
 
     @Override public String id() { return id; }
     @Override public String name() { return def.name(); }

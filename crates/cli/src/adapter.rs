@@ -1,15 +1,3 @@
-//! 统一的 scene → frame 入口：`studio_core::Scene` 经 20 tps 仿真得到 `studio_core::Frame`，
-//! 再映射成 `studio_render::Frame`。PNG、MP4、条带、作品目录、批量全部只走这里。
-//!
-//! 后续批次（模型、物品特效、空间特效、编舞）实现 [`FrameLayer`] 并用 [`SceneFrames::add_layer`]
-//! 挂上即可：层声明自己认领的场景字段（[`FrameLayer::claims`]），覆盖检查（[`coverage`]）
-//! 会对**没有任何层认领**的未知字段 / `x-` 扩展给出 `unrendered_*` 警告，保证未接入的效果不会被默默丢掉。
-//!
-//! 每帧除旧 [`RenderFrame`] 外还有一份 [`ExtFrame`]（studio-render 扩展绘制：逐顶点颜色动态网格、剔除、
-//! 深度偏置、屏幕叠层），由 [`SceneFrames`] 持有、各层在 [`FrameLayer::upload_ext`] 中填写，
-//! 渲染统一走 `render_ext_into`（[`SceneFrames::draw`]，或 [`SceneFrames::upload_ext`] 后自行调用）。
-//! 没有扩展内容时输出与旧 `render_into` 逐字节一致。旧的 [`SceneFrames::upload`] + `Renderer::render`
-//! 写法只对纯旧层成立：本帧有扩展内容时 `upload` 返回 [`EXT_FRAME_UNRENDERED`] 错误（附迁移提示），不会静默丢层。
 
 use std::fmt;
 
@@ -22,19 +10,15 @@ use studio_render::{
 
 use crate::diag::Notice;
 
-/// [`SceneFrames::upload`]（旧接口）遇到本帧有扩展绘制或屏幕叠层时的错误代码（[`AdaptError::code`]）。
 pub const EXT_FRAME_UNRENDERED: &str = "ext_frame_unrendered";
 
-/// 地面顶面相对 `groundY` 的下沉量，避免与顶面恰在 `groundY` 的方块共面闪烁。
 pub const GROUND_SINK: f32 = 0.01;
 const MIN_FAR: f32 = 256.0;
 const MAX_FAR: f32 = 4096.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AdaptOptions {
-    /// false 时不绘制粒子（仿真照常运行，统计照常计算）。
     pub particles: bool,
-    /// 场景格式没有混合信息；默认 Alpha 以忠实还原颜色与遮挡。
     pub particle_blend: ParticleBlend,
 }
 
@@ -47,7 +31,6 @@ impl Default for AdaptOptions {
     }
 }
 
-/// 一帧的采样结果摘要（core 侧数据，与是否绘制无关）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrameInfo {
     pub tick: f64,
@@ -63,7 +46,6 @@ pub enum AdaptError {
         layer: String,
         message: String,
     },
-    /// GPU 渲染或管线预编译失败（studio-render 的错误文本；渲染器仍可继续使用）。
     Render(String),
 }
 
@@ -80,8 +62,6 @@ impl fmt::Display for AdaptError {
 impl std::error::Error for AdaptError {}
 
 impl AdaptError {
-    /// 稳定的机器可读代码：`simulation_error`、`layer_error`、`render_error`，
-    /// 或 [`EXT_FRAME_UNRENDERED`]（旧 `upload` 接口无法承载本帧扩展内容）。
     pub fn code(&self) -> &'static str {
         match self {
             Self::Sim(_) => "simulation_error",
@@ -100,42 +80,26 @@ impl From<SimError> for AdaptError {
     }
 }
 
-/// 渲染扩展层：把 core 尚未表达、或由其他 crate 负责的内容追加到渲染帧。
-///
-/// 生命周期（同一作品内）：`prepare` 一次 → 每帧 `contribute`（CPU，按 core 帧的时刻）→ `upload_ext`
-/// （GPU，紧接在渲染这一帧之前）→ 作品结束时 `release`（任何退出路径都会调用，批量复用同一 Renderer，
-/// 层不得把 GPU 资源留给下一个作品）。层的缓存都属于层实例本身，不允许进程级全局缓存。
-///
-/// 旧层只实现 `upload`（追加旧 `MeshInstance`）与 `screen_overlays` 即可，无需改动：`upload_ext` 默认转调 `upload`。
-/// 取帧可以是任意顺序、任意次数（随机取帧、封面重渲），层不得假设时间单调。
 pub trait FrameLayer {
     fn name(&self) -> &str;
-    /// 本层负责渲染的场景字段，写成 core 警告路径的前缀（如 `"models"`、`"x-itemfx"`）。
     fn claims(&self) -> Vec<String> {
         Vec::new()
     }
-    /// 渲染前调用一次（上传网格、纹理）。
     fn prepare(&mut self, _renderer: &mut Renderer) -> Result<(), String> {
         Ok(())
     }
-    /// 纯粒子轨跟随场景级粒子开关。
     fn particles_only(&self) -> bool {
         false
     }
-    /// 每帧在基础映射之后调用，向 `out` 追加 cubes / meshes / particles，也可修改相机。
     fn contribute(
         &mut self,
         scene: &Scene,
         frame: &CoreFrame,
         out: &mut RenderFrame,
     ) -> Result<(), String>;
-    /// 每帧在全部层 `contribute` 之后、渲染之前调用：上传本帧临时网格 / 纹理并把实例追加到 `out`。
-    /// `out.camera` 此时已是最终相机（含其他层的镜头效果）。
     fn upload(&mut self, _renderer: &mut Renderer, _out: &mut RenderFrame) -> Result<(), String> {
         Ok(())
     }
-    /// 扩展上传：可同时向旧帧 `out` 与扩展帧 `ext` 追加内容。`ext.draws` 只追加；屏幕叠层写进
-    /// `ext.overlay`（进入时为恒等，多个层的叠层由 [`SceneFrames`] 合成）。默认转调 [`FrameLayer::upload`]。
     fn upload_ext(
         &mut self,
         renderer: &mut Renderer,
@@ -144,28 +108,21 @@ pub trait FrameLayer {
     ) -> Result<(), String> {
         self.upload(renderer, out)
     }
-    /// 本层会用到的扩展材质，`prepare` 之后用于预编译管线（只影响首帧耗时，不影响画面）。
     fn ext_materials(&self) -> Vec<ExtMaterial> {
         Vec::new()
     }
-    /// 旧式全屏叠加：最近一次 `upload` 末尾追加的 `out.meshes` 中，有几个是贴满屏幕的叠加（暗角、闪白等）。
-    /// 封面评分的背景帧会保留它们（与 `ext.overlay` 一样），只比较叠加之下的主体。
     fn screen_overlays(&self) -> usize {
         0
     }
-    /// 释放本层创建的全部 GPU 资源。可重复调用。
     fn release(&mut self, _renderer: &mut Renderer) {}
-    /// 运行中累计的结构化警告（如某帧超出预算被丢弃的实例），按出现顺序去重。
     fn notices(&self) -> Vec<Notice> {
         Vec::new()
     }
-    /// 写入 report 的本层摘要（须确定性：不含耗时、地址、哈希表遍历顺序）。
     fn report(&self) -> Value {
         Value::Null
     }
 }
 
-/// 场景到渲染帧的有状态转换器（内含仿真，按时间顺序取帧最省）。
 pub struct SceneFrames {
     sim: Simulation,
     opts: AdaptOptions,
@@ -202,7 +159,6 @@ fn atmosphere_for(scene: &Scene) -> studio_render::Atmosphere {
     sky
 }
 
-/// 保留作者的天空颜色。指定天时才启用主世界的天空光和距离雾。
 
 pub fn environment_for(scene: &Scene, far: f32) -> Environment {
     let sky = rgb(scene.environment.sky);
@@ -228,7 +184,6 @@ pub fn environment_for(scene: &Scene, far: f32) -> Environment {
     }
 }
 
-/// 远裁剪面：覆盖所有相机位置到场景内容的距离，至少 256。
 fn far_plane(scene: &Scene) -> f32 {
     let mut eyes = vec![scene.camera.pose.eye];
     eyes.extend(scene.camera.keyframes.iter().map(|k| k.value.eye));
@@ -306,29 +261,20 @@ impl SceneFrames {
         self.layers.len()
     }
 
-    /// 所有层运行中累计的警告（含多层叠层无法精确合成的诊断）。
     pub fn layer_notices(&self) -> Vec<Notice> {
         let mut out: Vec<Notice> = self.layers.iter().flat_map(|l| l.notices()).collect();
         out.extend(self.overlay_notices.iter().cloned());
         out
     }
 
-    /// 各层的 report 摘要（按挂载顺序）。
     pub fn layer_reports(&self) -> Vec<Value> {
         self.layers.iter().map(|l| l.report()).collect()
     }
 
-    /// 背景几何（地面 + 方块）在 `RenderFrame::cubes` 开头占的个数；之后的都是效果。
     pub fn backdrop_cubes(&self) -> usize {
         usize::from(self.extent != Some(0.)) + self.blocks.len()
     }
 
-    /// 旧接口：只适用于渲染时调用 `Renderer::render(out)` 的纯旧层用法。
-    ///
-    /// 与 [`SceneFrames::upload_ext`] 相同地上传各层；若本帧有扩展绘制或屏幕叠层（内置的 item-fx / model /
-    /// spatial-fx 轨道，或实现了 `upload_ext` 的第三方层），返回代码为 [`EXT_FRAME_UNRENDERED`] 的
-    /// [`AdaptError::Layer`]，列出产生扩展内容的层并给出迁移方式，而不是让 `render(out)` 静默丢掉它们。
-    /// 此时 `out` 与 [`SceneFrames::ext`] 仍保留本帧内容，调用方可直接改用 `render_ext_into(out, frames.ext(), img)`。
     pub fn upload(
         &mut self,
         renderer: &mut Renderer,
@@ -354,9 +300,6 @@ impl SceneFrames {
         })
     }
 
-    /// 本帧渲染前调用：各层上传网格，向 `out` 与本帧扩展帧追加绘制，返回本帧扩展帧
-    /// （之后用 `renderer.render_ext_into(out, frames.ext(), img)` 渲染，或直接用 [`SceneFrames::draw`]）。
-    /// 出错时本帧扩展帧被清空，下一次取帧照常进行。
     pub fn upload_ext(
         &mut self,
         renderer: &mut Renderer,
@@ -366,7 +309,6 @@ impl SceneFrames {
         Ok(&self.ext)
     }
 
-    /// 上传各层，返回本帧产生了扩展绘制或屏幕叠层的层名（按挂载顺序）。
     fn upload_layers(
         &mut self,
         renderer: &mut Renderer,
@@ -415,12 +357,10 @@ impl SceneFrames {
         Ok(producers)
     }
 
-    /// 本帧的扩展帧（各层的扩展绘制 + 合成后的屏幕叠层）。
     pub fn ext(&self) -> &ExtFrame {
         &self.ext
     }
 
-    /// 上传并渲染一帧已映射好的渲染帧：`upload_ext` + `render_ext_into`。
     pub fn draw(
         &mut self,
         renderer: &mut Renderer,
@@ -433,17 +373,14 @@ impl SceneFrames {
             .map_err(|e: RenderError| AdaptError::Render(e.to_string()))
     }
 
-    /// 本帧各层的旧式全屏叠加实例（见 [`FrameLayer::screen_overlays`]），供封面背景帧复用。
     pub fn screen_overlays(&self) -> &[MeshInstance] {
         &self.overlays
     }
 
-    /// 本帧合成后的屏幕叠层（闪白、暗角），供封面背景帧复用。
     pub fn screen_overlay(&self) -> ScreenOverlay {
         self.ext.overlay
     }
 
-    /// 释放所有层的 GPU 资源（作品结束、失败或 panic 恢复时都要调用）。
     pub fn release(&mut self, renderer: &mut Renderer) {
         self.ext.clear();
         self.overlays.clear();
@@ -452,7 +389,6 @@ impl SceneFrames {
         }
     }
 
-    /// 所有层认领的字段前缀，供 [`coverage`] 使用。
     pub fn claims(&self) -> Vec<String> {
         self.layers.iter().flat_map(|l| l.claims()).collect()
     }
@@ -486,18 +422,15 @@ impl SceneFrames {
         self.far
     }
 
-    /// 直接访问仿真（统计等不需要渲染的用途）。
     pub fn simulation(&mut self) -> &mut Simulation {
         &mut self.sim
     }
 
-    /// 任意时刻（tick，可为小数，`0..=durationTicks`）。
     pub fn frame_at(&mut self, tick: f64, out: &mut RenderFrame) -> Result<FrameInfo, AdaptError> {
         let core = self.sim.frame_at(tick)?;
         self.adapt(&core, out)
     }
 
-    /// 固定帧率序列中的第 `index` 帧（精确整数时间算术）。
     pub fn frame_for(
         &mut self,
         clock: &FrameClock,
@@ -508,7 +441,6 @@ impl SceneFrames {
         self.adapt(&core, out)
     }
 
-    /// 把一份 core 帧映射成渲染帧（`out` 的容量被复用）。
     pub fn adapt(
         &mut self,
         core: &CoreFrame,
@@ -536,7 +468,6 @@ impl SceneFrames {
                 out.cubes.push(floor);
             }
         } else {
-            // 整格跟随，避免平移镜头时纹理在地面上滑动。
             let top = self.ground_y - GROUND_SINK;
             let (cx, cz) = (camera.position[0].floor(), camera.position[2].floor());
             let r = self.far.ceil() + 1.;
@@ -603,10 +534,6 @@ impl SceneFrames {
     }
 }
 
-/// 把一层的叠层合进本帧叠层（合成顺序 = 层挂载顺序）。
-///
-/// 单层直接采用；多层闪白按“先 a 后 b”精确合成为一次闪白。暗角只能表达一个形状：多层暗角取强度最大者，
-/// 且整体顺序变为“全部暗角 → 全部闪白”，这两种近似都返回诊断（不静默丢弃）。
 fn compose_overlay(
     acc: &mut ScreenOverlay,
     next: &ScreenOverlay,
@@ -688,13 +615,6 @@ fn scan_extensions(v: &Value, path: &str, out: &mut Vec<String>) {
     }
 }
 
-/// 覆盖检查：列出场景里存在、但本次渲染不会体现的内容。
-///
-/// - core 的 `unknown_field` 警告 → `unrendered_field`
-/// - 任意层级的 `x-` 扩展键（core 静默忽略）→ `unrendered_extension`
-/// - 关闭粒子 → `particles_disabled`
-///
-/// 被某个 [`FrameLayer`] 认领的路径不会报。`meta` 是 SDK 元数据，不参与检查。
 pub fn coverage(
     raw: &Value,
     core_warnings: &[Issue],
@@ -805,14 +725,12 @@ mod tests {
         assert_eq!(n.code, "screen_overlay_merged");
         assert!(n.message.contains("sigils, bands"), "{}", n.message);
         assert_eq!(acc.vignette.intensity, 0.7, "保留强度最大的暗角");
-        // 暗角 + 后层闪白：顺序不变，精确。
         let mut acc = v(0.4, 0.5);
         let f = ScreenOverlay {
             flash: [1.0; 4],
             ..ScreenOverlay::NONE
         };
         assert!(compose_overlay(&mut acc, &f, &names).is_none());
-        // 闪白 + 后层暗角：顺序被改变，诊断。
         let mut acc = f;
         assert!(compose_overlay(&mut acc, &v(0.4, 0.5), &names).is_some());
     }

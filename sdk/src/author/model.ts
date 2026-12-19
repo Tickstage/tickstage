@@ -19,7 +19,6 @@ export interface ModelAsset {
 
 export interface ModelOptions extends Omit<ModelAsset, 'id' | 'bbmodel'> {
   seed?: number;
-  /** 图集边长上限，交由 buildAtlas 检查。 */
   atlas?: number;
 }
 
@@ -32,16 +31,12 @@ type Box = AtlasBox & {
 );
 
 interface BoneWriter {
-  /** 方块 ID 在本骨骼内唯一。省略 origin 时绕骨骼枢轴旋转。 */
   box(id: string, box: Box): BoneWriter;
-  /** 挂点按全模型名称引用，位置使用绑定姿态下的模型坐标。 */
   locator(id: string, locator: Vec3 | { position: Vec3; rotation?: Vec3 }): BoneWriter;
 }
 
 export interface ModelWriter {
-  /** 静态枢轴为模型绝对坐标（16 单位/格），角度制。父骨骼可以稍后声明。 */
   bone(id: string, bone: { origin: Vec3; parent?: string; rotation?: Vec3 }): BoneWriter;
-  /** 20 tick/秒。位置为父空间增量，旋转为静态角增量，缩放为倍率。 */
   clip(id: string, durationTicks: number, options?: { loop?: boolean }): ClipWriter;
 }
 
@@ -81,7 +76,6 @@ function hierarchy(model: string, groups: Map<string, Group>, parents: Map<strin
       if (!groups.has(p)) invalid(path, `父骨骼不存在：${p}`);
       if (chain.has(p)) invalid(path, `骨骼循环引用：${[...chain, p].join(' → ')}`);
       chain.add(p);
-      // serde_json 默认最多 127 层容器，骨骼每级含一个对象及一个 children 数组。
       if (chain.size > 62) invalid(path, '骨骼层级过深');
     }
     const parent = parents.get(name);
@@ -91,7 +85,6 @@ function hierarchy(model: string, groups: Map<string, Group>, parents: Map<strin
   return roots;
 }
 
-// 只复制 JSON 数据，避免回调、循环引用或非有限数在后续序列化时被静默丢弃。
 function metadata(path: string, value: Record<string, unknown>) {
   checkObject(path, value);
   const seen = new Set<object>();
@@ -113,7 +106,6 @@ function metadata(path: string, value: Record<string, unknown>) {
   return copy(path, value) as Record<string, unknown>;
 }
 
-// 保留图集诊断（含冲突来源、像素坐标和 cause），再补上作者使用的逻辑名称。
 function bakeAtlas(model: string, boxes: (AtlasBox & { path: string })[], options: ModelOptions) {
   try {
     return buildAtlas(boxes, { seed: options.seed, maxSize: options.atlas });
@@ -131,7 +123,6 @@ function bakeAtlas(model: string, boxes: (AtlasBox & { path: string })[], option
   }
 }
 
-/** 同步展开作者函数。角色和独立特效共用同一份 bbmodel，朝向和比例交给项目层处理。 */
 export function model(id: string, draw: (m: ModelWriter) => void, opts: ModelOptions = {}): ModelAsset {
   checkId(`model/${id}`, id);
   checkObject(id, opts);
@@ -187,8 +178,6 @@ export function model(id: string, draw: (m: ModelWriter) => void, opts: ModelOpt
         const origin = box.origin === undefined ? group.origin : vec(key + '/origin', box.origin);
         add(key, part, { type: 'cube', ...bounds(key, box), origin, rotation: rotation(key, box.rotation) });
         cubes.add(part);
-        // Capture per-call UV and transform state. The tile itself is immutable
-        // and shared intentionally so callbacks and deduplication keep identity.
         const faces = box.faces;
         if (faces !== undefined) checkObject(key + '/faces', faces);
         const snapshot = faces && Object.fromEntries(Object.entries(faces).map(([side, face]) => {

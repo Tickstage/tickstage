@@ -8,7 +8,6 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Pending work owned by a cancelled scope (phase change, death) must never land. */
 class CancellationTest {
     private static String pending() {
         return String.join(",",
@@ -35,7 +34,6 @@ class CancellationTest {
                 "telegraph must be announced as cancelled at the phase tick: " + cancels);
         assertTrue(cancels.stream().anyMatch(c -> "projectile".equals(c.get("kind")) && "phase".equals(c.get("reason"))), "projectile in flight must be cancelled");
         assertTrue(r.events("area").stream().noneMatch(a -> "doom".equals(a.get("ability"))), "doom must never resolve");
-        // the repeat already pulsed at tick 3 only
         long dotHits = r.events("hit").stream().filter(h -> "dot".equals(h.get("ability"))).count();
         assertEquals(1, dotHits);
         assertEquals(1000, ((Number) r.sim().actor("hero").hp()).doubleValue() + 20, 1e-9);

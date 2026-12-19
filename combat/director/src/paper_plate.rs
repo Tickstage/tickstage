@@ -1,5 +1,3 @@
-//! Paper TextDisplay。每个实体只保留当前一张小纹理，深度由场景相机决定。
-//! 使用导演自己的点阵和补充的动作字形，不加载游戏字体。
 use crate::math::{add, mul, V3};
 use crate::replay::{ActorDef, ReplayIndex, Sample};
 use std::collections::HashMap;
@@ -173,7 +171,6 @@ fn content(ix: &ReplayIndex, t: f64, actor: &ActorDef, s: &Sample) -> Vec<Line> 
     if !status.0.is_empty() {
         rows.push(status);
     }
-    // 宽度达到 TextDisplay 上限后优先从最近的空格换行。
     let mut wrapped = Vec::new();
     for mut line in rows {
         while line.width() > MAX_WIDTH && wrapped.len() < 5 {
@@ -207,7 +204,6 @@ fn content(ix: &ReplayIndex, t: f64, actor: &ActorDef, s: &Sample) -> Vec<Line> 
 }
 
 fn glyph(ch: char) -> [u16; 9] {
-    // 每行低位在右方。动作名称采用自绘的 9×9 笔画，英文与 HUD 使用相同的基线。
     let rows = match ch {
         '移' => {
             return [

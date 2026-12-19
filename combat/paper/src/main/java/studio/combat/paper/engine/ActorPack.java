@@ -10,11 +10,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * 角色包索引（{@code plugins/StudioCombat/actor-pack/actors.json}，格式 {@code studio.actorpack.server} v1）。
- * 目录不存在时 {@link #load} 返回 null，表现层保持原有方块外观；索引或某个骨架损坏时只跳过坏条目，
- * 问题列在 {@link #problems()}，其余角色照常使用。
- */
 public final class ActorPack {
     public record Entry(String id, ActorRig rig, List<String> models, List<String> roles) {}
 
@@ -36,11 +31,9 @@ public final class ActorPack {
     public List<String> problems() { return problems; }
     public int maxEntitiesPerSession() { return maxEntitiesPerSession; }
     public int updateEveryTicks() { return updateEveryTicks; }
-    /** 独立角色包 zip 的 sha1；与 rune_crystal 等合并时另见 {@link #mergedSha1()}（可能为空）。 */
     public String packSha1() { return packSha1; }
     public String mergedSha1() { return mergedSha1; }
 
-    /** 先按 model id 精确匹配（忽略大小写），再按 role。 */
     public Entry resolve(String model, String role) {
         String m = model == null ? "" : model.toLowerCase(Locale.ROOT);
         String r = role == null ? "" : role.toLowerCase(Locale.ROOT);
@@ -105,13 +98,11 @@ public final class ActorPack {
         return List.copyOf(out);
     }
 
-    // ------------------------------------------------------------------ cache
 
     private static Path cachedDir;
     private static String cachedStamp;
     private static ActorPack cached;
 
-    /** 按目录内文件的修改时间缓存；返回的 {@code fresh} 为 true 表示这次重新读取（调用方据此只告警一次）。 */
     public record Loaded(ActorPack pack, boolean fresh) {}
 
     public static synchronized Loaded loadCached(Path dir) {

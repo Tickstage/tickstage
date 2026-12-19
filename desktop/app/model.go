@@ -1,8 +1,5 @@
 package main
 
-// 从（含本地修改的）场景 JSON 构建大纲、轨道等派生数据。对象用稳定的键标识：
-//   d:<id> 展示实体，g:<ns>.<stem> 同名编号的一组展示实体，n:<ns> 命名空间，
-//   e:<id> / e#<i> 发射器，b:<id> / b#<i> 方块，l:<id> / l#<i> 分层轨道，camera，env，scene。
 
 import (
 	"fmt"
@@ -31,11 +28,11 @@ type Node struct {
 	Key      string
 	Label    string
 	Kind     ObjKind
-	Ptr      string // 场景中的 pointer（展示实体等）
+	Ptr      string
 	Children []*Node
-	Members  []string // 组：成员展示实体 id
+	Members  []string
 	Ticks    []float64
-	Span     [2]float64 // 发射器活动区间
+	Span     [2]float64
 	HasSpan  bool
 	Depth    int
 	Parent   *Node
@@ -44,7 +41,7 @@ type Node struct {
 type Model struct {
 	Root     *Node
 	ByKey    map[string]*Node
-	Displays map[string]*JNode // id → 展示实体节点
+	Displays map[string]*JNode
 	Duration float64
 	Phases   []Phase
 	AllTicks []float64
@@ -97,7 +94,6 @@ func BuildModel(root *JNode) *Model {
 	}
 	m.ByKey["scene"] = sc
 
-	// 展示实体：按 id 的命名空间（第一个点之前）和编号前缀分组。
 	displays := root.Get("displays")
 	nsNodes := map[string]*Node{}
 	var nsOrder []string
@@ -211,7 +207,6 @@ func BuildModel(root *JNode) *Model {
 	cam.Ticks = uniqTicks(cts)
 	add(sc, &Node{Key: "env", Label: "环境", Kind: KEnv, Ptr: "/environment"})
 
-	// 组、命名空间的关键帧取成员并集。
 	var fold func(n *Node) []float64
 	fold = func(n *Node) []float64 {
 		if len(n.Children) == 0 {
@@ -238,7 +233,6 @@ func BuildModel(root *JNode) *Model {
 	return m
 }
 
-// changeFor 返回节点（含子孙）在变更集中的状态：0 无，1 修改，2 新增。
 func changeFor(cs *ChangeSet, n *Node) int {
 	if cs == nil || n == nil {
 		return 0
@@ -277,7 +271,6 @@ func allAdded(cs *ChangeSet, n *Node) bool {
 	return len(n.Members) > 0
 }
 
-// changedTicks 返回节点在变更集中变化的关键帧（新增对象取其全部关键帧）。
 func changedTicks(cs *ChangeSet, m *Model, n *Node) []float64 {
 	if cs == nil || n == nil {
 		return nil

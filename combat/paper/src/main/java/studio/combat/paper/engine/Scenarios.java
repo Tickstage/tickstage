@@ -12,10 +12,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * 场景查找：内置（jar 内 {@code scenarios/}，构建时取自 examples/combat）、数据目录 {@code encounters/*.json}、
- * 配置里列出的额外文件。名字冲突时用户文件优先，便于覆盖内置场景。每次开局都重新读文件，修改后无需重载。
- */
 public final class Scenarios {
     public static final List<String> BUILTIN = List.of("prism-choir", "bramble-gate");
 
@@ -29,7 +25,6 @@ public final class Scenarios {
         this.loader = loader;
     }
 
-    /** 名字 → 来源描述，按内置、目录、额外文件的顺序。 */
     public Map<String, String> list() {
         Map<String, String> m = new LinkedHashMap<>();
         for (String b : BUILTIN) m.put(b, "builtin:" + b);
@@ -38,7 +33,6 @@ public final class Scenarios {
             try (DirectoryStream<Path> ds = Files.newDirectoryStream(encountersDir, "*.json")) {
                 for (Path p : ds) files.add(p);
             } catch (IOException ignored) {
-                // 目录不可读时只列内置
             }
             files.sort(null);
             for (Path p : files) m.put(baseName(p), p.toString());

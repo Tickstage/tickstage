@@ -1,18 +1,9 @@
-/**
- * 星盘 Star Astrolabe —— 零粒子、纯展示体作品
- * 夜色石台上方，一枚多层星盘从一点展开：内核翻滚，六根指针伸出，四重圆环由内向外逐段铺开、
- * 各自倾斜成套环；运转段每环以不同速度正反旋转，两环缓慢进动、一环点头摆动，行星珠沿环追逐，
- * 外环齿牙与远处星点明灭；收束段先让所有环放平成同一平面，再由外向内逐环收拢回内核。
- * 不使用任何发射器：所有运动都是 displays 关键帧，可用 studio-sim frame 逐帧检验。
- */
 import { clamp, composeEuler, defineEffect, ease, eulerToMatrix, hex, lerp, mix, mulMat3, param, rotateVec, TAU } from '../../sdk/src/index.ts';
 import type { RGB, Vec3 } from '../../sdk/src/index.ts';
 
 const DURATION = 320;
 const CENTER: Vec3 = [0, 7, 0];
-/** 关键帧采样间隔（tick） */
 const STEP = 4;
-/** 段的局部轴：x → 环法线（薄）、y → 径向（厚）、z → 切向（长），即 Rz(90)·Rx(180) */
 const SEGMENT_BASE: Vec3 = [180, 0, 90];
 
 const PALETTES: Record<string, { rings: RGB[]; tooth: RGB; core: RGB; halo: RGB; planet: RGB[]; mote: RGB[]; stone: RGB; inlay: RGB }> = {
@@ -48,7 +39,6 @@ const PALETTES: Record<string, { rings: RGB[]; tooth: RGB; core: RGB; halo: RGB;
   },
 };
 
-/** 四重环（由内到外）：半径、段数、倾角、自转圈数（正负为方向）、进动角、点头幅度 */
 const RINGS = [
   { radius: 2.3, segments: 14, tilt: 58, turns: -1.4, precess: -120, nod: 0 },
   { radius: 3.2, segments: 18, tilt: -38, turns: 1.0, precess: 0, nod: 12 },
@@ -61,10 +51,6 @@ const add3 = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 const mul3 = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
 const uniform = (k: number): Vec3 => [k, k, k];
 
-/**
- * 时间扭曲 g(tick) = ∫ env：env 在展开时升到 1、收束时降回 0。
- * 所有转动角 = 速度 × g，因此星盘缓起缓停，没有突变。
- */
 function timeWarp(): { g: (t: number) => number; total: number } {
   const dt = 0.25;
   const env = (t: number) => smooth(20, 100, t) * (1 - smooth(250, 310, t));
@@ -116,7 +102,6 @@ export default defineEffect({
     });
     s.environment({ sky: hex('#070815'), ground: hex('#14161f') });
 
-    // 静态石台与地面镶嵌（方块，不发粒子）
     s.block({ id: 'plinth-1', position: [0, 0.3, 0], size: [8, 0.6, 8], color: pal.stone });
     s.block({ id: 'plinth-2', position: [0, 0.9, 0], size: [5.5, 0.6, 5.5], color: mix(pal.stone, [1, 1, 1], 0.06) });
     s.block({ id: 'column', position: [0, 2.5, 0], size: [1.1, 2.6, 1.1], color: mix(pal.stone, [1, 1, 1], 0.1) });
@@ -126,23 +111,19 @@ export default defineEffect({
       s.block({ position: [Math.cos(a) * 6.4, 0.05, Math.sin(a) * 6.4], size: [0.9, 0.1, 0.9], color: i % 2 ? pal.inlay : mix(pal.stone, pal.rings[3], 0.35) });
     }
 
-    /** 第 k 环在 tick 的环框架旋转 Q = Ry(ψ)·Rz(φ)，以及附加相位 */
     const ringFrame = (k: number, t: number) => {
       const r = rings[k];
       const f = spinFrac(t);
-      // 倾角：展开时由平放升起，收束开始时先回到同一平面
       const tiltEnv = smooth(10 + 12 * k, 50 + 12 * k, t) * (1 - smooth(248, 282, t));
       const tilt = clamp(r.tilt * p.tilt, -65, 65) + r.nod * Math.sin(TAU * 1.5 * f);
       return { psi: r.precess * f, phi: tilt * tiltEnv, theta: 360 * r.turns * f };
     };
-    /** 环上相位 angle（度）处的点：方向向量与段姿态 */
     const onRing = (frame: { psi: number; phi: number; theta: number }, angle: number) => {
       const q: Vec3[] = [[0, frame.psi, 0], [0, 0, frame.phi], [0, frame.theta + angle, 0]];
       const dir = rotateVec(q.map(eulerToMatrix).reduce(mulMat3), [1, 0, 0]);
       return { dir, rotation: composeEuler(...q, SEGMENT_BASE) };
     };
 
-    // 展开进度：第 k 环 [10+12k, …)，环内按相位逐段延迟；收束：外环先、内环后
     const unfoldAt = (k: number, i: number, n: number, t: number) => ease.outCubic(clamp((t - (10 + 12 * k) - 12 * (i / n)) / 28));
     const foldAt = (k: number, i: number, n: number, t: number) => ease.inCubic(clamp((t - (262 + 7 * (K - 1 - k)) - 10 * (1 - i / n)) / 24));
 
@@ -150,7 +131,6 @@ export default defineEffect({
     s.phase('运转', 90, 250);
     s.phase('收束', 250, DURATION);
 
-    // 内核：翻滚的立方体 + 两片反向旋转的光环板
     s.display('core', { color: pal.core, size: [0.9, 0.9, 0.9] }).path(0, DURATION, (u) => {
       const t = u * DURATION;
       const grow = ease.outBack(clamp(t / 24));
@@ -166,7 +146,6 @@ export default defineEffect({
       }, { step: STEP });
     }
 
-    // 六根水平指针：自内核伸出，与外环反向缓转
     for (let i = 0; i < 6; i++) {
       const len = i % 2 ? 2.2 : 3.3;
       s.display(`pointer-${i}`, { color: i % 2 ? pal.tooth : pal.rings[0], size: [0.1, 0.1, len] }).path(0, DURATION, (u) => {
@@ -179,7 +158,6 @@ export default defineEffect({
       }, { step: STEP });
     }
 
-    // 圆环：每环 n 段，各段沿环排布；外环附带齿牙
     rings.forEach((r, k) => {
       const n = Math.max(8, Math.round(r.segments * p.density));
       const chord = 2 * r.radius * Math.sin(Math.PI / n);
@@ -205,7 +183,6 @@ export default defineEffect({
       }
     });
 
-    // 行星珠：沿各环追逐，比所在环转得更快
     for (let j = 0; j < 5; j++) {
       const k = j % K;
       const lap = (j % 2 ? -1 : 1) * (1.2 + 0.35 * j);
@@ -218,7 +195,6 @@ export default defineEffect({
       }, { step: STEP });
     }
 
-    // 远处星点：斐波那契球面上 24 颗小方块，整体缓慢公转、错相明灭
     for (let i = 0; i < 24; i++) {
       const y = 1 - (2 * (i + 0.5)) / 24;
       const rad = Math.sqrt(1 - y * y);

@@ -1,6 +1,3 @@
-//! ItemDisplay 时间线：生成、逐 tick 切换 `item_model`、transformation 插值、传送插值、亮度、寿命与取消。
-//!
-//! 采样是纯函数：`Timeline::sample(&lib, t)` 可按任意顺序随机访问，不依赖逐帧步进状态。
 
 use crate::diag::{DiagCode, Diagnostic};
 use crate::frame::{DrawCall, EntityFrame, FrameData, LayerFrame, TickTime, TICKS_PER_SECOND};
@@ -16,12 +13,9 @@ use std::sync::Arc;
 pub const TIMELINE_VERSION: u32 = 1;
 pub const MAX_ENTITIES: usize = 4096;
 pub const MAX_UPDATES_PER_ENTITY: usize = 4096;
-/// 时间线最长 1 小时。
 pub const MAX_TICKS: u32 = 72_000;
-/// 原版 `teleport_duration` 上限。
 pub const MAX_TELEPORT_DURATION: u32 = 59;
 
-/// 展示实体的亮度覆盖（`brightness` 标签），不参与插值。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Brightness {
@@ -33,10 +27,8 @@ pub struct Brightness {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TimelineSpec {
     pub version: u32,
-    /// 资源包目录（相对时间线文件所在目录）；仅供工具读取，`Timeline::compile` 不使用。
     #[serde(default)]
     pub pack: Option<String>,
-    /// 可选的总时长；缺省取所有实体结束时刻的最大值。
     #[serde(default)]
     pub duration_ticks: Option<u32>,
     #[serde(default)]
@@ -48,15 +40,11 @@ pub struct TimelineSpec {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EntitySpec {
     pub id: String,
-    /// 生成 tick（绝对时间）。
     pub spawn_tick: u32,
-    /// 存活 tick 数；到 `spawn_tick + lifetime` 时移除（左闭右开）。缺省为一直存在。
     #[serde(default)]
     pub lifetime: Option<u32>,
-    /// 提前取消（kill）的绝对 tick，同样左闭右开。
     #[serde(default)]
     pub cancel_tick: Option<u32>,
-    /// 初始 `item_model`（物品定义 ID）。
     pub item_model: String,
     #[serde(default)]
     pub item_display: DisplayContext,
@@ -66,7 +54,6 @@ pub struct EntitySpec {
     pub yaw: f32,
     #[serde(default)]
     pub pitch: f32,
-    /// 仅支持 `fixed`（其他模式依赖相机，留给渲染端）。
     #[serde(default)]
     pub billboard: Option<String>,
     #[serde(default)]
@@ -81,11 +68,9 @@ pub struct EntitySpec {
     pub updates: Vec<UpdateSpec>,
 }
 
-/// 某 tick 对实体数据的修改（等价于一次 `/data merge entity`）。
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UpdateSpec {
-    /// 绝对 tick。
     pub tick: u32,
     #[serde(default)]
     pub item_model: Option<String>,
@@ -93,10 +78,8 @@ pub struct UpdateSpec {
     pub item_display: Option<DisplayContext>,
     #[serde(default)]
     pub transformation: Option<Value>,
-    /// 持久实体数据：之后的插值都用它，直到再次修改。
     #[serde(default)]
     pub interpolation_duration: Option<u32>,
-    /// 本次插值延迟（`start_interpolation`），默认 0。
     #[serde(default)]
     pub start_interpolation: Option<u32>,
     #[serde(default)]
@@ -142,21 +125,17 @@ struct CompiledEntity {
     id: String,
     spawn: u64,
     end: Option<u64>,
-    /// (tick, 物品 ID, 解析结果, display 上下文)
     models: Vec<(u64, String, Arc<ResolvedItem>, DisplayContext)>,
     tf: Vec<TfSeg>,
     pose: Vec<PoseSeg>,
     brightness: Vec<(u64, Option<Brightness>)>,
 }
 
-/// 编译后的时间线。
 #[derive(Debug, Clone)]
 pub struct Timeline {
     entities: Vec<CompiledEntity>,
     duration: u64,
-    /// 未被 `brightness` 覆盖时使用的环境光（默认：露天，方块光 0、天空光 15）。
     pub ambient: Brightness,
-    /// 天空光的日照系数（1 = 正午，0 = 深夜），用于 `DrawCall::light_factor`。
     pub daylight: f32,
     diagnostics: Vec<Diagnostic>,
 }
@@ -227,15 +206,12 @@ fn check_brightness(b: &Option<Brightness>, subject: &str) -> Result<(), Diagnos
 }
 
 impl Timeline {
-    /// 读取 JSON 时间线文件。
     pub fn load_spec(path: impl AsRef<Path>) -> Result<TimelineSpec, Diagnostic> {
         let shown = path.as_ref().display().to_string();
         let bytes = std::fs::read(path.as_ref()).map_err(|e| Diagnostic::error(DiagCode::Io, &shown, e.to_string()))?;
         serde_json::from_slice(&bytes).map_err(|e| Diagnostic::error(DiagCode::InvalidTimeline, shown, e.to_string()))
     }
 
-    /// 校验并编译时间线，同时解析所有引用到的物品模型。
-    /// 结构错误返回 `Err`（全部列出）；资源缺失只记入诊断，以紫黑方块代替。
     pub fn compile(spec: &TimelineSpec, lib: &mut AssetLibrary) -> Result<Timeline, Vec<Diagnostic>> {
         let mut errors = Vec::new();
         let mut notes = Vec::new();
@@ -327,7 +303,6 @@ impl Timeline {
                     let id = u.item_model.clone().unwrap_or_else(|| models.last().unwrap().1.clone());
                     models.push((t, id.clone(), lib.item(&id), display));
                 }
-                // 生成同 tick 的修改随生成数据一起到达客户端，没有旧状态可插值：按立即生效处理。
                 let at_spawn = t == spawn;
                 if at_spawn && ((u.transformation.is_some() && interp > 0) || ((u.position.is_some() || u.yaw.is_some() || u.pitch.is_some()) && teleport > 0)) {
                     notes.push(Diagnostic::warning(DiagCode::InvalidTimeline, &us, "与生成同 tick 的插值/传送插值在客户端不会发生，按立即生效处理；如需动画请放到 spawnTick+1"));
@@ -335,7 +310,6 @@ impl Timeline {
                 if let Some(v) = &u.transformation {
                     match parse_tf(v, &format!("{us}.transformation")) {
                         Ok(to) => {
-                            // 新插值从“当前插值状态”出发（原版 1.19.4-pre4 起的行为）。
                             let from = if at_spawn { to } else { last_le(&tf, t, |s| s.set).unwrap().at(TickTime { tick: t, frac: 0.0 }) };
                             let start = t + u.start_interpolation.unwrap_or(0) as u64;
                             let duration = if at_spawn { 0 } else { interp };
@@ -373,27 +347,22 @@ impl Timeline {
         Ok(Timeline { entities, duration, ambient: Brightness { block: 0, sky: 15 }, daylight: 1.0, diagnostics: notes })
     }
 
-    /// 时间线总长度（tick）。`t >= duration_ticks()` 后不应再有可见实体（除非实体未设寿命）。
     pub fn duration_ticks(&self) -> u64 {
         self.duration
     }
 
-    /// 编译期的非致命提示（资源诊断见 `AssetLibrary::diagnostics`）。
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
     }
 
-    /// (实体 id, 生成 tick, 移除 tick)。渲染端可据此在实体移除后释放 GPU 资源。
     pub fn entity_spans(&self) -> Vec<(String, u64, Option<u64>)> {
         self.entities.iter().map(|e| (e.id.clone(), e.spawn, e.end)).collect()
     }
 
-    /// 采样任意时刻（纯函数，可乱序调用）。
     pub fn sample(&self, lib: &AssetLibrary, t: TickTime) -> FrameData {
         self.sample_with_light(lib, t, |_| self.ambient)
     }
 
-    /// 只对未指定 brightness 的展示体按实体位置取光。随后的元素发光等级仍可抬高方块光。
     pub fn sample_with_light(&self, lib: &AssetLibrary, t: TickTime, at: impl Fn(Vec3) -> Brightness) -> FrameData {
         let mut entities = Vec::new();
         for e in &self.entities {
@@ -405,7 +374,6 @@ impl Timeline {
             let pose = last_le(&e.pose, t.tick, |s| s.set).unwrap().at(t);
             let pos: Vec3 = pose.pos.map(|v| v as f32);
             let bright = last_le(&e.brightness, t.tick, |b| b.0).unwrap().1.unwrap_or_else(|| at(pos));
-            // 原版 DisplayRenderer（FIXED）：rotationYXZ(-yaw, pitch, 0)。
             let orient = Quat::rotation_yxz(-pose.yaw.to_radians(), pose.pitch.to_radians(), 0.0);
             let entity_matrix = Mat4::translation(pos) * orient.to_mat4() * tf.matrix();
             let layers = item_layers(item, *ctx, entity_matrix, bright, self.daylight, t, lib);
@@ -427,25 +395,17 @@ impl Timeline {
         FrameData { time: t, seconds: t.as_f64() / TICKS_PER_SECOND as f64, entities }
     }
 
-    /// 以固定帧率（可慢放）采样第 `frame` 帧。
     pub fn sample_frame(&self, lib: &AssetLibrary, frame: u64, fps: u32, slowdown: u32) -> FrameData {
         self.sample(lib, TickTime::from_frame(frame, fps, slowdown))
     }
 
-    /// 覆盖 `[0, duration)` 所需的帧数。
     pub fn frame_count(&self, fps: u32, slowdown: u32) -> u64 {
-        // ceil(duration * fps * slowdown / 20)
         (self.duration * fps.max(1) as u64 * slowdown.max(1) as u64).div_ceil(TICKS_PER_SECOND as u64)
     }
 }
 
-/// 原版 ItemDisplay 渲染时在 display 变换之前额外绕 Y 轴转 180°（23w16a 起）。
 pub const ITEM_DISPLAY_Y_FLIP: bool = true;
 
-/// 一个物品在给定实体矩阵下的全部图层。矩阵链：
-/// `entity · Ry(180°) · display[ctx] · 物品定义 transformation · T(-0.5)`。
-/// 光照等级 → 亮度（近似原版光照贴图：`f/(4-3f)` 曲线，再按默认亮度选项 0.5 向提亮曲线混合，
-/// 最低 0.03）。方块光与 `sky × daylight` 取较亮者。
 pub fn light_factor(block: u8, sky: u8, daylight: f32) -> f32 {
     let curve = |level: f32| {
         let f = (level / 15.0).clamp(0.0, 1.0);

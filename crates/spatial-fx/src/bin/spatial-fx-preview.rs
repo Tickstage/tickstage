@@ -1,8 +1,3 @@
-//! 无窗口预览：读取场景 JSON，在指定 tick 输出透视 PNG、俯视 PNG、OBJ 与 summary.json。
-//!
-//! 用法：
-//!   spatial-fx-preview <scene.json> --out <dir> [--ticks 0,10,20] [--observer id]
-//!                      [--size 640x360] [--top-extent 10]
 
 use std::path::PathBuf;
 use std::process::ExitCode;

@@ -28,7 +28,6 @@ import studio.fx.player.runtime.AnchorPose;
 import studio.fx.player.runtime.EffectInstance;
 import studio.fx.player.runtime.FxBackend;
 
-/** 基于 ItemDisplay 实体的执行端。实体不持久化（不写入存档），并打上标签与实例 id 以便孤儿清理。 */
 final class BukkitBackend implements FxBackend {
     static final String TAG = "studiofx.display";
 
@@ -105,7 +104,6 @@ final class BukkitBackend implements FxBackend {
     @Override
     public void setTransform(Handle h, Transform target, int duration) {
         ItemDisplay e = ((H) h).entity;
-        // 每次改变换都重新设置插值起点，客户端从当前显示值过渡到目标
         e.setInterpolationDelay(0);
         e.setInterpolationDuration(duration);
         e.setTransformation(toBukkit(target));

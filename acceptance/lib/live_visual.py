@@ -1,4 +1,3 @@
-"""Match real item display targets to the offline preview and check visible pixels."""
 import math
 import re
 import struct
@@ -20,13 +19,10 @@ def second(line):
 
 def combat_clock(check, name=None):
     row, = [line for line in check.server("scb list", name) if f": {check.sid} running/running " in line]
-    # Both scb and studiofx report the NEXT tick. NBT describes the last tick.
     return second(row), int(re.search(r" tick (\d+) world", row)[1]) - 1
 
 
 def bone_snapshot(lines, instance):
-    # One synchronous server command enumerates all displays. Logging the NBT
-    # can cross a wall-clock second even though the game has not advanced.
     group = [line for line in lines if f'"studiofxplayer:instance": "{instance}"' in line]
     require(group, "未采到指定播放实例的骨骼快照")
     start = second(group[0])
@@ -52,8 +48,6 @@ def capture(check, trigger):
         require(time.monotonic() < deadline, "战斗未推进到动画采样窗口")
     require("1.0 per second" in "\n".join(check.server("tick rate 1")), "无法固定采集时钟")
     start, tick = combat_clock(check, "clock-start")
-    # With Paper at 1 TPS, log seconds and the screenshot's filesystem timestamp
-    # share the same local clock. Check the entire interval against BOTH plugins.
     now = time.time()
     local = time.localtime(now)
     start_epoch = int(now) - (local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec - start) % 86400
@@ -153,7 +147,6 @@ def measure(lines, timeline, tick, origin):
 
 
 def pixels(path):
-    # Decode both images with the same filter. Keep the native PNGs as evidence.
     return subprocess.check_output(["ffmpeg", "-v", "error", "-i", path, "-vf", "scale=640:360:flags=area",
                                     "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
 
@@ -161,8 +154,6 @@ def pixels(path):
 def visible(live, before, frame, background):
     a, b, c, d = map(pixels, (live, before, frame, background))
     require(len(a) == len(b) == len(c) == len(d) == 640 * 360 * 3, "截图解码失败")
-    # The offline frame only includes FX. Compare visible model pixels, not
-    # the sky, the actor or the HUD. Allow two analysis pixels for rasterization.
     foreground = [i for i in range(0, len(c), 3) if max(abs(c[i+j] - d[i+j]) for j in range(3)) > 48]
     matched = 0
     offsets = [3*(y*640+x) for y in range(-2, 3) for x in range(-2, 3)]

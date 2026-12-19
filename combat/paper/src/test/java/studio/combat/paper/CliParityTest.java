@@ -24,9 +24,6 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * 纯自动局：插件每 tick 一次 step 跑出来的回放，与核心 CLI {@code simulate --seed N --out} 对同一份场景文件的输出逐字节相同。
- */
 class CliParityTest {
 
     static String cli(String... args) {
@@ -79,13 +76,11 @@ class CliParityTest {
         assertEquals(Boolean.TRUE, side.get("pureAuto"));
         assertEquals(src.json(), docs.get(base + ".encounter.json"), "导出附带原始场景文本，可直接交给 CLI 复现");
 
-        // 导出的回放过核心 validate
         Path exported = dir.resolve(base + ".replay.json");
         Files.writeString(exported, replay);
         Map<String, Object> v = (Map<String, Object>) Json.parse(cli("validate", exported.toString()));
         assertEquals(Boolean.TRUE, v.get("ok"), String.valueOf(v));
 
-        // 进程内无监听器重跑，摘要相同
         assertEquals(Boolean.TRUE, s.verify().get("match"));
     }
 
@@ -99,7 +94,6 @@ class CliParityTest {
                 Fakes.cfg(0, 0), new Fakes.FakePort(), new ArrayList<>());
         Fakes.runToEnd(s);
         String goldenDigest = (String) ((Map<String, Object>) golden.get("summary")).get("digest");
-        // 核心在并行开发；golden 只作次要参照，主判据是上面的 CLI 逐字节对比
         Assumptions.assumeTrue(goldenDigest.equals(s.simulation().digest()), "核心已变更，golden 未重生成，跳过");
         assertEquals(((Number) golden.get("durationTicks")).intValue(), s.simulation().tick());
         if (scenario.equals("prism-choir")) assertEquals("cef5ebfe7646514d", s.simulation().digest());

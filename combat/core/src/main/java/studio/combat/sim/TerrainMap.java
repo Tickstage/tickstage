@@ -10,19 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 
-/**
- * Static XZ obstacle geometry of one simulation: axis-aligned boxes on the arena's single layer, bodies are circles.
- * Movement uses an exact swept-circle test against each box inflated by the body radius (rounded rectangle), so a thin
- * wall or a large per-tick step can never be tunnelled. Sight uses segment-vs-box. Paths use a visibility graph over the
- * inflated box corners with A* (lazy edges, cached per radius, deterministic tie-breaks by node index, node budget).
- * Not thread-safe: one instance per {@link Simulation}.
- */
 final class TerrainMap {
-    /** Clearance left between a stopped body and the wall it touched. */
     static final double SKIN = 1e-4;
-    /** Path corner nodes sit this far outside the inflated box. */
     static final double NODE_CLEAR = 0.05;
-    /** Lateral sample of a target body for sight: rays to its center and to its sides at this fraction of the radius. */
     static final double SIGHT_SIDE = 0.75;
     private static final double INF = Double.POSITIVE_INFINITY;
     private static final double CONTACT = 1e-6;
@@ -35,7 +25,6 @@ final class TerrainMap {
     private final double[] x0, x1, z0, z1;
     private final boolean[] move, sight;
     private final Map<Double, Graph> graphs = new HashMap<>();
-    /** Index of the obstacle hit by the last {@link #stop}/{@link #slide}, or -1. */
     int lastHit = -1;
 
     private TerrainMap(Encounter e, List<Encounter.Obstacle> active) {
@@ -53,7 +42,6 @@ final class TerrainMap {
         }
     }
 
-    /** Null when the encounter is flat or no obstacle touches the walkable layer: the simulation then runs the v1.0 code paths. */
     static TerrainMap of(Encounter e) {
         if (e.terrain() == null) return null;
         List<Encounter.Obstacle> active = e.terrain().active(e.arena().center().y());
@@ -62,7 +50,6 @@ final class TerrainMap {
 
     String id(int i) { return i < 0 ? null : obstacles.get(i).id(); }
 
-    // ------------------------------------------------------------------ point queries
 
     private double boxDist(int i, double x, double z) {
         double dx = Math.max(Math.max(x0[i] - x, 0), x - x1[i]);
@@ -70,19 +57,16 @@ final class TerrainMap {
         return StrictMath.sqrt(dx * dx + dz * dz);
     }
 
-    /** First move-blocking box a body of radius r at p overlaps, or -1. */
     int blocking(Vec3 p, double r) {
         for (int i = 0; i < n; i++) if (move[i] && boxDist(i, p.x(), p.z()) < r - CONTACT) return i;
         return -1;
     }
 
-    /** First move-blocking box whose interior contains the point, or -1. */
     int inside(Vec3 p) {
         for (int i = 0; i < n; i++) if (move[i] && p.x() > x0[i] && p.x() < x1[i] && p.z() > z0[i] && p.z() < z1[i]) return i;
         return -1;
     }
 
-    /** Outward unit normal of box i at (x, z): from the closest point, or along the shallowest face when inside. */
     private double[] normal(int i, double x, double z) {
         double cx = Math.max(x0[i], Math.min(x, x1[i])), cz = Math.max(z0[i], Math.min(z, z1[i]));
         double vx = x - cx, vz = z - cz, l = StrictMath.sqrt(vx * vx + vz * vz);
@@ -98,11 +82,9 @@ final class TerrainMap {
         };
     }
 
-    // ------------------------------------------------------------------ swept circle
 
     private record Hit(double t, int box, double nx, double nz) {}
 
-    /** Entry time in [0,1] of a circle moving p -> p+d into the rounded box i, or INF. Contact while moving away is free. */
     private double entry(int i, double px, double pz, double dx, double dz, double r) {
         double dist = boxDist(i, px, pz);
         if (dist < r + CONTACT) {
@@ -161,7 +143,6 @@ final class TerrainMap {
 
     private boolean segClear(double ax, double az, double bx, double bz, double r) { return sweep(ax, az, bx - ax, bz - az, r) == null; }
 
-    /** Contact point of a hit, kept {@link #SKIN} off the wall; falls back to backing off along the motion. */
     private Vec3 rest(Vec3 p, double dx, double dz, Hit h, double r) {
         double ex = p.x() + dx * h.t, ez = p.z() + dz * h.t;
         Vec3 q = new Vec3(ex + h.nx * SKIN, floor, ez + h.nz * SKIN);
@@ -170,7 +151,6 @@ final class TerrainMap {
         return new Vec3(p.x() + dx * t, floor, p.z() + dz * t);
     }
 
-    /** Straight motion p -> q (arena-clamped) that stops at the first wall contact. Used for forced motion, separation and spawns. */
     Vec3 stop(Vec3 p, Vec3 q, double r) {
         q = arena.clamp(q, r);
         lastHit = -1;
@@ -182,7 +162,6 @@ final class TerrainMap {
         return rest(p, dx, dz, h, r);
     }
 
-    /** Walking motion p -> q: stops at a wall and slides the rest of the step along it (up to 4 contacts). */
     Vec3 slide(Vec3 p, Vec3 q, double r) {
         Vec3 cur = p, target = arena.clamp(q, r);
         lastHit = -1;
@@ -200,7 +179,6 @@ final class TerrainMap {
         return cur;
     }
 
-    /** Nearest point to p where a body of radius r is inside the arena and touches no wall (push-out, then a ring search), or null. */
     Vec3 free(Vec3 p, double r) {
         Vec3 q = arena.clamp(p, r);
         for (int it = 0; it < 8; it++) {
@@ -227,9 +205,7 @@ final class TerrainMap {
         return null;
     }
 
-    // ------------------------------------------------------------------ sight
 
-    /** First sight-blocking box crossed by segment a -> b (nearest to a), or -1. Boxes are shrunk by 1e-6 so grazing rays pass. */
     int sightBlocker(Vec3 a, Vec3 b) {
         double dx = b.x() - a.x(), dz = b.z() - a.z(), best = INF;
         int bi = -1;
@@ -241,7 +217,6 @@ final class TerrainMap {
         return bi;
     }
 
-    /** Where segment a -> b first meets a sight-blocking box (a point on its face), or b when clear. */
     Vec3 sightImpact(Vec3 a, Vec3 b) {
         int i = sightBlocker(a, b);
         if (i < 0) return b;
@@ -252,7 +227,6 @@ final class TerrainMap {
 
     boolean clear(Vec3 a, Vec3 b) { return sightBlocker(a, b) < 0; }
 
-    /** A body of radius r at {@code to} is visible from {@code from} when the ray to its center or to either side is clear. */
     boolean visible(Vec3 from, Vec3 to, double r) {
         if (clear(from, to)) return true;
         double dx = to.x() - from.x(), dz = to.z() - from.z(), len = StrictMath.sqrt(dx * dx + dz * dz);
@@ -261,7 +235,6 @@ final class TerrainMap {
         return clear(from, new Vec3(to.x() + ox, floor, to.z() + oz)) || clear(from, new Vec3(to.x() - ox, floor, to.z() - oz));
     }
 
-    // ------------------------------------------------------------------ paths
 
     private final class Graph {
         final double r;
@@ -303,10 +276,6 @@ final class TerrainMap {
 
     private static double dist(double ax, double az, double bx, double bz) { double dx = bx - ax, dz = bz - az; return StrictMath.sqrt(dx * dx + dz * dz); }
 
-    /**
-     * Shortest walk for a body of radius r from {@code from} to {@code to} (arena-clamped; snapped to the nearest free point
-     * when it lies in a wall). Deterministic: ties go to the lower node index.
-     */
     PathResult path(Vec3 from, Vec3 to, double r) {
         Vec3 goal = arena.clamp(to, r);
         if (blocking(goal, r) >= 0) {

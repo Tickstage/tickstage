@@ -12,14 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Records the inputs and poses a host fed into a live {@link Simulation}, in processing order and at full double
- * precision, as a {@code studio.encounter} {@code inputs} array. Appending it to the same encounter (CLI {@code --inputs},
- * or {@code EncounterLoader.check(json, sets, inputsJson)}) with the same seed and built-in policies replays the session
- * with the same digest. Inputs that already came from the encounter are skipped; late inputs never applied and are not recorded.
- * Actor inputs and poses that the encounter format cannot express (unknown actor or ability, missing or non-finite numbers)
- * are left out and counted in {@link #skipped()}: the simulation refuses them without any state change, so the digest is unaffected.
- */
 public final class InputRecorder implements CombatListener {
     private final Simulation sim;
     private final List<Object> entries = new ArrayList<>();
@@ -83,12 +75,10 @@ public final class InputRecorder implements CombatListener {
         entries.add(m);
     }
 
-    /** The recorded inputs so far (a copy), ready for {@code JsonWriter}. */
     public List<Object> toJson() { return new ArrayList<>(entries); }
 
     public int size() { return entries.size(); }
 
-    /** Inputs and poses left out because the encounter format cannot express them (all were refused at runtime). */
     public int skipped() { return skipped; }
 
     private boolean known(String actor) { return actor != null && sim.actor(actor) != null; }

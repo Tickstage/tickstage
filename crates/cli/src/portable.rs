@@ -1,21 +1,3 @@
-//! 便携重放包：把带 `x-layers` 依赖的场景连同它明确引用的资源打成一个独立目录，
-//! 复制到任何位置、机器或交给另一个 Agent 都能原样校验与重放（docs/portable.md）。
-//!
-//! ```text
-//! <包>/scene.json          引用改写到 assets/ 的场景（自己的 sha256，不冒用原 sceneSha256）
-//! <包>/origin.scene.json   原始场景字节（sha256 = 原 sceneSha256）
-//! <包>/assets/<sha12>-<名> 依赖文件或资源包目录的逐字节副本
-//! <包>/portable.json       清单：每个引用的 JSON 指针、原引用、包内路径与原始摘要
-//! <包>/audio.json          （有音效时）音源包引用改写到 assets/ 的音效配置
-//! <包>/origin.audio.json   （有音效时）原始音效配置字节
-//! ```
-//!
-//! 音效配置与场景同一套规则：`audio.json` 必须等于“原始配置 + 清单登记的 `/packs/i` 改写”，
-//! 原创音源包按目录摘要入包；原版 assets 从不入包（`--audio-vanilla` 只在本机试听）。
-//!
-//! 包是**派生物**：`scene.json` 必须正好等于“把原始场景里登记的引用换成包内路径”的结果，
-//! 每个资源的摘要必须等于原依赖的摘要，否则整包拒绝（`portable_*` 错误码，退出码 1）。
-//! 作品目录里的包位于 `<作品>/portable/`，原 `scene.json` 与 `report.json` 的既有字段不变。
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -29,7 +11,6 @@ use crate::layers::{self, Dependency, Loaded};
 use crate::work::audio::{self, AudioSpec, PackRef};
 use crate::work::{write_atomic, write_json, REPORT, SCENE};
 
-/// 作品目录内的包子目录名。
 pub const DIR: &str = "portable";
 pub const MANIFEST: &str = "portable.json";
 pub const ORIGIN: &str = "origin.scene.json";
@@ -40,8 +21,6 @@ const ASSETS: &str = "assets";
 const MAX_FILES: usize = 4096;
 const MAX_BYTES: u64 = 512 << 20;
 
-/// 各轨道里指向文件的字段（`.` 分隔嵌套），`true` 表示目录（资源包）。
-/// 与 `layers` 记录的依赖逐条对齐：多一条、少一条都报 `portable_reference_unmapped`。
 const REF_FIELDS: &[(&str, &[(&str, bool)])] = &[
     ("choreography", &[("timeline", false), ("inputs", false)]),
     ("model", &[("model", false), ("director.events", false)]),
@@ -50,7 +29,6 @@ const REF_FIELDS: &[(&str, &[(&str, bool)])] = &[
     ("vanilla-particles", &[("events", false), ("pack",true)]),
 ];
 
-/// 场景原始字节与可公开的来源信息；重打包时沿着包链保留最初的原始场景。
 #[derive(Clone, Debug)]
 pub struct Origin {
     pub bytes: Vec<u8>,
@@ -58,21 +36,17 @@ pub struct Origin {
     pub inputs_sha256: Option<String>,
 }
 
-/// [`resolve`] 的结果：真正要用的输入，以及（来自包或作品目录时）说明与原始场景。
 pub struct Resolved {
     pub spec: InputSpec,
     pub info: Option<Value>,
     pub origin: Option<Origin>,
-    /// 便携包自带的音效配置（`audio.json`）；render / validate 自动使用。
     pub audio: Option<PathBuf>,
 }
 
 #[derive(Default)]
 pub struct PackOptions {
-    /// 除仓库根与场景目录外允许打包的根目录。
     pub roots: Vec<PathBuf>,
     pub replace: bool,
-    /// `portable --audio`：一并打包的音效配置。
     pub audio: Option<PathBuf>,
     pub no_audio: bool,
 }
@@ -124,7 +98,6 @@ fn spec_path(spec: &InputSpec) -> PathBuf {
     }
 }
 
-/// 只有写成路径（`.`、`..`、含分隔符或绝对路径）的目录才当作作品目录 / 便携包，裸名仍是 SDK 作品 id。
 fn path_like(spec: &InputSpec) -> bool {
     matches!(spec.reference.as_str(), "." | "..")
         || spec.reference.contains('/')
@@ -150,7 +123,6 @@ fn absolute(p: &Path) -> PathBuf {
     }
 }
 
-/// 引用字段在场景里的位置。
 #[derive(Clone, Debug)]
 struct Site {
     pointer: String,
@@ -160,7 +132,6 @@ struct Site {
     value: String,
 }
 
-/// 扫描 `x-layers` 中的文件引用：启用的已知轨道算有效引用，`enabled:false` 的另列（不打包、原样保留）。
 fn scan_refs(raw: &Value) -> (Vec<Site>, Vec<Site>) {
     let (mut active, mut skipped) = (Vec::new(), Vec::new());
     let Some(arr) = raw.get(layers::KEY).and_then(Value::as_array) else {
@@ -206,7 +177,6 @@ fn scan_refs(raw: &Value) -> (Vec<Site>, Vec<Site>) {
     (active, skipped)
 }
 
-/// 包内场景 = 原始场景里的登记引用换成包内路径；没有引用时就是原始字节。
 fn rewrite(origin: &[u8], refs: &[(String, String)]) -> Result<Vec<u8>, String> {
     if refs.is_empty() {
         return Ok(origin.to_vec());
@@ -223,7 +193,6 @@ fn rewrite(origin: &[u8], refs: &[(String, String)]) -> Result<Vec<u8>, String> 
     Ok(out)
 }
 
-/// 包内相对路径：`/` 分隔、无空段、无 `.`/`..`、不含隐藏段与反斜杠。
 fn safe_rel(s: &str) -> bool {
     !s.is_empty()
         && !s.starts_with('/')
@@ -241,7 +210,6 @@ fn dir_digest(files: &[(String, String)]) -> String {
     sha256_hex(manifest.as_bytes())
 }
 
-/// 递归列出非隐藏文件（与分层依赖哈希同一口径），符号链接一律拒绝（防越界与循环）。
 fn list_files(
     root: &Path,
     dir: &Path,
@@ -277,7 +245,6 @@ fn list_files(
     Ok(())
 }
 
-/// 读入的一个资源：文件（`files` 只有一项、路径为空）或目录。
 struct Asset {
     name: String,
     src: PathBuf,
@@ -365,7 +332,6 @@ impl Asset {
     }
 }
 
-/// `assets/<sha12>-<安全化的原名>`；原名已带同一前缀（重打包）时不再叠加。
 fn asset_name(src: &Path, sha: &str) -> String {
     let prefix = format!("{}-", &sha[..12]);
     let raw = src
@@ -402,7 +368,6 @@ fn dep_abs(env: &Env, d: &Dependency) -> PathBuf {
     p.canonicalize().unwrap_or(p)
 }
 
-/// 可公开的来源：去掉 manifest 附加信息，仓库外的绝对路径只留文件名。
 fn public_source(source: &Value) -> Value {
     let mut s = source.clone();
     if let Some(m) = s.as_object_mut() {
@@ -421,7 +386,6 @@ fn public_source(source: &Value) -> Value {
     s
 }
 
-/// 写进包里的来源路径：仓库内为相对路径，仓库外只留文件名（不泄漏本机目录）。
 fn public_path(env: &Env, p: &Path) -> String {
     let shown = env.display_path(p);
     if Path::new(&shown).is_absolute() {
@@ -433,7 +397,6 @@ fn public_path(env: &Env, p: &Path) -> String {
     }
 }
 
-/// 报告里与像素相关的渲染设置 → 重放命令参数。
 fn replay_render(report: Option<&Value>) -> Vec<String> {
     let mut a = vec!["render".to_string(), SCENE.to_string()];
     let Some(r) = report else { return a };
@@ -455,27 +418,22 @@ fn replay_render(report: Option<&Value>) -> Vec<String> {
     a
 }
 
-/// 打包来源：已校验的场景与其分层加载结果，以及（来自旧作品时）report 里登记的依赖摘要。
 struct Source<'a> {
     p: &'a Prepared,
     loaded: &'a Loaded,
     origin: Origin,
-    /// 渲染时 report.dependencies：每个依赖必须与之逐条一致（layer、role、sha256）。
     expect: Option<Vec<Value>>,
     report: Option<Value>,
     audio: Option<&'a AudioSpec>,
 }
 
-/// 组装好的包内容（尚未写盘）。
 struct Bundle {
     scene: Vec<u8>,
     manifest: Value,
     assets: Vec<Asset>,
-    /// (改写后的 audio.json, 原始配置字节)
     audio: Option<(Vec<u8>, Vec<u8>)>,
 }
 
-/// 受控根：仓库根、场景目录、调用者工作目录（项目根；`/` 与 `$HOME` 除外，太宽）、`--asset-root`。
 fn allowed_roots(env: &Env, p: &Prepared, extra: &[PathBuf]) -> Result<Vec<PathBuf>, Failure> {
     let mut roots = vec![env.root.clone(), p.base_dir.clone()];
     let home = std::env::var_os("HOME").and_then(|h| PathBuf::from(h).canonicalize().ok());
@@ -493,7 +451,6 @@ fn allowed_roots(env: &Env, p: &Prepared, extra: &[PathBuf]) -> Result<Vec<PathB
     Ok(roots)
 }
 
-/// 生成包内容（不写盘）。
 fn assemble(src: &Source, env: &Env, opts: &PackOptions) -> Result<Bundle, Failure> {
     let p = src.p;
     let roots = allowed_roots(env, p, &opts.roots)?;
@@ -753,7 +710,6 @@ fn s_of(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-/// 音效配置的 `packs[i]`：与场景依赖同样的拒绝规则（绝对路径、越界、隐藏、过宽目录、摘要漂移）。
 fn assemble_audio(
     a: &AudioSpec,
     src: &Source,
@@ -915,13 +871,11 @@ fn write_tree(dir: &Path, b: &Bundle, origin: &[u8]) -> Result<(), Failure> {
     write_json(&dir.join(MANIFEST), manifest)
 }
 
-/// 打包并原子换入 `out`。写完先在临时目录里完整校验并重新加载，确认每个依赖摘要与原始一致。
 fn pack(src: &Source, env: &Env, out: &Path, opts: &PackOptions) -> Result<Value, Failure> {
     let bundle = assemble(src, env, opts)?;
     let (manifest, assets) = (&bundle.manifest, &bundle.assets);
     let out = absolute(out);
     let mut errs = Errs::default();
-    // 输出不能落进任何依赖（会把包拷进自身），依赖与源场景（音效配置）目录也不能落进输出（换入时会被删）。
     for (s, is_dep) in assets
         .iter()
         .map(|a| (&a.src, true))
@@ -1003,7 +957,6 @@ fn pack(src: &Source, env: &Env, out: &Path, opts: &PackOptions) -> Result<Value
     }))
 }
 
-/// 刚写好的包：清单校验 + 重新 prepare / 分层加载，依赖摘要多重集合必须与来源一致。
 fn self_check(dir: &Path, src: &Source, env: &Env) -> Result<(), Failure> {
     let v = verify(dir)?;
     let p = prepare(
@@ -1048,13 +1001,11 @@ fn self_check(dir: &Path, src: &Source, env: &Env) -> Result<(), Failure> {
     Ok(())
 }
 
-/// 已校验的便携包。
 pub struct Verified {
     pub dir: PathBuf,
     pub scene: PathBuf,
     pub manifest: Value,
     pub origin: Origin,
-    /// 包内音效配置（清单有 `audio` 时）。
     pub audio: Option<PathBuf>,
 }
 
@@ -1120,8 +1071,6 @@ fn read_inside(root: &Path, rel: &str, field: &str, errs: &mut Errs) -> Option<V
     }
 }
 
-/// 校验便携包：路径安全、每个文件摘要、无多余文件、场景可由原始场景按清单推导、无未登记引用。
-/// 任何一项不符都失败（stage `portable`，退出码 1），不会回退到其他位置找依赖。
 pub fn verify(dir: &Path) -> Result<Verified, Failure> {
     let root = dir.canonicalize().map_err(|e| {
         fail(
@@ -1324,7 +1273,6 @@ pub fn verify(dir: &Path) -> Result<Verified, Failure> {
     })
 }
 
-/// 清单的 `audio` 块：两份配置的摘要、引用指向清单资源、`audio.json` = 原始配置 + 登记改写、没有未登记的 packs。
 fn verify_audio(
     root: &Path,
     m: &Value,
@@ -1430,7 +1378,6 @@ fn missing_portable(dir: &Path) -> Failure {
     .hint("旧作品：./tickstage portable <作品目录> --out <新目录>（按 report.source 定位依赖并核对摘要，可用 --base 指定原场景目录）；或重新 render")
 }
 
-/// 作品目录的场景是否依赖外部文件（report 登记了依赖，或场景里有引用字段）。
 fn work_has_deps(dir: &Path, report: &Value) -> bool {
     if report["dependencies"]
         .as_array()
@@ -1446,8 +1393,6 @@ fn work_has_deps(dir: &Path, report: &Value) -> bool {
         .is_some_and(|raw| !scan_refs(&raw).0.is_empty())
 }
 
-/// 输入重定向：作品目录优先用其中的便携包，便携包先校验再用；带依赖却没有包时报错而非回退。
-/// 普通场景文件、脚本、作品 id 原样返回。
 pub fn resolve(spec: InputSpec) -> Result<Resolved, Failure> {
     let path = spec_path(&spec);
     if path_like(&spec) && path.is_dir() {
@@ -1507,8 +1452,6 @@ pub fn resolve(spec: InputSpec) -> Result<Resolved, Failure> {
                 spec,
             });
         }
-        // 作品目录里的原始 scene.json（字节与 report.sceneSha256 一致，确认是同一作品）：
-        // 有便携包就改用包；有依赖却没有包时报错，不按作品目录去解析 ../ 引用。
         if spec.expect_sha256.is_none() && spec.build.is_empty() && parent.join(REPORT).is_file() {
             let report = read_json(&parent.join(REPORT)).unwrap_or(Value::Null);
             let sha = std::fs::read(&path)
@@ -1540,15 +1483,12 @@ pub fn resolve(spec: InputSpec) -> Result<Resolved, Failure> {
     })
 }
 
-/// 原子改写 report.json（viewer 会扫描它），格式与 work 写出的一致。
 fn write_report(path: &Path, v: &Value) -> Result<(), Failure> {
     let mut s = serde_json::to_string_pretty(v).map_err(|e| Failure::io("io", "序列化 JSON", e))?;
     s.push('\n');
     write_atomic(path, s.as_bytes())
 }
 
-/// render / batch 成功后：为有依赖的作品在 `<作品>/portable/` 生成便携包，并在 report.json 补 `portable` 字段。
-/// 依赖摘要必须与刚写好的 report.dependencies 一致。无依赖的场景返回 `None`（作品目录本身已自包含，不改 report）。
 pub fn attach(
     work_dir: &Path,
     p: &Prepared,
@@ -1635,8 +1575,6 @@ pub fn attach(
     }
 }
 
-/// `./studio portable <输入> --out DIR`：源场景 / 脚本 / 作品 id / 作品目录 / 便携包 → 独立便携包。
-/// 旧作品目录（没有 portable/）按 report.source（或 `--base`）定位原场景目录，每个依赖须与 report 登记的摘要一致。
 pub fn command(
     spec: InputSpec,
     base: Option<PathBuf>,
@@ -1686,7 +1624,6 @@ pub fn command(
     Ok(v)
 }
 
-/// 输入（便携包）已带音效配置，又显式给了另一个 `--audio`。
 pub fn audio_conflict(given: &Path, bundled: &Path) -> Failure {
     Failure::new(
         "audio",
@@ -1835,7 +1772,6 @@ fn from_old_work(
     Ok(v)
 }
 
-/// 便于测试与外部工具：清单里的全部文件（相对包目录）。
 pub fn manifest_files(manifest: &Value) -> Vec<String> {
     let mut out = vec![MANIFEST.to_string()];
     let s = |v: &Value| v.as_str().unwrap_or_default().to_string();

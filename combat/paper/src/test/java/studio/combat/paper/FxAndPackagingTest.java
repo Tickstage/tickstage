@@ -22,7 +22,6 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 交付特效映射/降级、打包边界（无 StudioFxPlayer 也能加载）、形状与坐标换算。 */
 class FxAndPackagingTest {
     static final String MAP = """
             { "format": "studio.combat.fxmap", "version": 1, "defaults": { "cooldownTicks": 0 },
@@ -82,7 +81,6 @@ class FxAndPackagingTest {
         }
     }
 
-    /** StudioFxPlayer 的类型只能出现在桥接类里，否则插件缺失时会 NoClassDefFoundError；引擎包不得引用 Bukkit。 */
     @Test
     void onlyTheBridgeReferencesStudioFxAndEngineIsBukkitFree() throws Exception {
         Path classes = Path.of(CombatSession.class.getProtectionDomain().getCodeSource().getLocation().toURI()).resolve("studio/combat/paper");
@@ -123,7 +121,6 @@ class FxAndPackagingTest {
             for (Vec3 p : Shapes.fill(s, 1.0)) assertTrue(Geometry.touches(s.shape(), s.center(), s.yaw(), s.radius(), s.inner(), s.angleDeg(), s.width(), s.length(), p, 1e-6));
             assertTrue(Shapes.progress(s, 0.5, 0.75).size() <= Shapes.MAX_POINTS);
         }
-        // rect yaw -90 朝 +X：前方点在内、后方点不在
         Shapes.Spec rect = specs.get(3);
         assertTrue(Shapes.fill(rect, 1.0).stream().allMatch(p -> p.x() >= -1e-9));
     }

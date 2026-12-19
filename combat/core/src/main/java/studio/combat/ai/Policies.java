@@ -3,7 +3,6 @@ package studio.combat.ai;
 import studio.combat.sim.Decision;
 import studio.combat.sim.DecisionPolicy;
 
-/** Built-in policies selectable from data via {@code brain.policy}. */
 public final class Policies {
     private Policies() {}
 

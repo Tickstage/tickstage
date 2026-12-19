@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 战斗模拟：真实回放 + studio-director；选角色、点技能条/关键事件定位、事件列表跳转、画面跟随播放头。
 func TestCombatWorkspace(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -33,13 +32,11 @@ func TestCombatWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.pump(func() bool { return a.cb.rp != nil && a.cb.rp.ID == "prism-choir" && ready() }, "切到 prism-choir")
-	// 单位与事件侧栏默认收起，先打开再测旧交互。
 	h.click("战斗 详情")
 	if len(a.cb.val.Instances) < 300 {
 		t.Fatalf("技能实例 %d", len(a.cb.val.Instances))
 	}
 
-	// 点 warden 行上的一个技能实例：选中 warden，播放头到实例起点，画面跟着出这一 tick。
 	lane, ok := h.w.Find("战斗时间线轨道")
 	if !ok {
 		t.Fatal("找不到时间线")
@@ -73,7 +70,6 @@ func TestCombatWorkspace(t *testing.T) {
 	}
 	h.pump(func() bool { return !a.cb.rendering && a.cb.imgTick == in.Start }, "画面跟随定位")
 
-	// 关键事件行：phase 事件 → colossus、该 tick；右侧显示阶段。
 	var ph replayEvent
 	for _, e := range a.cb.rp.Events {
 		if e.Type == "phase" {
@@ -92,7 +88,6 @@ func TestCombatWorkspace(t *testing.T) {
 		t.Fatal("单位面板没有显示阶段")
 	}
 
-	// 事件列表：点一条跳到它的 tick。
 	h.click("战斗 事件")
 	var next replayEvent
 	for _, e := range a.cb.rp.Events {
@@ -106,14 +101,13 @@ func TestCombatWorkspace(t *testing.T) {
 		t.Fatalf("事件跳转 tick=%v 期望 %v", a.cb.tick, next.Tick)
 	}
 
-	// 空格播放：播放头前进，画面在追帧。
 	t0 := a.cb.tick
 	h.w.Key(0, ui.KeySpace)
 	h.w.Frame()
 	if !a.cb.playing {
 		t.Fatal("空格没有开始播放")
 	}
-	for i := 0; i < 90; i++ { // 虚拟时钟 1.5 s
+	for i := 0; i < 90; i++ {
 		h.w.Advance(time.Second / 60)
 		select {
 		case fn := <-a.postQ:

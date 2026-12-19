@@ -1,4 +1,3 @@
-"""A13 failure paths and accounting without requiring any game or Ember installation."""
 from copy import deepcopy
 import importlib.util
 import json

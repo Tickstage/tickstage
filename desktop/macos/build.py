@@ -1,6 +1,3 @@
-"""在仓库根运行 python3 -B desktop/macos/build.py，产物在新的 out/macos-*/Tickstage.app。
-离线构建需要本机 Xcode 命令行工具、预热的 Go/Rust 缓存、Node 24+ 和 agent 已安装的锁定依赖。
-"""
 import hashlib
 import json
 import os
@@ -60,7 +57,6 @@ def source(name):
 def dependencies():
     for key in ("NODE_OPTIONS", "NODE_PATH", "NODE_COMPILE_CACHE"):
         os.environ.pop(key, None)
-    # 项目合成只用 Ajv 的同步 draft-07 实现。只取实际加载的 CommonJS 文件及其许可证。
     code = """if (+process.versions.node.split('.')[0] < 24) throw Error('需要 Node 24+');
 require('./node_modules/ajv'); console.log(JSON.stringify(Object.keys(require.cache)))"""
     files = json.loads(subprocess.check_output(["node", "-e", code], cwd=ROOT / "agent"))
@@ -72,7 +68,6 @@ require('./node_modules/ajv'); console.log(JSON.stringify(Object.keys(require.ca
         meta = json.loads(source(folder + "package.json"))
         if meta["version"] != lock["node_modules/" + package]["version"]:
             raise ValueError(f"{package} 版本和 agent/package-lock.json 不一致")
-        # 不带开发依赖、脚本或构建机元数据。
         info = {k: meta[k] for k in ("name", "version", "main", "type") if k in meta}
         yield folder + "package.json", json.dumps(info).encode()
         yield folder + "LICENSE", source(folder + "LICENSE")
@@ -93,7 +88,6 @@ def digest(files):
 def resources():
     runtime = {s: source(s) for s in RUNTIME}
     deps = dict(dependencies())
-    # 固定文件名与内容，依赖升级须重新检查实际入包的文件。
     if digest(deps) != "350efbdec7e729a3b32c953c0d497b6841dda9d787e61e5ff841630fd829f5bb":
         raise ValueError("需复核 Ajv 运行时文件：" + digest(deps))
     runtime.update(deps)
@@ -112,7 +106,6 @@ def compile_programs(out, mac):
     for key in ("RUSTFLAGS", "CARGO_BUILD_TARGET", "RUSTC_WRAPPER"):
         env.pop(key, None)
     env["RUSTC_WRAPPER"] = str(HERE / "rustc-wrapper.sh")
-    # 系统 go 可能早于 go.mod；直接运行已缓存的指定工具链，避免触发在线下载或校验。
     version = next(line.split()[1] for line in (ROOT / "desktop/app/go.mod").read_text().splitlines()
                    if line.startswith("go "))
     cache, arch = subprocess.check_output(["go", "env", "GOMODCACHE", "GOHOSTARCH"],

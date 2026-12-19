@@ -9,7 +9,6 @@ export const unit = (k: number): Vec3 => [k, k, k]
 export const blocks = (v: Vec3) => scale(v, 1 / 16)
 export const glide = (t: number, a: number, b: number) => progress(t, a, b, ease.inOutSine)
 
-// 每段绕同一圆心转动。22.5° 的倍数经 optimizeModel 折回可合批的单轴角。
 export function ring(b: Bone, name: string, center: Vec3, r: number, width: number,
   depth: number, palette: string[], plane: 'xy' | 'xz' = 'xy', gap = 0) {
   const flat = plane === 'xz'

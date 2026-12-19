@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// A2 只串联正式工具，遭遇和回放都由本次运行生成。
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -55,7 +54,6 @@ export function checkImage(png, gray, { width = 1280, height = 720 } = {}) {
   return { width, height, grayStdDev: std };
 }
 
-// 只在当前遭遇的角色、模板和所引用的怪物中找技能，跳过扩展元数据。
 export function breakSkill({ combat, sourceMap }, broken) {
   const encounter = combat.encounters[0];
   const ids = new Set(combat.skills.map(s => s.id));
@@ -85,7 +83,6 @@ export function breakSkill({ combat, sourceMap }, broken) {
   for (const { file, pointer } of sources) {
     const dest = path.join(broken, file);
     const doc = json(dest);
-    // 定义文件可以是单个对象，也可以是数组。sourceMap 指到该定义的根。
     const hit = replace(pointer ? doc[pointer.slice(1)] : doc, pointer);
     if (hit) {
       writeFileSync(dest, JSON.stringify(doc, null, 2) + '\n');
@@ -186,7 +183,6 @@ async function main() {
       return `${width}×${height}，灰度标准差 ${grayStdDev.toFixed(3)}`;
     });
 
-    // 按 CLI 的输入清单复制真实文件，副本不会经符号链接写回原工程。
     const broken = mkdtempSync(path.join(work, 'broken-'));
     for (const [file, hash] of Object.entries(description.inputHashes)) {
       const bytes = readFileSync(path.join(project, file));

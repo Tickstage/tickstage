@@ -1,4 +1,3 @@
-"""Synthetic I/O fixtures only. The game, Java and MC Pilot are never invoked."""
 import contextlib
 import io
 import json

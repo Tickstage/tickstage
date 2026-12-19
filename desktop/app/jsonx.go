@@ -1,7 +1,5 @@
 package main
 
-// 保序 JSON：解析时记录每个值在原文中的字节区间，按 JSON Pointer 定位并只替换该区间，
-// 保存时不重排键、不改动其他格式。
 
 import (
 	"encoding/json"
@@ -34,7 +32,7 @@ type JNode struct {
 	Str        string
 	Arr        []*JNode
 	Obj        []JMember
-	Start, End int // 原文字节区间 [Start, End)
+	Start, End int
 }
 
 type JSONError struct {
@@ -234,7 +232,6 @@ func (p *jparser) str() (string, error) {
 	return "", p.err("字符串没有闭合（文件可能只写了一半）")
 }
 
-// ---- 访问 ----
 
 func (n *JNode) Get(key string) *JNode {
 	if n == nil || n.Kind != JObj {
@@ -293,7 +290,6 @@ func (n *JNode) Vec() ([]float64, bool) {
 	return out, true
 }
 
-// Text 返回节点在原文中的文本（压成一行）。
 func (n *JNode) Text(src []byte) string {
 	if n == nil {
 		return ""
@@ -330,7 +326,6 @@ func compactJSON(b []byte) string {
 	return sb.String()
 }
 
-// Equal 比较两个节点的值（不看格式）。
 func (n *JNode) Equal(o *JNode) bool {
 	if n == nil || o == nil {
 		return n == o
@@ -370,7 +365,6 @@ func (n *JNode) Equal(o *JNode) bool {
 	}
 }
 
-// ---- JSON Pointer（段 @id 按数组元素的 id 匹配，与 agent 工具一致） ----
 
 func splitPointer(ptr string) []string {
 	if ptr == "" {
@@ -421,7 +415,6 @@ func (n *JNode) At(ptr string) *JNode {
 	return cur
 }
 
-// ReplaceAt 把 ptr 处的值替换为 val 的 JSON 文本，返回新的原文。ptr 必须已存在。
 func ReplaceAt(src []byte, root *JNode, ptr string, val any) ([]byte, error) {
 	n := root.At(ptr)
 	if n == nil {
@@ -438,7 +431,6 @@ func ReplaceAt(src []byte, root *JNode, ptr string, val any) ([]byte, error) {
 	return out, nil
 }
 
-// ToAny 把节点转成 Go 值（对象用 map，丢失键序；只用于小片段比较与编码）。
 func (n *JNode) ToAny() any {
 	if n == nil {
 		return nil
@@ -466,7 +458,6 @@ func (n *JNode) ToAny() any {
 	return nil
 }
 
-// Items / Fields：对 nil 或类型不符的节点返回空切片，方便直接 range。
 func (n *JNode) Items() []*JNode {
 	if n == nil || n.Kind != JArr {
 		return nil

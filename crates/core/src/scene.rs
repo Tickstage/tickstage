@@ -1,7 +1,3 @@
-//! Scene v1 model, parsing and validation (docs/scene.md).
-//!
-//! Parsing works on `serde_json::Value` by hand so that every problem carries a
-//! JSON path and a stable code, and all problems are reported at once.
 
 use crate::error::{Issue, IssueCode, SceneError};
 use crate::math::Vec3;
@@ -20,7 +16,6 @@ pub mod limits {
     pub const MAX_KEYFRAMES_TOTAL: usize = 65_536;
     pub const MAX_PEAK_PARTICLES: f64 = 200_000.0;
     pub const MAX_PARTICLE_STEPS: f64 = 1e9;
-    /// Colliding particle steps × `World::query_density`.
     pub const MAX_COLLISION_WORK: f64 = 2e10;
     pub const MAX_COORD: f64 = 1e6;
     pub const MAX_SEED: u64 = 9_007_199_254_740_991;
@@ -55,7 +50,6 @@ impl Ease {
     }
 }
 
-/// One keyframe of a track; `ease` shapes the segment towards the next key.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Key<T> {
     pub tick: f64,
@@ -92,7 +86,6 @@ pub struct Environment {
     pub clouds: Option<bool>,
     #[serde(skip_serializing_if="Option::is_none")]
     pub gamma: Option<f64>,
-    /// 仅用于取景，省略时保持无限地面，0 隐藏地面。碰撞平面独立。
     #[serde(skip_serializing_if="Option::is_none")]
     pub ground_half_extent: Option<f64>,
     #[serde(skip_serializing_if="Option::is_none")]
@@ -145,7 +138,6 @@ pub struct Emitter {
     pub collide: bool,
     pub bounce: f64,
     pub friction: f64,
-    /// Normalized.
     pub axis: Vec3,
     pub spin: f64,
     pub rise: f64,
@@ -153,7 +145,6 @@ pub struct Emitter {
     pub color_end: Color,
     pub size_end: f64,
     pub alpha_end: f64,
-    /// Index into `Scene::displays`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attach: Option<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -163,7 +154,6 @@ pub struct Emitter {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DisplayPose {
     pub translation: Vec3,
-    /// Euler degrees, `R = Rz·Ry·Rx`.
     pub rotation: Vec3,
     pub scale: Vec3,
 }
@@ -192,7 +182,6 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// Estimated peak live particles, `Σ count·min(lifetime+1, end−start)`.
     pub fn peak_particle_estimate(&self) -> f64 {
         self.emitters
             .iter()
@@ -201,7 +190,6 @@ impl Scene {
     }
 }
 
-/// A valid scene plus non-fatal warnings (e.g. unknown fields).
 #[derive(Clone, Debug)]
 pub struct Parsed {
     pub scene: Scene,
@@ -256,7 +244,6 @@ pub fn parse_scene_value(value: &Value) -> Result<Parsed, SceneError> {
     }
 }
 
-// ---------------------------------------------------------------------------
 
 fn join(path: &str, key: &str) -> String {
     if path.is_empty() {
@@ -284,7 +271,6 @@ fn valid_id(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
-/// Numeric range with optional open ends.
 #[derive(Clone, Copy)]
 struct R {
     lo: f64,
@@ -603,7 +589,6 @@ impl Cx {
         }
     }
 
-    /// Parses a keyframe array; `one` reads the value fields of each key.
     fn keyframes<T>(
         &mut self,
         v: &Value,
@@ -660,7 +645,6 @@ impl Cx {
         ok.then_some(out)
     }
 
-    // -- sections -------------------------------------------------------------
 
     fn scene(&mut self, root: &Value) -> Option<Scene> {
         let mut o = self.object(root, String::new())?;

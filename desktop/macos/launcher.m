@@ -1,4 +1,3 @@
-// Finder 入口。exec 保持同一进程，MyGo 负责窗口、事件循环和退出。
 #import <AppKit/AppKit.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -78,7 +77,6 @@ static void tools(NSDictionary *env) {
                    @"/usr/sbin", @"/sbin"] componentsJoinedByString:@":"]);
 }
 
-// 在同一文件系统内先完整复制再发布；并发首启也不能覆盖已存在的工作区。
 static void seed(NSString *source, NSString *dest) {
     struct stat st;
     if (lstat(dest.fileSystemRepresentation, &st) == 0) {
@@ -95,7 +93,6 @@ static void seed(NSString *source, NSString *dest) {
     }
 }
 
-// 工作区里的运行时链接指向个人数据中的版本副本，不指向 .app。升级仅切换受管链接。
 static void linkRuntime(NSString *workspace, NSString *runtime, NSString *name) {
     NSString *link = join(workspace, name), *target = join(runtime, name);
     NSString *old = [fm destinationOfSymbolicLinkAtPath:link error:nil];

@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// 直接从仓库里的配方构建。每个测试可独立改写自己的场景。
 func buildLotus(t *testing.T, root string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "lotus.json")

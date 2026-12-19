@@ -1,4 +1,3 @@
-// Reuse tracked, redistributable examples. All mutations are private to ACCEPT_WORK.
 import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 

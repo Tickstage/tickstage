@@ -1,10 +1,5 @@
 package main
 
-// 文档模型：三层状态。
-//   base  —— 最近一次被渲染进程接受的磁盘快照（外部保存的结果）；
-//   edits —— 用户未保存的本地修改（按 JSON Pointer，元素优先用 @id 定位）；
-//   view  —— 相机、选中、播放头，属于 App，重载从不改动。
-// 外部写入只替换 base；读到半写文件或校验失败时保留 base 与上一帧画面，并记录 problem。
 
 import (
 	"bytes"
@@ -48,7 +43,7 @@ type SourceRef struct {
 
 type Doc struct {
 	Kind     SourceKind
-	Path     string // 场景文件 / 项目目录 / 脚本文件（绝对路径）
+	Path     string
 	Title    string
 	Variant  string
 	Shot     string
@@ -84,11 +79,11 @@ func sha(b []byte) string {
 
 type Snapshot struct {
 	Rev      uint64
-	Raw      []byte // 合成后的场景（不含本地修改）
+	Raw      []byte
 	Root     *JNode
-	Files    map[string]fileSig // 读取时各源文件的签名
-	Map      []SourceRef        // 项目：合成 pointer → 源文件
-	BaseDir  string             // x-layers 相对路径的解析基准
+	Files    map[string]fileSig
+	Map      []SourceRef
+	BaseDir  string
 	Title    string
 	Warnings []Issue
 	Deps     []string
@@ -98,7 +93,7 @@ type Snapshot struct {
 type Edit struct {
 	Ptr   string
 	Value any
-	Orig  string // 修改时 base 中的原值（紧凑 JSON）
+	Orig  string
 	Label string
 }
 
@@ -116,10 +111,9 @@ type Problem struct {
 	Message string
 	Hint    string
 	Since   time.Time
-	Stage   string // read / parse / compose / validate / local
+	Stage   string
 }
 
-// ---- 读取与合成 ----
 
 type composeOut struct {
 	OK       bool        `json:"ok"`
@@ -146,11 +140,10 @@ type composeOut struct {
 type readResult struct {
 	snap    *Snapshot
 	problem *Problem
-	doc     Doc // 项目的变体/机位清单可能随外部修改变化
+	doc     Doc
 	watch   []string
 }
 
-// readSnapshot 从磁盘读取并合成一份快照（在后台 goroutine 调用，不触碰 UI 状态）。
 func readSnapshot(d Doc, env *Env) readResult {
 	now := time.Now()
 	switch d.Kind {
@@ -267,9 +260,7 @@ func readSnapshot(d Doc, env *Env) readResult {
 	return readResult{doc: d}
 }
 
-// ---- 本地修改 ----
 
-// applyEdits 在 raw 上依次应用修改，返回新原文；找不到 pointer 的修改被跳过并返回其下标。
 func applyEdits(raw []byte, edits []Edit) ([]byte, []int) {
 	cur := raw
 	var missing []int
@@ -288,7 +279,6 @@ func applyEdits(raw []byte, edits []Edit) ([]byte, []int) {
 	return cur, missing
 }
 
-// resolveIndexPtr 把含 @id 的 pointer 换成下标形式（用于映射到项目源文件）。
 func resolveIndexPtr(root *JNode, ptr string) (string, bool) {
 	cur := root
 	var out []string
@@ -364,7 +354,6 @@ func writeAtomic(path string, b []byte) error {
 	return os.Rename(tmp, path)
 }
 
-// saveEdits 把本地修改写回磁盘。磁盘已被外部改动（与 base 读取时签名不同）时拒绝。
 func saveEdits(d Doc, base *Snapshot, edits []Edit) ([]string, error) {
 	for f, s := range base.Files {
 		now, ok := sigOf(f)
@@ -425,19 +414,18 @@ func saveEdits(d Doc, base *Snapshot, edits []Edit) ([]string, error) {
 	return nil, fmt.Errorf("脚本生成的场景只读，请修改脚本源码")
 }
 
-// ---- 差异 ----
 
 type ObjChange struct {
 	Added, Removed bool
-	Fields         map[string]string // 字段 → 旧值（紧凑 JSON）
-	Ticks          []float64         // 变化的关键帧 tick
+	Fields         map[string]string
+	Ticks          []float64
 }
 
 type ChangeSet struct {
 	At      time.Time
 	Objs    map[string]*ObjChange
 	Order   []string
-	Params  map[string]string // meta.params 键 → 旧值
+	Params  map[string]string
 	Summary string
 }
 

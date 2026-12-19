@@ -58,7 +58,6 @@ fn seek_order_does_not_matter() {
     let v = Viewer::third("hero");
     let times = [0.0, 12.5, 33.25, 51.0, 87.75, 139.0, 140.0];
     let direct: Vec<String> = times.iter().map(|&t| serde_json::to_string(&frame(&p, t, &v)).unwrap()).collect();
-    // Backward, repeated and interleaved seeks on one plan, and on a freshly built one.
     let fresh = plan(None);
     for order in [[6usize, 0, 5, 1, 4, 2, 3], [3, 3, 0, 6, 6, 1, 2]] {
         for i in order {
@@ -91,7 +90,6 @@ fn event_windows_partition_the_track() {
         }
         assert_eq!(got, all);
     }
-    // Ticks are non-decreasing and seq is the stable order.
     assert!(p.events.windows(2).all(|w| w[0].tick <= w[1].tick && w[0].seq < w[1].seq));
 }
 
@@ -106,7 +104,6 @@ fn layered_phases_raise_and_lower_arms() {
     assert!(hand_vs_shoulder(0.0) < -0.5, "arms hang at rest");
     assert!(hand_vs_shoulder(20.0) > 0.3, "arms up during sustain");
     assert!(hand_vs_shoulder(100.0) < -0.5, "arms back after recover");
-    // Phase signals in order.
     let phases: Vec<(u32, String)> = p
         .events
         .iter()
@@ -115,7 +112,6 @@ fn layered_phases_raise_and_lower_arms() {
         .collect();
     let want: Vec<(u32, String)> = [(0, "windup"), (10, "sustain"), (50, "release"), (56, "recover"), (68, "end")].iter().map(|(t, n)| (*t, n.to_string())).collect();
     assert_eq!(phases, want);
-    // The additive idle layer keeps the body moving while the arms hold.
     let a = frame(&p, 20.0, &v);
     let b = frame(&p, 30.0, &v);
     assert_ne!(bone_pos(&a, "hero", "chest"), bone_pos(&b, "hero", "chest"));
@@ -141,7 +137,6 @@ fn viewer_switch_changes_only_visibility() {
     let viewers = [Viewer::first("hero"), Viewer::third("hero"), spectator(), Viewer::third("guest")];
     for t in [5.0, 30.0, 95.0] {
         let frames: Vec<Frame> = viewers.iter().map(|v| frame(&p, t, v)).collect();
-        // Identical neutral poses for every viewer.
         for f in &frames[1..] {
             assert_eq!(f.objects.len(), frames[0].objects.len());
             for (a, b) in f.objects.iter().zip(&frames[0].objects) {
@@ -176,7 +171,6 @@ fn viewer_switch_changes_only_visibility() {
 fn flipbook_swaps_only_the_named_part_and_keeps_transforms() {
     let p = plan(None);
     let mut raw: Value = serde_json::from_str(EXAMPLE).unwrap();
-    // Same timeline without any part swaps: bone transforms must not change.
     let steps = raw["scripts"][1]["steps"].as_array_mut().unwrap();
     steps.retain(|s| !matches!(s["op"].as_str(), Some("flipbook" | "swap_part" | "remap_model")));
     let plain = plan_value(&raw, None);
@@ -198,9 +192,7 @@ fn flipbook_swaps_only_the_named_part_and_keeps_transforms() {
             }
         }
     }
-    // The glyph cycles through the frames every 3 ticks starting at tick 14.
     assert_eq!(&glyph_models[..5], ["astro_glyph_1", "astro_glyph_2", "astro_glyph_3", "astro_glyph_4", "astro_glyph_1"]);
-    // swap_part on `core` keeps the other bones' models; remap replaces whole ring models.
     let f = frame(&p, 55.0, &v);
     let model_of = |bone: &str| f.draws.iter().filter(|d| d.object == "rite/astrolabe" && d.bone == bone).map(|d| d.model.clone()).collect::<Vec<_>>();
     assert_eq!(model_of("core"), ["astro_core_bright"]);
@@ -216,8 +208,6 @@ fn cancel_prunes_children_and_seek_never_resurrects_them() {
     let v = Viewer::third("hero");
     assert_eq!(p.scope("rite").unwrap().cancelled_at, Some(30));
     assert_eq!(p.scope("rite/sprite").unwrap().cancelled_at, None, "detached summon survives");
-    // After the cut no new content from the cancelled scope (only the cancel itself,
-    // removals and the arms' recover/end bookkeeping).
     for e in &p.events {
         if e.tick >= 30 && e.scope == "rite" {
             assert!(matches!(e.kind, "cancel" | "remove" | "interrupt" | "phase" | "signal"), "unexpected {e:?}");
@@ -227,7 +217,6 @@ fn cancel_prunes_children_and_seek_never_resurrects_them() {
     assert!(!p.events.iter().any(|e| e.kind == "swap_part" && e.tick >= 30));
     let arms = p.play("rite/arms").unwrap();
     assert!(arms.built.interrupted);
-    // Seeking around the cut: before = present, after the fade = gone, every time.
     for t in [20.0, 80.0, 29.0, 45.0, 30.0, 100.0, 20.0, 42.0] {
         let f = frame(&p, t, &v);
         let objs = drawn_objects(&f);
@@ -238,7 +227,6 @@ fn cancel_prunes_children_and_seek_never_resurrects_them() {
             assert!(objs.contains(&"rite/sprite/body".to_string()), "summon keeps flying at {t}");
         }
     }
-    // Arms recover from the pose at the cut within 12 ticks.
     let f = frame(&p, 45.0, &v);
     assert!(bone_pos(&f, "hero", "hand_r_grip")[1] - bone_pos(&f, "hero", "arm_r")[1] < -0.5);
     let phases: Vec<(u32, &str)> = p.events.iter().filter(|e| e.kind == "phase" && e.target.as_deref() == Some("rite/arms")).map(|e| (e.tick, e.data["phase"].as_str().unwrap())).collect();
@@ -275,11 +263,9 @@ fn branch_by_input() {
         let (a, b) = (pos(&f, "rite/sprite_a"), pos(&f, "rite/sprite_b"));
         assert!(close([a[0] + b[0], 0.0, a[2] + b[2]], [2.0 * c[0], 0.0, 2.0 * c[2]], 1e-6), "opposite phases");
     }
-    // Twin sprites are attached to the rite: cancelling it removes them too.
     let both = r#"{"inputs":[{"tick":0,"signal":"variant","value":"twin"},{"tick":35,"cancel":"rite"}]}"#;
     let p = plan(Some(both));
     assert_eq!(p.object("rite/sprite_a").unwrap().end, Some(35));
-    // Default branch differs.
     let d = plan(None);
     assert!(d.scope("rite/sprite").is_some() && d.object("rite/sprite_a").is_none());
     let taken = |p: &Plan| p.events.iter().find(|e| e.kind == "branch").unwrap().data["taken"].clone();
@@ -300,7 +286,6 @@ fn early_release_input_shifts_the_release_branch() {
 #[test]
 fn landing_point_is_locked_when_travel_starts() {
     let mut raw: Value = serde_json::from_str(EXAMPLE).unwrap();
-    // The caster walks away two ticks after the sprite took off.
     let sprite = raw["scripts"].as_array_mut().unwrap().iter_mut().find(|s| s["id"] == "crystal_sprite").unwrap();
     sprite["steps"].as_array_mut().unwrap().push(json!({"at": 72, "op": "move", "target": "caster", "motion": {"type": "fixed", "position": [5, 0, 5]}}));
     let p = plan_value(&raw, None);
@@ -309,7 +294,6 @@ fn landing_point_is_locked_when_travel_starts() {
     assert!(close(pos(&f, "rite/sprite/body"), [2.5, 0.4, 2.0], 1e-9), "landed at the locked point");
     assert!(close(pos(&f, "rite/sprite/marker"), [2.5, 0.02, 2.0], 1e-9));
     assert!(close(pos(&f, "hero"), [5.0, 0.0, 5.0], 1e-12));
-    // Mid-flight: above the straight line (arc) and between start and target.
     let mid = pos(&frame(&p, 98.0, &v), "rite/sprite/body");
     assert!(mid[1] > 0.6, "arc lifts the flight ({mid:?})");
     let land = p.events.iter().find(|e| e.kind == "cue" && e.data["name"] == "sprite.land").unwrap();
@@ -507,7 +491,6 @@ fn visibility_remap_interrupt_and_scripted_cancel() {
     assert_eq!(orb(9.0).len(), 2);
     assert_eq!(orb(11.0), [("orb_b".to_string(), "shell".to_string())], "whole-model remap drops the spark part");
     assert!(orb(13.0).is_empty() && orb(14.0).len() == 1);
-    // Scripted cancel at 20: orb removed, `keep` stone stays, pending spawn dropped, wave recovers.
     assert_eq!(p.object("ward/orb").unwrap().end, Some(20));
     assert_eq!(p.object("ward/stone").unwrap().end, None);
     assert!(sees(50.0, &other, "ward/stone"));

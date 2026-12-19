@@ -1,4 +1,3 @@
-//! 正常构建、校验和再导出。外部 ZIP 仅含测试内生成的材质、模型和帧，不读取游戏或其缓存。
 
 use serde_json::{json, Value};
 use std::fs;
@@ -257,7 +256,6 @@ mod preview {
         assert_eq!(failed["written"], json!([]));
         assert!(!draft.exists());
 
-        // 同一位置重新渲染，不可复用旧的 ZIP 补充层。
         let missing = command(&mut preview(&b, &out, None, false), 1);
         assert_eq!(missing["usesLocalResources"], false);
         let r = read_json(out.join("local/report.json"));
@@ -292,7 +290,6 @@ mod preview {
             let file = out.join("pack").join(rel);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(&file, &files[*rel]).unwrap();
-            // 用户修改过解压目录。复用 --out 不能递归删除它，也不能把旧资源当作本次交付内容。
             let original = snapshot(&out);
             let refused = command(&mut preview(&b, &out, None, false), 1);
             assert_eq!(refused["errors"][0]["code"], "existing_pack");

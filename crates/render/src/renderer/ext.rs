@@ -1,4 +1,3 @@
-//! 扩展绘制的 GPU 实现：扩展网格缓存、按材质懒建的管线缓存、实例缓冲、排序合批与屏幕叠层。
 
 use std::collections::HashMap;
 
@@ -13,13 +12,11 @@ use crate::ext::{
 use crate::math::{self, Vec3};
 use crate::scene::{BlendMode, Frame};
 
-/// 扩展绘制阶段（`ExtBatch::group`）：不透明、旧半透明之前、与旧 Alpha 内容按深度合并、旧半透明之后。
 pub(super) const GROUP_OPAQUE: usize = 0;
 pub(super) const GROUP_BEFORE: usize = 1;
 const GROUP_INTERLEAVED: usize = 2;
 pub(super) const GROUP_AFTER: usize = 3;
 
-/// 材质组合上限，防止调用方逐帧换偏置值导致管线无限增长。
 const MAX_PIPELINES: usize = 256;
 const MIN_DYNAMIC_BYTES: u64 = 1024;
 
@@ -65,7 +62,6 @@ impl PipeKey {
             depth_test: m.depth_test,
             depth_write: m.depth_write,
             bias_constant: m.depth_bias.constant,
-            // 统一 -0.0 与 0.0，避免同一状态建两条管线。
             bias_slope: if m.depth_bias.slope_scale == 0.0 {
                 0
             } else {
@@ -93,14 +89,12 @@ struct ExtBatch {
     count: u32,
 }
 
-/// `DrawPhase::Interleaved` 合并序列中的一段：旧帧 Alpha 序列的元素区间，或一段连续的扩展批次。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Step {
     Legacy { from: u32, to: u32 },
     Ext { start: usize, end: usize },
 }
 
-/// 排序键：(阶段, order, 是否深度排序, 负深度, 提交序号)。
 struct Entry {
     group: u8,
     order: i32,
@@ -131,9 +125,7 @@ pub(super) struct ExtState {
     instances: Option<wgpu::Buffer>,
     scratch: Scratch,
     batches: Vec<ExtBatch>,
-    /// 四个阶段（见 `GROUP_*`）在 `batches` 中的结束位置。
     group_ends: [usize; 4],
-    /// Interleaved 阶段与旧帧 Alpha 序列的合并计划；为空表示本帧没有 Interleaved 绘制。
     steps: Vec<Step>,
     overlay_on: bool,
     stats: ExtStats,
@@ -258,8 +250,6 @@ impl ExtState {
     }
 }
 
-/// 把旧 Alpha 序列的元素区间 `[from, to)` 切成按批次的片段（批次内实例连续，切开只改 first/count）。
-/// `cursor` = (批次下标, 该批次首元素的序号)，调用方按元素递增顺序复用，整帧线性。
 fn legacy_pieces(
     alpha: &[Batch],
     mut from: u32,
@@ -409,7 +399,6 @@ fn validate_material(m: &ExtMaterial) -> std::result::Result<(), String> {
 }
 
 impl Renderer {
-    /// 上传扩展网格（逐顶点颜色）。缓冲按数据大小精确分配；之后可用 [`Self::update_ext_mesh`] 原地更新。
     pub fn create_ext_mesh(&mut self, data: &ExtMeshData) -> Result<ExtMeshId> {
         data.validate().map_err(RenderError::InvalidInput)?;
         let id = self.alloc_id();
@@ -436,8 +425,6 @@ impl Renderer {
         Ok(ExtMeshId(id))
     }
 
-    /// 原地替换扩展网格内容（动态网格：拖尾、贴花逐帧重建）。容量够用时只写入，
-    /// 不够时按 2 的幂扩容；空数据合法（该网格不绘制，缓冲保留以便复用）。
     pub fn update_ext_mesh(&mut self, id: ExtMeshId, data: &ExtMeshData) -> Result<()> {
         if !self.ext.meshes.contains_key(&id.0) {
             return Err(RenderError::UnknownMesh(id.0));
@@ -475,7 +462,6 @@ impl Renderer {
         Ok(())
     }
 
-    /// 释放扩展网格的 GPU 缓冲。之后引用该 id 的绘制报 [`RenderError::UnknownMesh`]。
     pub fn remove_ext_mesh(&mut self, id: ExtMeshId) -> Result<()> {
         self.ext
             .meshes
@@ -484,7 +470,6 @@ impl Renderer {
             .ok_or(RenderError::UnknownMesh(id.0))
     }
 
-    /// 扩展网格当前的 (顶点数, 三角形数)。
     pub fn ext_mesh_size(&self, id: ExtMeshId) -> Option<(u32, u32)> {
         self.ext
             .meshes
@@ -512,8 +497,6 @@ impl Renderer {
         }
     }
 
-    /// 渲染旧帧并在同一 pass、同一深度缓冲中叠加扩展绘制与屏幕叠层。
-    /// `ext` 为空且叠层为恒等时，输出与 [`Self::render`] 逐字节一致。
     pub fn render_ext(&mut self, frame: &Frame, ext: &ExtFrame) -> Result<crate::Image> {
         let mut img = crate::Image::default();
         self.render_ext_into(frame, ext, &mut img)?;
@@ -529,7 +512,6 @@ impl Renderer {
         self.render_impl(frame, Some(ext), out)
     }
 
-    /// [`Self::render_video`] 的扩展版本：回调同时填写旧帧与扩展帧（两者每帧开始前已清空几何、叠层归零）。
     pub fn render_video_ext(
         &mut self,
         path: impl AsRef<std::path::Path>,
@@ -566,7 +548,6 @@ impl Renderer {
         })
     }
 
-    /// 校验、排序、合批扩展绘制并上传实例数据；`None` 时清空扩展状态（旧路径）。
     pub(super) fn prepare_ext(&mut self, frame: &Frame, ext: Option<&ExtFrame>) -> Result<()> {
         self.ext.batches.clear();
         self.ext.group_ends = [0; 4];
@@ -664,8 +645,6 @@ impl Renderer {
         Ok(())
     }
 
-    /// 预先编译这些材质对应的管线，避免首次使用时的卡顿（首帧可达数十毫秒）。
-    /// 只有 blend/剔除/深度测试/深度写入/偏置参与管线键，着色、排序等字段不影响。
     pub fn prewarm_ext_materials(&mut self, materials: &[ExtMaterial]) -> Result<()> {
         for m in materials {
             validate_material(m).map_err(RenderError::InvalidInput)?;
@@ -682,7 +661,6 @@ impl Renderer {
                 .then(a.index.cmp(&b.index))
         });
         let mut triangles = 0u64;
-        // Interleaved 阶段与旧 Alpha 序列（视为 order 0）按 (order, 负深度) 归并；同键旧帧在前。
         let legacy = &self.scratch.alpha_depths;
         let legacy_before = |li: usize, e: &Entry| {
             (0i32, -legacy[li])
@@ -763,7 +741,6 @@ impl Renderer {
                 to: legacy.len() as u32,
             });
         }
-        // 旧 Alpha 批次被扩展绘制切开时多出的 draw call 计入旧帧统计。
         let alpha = &self.scratch.batches[self.scratch.opaque_end..self.scratch.alpha_end];
         let mut pieces = 0u32;
         let mut cursor = (0usize, 0u32);
@@ -776,7 +753,6 @@ impl Renderer {
             self.stats.draw_calls += pieces.saturating_sub(alpha.len() as u32);
         }
         self.ext.steps = steps;
-        // 批次已按阶段排好，记录每个阶段的结束位置。
         let mut ends = [0usize; 4];
         for (bi, b) in self.ext.batches.iter().enumerate() {
             for end in ends.iter_mut().skip(b.group as usize) {
@@ -822,7 +798,6 @@ impl Renderer {
         };
     }
 
-    /// 绘制某一阶段（`GROUP_*`）的扩展批次。
     pub(super) fn encode_ext_group(&self, pass: &mut wgpu::RenderPass<'_>, group: usize) {
         let start = if group == 0 {
             0
@@ -832,7 +807,6 @@ impl Renderer {
         self.encode_ext_batches(pass, start, self.ext.group_ends[group]);
     }
 
-    /// 按合并计划交替绘制旧 Alpha 序列（`alpha` 为其批次）与 Interleaved 扩展批次。
     pub(super) fn encode_interleaved(&self, pass: &mut wgpu::RenderPass<'_>, alpha: &[Batch]) {
         let mut cursor = (0usize, 0u32);
         let mut pieces = Vec::new();
@@ -848,7 +822,6 @@ impl Renderer {
         }
     }
 
-    /// 绘制 `batches[start..end]`（每次调用都重新绑定管线与缓冲，可与旧帧批次交替）。
     fn encode_ext_batches(&self, pass: &mut wgpu::RenderPass<'_>, start: usize, end: usize) {
         if start >= end {
             return;

@@ -70,7 +70,6 @@ export function encounterFrames(r: Request): ReviewResult {
       ...(event ? { actor: event.actor } : { target: [x, y + 1, z] }),
     };
   };
-  // 预设镜头保留原始轨道。自动生成的机位按同一回放刻分组，避免重复模拟。
   const groups: { names: string[]; args: Partial<DirectArgs> }[] = [];
   const builtins = [];
   for (const name of views) {
@@ -107,7 +106,6 @@ export function encounterFrames(r: Request): ReviewResult {
   if (r.video) {
     const view = views[0];
     const args = Object.hasOwn(director.shots, view) ? { shot: view } : { shot, camera: generated(view), segments: [], hud: false };
-    // 导演的 toTick 含端点，回放最后一帧是 durationTicks - 1。
     const range = ticks.length > 1 ? { fromTick: Math.min(...ticks), toTick: Math.max(...ticks) }
       : event || r.ticks ? { fromTick: Math.max(0, ticks[0] - 8), toTick: Math.min(duration - 1, ticks[0] + 48) }
       : { fromTick: 0, toTick: duration - 1 };

@@ -1,17 +1,10 @@
-/**
- * 回放索引：后端写出的 replay.json / decisions.json 原样保留，不复制。建索引时按字节扫描一遍，
- * 记下 events / frames / decisions 数组里每个 tick 桶第一个元素的字节偏移，只解析单个元素与小的顶层字段（不整体 JSON.parse）。
- * 查询只读取相关 tick 段的字节，不把整份回放装进内存或塞进 MCP 结果。
- */
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { sha256, writeJson } from './util.ts';
 
 export const BUCKET = 50;
-/** 拒绝为过大的回放建索引（建索引时整文件读入一次 Buffer）。 */
 export const MAX_INDEX_BYTES = 1024 * 1024 * 1024;
 
-/** 数组在原文件中的位置与按 tick 分桶的元素偏移：[桶起始 tick, 元素字节偏移, 元素序号]。 */
 export interface ArrayIndex { file: string; start: number; end: number; count: number; buckets: [number, number, number][] }
 
 export interface ReplayIndex {
@@ -42,7 +35,6 @@ function skipWs(b: Buffer, i: number): number {
   return i;
 }
 
-/** 返回从 i 开始的一个 JSON 值的结束位置（不含）。UTF-8 多字节不会等于引号/反斜杠，按字节扫描安全。 */
 export function skipValue(b: Buffer, i: number): number {
   const c = b[i];
   if (c === QUOTE) {
@@ -75,7 +67,6 @@ export function skipValue(b: Buffer, i: number): number {
   return i;
 }
 
-/** 顶层对象各字段值的字节区间。 */
 export function topLevel(b: Buffer): Map<string, [number, number]> {
   const out = new Map<string, [number, number]>();
   let i = skipWs(b, 0);
@@ -97,7 +88,6 @@ export function topLevel(b: Buffer): Map<string, [number, number]> {
   return out;
 }
 
-/** 遍历 [start, end) 内以逗号分隔的元素（start 处于元素开头或数组左括号之后）。 */
 export function* elements(b: Buffer, start: number, end: number): Generator<[number, number]> {
   let i = start;
   for (;;) {
@@ -123,7 +113,6 @@ function eventReason(e: any): string | undefined {
   return undefined;
 }
 
-/** 遍历数组元素、逐个解析，记录 tick 桶偏移。 */
 function indexArray(b: Buffer, file: string, range: [number, number] | undefined, visit: (x: any, idx: number) => number): ArrayIndex {
   if (!range) return { file, start: 0, end: 0, count: 0, buckets: [] };
   const [s, e] = range;
@@ -197,7 +186,6 @@ export function buildIndex(dir: string, replayFile: string, decisionsFile?: stri
   return idx;
 }
 
-/** 读 [from, to] tick 段涉及的数组元素：只读取相关字节区间，逐个解析。 */
 export function* scan(dir: string, a: ArrayIndex, from: number, to: number): Generator<any> {
   if (!a.buckets.length) return;
   let start = a.buckets[0][1];
@@ -214,7 +202,6 @@ export function* scan(dir: string, a: ArrayIndex, from: number, to: number): Gen
   }
   const fd = openSync(path.join(dir, a.file), 'r');
   try {
-    // 分块读取：每块只解析完整元素，剩余字节拼到下一块
     const CHUNK = 512 * 1024;
     let pos = start;
     let carry = Buffer.alloc(0);
@@ -253,7 +240,6 @@ export function* scan(dir: string, a: ArrayIndex, from: number, to: number): Gen
   }
 }
 
-/** 决策追踪的紧凑形状（完整 ranked/considerations 不默认返回）。 */
 export function compactDecision(x: any): Record<string, unknown> {
   const c = x.chosen;
   return {

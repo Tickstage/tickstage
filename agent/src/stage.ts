@@ -165,7 +165,6 @@ if (process.argv.length < 3 || process.argv.includes('--help')) {
 } else {
   try {
     const report = await main(process.argv.slice(2));
-    // Detailed per-frame measurements and absolute paths remain in the report.
     const summarize = (r: Record<string, any>) => {
       if (!r) return;
       const { frames, evidence, ...summary } = r;

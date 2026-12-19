@@ -1,20 +1,4 @@
 #!/usr/bin/env bash
-# 水晶多段夜间实拍对照（诊断补充；只读实拍与已有对照，不改任何既有 gate / summary，不连游戏、不部署）。
-#   1) 用给定的 studio-fx-preview（需带 --layer / --entity-states）按实拍机位渲染：
-#      FOV 77（旁观飞行 ×1.1，见 docs/particle-validation.md §7），施法朝向 0/90/-90，
-#      全部 / 仅实体 / 仅粒子三层 × 0..106 每 1/3 tick；朝向 0 另渲 5 个粒子种子；
-#      仅实体层另渲 1/12 tick 细网格（早段 0..16、晚段 76..104）；视场核对另渲 FOV 70/74/76/78/80 的早段。
-#   2) crystal-multi.py all <manifest> <out>：元数据与模式/FOV 校验、t40 首闪定标、早段视场拟合、
-#      逐帧发光面积/主体尺寸/粒子数量时间序列、本体与粒子分解、留出样本复测。
-# 环境变量：
-#   STUDIO_FX_PREVIEW_BIN   预览二进制（必需；独立 CARGO_TARGET_DIR 构建，不要用共享 target/release）
-#   STUDIO_FX_CLIENT_JAR    1.21.11 client.jar（必需，只读）
-#   CC_OUT                  输出根（必需，out/.crystal-calibration/<唯一目录>）
-#   CC_SAMPLES              实拍目录（默认 out/acceptance/crystal-03.N33d8S）
-#   CC_OPTIONS              客户端 options.txt（只读，可省略；仅记录）
-#   CC_YAWS                 各段施法朝向，逗号分隔（必需；父调度给定，服务端日志未记录），如 0,90,0,0,-90,0
-#   CC_HOLDOUT              留出段名，逗号分隔（必需），如 run4,run6：先只用其余段跑完并落盘，再全量跑
-#   CC_MAPPED_JAR           可选：1.21.11 Mojang 映射合并 jar（只读），用 javap 摘出 FOV/Display 字节码证据
 set -euo pipefail
 SCRIPTS="$(dirname "$(realpath "$0")")"
 DELIVERY="$(dirname "$SCRIPTS")"
@@ -41,7 +25,7 @@ THIRD="$(grid 0 106 3)"
 LATE_SEEDS="$(grid 28 106 3)"
 FINE="$(grid 0 16 12),$(grid 76 104 12)"
 EARLY="$(grid 14 38 3)"
-render() { # <dir> <args...>
+render() {
   local d="$1"; shift
   [[ -f "$d/rune_crystal/report.json" ]] && return 0
   "$BIN" "$BUNDLE" --out "$d" --size 2560x1440 --no-video --time night --client-jar "$JAR" "${CAM[@]}" "$@" > "$d.log" 2>&1 \
@@ -76,7 +60,7 @@ for yaw in 0 90 -90; do
     render "$RENDERS/fov$f-ent-y$yaw" --fov "$f" --anchor-yaw "$yaw" --ticks "$EARLY" --layer entities
   done
 done
-for f in 70 74 76 78 80; do  # 全部层（含 dust 遮挡，与实拍同构）只渲朝向 0
+for f in 70 74 76 78 80; do
   render "$RENDERS/fov$f-all-y0" --fov "$f" --anchor-yaw 0 --ticks "$EARLY"
 done
 

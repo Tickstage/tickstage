@@ -6,9 +6,6 @@ import org.bukkit.plugin.Plugin;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * 插件区块票据按插件计、不按局计：相邻两局共享区块时，先回收的一局不能把另一局的票据一起释放。这里做引用计数。
- */
 final class ChunkTickets {
     private final Plugin plugin;
     private final Map<String, Integer> refs = new HashMap<>();

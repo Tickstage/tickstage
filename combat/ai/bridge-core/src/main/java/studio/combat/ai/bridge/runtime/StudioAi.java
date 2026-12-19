@@ -19,10 +19,6 @@ import studio.combat.json.JsonWriter;
 import studio.combat.model.Diagnostic;
 import studio.combat.replay.Reports;
 
-/**
- * studio-ai：以 combat/core 为唯一结算源的 AI 运行时命令行。每条命令只向 stdout 写一个 JSON 文档。
- * 退出码：0 成功；1 输入无效（配置/档案/遭遇/指纹不符）；2 用法错误；3 读写失败；4 内部错误（含检测到不确定性）。
- */
 public final class StudioAi {
     static final List<String> COMMANDS = List.of("run", "sweep", "explain", "whatif", "validate", "help");
 
@@ -36,7 +32,6 @@ public final class StudioAi {
         System.exit(new StudioAi(json).dispatch(args));
     }
 
-    /** 测试入口：返回退出码，JSON 写到 out。 */
     public static int run(String[] args, PrintStream out) { return new StudioAi(out).dispatch(args); }
 
     static final class Usage extends RuntimeException { Usage(String m) { super(m); } }
@@ -117,7 +112,6 @@ public final class StudioAi {
                 case "help", "--help", "-h" -> {
                     Map<String, Object> h = help();
                     if (a.length > 0) { print(h); yield 0; }
-                    // 没给命令是用法错误：仍附上帮助，但 ok=false 与退出码 2 一致
                     h.put("ok", false);
                     h.put("exitCode", 2);
                     h.put("errors", List.of(Diagnostic.error("usage", null, "missing command", "one of " + COMMANDS).toJson()));
@@ -189,7 +183,6 @@ public final class StudioAi {
                 "docs", "docs/ai-runtime.md");
     }
 
-    // ------------------------------------------------------------------ helpers
 
     private static List<RuntimeConfig.Patch> patches(Args a) {
         List<RuntimeConfig.Patch> l = new ArrayList<>();
@@ -245,7 +238,6 @@ public final class StudioAi {
         return m;
     }
 
-    // ------------------------------------------------------------------ commands
 
     private int validate(Args a) throws IOException {
         a.allow("set");
@@ -325,7 +317,6 @@ public final class StudioAi {
         return out;
     }
 
-    /** --track a,b：要追踪施放时刻的技能；必须是遭遇里的技能（否则 unknown_ability，退出码 1）。 */
     private static List<String> track(Args a, RuntimeConfig cfg) {
         List<String> out = new ArrayList<>();
         for (String t : a.opt("track", "").split(",")) {

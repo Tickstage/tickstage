@@ -1,5 +1,3 @@
-// Test-only bridge. Compile with the repository's core + Paper engine source path.
-// No Bukkit, Minecraft, server process, game assets or installed plugin required.
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
@@ -9,7 +7,6 @@ import studio.combat.paper.engine.*;
 
 @SuppressWarnings("unchecked")
 public final class PaperOracle {
-    // Same boundary as ItemDisplayParts. Only the entity API is replaced.
     private static final class Parts implements ActorModels.Spawned {
         final RigActor target;
         final float[][] sent;
@@ -40,7 +37,6 @@ public final class PaperOracle {
         public void plate(double x, double y, double z, float yaw, String label) {}
     }
 
-    // Replay-space world (server arena translation removed). Yaw 90 sends +Z to -X.
     static List<double[]> world(float[][] local, double x, double y, double z, float yaw) {
         double a = Math.toRadians(yaw), c = Math.cos(a), s = Math.sin(a);
         var out = new ArrayList<double[]>();
@@ -94,7 +90,6 @@ public final class PaperOracle {
                     if (changed) { b.start = tick; b.action = action; }
                     var clip = rig.clipFor(action);
                     int index = clip == null ? -1 : clip.frameAt(tick - b.start, f.progress());
-                    // The public engine exposes the actual matrices, but no last-sent frame number.
                     if (!b.hidden && (wasHidden || changed || tick - b.sentTick >= pack.updateEveryTicks())) {
                         b.sentTick = tick;
                         b.sentFrame = index;
@@ -109,7 +104,6 @@ public final class PaperOracle {
                     row.put("sentRoot", new double[]{b.x, b.y, b.z, b.yaw});
                     rows.put(id, row);
                 }
-                // Presenter.actors removes absentees after all of this tick's spawns.
                 for (var it = active.keySet().iterator(); it.hasNext();) {
                     String id = it.next();
                     if (!rows.containsKey(id)) {

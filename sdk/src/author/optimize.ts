@@ -6,10 +6,8 @@ type Data = Record<string, unknown>;
 type Faces = Record<Side, AtlasFace>;
 
 export interface OptimizationStats {
-  /** 只统计 cube。实际 ItemDisplay 数量由交付打包器确定。 */
   cubes: number;
   folded: number;
-  /** folded 中余角为零的数量。 */
   axisAligned: number;
   skipped: {
     noQuarterTurn: number;
@@ -34,8 +32,6 @@ function vector(x: unknown): x is Vec3 {
   return finite(x, 3);
 }
 
-// 从面外看，记录法线以及贴图上边从左到右的方向。与原生 FACE_CORNERS 同向。
-// 用 ±1、±2、±3 表示有符号的 X、Y、Z 轴。
 const basis: Record<Side, [normal: number, right: number, down: number]> = {
   north: [-3, -1, -2], east: [1, -3, -2], south: [3, 1, -2],
   west: [-1, 3, -2], up: [2, 1, 3], down: [-2, 1, -3],
@@ -52,7 +48,6 @@ function perFace(x: unknown): x is Faces {
   });
 }
 
-// R(angle) = R(remainder) · Q。Q 只交换轴并改变符号，不经三角函数重算边界。
 function quarterTurn(axis: number, turns: number) {
   const a = (axis + 1) % 3, b = (axis + 2) % 3, count = (turns % 4 + 4) % 4;
   function rotate(v: Vec3): Vec3 {
@@ -73,7 +68,6 @@ function quarterTurn(axis: number, turns: number) {
       const target = sides.find(s => basis[s][0] === normal)!;
       const [, right, down] = basis[target];
       const shift = [right, down, -right, -down].indexOf(direction(u));
-      // 保留 UV 端点顺序（包括镜像），只叠加面坐标系的顺时针转角。
       const face = { ...faces[side] };
       if (face.texture !== null && shift) {
         const angle = ((face.rotation ?? 0) + shift * 90) % 360;
@@ -87,8 +81,6 @@ function quarterTurn(axis: number, turns: number) {
   return { rotate, remap };
 }
 
-// 静止骨骼的旋转会与方块相乘后再由打包器判定能否合批。保留这些方块，
-// 避免把原来互相抵消的旋转拆成更多实体。动画骨骼自身作为独立坐标系。
 function constraints(bb: Data) {
   const targeted = new Set<string>(), animated = new Set<string>(), rotated = new Set<string>();
   if (Array.isArray(bb.animations)) for (const clip of bb.animations) {
@@ -113,10 +105,6 @@ function constraints(bb: Data) {
 
 const fields = new Set(['name', 'uuid', 'type', 'from', 'to', 'origin', 'rotation', 'faces', 'box_uv', 'visibility', 'export']);
 
-/**
- * 显式选择后，对 model() 的独立副本折叠单轴方块旋转。保留原枢轴、骨架、轨道及 UUID。
- * 不识别的元素原样保留。例：const { model: compact, stats } = optimizeModel(original)。
- */
 export function optimizeModel(source: ModelAsset): { model: ModelAsset; stats: OptimizationStats } {
   const model = structuredClone(source);
   const stats: OptimizationStats = {
@@ -151,11 +139,9 @@ export function optimizeModel(source: ModelAsset): { model: ModelAsset; stats: O
     const p = point(from), q = point(to);
     const lo = origin.map((o, i) => i === axis ? from[i] : o + Math.min(p[i], q[i]));
     const hi = origin.map((o, i) => i === axis ? to[i] : o + Math.max(p[i], q[i]));
-    // 大角度、远枢轴和小尺寸可能在原生 f32 中丢失有效位。近似原版角度
-    // 也不能交给打包器的矩阵容差吸附到 0、±22.5 或 ±45。
     const radius = Math.hypot(...p) + Math.hypot(...q);
     const nearSnap = [0, 22.5, 45].some(a => Math.abs(remainder) !== a && Math.abs(Math.abs(remainder) - a) < 0.02);
-    const tolerance = 1e-4; // 模型单位，1 格 = 16。
+    const tolerance = 1e-4;
     const angularError = radius * Math.max(1, Math.abs(angle) * Math.PI / 180) * 2 ** -23;
     if (!Number.isSafeInteger(turns) || nearSnap || angularError > tolerance ||
         lo.some((v, i) => Math.fround(v) >= Math.fround(hi[i])) ||

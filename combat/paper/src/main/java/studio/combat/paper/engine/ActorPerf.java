@@ -6,23 +6,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * 一局角色表现层的分项计时：只在主线程用 {@link System#nanoTime()} 累加，每 tick 不分配对象、不输出日志，
- * 局结束时由 Stage 调 {@link #report()} 输出一行。说明见 {@code docs/actor-performance.md}。
- *
- * <p>顶层项（Stage 入口）互不重叠，之和为本 tick 的表现层耗时（{@code stageMs}）；子项是顶层
- * {@code modelSpawn}/{@code modelUpdate} 与 {@code blockSpawn}/{@code blockUpdate} 的拆分，彼此可能嵌套
- * （{@code plateInit}、{@code partsInit} ⊂ {@code entityInit}）。
- * {@code spanMs} 为本 tick {@code beginTick} 到最后一次 Stage 调用结束的跨度，减去 {@code stageMs} 即同一 render 内
- * Presenter/FxRouter 的耗时下界；模拟 step 不在其中。
- */
 public final class ActorPerf {
     public enum Phase {
         MODEL_SPAWN("modelSpawn"), MODEL_UPDATE("modelUpdate"), BLOCK_SPAWN("blockSpawn"), BLOCK_UPDATE("blockUpdate"),
         REMOVE("remove"), PARTICLES("particles"), SOUND("sound"),
         BIND("bind"), DECIDE("decide"), ENTITY_INIT("entityInit"), PLATE_INIT("plateInit"), PARTS_INIT("partsInit"),
         FIRST_APPLY("firstApply"), APPLY("apply"), RESPAWN("respawn"),
-        // 方块外观子项，拆分 blockSpawn（补建时属于 blockUpdate）。只能追加在末尾：top() 按序号判断
         BLOCK_RESOLVE("blockResolve"), BLOCK_STATE("blockState"), BLOCK_ENTITY("blockEntity"), BLOCK_PLATE("blockPlate"),
         BLOCK_FIRST_APPLY("blockFirstApply");
 
@@ -52,19 +41,16 @@ public final class ActorPerf {
     private long constructNs, packLoadNs;
     private boolean packFresh;
 
-    /** 本类加载以来的第几局（1 = 插件启用后的首局，冷 JVM 路径）。 */
     public int ordinal() { return ordinal; }
 
     public int renders() { return render; }
 
-    /** Stage 构造期（render 计时之外）：构造总耗时与其中读取/校验角色包的耗时。 */
     public void outsideRender(long constructNs, long packLoadNs, boolean packFresh) {
         this.constructNs = constructNs;
         this.packLoadNs = packLoadNs;
         this.packFresh = packFresh;
     }
 
-    /** 每次 render 开始时调用；参数为上一 tick 的新建实体数与粒子数（Stage 自己的计数）。 */
     public void beginTick(int prevCreated, int prevParticles) {
         closeTick(prevCreated, prevParticles);
         render++;
@@ -73,7 +59,6 @@ public final class ActorPerf {
         tickEnd = tickStart;
     }
 
-    /** 记录从 {@code startNs} 到现在的一段；返回结束时刻。 */
     public long add(Phase p, long startNs) {
         long end = System.nanoTime();
         long d = end - startNs;
@@ -89,7 +74,6 @@ public final class ActorPerf {
         return end;
     }
 
-    /** 记录一个角色的整次生成（前 {@value #SPAWN_LOG} 个）。 */
     public void spawned(String id, long ns, int entities, boolean model) {
         if (spawns.size() >= SPAWN_LOG) return;
         Map<String, Object> m = new LinkedHashMap<>();
@@ -106,7 +90,6 @@ public final class ActorPerf {
         open = false;
         long stage = 0;
         for (Phase p : PHASES) if (p.top()) stage += tickNs[p.ordinal()];
-        // 跨度至少覆盖本 tick 的顶层耗时之和
         long span = Math.max(stage, tickEnd - tickStart);
         stageTotal += stage;
         if (stage > stageMax) {
@@ -137,7 +120,6 @@ public final class ActorPerf {
         java.util.Arrays.fill(tickNs, 0);
     }
 
-    /** 结束统计并生成报告（之后不应再调用 {@link #beginTick}）。{@code extra} 中的项原样并入。 */
     public Map<String, Object> report(int lastCreated, int lastParticles, Map<String, Object> extra) {
         closeTick(lastCreated, lastParticles);
         Map<String, Object> r = new LinkedHashMap<>();

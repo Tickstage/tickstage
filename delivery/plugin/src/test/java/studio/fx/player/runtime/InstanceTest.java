@@ -60,7 +60,7 @@ class InstanceTest {
         backend = new FakeBackend();
         ended = new ArrayList<>();
         Logger quiet = Logger.getLogger("studiofx-test");
-        quiet.setUseParentHandlers(false); // 注入故障的堆栈不刷屏；结束原因由断言检查
+        quiet.setUseParentHandlers(false);
         manager = new InstanceManager(backend, quiet, 16, 4, () -> backend.clock, i -> {
             ended.add(i);
             extraOnEnd.accept(i);
@@ -91,7 +91,6 @@ class InstanceTest {
             "0 sound minecraft:block.amethyst_block.chime",
             "1 transform core 9",
             "10 model core testfx:fixture/b",
-            // 挂在实体上的粒子：位置 = 锚点 + 服务器侧插值后的实体平移(0,2,0) + 偏移(0,0.5,0)
             "10 particle minecraft:dust 10.000 66.500 10.000",
             "10 particle minecraft:end_rod 10.000 64.000 10.000",
             "20 remove core"), backend.log);
@@ -104,7 +103,7 @@ class InstanceTest {
     @Test
     void playInsideSameServerTickIsNotAdvancedTwice() throws Exception {
         EffectInstance inst = manager.play(minimal(), Anchor.fixed(at(0, 0, 0)), PlayOptions.DEFAULT);
-        manager.tickAll(); // 同一服务器 tick 内的调度
+        manager.tickAll();
         assertEquals(1, inst.playbackTick());
         assertFalse(backend.log.stream().anyMatch(l -> l.contains("transform")));
         step();
@@ -150,7 +149,7 @@ class InstanceTest {
     @Test
     void untilStoppedHoldsLastStateThenTimesOut() throws Exception {
         JsonObject o = minimalJson();
-        o.getAsJsonArray("timeline").remove(3); // 去掉 despawn：实体保留到实例结束
+        o.getAsJsonArray("timeline").remove(3);
         EffectInstance inst = manager.play(parse(o), Anchor.fixed(at(0, 0, 0)), PlayOptions.DEFAULT.withUntilStopped(true).withTimeoutTicks(30));
         for (int i = 0; i < 25; i++) {
             step();
@@ -226,7 +225,6 @@ class InstanceTest {
         JsonObject spawn = o.getAsJsonArray("timeline").get(0).getAsJsonObject().getAsJsonArray("ops").get(0).getAsJsonObject().deepCopy();
         spawn.addProperty("entity", "aux");
         o.getAsJsonArray("timeline").get(0).getAsJsonObject().getAsJsonArray("ops").add(spawn);
-        // 保持指令顺序：spawn 在 sound 之前
         JsonArray ops0 = o.getAsJsonArray("timeline").get(0).getAsJsonObject().getAsJsonArray("ops");
         ops0.set(1, spawn);
         ops0.set(2, JsonParser.parseString("{\"op\":\"sound\",\"sound\":\"minecraft:block.amethyst_block.chime\",\"category\":\"player\",\"volume\":1,\"pitch\":1,\"offset\":[0,0,0]}"));
@@ -247,7 +245,7 @@ class InstanceTest {
         MutableAnchor a = new MutableAnchor("p1", new AnchorPose("world", 0, 64, 0, 0f));
         manager.play(parse(o), a, PlayOptions.DEFAULT);
         step();
-        a.pose = new AnchorPose("world", 5, 64, 0, 90f); // 面朝西（-X）
+        a.pose = new AnchorPose("world", 5, 64, 0, 90f);
         for (int i = 0; i < 9; i++) {
             step();
         }

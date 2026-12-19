@@ -54,7 +54,6 @@ for (const id of WORKS) {
     assert.ok(r.manifest.phases.length >= 3);
     const kinds = new Set(scene(id).emitters.map((e) => e.kind));
     assert.ok(kinds.size >= 3, [...kinds].join());
-    // 每个阶段内都要有发射活动
     for (const ph of r.manifest.phases) {
       assert.ok(
         scene(id).emitters.some((e) => e.start < ph.end && e.end > ph.start),

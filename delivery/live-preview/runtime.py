@@ -1,4 +1,3 @@
-"""Explicit final acceptance only. Imported lazily after the CLI opt-in."""
 from __future__ import annotations
 
 import json
@@ -44,7 +43,6 @@ def free_port():
 
 
 def bind_inputs(args):
-    # No implicit paths, installation, or licence acceptance.
     runtime, cache = args.paper_runtime.resolve(), args.client_cache.resolve()
     eula = runtime / "eula.txt"
     require(eula.is_file() and re.findall(r"(?im)^\s*eula\s*=\s*(\S+)", eula.read_text()) == ["true"],
@@ -88,7 +86,6 @@ class Acceptance:
         self.account = "Ts" + self.id[:12]
         root = HERE.parents[1] / "out"
         root.mkdir(exist_ok=True)
-        # Keep each private runtime alongside its evidence inside ignored out/.
         parent = args.out.resolve().parent
         if parent.is_relative_to(root.resolve()):
             root = parent
@@ -169,8 +166,6 @@ class Acceptance:
         shutil.copyfile(self.args.client_cache / "mod" / MOD, self.cache / "mod" / MOD)
         self.mct("server", "status", self.server_name)
         require(not self.mct("client", "list")["clients"], "隔离客户端目录非空")
-        # MC Pilot accepts logical window dimensions. Probe still validates the
-        # native attachment size exactly, and never rescales game frames.
         scale = 1
         if sys.platform == "darwin":
             scale = int(self.run("/usr/bin/osascript", "-l", "JavaScript", "-e",
@@ -287,7 +282,7 @@ class Acceptance:
             try:
                 write(self.work / (argv[0] + "-diagnostics.json"), self.mct(*argv, timeout=6))
             except Exception:
-                pass  # Preserve original failure and still try both scoped stops.
+                pass
 
     def stop(self):
         failures = []

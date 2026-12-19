@@ -6,14 +6,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/**
- * 一局内使用角色包骨架的角色集合：映射、实体预算、补建一次、回收与计数。实体本身由 {@link Factory}
- * 创建（Bukkit 层是 ItemDisplay + 名牌，测试里是计数替身），本类不接触 Bukkit。
- * {@link #spawn} 返回 false 时调用方改用方块外观（未映射或超预算，各告警一次）。
- */
 public final class ActorModels {
 
-    /** 一个角色的全部实体（部件 + 名牌）。 */
     public interface Spawned extends RigActor.Parts {
         boolean valid();
 
@@ -21,12 +15,10 @@ public final class ActorModels {
 
         int live();
 
-        /** 名牌位置与文本（实现自行跳过未变化的部分）。 */
         void plate(double x, double y, double z, float yaw, String label);
     }
 
     public interface Factory {
-        /** 在角色脚底生成全部部件（初始矩阵不插值）和名牌。 */
         Spawned spawn(ActorRig rig, float[][] initial, ActorFrame f, int interpTicks);
     }
 
@@ -35,7 +27,6 @@ public final class ActorModels {
         Spawned out;
         int respawns;
         boolean gone;
-        /** 上一次交给 {@link Spawned#plate} 的参数；完全相同则不再下发。 */
         double px = Double.NaN, py, pz;
         float pyaw;
         String plabel;
@@ -58,7 +49,6 @@ public final class ActorModels {
         this(pack, factory, warn, sessionId, null);
     }
 
-    /** {@code perf} 非空时记录 bind/decide/entityInit/firstApply/apply/respawn 分项。 */
     public ActorModels(ActorPack pack, Factory factory, Consumer<String> warn, String sessionId, ActorPerf perf) {
         this.pack = pack;
         this.factory = factory;
@@ -141,13 +131,11 @@ public final class ActorModels {
         m.plabel = label;
     }
 
-    /** 已由本类接管的角色返回 true。 */
     public boolean update(String id, ActorFrame f) {
         Model m = models.get(id);
         if (m == null) return false;
         if (disposed || m.gone) return true;
         if (!m.out.valid()) {
-            // 区块卸载或被别的插件移除：整组删除后只补建一次，避免每 tick 反复创建
             long t0 = now();
             m.out.remove();
             if (m.respawns++ >= 1) {
@@ -198,7 +186,6 @@ public final class ActorModels {
     public int createdThisTick() { return createdThisTick; }
     public int lost() { return lost; }
 
-    /** 当前动作（测试与诊断用）；未接管时为 null。 */
     public String action(String id) {
         Model m = models.get(id);
         return m == null ? null : m.actor.action();
@@ -209,20 +196,17 @@ public final class ActorModels {
         retiredTransforms += m.actor.transformsSent();
     }
 
-    /** 矩阵发送次数（含已移除角色）。 */
     public long transformsSent() {
         long n = retiredTransforms;
         for (Model m : models.values()) n += m.actor.transformsSent();
         return n;
     }
 
-    /** 因位置未变而省掉的部件 move 次数（含已移除角色）。 */
     public long movesSkipped() {
         long n = retiredMovesSkipped;
         for (Model m : models.values()) n += m.actor.movesSkipped();
         return n;
     }
 
-    /** 因位置与文本都未变而省掉的名牌调用次数（含已移除角色）。 */
     public long platesSkipped() { return platesSkipped; }
 }

@@ -1,4 +1,3 @@
-// release verify：复核已发布版本目录（换包、改场景、改清单、证据被改、手改 verification.json、过期），并用作品库的扫描 API 实测展示结果。
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -6,7 +5,6 @@ import { readZip } from './zip.mjs';
 import { derive, projectVerification } from './acceptance.mjs';
 import { Issues, isObj, parseJson, readFileOr, sha256 } from './util.mjs';
 
-// 这些完整性错误说明离线预览（视觉对照对象）变了：视觉结论作废，但安装包本身没变。
 const PREVIEW_CODES = new Set(['preview_modified', 'cover_modified', 'filmstrip_modified', 'scene_modified', 'target_preview_record_modified', 'target_preview_record_invalid']);
 const previewStale = (iss) => (iss.errors.some((e) => PREVIEW_CODES.has(e.code)) ? new Set(['visual']) : new Set());
 
@@ -40,7 +38,6 @@ export async function checkIntegrity(dir) {
   return { iss, release, report };
 }
 
-// 目标预览：scene.json 是来源记录。它登记的交付包字节必须就是本版本打包的组件，登记的输出哈希必须与目录里的视频、封面、胶片条一致。
 async function checkTarget(dir, release, report, sceneBuf, preview, iss) {
   const tp = release.inputs?.targetPreview;
   const scene = sceneBuf ? parseJson(sceneBuf) : null;
@@ -63,7 +60,6 @@ async function checkTarget(dir, release, report, sceneBuf, preview, iss) {
   if (report?.presentation?.mode !== 'target-preview' || report?.stats?.filmstrip?.sha256 !== tp.filmstrip?.sha256) iss.err('report_modified', 'report.json 的呈现方式或胶片条记录与发布记录不同。', { path: 'report.json' });
 }
 
-// acceptance.json 里的每个批次必须与导入时一次性写下（wx）的 evidence/<批次>/conclusion.json 完全一致，防止手改结论。
 export async function checkBatches(dir, acc, iss) {
   for (const b of acc.batches ?? []) {
     const c = parseJson((await readFileOr(path.join(dir, 'evidence', b.id, 'conclusion.json'))) ?? Buffer.from(''));
@@ -71,7 +67,6 @@ export async function checkBatches(dir, acc, iss) {
   }
 }
 
-// 记录文件被改动或缺失的批次作废（stale）。仍决定某个维度当前状态的批次报错，已被后续批次取代的只报警告。
 async function checkEvidence(dir, acc, iss, now) {
   const invalid = new Set();
   const bad = [];
@@ -90,7 +85,6 @@ async function checkEvidence(dir, acc, iss, now) {
   return invalid;
 }
 
-// scanModule 只供测试注入替身查看方（如旧版只信 verification.json 的作品库），不暴露给 CLI。
 export async function galleryView(dir, { scanModule = SCAN_MODULE } = {}) {
   let scan;
   try { scan = await import(pathToFileURL(scanModule).href); } catch (e) { return { available: false, reason: `无法加载作品库扫描模块：${e.message}` }; }
@@ -144,7 +138,6 @@ export async function verifyRelease(dir, { now = new Date(), gallery = true, sca
 export async function refresh(dir, { now = new Date() } = {}) {
   dir = path.resolve(dir);
   const { iss, release } = await checkIntegrity(dir);
-  // 只有预览类改动时仍允许 refresh：把视觉结论降为失效并重写给作品库的 verification.json（只会降级）。
   const stale = previewStale(iss);
   if (!release || iss.errors.some((e) => !PREVIEW_CODES.has(e.code))) return { ok: false, errors: iss.errors, warnings: iss.warnings };
   const previewErrors = iss.errors.splice(0);
@@ -180,7 +173,6 @@ export async function listReleases(root, { now = new Date() } = {}) {
   return { ok: true, errors: [], warnings: [], releases: out };
 }
 
-// attach 前置检查：只看已发布文件本身与批次是否被手改。已导入证据损坏不阻止导入新证据（新批次正是修复手段）。
 export async function attachPrecheck(dir) {
   dir = path.resolve(dir);
   const { iss } = await checkIntegrity(dir);

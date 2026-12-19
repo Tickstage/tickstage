@@ -27,7 +27,6 @@ import studio.combat.replay.ReplaySchema;
 import studio.combat.sim.SimOptions;
 import studio.combat.sim.Simulation;
 
-/** studio-ai 运行时：core 结算一致性、决策生命周期、低内存批测、阶段/召唤/强制目标、配置校验与 CLI 契约。 */
 class RuntimeTest {
     static final Path ROOT = Path.of(System.getProperty("studio.root", "../../.."));
     static final Path RT = ROOT.resolve("examples/ai/runtime");
@@ -44,7 +43,6 @@ class RuntimeTest {
         return null;
     }
 
-    /** 旧 BridgeMain 的做法：CoreBridge + 默认 party 分工 + core-bridge 档案。 */
     static String legacyDigest(long seed) throws Exception {
         Encounter e = EncounterLoader.load(Files.readString(ROOT.resolve("examples/combat/prism-choir.encounter.json")));
         Simulation sim = new Simulation(e, SimOptions.defaults().withSeed(seed));
@@ -74,7 +72,6 @@ class RuntimeTest {
         assertEquals("stale_perception", m.diagnosis.get("kind"));
         assertEquals(1228, m.diagnosis.get("targetDiedAtTick"));
 
-        // 性质：每个被拒决策都有记录，带认领的都撤回了；被拒的决策不会冒充命中
         int rejected = 0;
         for (DecisionRecord d : r.rt().records()) {
             if (!"rejected".equals(d.verdict())) continue;
@@ -112,7 +109,6 @@ class RuntimeTest {
         List<Runner.SeedRow> a = Runner.sweep(c, seeds, 1, true, null), b = Runner.sweep(c, seeds, 3, true, null);
         assertEquals(Json.writeCompact(Runner.summarize(a, true)), Json.writeCompact(Runner.summarize(b, true)));
         for (int i = 0; i < seeds.size(); i++) assertEquals(a.get(i).ai().digest(), b.get(i).ai().digest());
-        // 同种子对照的 core 基线就是 core 自己的轻量运行
         assertEquals(studio.combat.replay.Runs.light(c.encounter, 3).digest(), a.get(2).core().digest());
     }
 
@@ -128,7 +124,6 @@ class RuntimeTest {
             assertEquals(0, r.rt().frameFallbacks());
             for (DecisionRecord d : r.rt().records()) {
                 if (d.forcedFocus != null) {
-                    // 性质：被强制期间，所有针对敌人的施法都打被强制目标；追向其他敌人的移动都被改写
                     taunted++;
                     Encounter.AbilityDef ab = d.submitAbility == null ? null : c.encounter.abilities().get(d.submitAbility);
                     boolean released = d.constraint != null && "released_target_dead".equals(d.constraint.get("applied"));
@@ -223,7 +218,6 @@ class RuntimeTest {
         assertEquals(Set.of("bad_team"), codes("bad-team-delay.runtime.json"));
     }
 
-    // ------------------------------------------------------------------ CLI
 
     record Cli(int code, Map<String, Object> json) {}
 

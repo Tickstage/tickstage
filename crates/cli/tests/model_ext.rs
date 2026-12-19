@@ -1,10 +1,3 @@
-//! model 轨道走扩展绘制后的语义回归（真实 GPU，无适配器时 SKIP）：
-//! - 按 `double_sided` 剔除：cube / mesh 单面元素背面不可见，双面可见；镜像骨骼仍为正面；
-//! - 镂空、半透明、加色、序列帧、UV 滚动在扩展路径上照常；动态网格池复用、release 回基线；
-//! - 半透明 model 与旧帧 Alpha 方块按相机空间深度互排（前后互换、相机反向）；
-//! - 旧 `SceneFrames::upload` + `Renderer::render`：纯旧层照常，含扩展层时报 `ext_frame_unrendered`。
-//!
-//! 夹具 `tests/fixtures/model_sides/model_sides.bbmodel` 由同目录 `gen.py` 确定性生成（10 个只有 +Z 面的元素）。
 
 use std::path::{Path, PathBuf};
 
@@ -20,9 +13,7 @@ use studio_render::{
 
 const W: u32 = 480;
 const H: u32 = 120;
-/// 层缩放：元素 6 像素宽 → 0.75 格，间隔 1 格。
 const SCALE: f64 = 2.0;
-/// 相机距 z=0 平面的距离与垂直视角（正对平面，平面上的点到像素是线性的）。
 const DIST: f64 = 6.0;
 const FOV: f64 = 30.0;
 
@@ -49,7 +40,6 @@ fn fixture() -> PathBuf {
     root().join("crates/cli/tests/fixtures/model_sides/model_sides.bbmodel")
 }
 
-/// 本测试进程独有的临时目录（不清理，位于 TMPDIR 下）。
 fn tmp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("studio-model-ext-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
@@ -70,16 +60,13 @@ fn rel_from(dir: &Path, target: &Path) -> String {
     parts.join("/")
 }
 
-/// 元素 i 中心的层空间 x（格）：x0 = -36 + 8i 像素，宽 6。
 fn element_x(i: usize) -> f64 {
     (-36.0 + 8.0 * i as f64 + 3.0) / 16.0 * SCALE
 }
 
 const CENTER_Y: f64 = 3.0 / 16.0 * SCALE;
-/// 层 offset：让元素 0..9 的中心居中。
 const OFFSET_X: f64 = -3.0 / 16.0 * SCALE;
 
-/// 场景：tick 0..10 相机在 +Z 正对，tick 20..30 在 -Z 正对（中间过渡）。
 fn scene_json(dir: &Path, extra_layers: Vec<Value>) -> PathBuf {
     let cx = (element_x(0) + element_x(9)) * 0.5 + OFFSET_X;
     let eye = |z: f64| json!([cx, CENTER_Y, z]);
@@ -147,7 +134,6 @@ fn shot(r: &mut Renderer, f: &mut SceneFrames, tick: f64) -> Shot {
     Shot { img, bg, rf, ext }
 }
 
-/// 平面 z=0 上层空间 (x, y) 对应的像素（正面相机；背面相机左右镜像）。
 fn pixel_of(x_layer: f64, y_layer: f64, front: bool) -> (u32, u32) {
     let cx = (element_x(0) + element_x(9)) * 0.5 + OFFSET_X;
     let half_h = DIST * (FOV.to_radians() * 0.5).tan();
@@ -170,7 +156,6 @@ fn diff(a: [i32; 3], b: [i32; 3]) -> i32 {
     (0..3).map(|k| (a[k] - b[k]).abs()).max().unwrap()
 }
 
-/// 元素 i 在 dx_frac（-0.5..0.5，相对元素宽度，层空间方向）处是否可见（与背景差 > 12）。
 fn visible(s: &Shot, i: usize, dx_frac: f64, front: bool) -> bool {
     let at = pixel_of(element_x(i) + dx_frac * 0.75, CENTER_Y, front);
     diff(px(&s.img, at), px(&s.bg, at)) > 12
@@ -218,7 +203,6 @@ fn model_culls_by_semantics_and_keeps_material_features() {
     assert!(seen.contains(&(BlendMode::Additive, CullMode::Back)));
     assert!(seen.contains(&(BlendMode::Alpha, CullMode::None)));
 
-    // 正面：全部可见；镂空右半透明；镜像元素左右互换（asym 左黄右绿 → 左绿右黄）。
     for i in 0..10 {
         assert!(visible(&front, i, 0.0, true), "正面元素 {i} 可见");
     }
@@ -226,25 +210,21 @@ fn model_culls_by_semantics_and_keeps_material_features() {
     assert!(!visible(&front, 2, 0.25, true), "镂空右半丢弃");
     let (l, rr) = (color(&front, 7, -0.25, true), color(&front, 7, 0.25, true));
     assert!(l[0] + 40 < rr[0], "镜像后左绿右黄: 左 {l:?} 右 {rr:?}");
-    // 序列帧：tick 3 第 0 帧（品红，R>G），tick 7 第 1 帧（青，G>R）。
     let c3 = color(&front, 5, 0.0, true);
     assert!(c3[0] > c3[1] + 60, "第 0 帧品红: {c3:?}");
     let s7 = shot(&mut r, &mut f, 7.0);
     let c7 = color(&s7, 5, 0.0, true);
     assert!(c7[1] > c7[0] + 60, "第 1 帧青: {c7:?}");
-    // UV 滚动：tick 0 左红；tick 10 滚半个周期，左半变蓝（Repeat 寻址经 2×2 平铺模拟）。
     let s0 = shot(&mut r, &mut f, 0.0);
     let a = color(&s0, 8, -0.25, true);
     assert!(a[0] > a[2] + 60, "tick 0 左红: {a:?}");
     let s10 = shot(&mut r, &mut f, 10.0);
     let b = color(&s10, 8, -0.25, true);
     assert!(b[2] > b[0] + 60, "tick 10 左蓝: {b:?}");
-    // 加色比背景亮、半透明介于背景与不透明之间。
     let add = color(&front, 4, 0.0, true);
     let bg = px(&front.bg, pixel_of(element_x(4), CENTER_Y, true));
     assert!(add[1] > bg[1] + 40, "加色: {add:?} vs {bg:?}");
 
-    // 背面：只有双面贴图可见（double、glass）；cube 与 mesh 的单面元素、镜像元素都被剔除。
     let back = shot(&mut r, &mut f, 25.0);
     for i in 0..10 {
         let want = matches!(i, 6 | 9);
@@ -255,7 +235,6 @@ fn model_culls_by_semantics_and_keeps_material_features() {
         );
     }
 
-    // 动态网格池：反复取帧不再分配，release 后回到基线。
     let peak = res_key(r.resource_stats());
     for t in [3.0, 25.0, 7.0, 0.0, 10.0] {
         shot(&mut r, &mut f, t);
@@ -276,13 +255,11 @@ fn model_culls_by_semantics_and_keeps_material_features() {
     );
     f.release(&mut r);
     assert_eq!(res_key(r.resource_stats()), baseline);
-    // release 后同一转换器可再用，画面不变。
     let again = shot(&mut r, &mut f, 25.0);
     assert_eq!(again.img.data, back.img.data);
     f.release(&mut r);
 }
 
-/// 第三方旧层：在 contribute 里推一块零厚度、全亮的 Alpha 方块（旧帧半透明内容）。
 struct Sheet {
     x: f32,
     z: f32,
@@ -304,7 +281,6 @@ impl FrameLayer for Sheet {
     }
 }
 
-/// 半透明 model 面（glass，双面）与旧帧 Alpha 方块：同一机位前后互换、相机反向，结果都是先远后近。
 #[test]
 fn translucent_model_and_legacy_cube_sort_both_ways() {
     let Some(mut r) = gpu() else { return };
@@ -330,14 +306,11 @@ fn translucent_model_and_legacy_cube_sort_both_ways() {
     };
     for (tick, front) in [(3.0, true), (25.0, false)] {
         let (glass_only, bg) = run(&mut r, None, tick);
-        // glass 单独时 P = a·m + (1−a)·bg（a = 128/255），由此得到 a·m。
         let am = [0, 1, 2].map(|k| glass_only[k] as f64 - bg[k] as f64 * 0.498);
         let red8 = red.map(|v| v as f64 * 255.0);
-        // 相机一侧的方块（更近）/ 另一侧（更远）。
         let near_z = if front { 0.5 } else { -0.5 };
         let (cube_near, _) = run(&mut r, Some(near_z), tick);
         let (cube_far, _) = run(&mut r, Some(-near_z), tick);
-        // 先远后近：方块在前 = 方块盖在 (glass over bg) 上；方块在后 = glass 盖在 (方块 over bg) 上。
         let expect_cube_near = [0, 1, 2].map(|k| red8[k] * 0.5 + 0.5 * glass_only[k] as f64);
         let expect_cube_far =
             [0, 1, 2].map(|k| am[k] + 0.498 * (red8[k] * 0.5 + bg[k] as f64 * 0.5));
@@ -356,7 +329,6 @@ fn translucent_model_and_legacy_cube_sort_both_ways() {
     }
 }
 
-/// 只推旧 MeshInstance 的第三方层。
 struct LegacyQuad {
     mesh: Option<studio_render::MeshId>,
 }
@@ -405,8 +377,6 @@ fn plain_scene(dir: &Path) -> PathBuf {
     p
 }
 
-/// 旧 `SceneFrames::upload` + `Renderer::render`：纯旧层与 `draw` 逐字节一致；含扩展层时报错（附迁移提示），
-/// 本帧旧帧与扩展帧都保留，改用 `render_ext_into` 即得到与 `draw` 相同的画面；下一帧照常。
 #[test]
 fn legacy_upload_keeps_pure_legacy_and_refuses_to_drop_ext() {
     let Some(mut r) = gpu() else { return };
@@ -450,7 +420,6 @@ fn legacy_upload_keeps_pure_legacy_and_refuses_to_drop_ext() {
     let mut img = Image::default();
     f.draw(&mut r, &mut rf2, &mut img).unwrap();
     assert_eq!(recovered, img, "按提示迁移后与 draw 一致");
-    // 新入口：upload_ext 返回本帧扩展帧。
     let mut rf3 = RenderFrame::default();
     f.frame_at(3.0, &mut rf3).unwrap();
     let ext = f.upload_ext(&mut r, &mut rf3).unwrap().clone();
@@ -458,7 +427,6 @@ fn legacy_upload_keeps_pure_legacy_and_refuses_to_drop_ext() {
     f.release(&mut r);
 }
 
-/// `frame_interpolate` 的序列帧贴图不做帧间混合：给出静态警告，可用 acknowledge 确认。
 #[test]
 fn frame_interpolation_is_diagnosed() {
     let dir = tmp("interp");

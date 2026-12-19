@@ -6,10 +6,6 @@ import static studio.combat.model.Schema.opt;
 import static studio.combat.model.Schema.req;
 import static studio.combat.model.T.*;
 
-/**
- * {@code studio.replay} v1. Open schema: readers MUST ignore unknown fields (forward compatibility); writers only add
- * optional fields within a major version.
- */
 public final class ReplaySchema {
     private ReplaySchema() {}
 

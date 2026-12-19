@@ -15,7 +15,6 @@ export interface Tile {
 }
 
 export type Paint = string | Tile;
-/** uv 是贴图内的像素边界，左上为 (0,0)。先沿贴图轴翻转，再从面外看顺时针旋转。 */
 export type Face = Paint | null | {
   tile: Tile;
   uv?: UV;
@@ -29,7 +28,6 @@ export interface AtlasBox {
 }
 export interface AtlasOptions {
   seed?: number;
-  /** 含每侧 1px 外扩。默认 1024，模型加载器最多接受 4096。 */
   maxSize?: number;
 }
 export interface AtlasFace {
@@ -61,7 +59,6 @@ function checkTile(t: Tile, path: string): void {
   if (typeof t.pixel !== 'function') fail('invalid_tile', path, `贴图 ${t.id} 需要 pixel 函数`, { id: t.id });
 }
 
-/** 只创建定义。每次构建图集时，以 seed、id 和局部坐标为每个像素派生独立随机流。 */
 export function tile(id: string, size: [number, number], pixel: Pixel): Tile {
   checkTile({ id, size, pixel }, 'tile');
   return Object.freeze({ id, size: Object.freeze([size[0], size[1]] as const), pixel });
@@ -174,7 +171,6 @@ function collect(boxes: AtlasBox[], pending: Pending[]): Atlas['faces'] {
   });
 }
 
-/** 烘焙单张方形 PNG。相同 id 必须产生相同尺寸和像素，不同 id 也可共享同一块内容。 */
 export function buildAtlas(boxes: AtlasBox[], options: AtlasOptions = {}): Atlas {
   if (!options || typeof options !== 'object' || Array.isArray(options)) fail('invalid_atlas_options', 'options', '需要图集选项对象');
   const { seed = 1, maxSize = 1024 } = options;

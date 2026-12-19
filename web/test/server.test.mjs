@@ -274,7 +274,6 @@ describe('HTTP', () => {
     execFileSync('unzip', ['-q', zipPath, '-d', out]);
     assert.deepEqual(fs.readFileSync(path.join(out, 'ok/preview.mp4')), VIDEO);
     if (process.platform === 'darwin') {
-      // ditto 与 Finder 的归档实用工具使用同一套解压实现
       const dout = path.join(tmp, 'ditto');
       execFileSync('ditto', ['-x', '-k', zipPath, dout]);
       assert.deepEqual(fs.readFileSync(path.join(dout, 'ok/preview.mp4')), VIDEO);

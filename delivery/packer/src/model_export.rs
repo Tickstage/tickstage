@@ -1,14 +1,3 @@
-//! model 分层（Blockbench `.bbmodel` 骨骼动画，studio-model 采样）→ 交付内容：
-//! 每个“部件”一个物品展示实体（生成 / 换模型 / 插值段 / 移除）+ 生成的部件模型与派生贴图。
-//!
-//! 1. 采样：时间映射、层摆放、`play` / prism-ward 导演与 `./studio` 的 model 轨道完全相同（同一个 studio-model）。
-//! 2. 部件：相对父骨骼有运动、显隐或材质变化的骨骼（及其静止子骨骼）是一个部件；cube 的元素旋转不在已验证子集
-//!    （单轴 ±22.5°/±45°）内时拆成独立部件，旋转由实体变换承担。部件几何在部件局部坐标中不随时间变化。
-//! 3. 变换：部件矩阵 `W = 层矩阵 · F · T(c) · S(16/fit) · Ry(180°)`（F 为部件框架：像素 → 方块），
-//!    插件端渲染 `W · Ry(180°) · (q/16 − 0.5)`，模型坐标 `q = 8 + (x − c)·fit` 落在 [-16, 32]。
-//!    子 tick 网格上按插件语义贪心烘焙插值段（与 item-fx 共用 `bake_track`）。
-//! 4. 材质：透明度/颜色/UV 偏移/序列帧按量化后的状态生成派生贴图（每个状态一个按面打包的图集）与模型，
-//!    整 tick 用 `model` 指令切换；整部件不可见时切到空模型。量化粒度自适应变粗以满足模型数预算。
 
 use crate::bake::{BakeResult, Pose};
 use crate::capability::Occurrence;
@@ -25,9 +14,7 @@ use studio_model::model::CubeFace;
 use studio_model::prism_ward::{WardDirector, WardScript, WardTiming};
 use studio_model::{self as sm, Blend, LoopMode, Model, Shape, Severity};
 
-/// 模型坐标半幅（像素）：`8 ± 24` 即原版元素 from/to 的合法范围 [-16, 32]，留一点余量。
 const HALF_RANGE: f64 = 23.99;
-/// 已在真客户端验证过的元素旋转角（单轴，与 combat/actor-pack 相同）。
 const VERIFIED_ANGLES: [f64; 4] = [-45.0, -22.5, 22.5, 45.0];
 const OPACITY_STEPS: [f64; 6] = [1.0 / 64.0, 1.0 / 32.0, 1.0 / 16.0, 1.0 / 8.0, 1.0 / 4.0, 1.0 / 2.0];
 const COLOR_STEPS: [f64; 6] = [1.0 / 64.0, 1.0 / 32.0, 1.0 / 16.0, 1.0 / 8.0, 1.0 / 4.0, 1.0 / 2.0];
@@ -36,7 +23,6 @@ const AXES: [&str; 3] = ["x", "y", "z"];
 const FACE_NAMES: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 const MAX_REGION: usize = 256;
 
-// ---------------- 矩阵 ----------------
 
 fn from_sm(m: &sm::Mat4) -> M4 {
     let mut o = [[0.0; 4]; 4];
@@ -110,7 +96,6 @@ fn f3(v: [f32; 3]) -> [f64; 3] {
     v.map(|x| x as f64)
 }
 
-// ---------------- 采样 ----------------
 
 enum Drive<'a> {
     Play(sm::Playback),
@@ -124,7 +109,6 @@ struct Sampler<'a> {
 }
 
 impl Sampler<'_> {
-    /// `./studio` 的 `Common::local_tick`。
     fn local(&self, t: f64) -> Option<f64> {
         let s = self.spec;
         if t < s.start_tick || s.end_tick.is_some_and(|e| t >= e) {
@@ -137,7 +121,6 @@ impl Sampler<'_> {
         })
     }
 
-    /// 场景时刻 `t` 的姿态（层空间，未乘层矩阵）；`None` = 本层此刻不绘制。
     fn pose(&self, t: f64) -> Option<sm::Pose> {
         let lt = self.local(t)?;
         match &self.drive {
@@ -152,7 +135,6 @@ impl Sampler<'_> {
     }
 }
 
-/// 元素当前的材质乘数（未量化）；`None` = 不可见。
 #[derive(Clone, Copy, PartialEq)]
 struct ElMat {
     color: [f64; 3],
@@ -177,13 +159,11 @@ fn el_mat(model: &Model, pose: &sm::Pose, e: usize) -> Option<ElMat> {
     }
 }
 
-// ---------------- 部件 ----------------
 
 #[derive(Clone)]
 struct CubeG {
     from: [f64; 3],
     to: [f64; 3],
-    /// 已验证子集内的元素旋转：(轴, 角度, 原点)，部件坐标。
     rot: Option<(usize, f64, [f64; 3])>,
     faces: Vec<(usize, CubeFace)>,
 }
@@ -193,7 +173,6 @@ struct PolyG {
     o: [f64; 3],
     pitch: f64,
     yaw: f64,
-    /// 面内坐标（像素，u 向右 v 向上）。
     pts: Vec<[f64; 2]>,
     uvs: Vec<[f64; 2]>,
     tris: Vec<[usize; 3]>,
@@ -212,9 +191,7 @@ struct PEl {
     el: usize,
     geo: Geo,
     textures: Vec<usize>,
-    /// 全部面都是全亮贴图。
     fullbright: bool,
-    /// UV 偏移的周期（像素；0 = 不取模）与 V 偏移是否无效（全是序列帧贴图）。
     period: [f64; 2],
     v_ignored: bool,
     uv_used: bool,
@@ -224,7 +201,6 @@ struct Part {
     name: String,
     bones: Vec<usize>,
     anchor: Option<usize>,
-    /// 拆分出来的旋转 cube：(元素, 相对锚点框架的平移)。
     rotated: Option<(usize, [f64; 3])>,
     els: Vec<PEl>,
     textures: Vec<usize>,
@@ -249,7 +225,6 @@ impl Part {
         }
     }
 
-    /// 插件端的实体 transformation（未分解）。
     fn entity_matrix(&self, layer: &M4, f: &M4) -> M4 {
         let tail = mul(&mul(&tr(self.center), &sc(16.0 / self.fit)), &ry(180.0));
         mul(&mul(layer, f), &tail)
@@ -303,7 +278,6 @@ fn tex_uv_size(t: &sm::Texture) -> (f64, f64) {
     (if t.uv_width > 0.0 { t.uv_width as f64 } else { 16.0 }, if t.uv_height > 0.0 { t.uv_height as f64 } else { 16.0 })
 }
 
-/// 一个 mesh 面 → 零厚度元素（south 面朝多边形法线）。镜像 studio-model：四边形拆 (0,1,2)+(0,2,3)，其他取前三点。
 fn poly_of(pts3: &[[f64; 3]], uvs: &[[f32; 2]], tex: Option<usize>, double: bool, planarity: &mut f64) -> Option<PolyG> {
     if pts3.len() < 3 {
         return None;
@@ -356,7 +330,6 @@ fn poly_of(pts3: &[[f64; 3]], uvs: &[[f32; 2]], tex: Option<usize>, double: bool
     })
 }
 
-/// 部件几何的规范描述（部件局部坐标与贴图槽），用于跨部件按内容去重。
 fn geometry_signature(model: &Model, part: &Part) -> String {
     let r = |v: f64| format!("{:.5}", v);
     let mut out = format!("{}|{}|{}|", part.textures.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","), r(part.fit), part.fullbright);
@@ -390,7 +363,6 @@ fn geometry_signature(model: &Model, part: &Part) -> String {
     out
 }
 
-// ---------------- 材质状态 ----------------
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Quant {
@@ -464,7 +436,6 @@ fn dequant(k: &[i64; 6], q: &Quant) -> QMat {
     }
 }
 
-/// 源贴图在 UV 空间坐标 `(u, v)` 处的纹素（最近邻；`wrap` 时 Repeat，否则 Clamp，与 `./studio` 一致）。无贴图为白色。
 fn texel(model: &Model, slot: Option<usize>, frame: u32, u: f64, v: f64, wrap: bool) -> [f64; 4] {
     let Some(t) = slot.and_then(|s| model.textures.get(s)) else { return [1.0; 4] };
     let Some(px) = t.rgba.as_ref() else { return [1.0; 4] };
@@ -489,7 +460,6 @@ fn texel(model: &Model, slot: Option<usize>, frame: u32, u: f64, v: f64, wrap: b
     [0, 1, 2, 3].map(|k| px[i + k] as f64 / 255.0)
 }
 
-/// 材质烘焙：贴图 × 颜色 × 透明度；加色改为全亮半透明（alpha = 亮度最大分量）。
 fn shade(model: &Model, slot: Option<usize>, t: [f64; 4], m: &QMat) -> [u8; 4] {
     let blend = slot.and_then(|s| model.textures.get(s)).map(|t| t.blend).unwrap_or(Blend::Opaque);
     let out = if blend == Blend::Additive {
@@ -590,7 +560,6 @@ fn poly_region(model: &Model, p: &PolyG, frame: u32, m: &QMat) -> Region {
                     best = Some((0.0, [0, 1].map(|k| l0 * ua[k] + l1 * ub[k] + l2 * uc[k])));
                     break;
                 }
-                // 边缘外半个纹素内也上色，避免相邻面之间露缝
                 for (e0, e1, w0, w1) in [(a, b, ua, ub), (b, c, ub, uc), (c, a, uc, ua)] {
                     let dv = [e1[0] - e0[0], e1[1] - e0[1]];
                     let l2e = dv[0] * dv[0] + dv[1] * dv[1];
@@ -610,7 +579,6 @@ fn poly_region(model: &Model, p: &PolyG, frame: u32, m: &QMat) -> Region {
     Region { w, h, px }
 }
 
-/// 按行打包（带 1 纹素外延，防止 mipmap/取样越界），尺寸取 2 的幂。返回 (宽, 高, 像素, 各区域 UV[0..16])。
 fn pack_atlas(regions: &[Region]) -> (usize, usize, Vec<u8>, Vec<[f64; 4]>) {
     let mut order: Vec<usize> = (0..regions.len()).collect();
     order.sort_by(|&a, &b| regions[b].h.cmp(&regions[a].h).then(a.cmp(&b)));
@@ -649,7 +617,6 @@ fn pack_atlas(regions: &[Region]) -> (usize, usize, Vec<u8>, Vec<[f64; 4]>) {
     (width, height, img, uvs)
 }
 
-// ---------------- 变体模型 ----------------
 
 struct Variant {
     model: Value,
@@ -659,8 +626,6 @@ struct Variant {
     color: [f64; 3],
 }
 
-// 同一 f32 旋转在不同优化级别下可能调用分开或合并的 sin/cos。
-// 只在输出边界取整。模型坐标单位是像素，0.0001 像素相当于 1/160000 格。
 fn output_value(x: f64) -> f64 {
     (x * 1e4).round() / 1e4
 }
@@ -793,10 +758,7 @@ fn build_variant(model: &Model, part: &Part, key: &Key, q: &Quant) -> Option<Var
     Some(Variant { model: json!({ "elements": elements }), png, lo, hi, color })
 }
 
-// ---------------- 导出 ----------------
 
-/// 导出一条 model 分层。`budget`：本层可用的物品模型数（播放文件 `models` 上限减去其他内容已用）；
-/// `entity_budget`：本源还能新增的实体实例数。
 #[allow(clippy::too_many_arguments)]
 pub fn export(
     src: &Source,
@@ -821,7 +783,6 @@ pub fn export(
     for d in &model.diagnostics {
         let code = format!("model.{}", d.code);
         match d.severity {
-            // 解析失败的元素/动画在交付里同样缺失：不能当作成功导出。
             Severity::Error => iss.err(&code, format!("{p}/model"), format!("{}: {}", d.path, d.message)),
             Severity::Warning => {
                 iss.warn(&code, format!("{p}/model"), format!("{}: {}", d.path, d.message));
@@ -891,7 +852,6 @@ pub fn export(
     let samples = duration as usize * n;
     let nb = model.bones.len();
 
-    // ---- 1. 哪些骨骼相对父骨骼在动（变换 / 显隐 / 材质）----
     let mut first_rel: Vec<Option<M4>> = vec![None; nb];
     let mut moving = vec![false; nb];
     let mut vis_seen = vec![[false; 2]; nb];
@@ -943,7 +903,6 @@ pub fn export(
         }
     }
     let mut anchor: Vec<Option<usize>> = vec![None; nb];
-    // 静止骨骼相对锚点的平移（像素）：G_b = G_parent · T(pos_b)
     let mut static_off: Vec<[f64; 3]> = vec![[0.0; 3]; nb];
     for b in 0..nb {
         let bone = &model.bones[b];
@@ -962,7 +921,6 @@ pub fn export(
         }
     }
 
-    // ---- 2. 部件划分 + 部件局部几何 ----
     let lp = sanitize(&layer.id);
     let mut parts: Vec<Part> = Vec::new();
     let mut part_of_anchor: BTreeMap<Option<usize>, usize> = BTreeMap::new();
@@ -1103,7 +1061,6 @@ pub fn export(
         part.fit = if half > HALF_RANGE { HALF_RANGE / half } else { 1.0 };
     }
 
-    // ---- 3. 子 tick 网格上的部件变换 + 整 tick 材质原值 ----
     let np = parts.len();
     let mut grid: Vec<Vec<Option<(Pose, M4)>>> = vec![Vec::with_capacity(samples + 1); np];
     let mut raw: Vec<Vec<Option<Vec<Option<ElMat>>>>> = vec![Vec::with_capacity(duration as usize + 1); np];
@@ -1119,7 +1076,6 @@ pub fn export(
         for (pi, part) in parts.iter().enumerate() {
             let mats: Option<Vec<Option<ElMat>>> = pose.as_ref().map(|ps| part.els.iter().map(|pe| el_mat(&model, ps, pe.el)).collect());
             let visible = mats.as_ref().is_some_and(|m| m.iter().any(Option::is_some));
-            // 部件框架只取决于骨骼矩阵：不可见时也有定义（作为插值目标的自然延续），显示与否由整 tick 的状态决定
             let entry = pose.as_ref().map(|ps| {
                 let f = part.frame(&model, ps);
                 let m = part.entity_matrix(&layer_m, &f);
@@ -1143,7 +1099,6 @@ pub fn export(
             }
         }
     }
-    // 缩放为 0 时旋转不定：沿用相邻非退化样本的朝向，避免无意义的旋转跳变
     let degenerate = |p: &Pose| p.s.iter().any(|s| s.abs() < 1e-6);
     for g in &mut grid {
         let Some(first_valid) = g.iter().position(|e| e.as_ref().is_some_and(|e| !degenerate(&e.0))) else { continue };
@@ -1159,8 +1114,6 @@ pub fn export(
         }
     }
 
-    // 子 tick 内的突变（阶跃关键帧、导演状态切换落在小数 tick）：插件只能在整 tick 瞬切，
-    // 突变后到下一个整 tick 之前保持突变前的值，时刻误差计入 maxSubtickTiming（不计入插值误差）
     let frame_m = |part: &Part, x: f64| sampler.pose(x).map(|ps| part.entity_matrix(&layer_m, &part.frame(&model, &ps)));
     let mut holds: Vec<Vec<(f64, u32, (Pose, M4))>> = vec![Vec::new(); np];
     let mut jump_lag: f64 = 0.0;
@@ -1210,8 +1163,6 @@ pub fn export(
         }
     }
 
-    // ---- 4. 材质量化：在模型数预算内取最细的粒度 ----
-    // 几何相同的部件（如环绕排列的同形晶片）生成的模型按内容去重，预算按去重后计
     let sigs: Vec<String> = parts.iter().map(|part| geometry_signature(&model, part)).collect();
     let count = |q: &Quant| -> usize {
         let mut set = BTreeSet::new();
@@ -1262,7 +1213,6 @@ pub fn export(
         return None;
     }
 
-    // ---- 5. 实例 / 换模型 / 变换段 ----
     let ns = &src.namespace;
     let dir_seg = format!("{}/layer_{}", src.id, layer.index);
     let mut files = Files::new();
@@ -1314,7 +1264,6 @@ pub fn export(
         variant_key.insert((pi, key.clone()), key_s.clone());
         key_s
     };
-    // 量化后是否显示（透明度量化到 0 也算隐藏）
     let shown_at = |pi: usize, x: f64| -> bool {
         sampler.pose(x).is_some_and(|ps| {
             let mats: Vec<Option<ElMat>> = parts[pi].els.iter().map(|pe| el_mat(&model, &ps, pe.el)).collect();
@@ -1331,7 +1280,6 @@ pub fn export(
         let last = keys.iter().rposition(Option::is_some).unwrap() as u32;
         let end = (last < duration).then_some(last + 1);
         spawn_parts += 1;
-        // 换模型
         let mut swaps: Vec<(u32, String)> = Vec::new();
         let first = put_variant(pi, keys[spawn as usize].as_ref().unwrap(), &mut files, &mut infos);
         let mut cur = first.clone();
@@ -1379,7 +1327,6 @@ pub fn export(
                 variants.insert(want);
             }
         }
-        // 显隐的精确时刻（整 tick 切换造成的取整误差）
         for t in spawn.max(1)..=last.min(duration) {
             let (a, b) = (keys[t as usize - 1].is_some(), keys[t as usize].is_some());
             if a != b {
@@ -1395,8 +1342,6 @@ pub fn export(
                 subtick = subtick.max(t as f64 - hi);
             }
         }
-        // 变换段
-        // 只在交付端确实显示（该 tick 的模型非空）的时刻约束插值与计误差
         let g = &grid[pi];
         let grid_at = |k: usize| if keys.get(k / n).is_some_and(Option::is_some) { g.get(k).copied().flatten() } else { None };
         let any_at = |x: f64| -> Option<(Pose, M4)> {
@@ -1417,7 +1362,6 @@ pub fn export(
             Some((xp, m))
         };
         let tb = bake_track(&TrackSource { spawn, end, duration, n, grid: &grid_at, at: &any_at, left_limit: true });
-        // 部件包围盒角点误差（方块，世界空间）
         let corners: Vec<[f64; 3]> = {
             let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
             for pe in &part.els {
@@ -1442,7 +1386,6 @@ pub fn export(
                 .map(|c| {
                     let x = [if c & 1 == 0 { lo[0] } else { hi[0] }, if c & 2 == 0 { lo[1] } else { hi[1] }, if c & 4 == 0 { lo[2] } else { hi[2] }];
                     let qv = part.q(x);
-                    // 插件端模型空间：Ry180 · (q/16 − 0.5)
                     let v = [(qv[0] - 8.0) / 16.0, (qv[1] - 8.0) / 16.0, (qv[2] - 8.0) / 16.0];
                     [-v[0], v[1], -v[2]]
                 })
@@ -1531,7 +1474,6 @@ pub fn export(
     textures_out += files.keys().filter(|k| k.ends_with(".png")).count();
     entities.sort_by(|a, b| a.0.spawn.cmp(&b.0.spawn).then(a.0.id.cmp(&b.0.id)));
 
-    // ---- 6. 能力登记（指针都在本层下）----
     let mut add = |f: &str, sub: &str| occs.push(Occurrence::new(f, format!("{p}{sub}")));
     if !entities.is_empty() {
         add("entity.item_display", "");

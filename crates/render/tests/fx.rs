@@ -1,6 +1,3 @@
-//! 扩展绘制 API 的真实 GPU 测试：逐顶点渐变、混合语义、深度交互与偏置、剔除、顺序、
-//! 叠层（含归零）、动态网格复用与清理、旧路径逐字节相容、性能与缓冲不增长。
-//! 没有 GPU 适配器的环境会打印 SKIP 并跳过。
 
 use std::time::Instant;
 use studio_render::*;
@@ -35,7 +32,6 @@ fn black_env() -> Environment {
     }
 }
 
-/// 位于原点、看向 -Z 的相机；z=0 平面上可见范围为 [-2,2]²。
 fn front_frame() -> Frame {
     Frame {
         camera: Camera::look_at([0.0, 0.0, 2.0], [0.0, 0.0, 0.0], 90.0),
@@ -44,7 +40,6 @@ fn front_frame() -> Frame {
     }
 }
 
-/// z 平面上的矩形，正面朝 +Z（逆时针），四角颜色依次为 左下、右下、右上、左上。
 fn quad(x0: f32, y0: f32, x1: f32, y1: f32, z: f32, colors: [[f32; 4]; 4]) -> ExtMeshData {
     ExtMeshData {
         positions: vec![[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]],
@@ -70,7 +65,6 @@ fn close(a: [u8; 4], b: [f32; 3], tol: i32) -> bool {
     (0..3).all(|i| (a[i] as i32 - (b[i] * 255.0).round() as i32).abs() <= tol)
 }
 
-/// 全屏、全亮的旧帧背景方块（emissive=1 → 颜色精确）。
 fn backdrop(color: [f32; 3], z: f32) -> Cube {
     Cube::new([-10.0, -10.0, z - 0.5], [10.0, 10.0, z])
         .with_color([color[0], color[1], color[2], 1.0])
@@ -105,7 +99,6 @@ fn empty_ext_is_byte_identical_to_legacy_render() {
     assert_eq!(r.stats(), legacy_stats);
     assert_eq!(r.ext_stats(), ExtStats::default());
 
-    // 空网格的绘制与 alpha=0 的叠层都不产生任何像素变化。
     let empty = r.create_ext_mesh(&ExtMeshData::new()).unwrap();
     let mut ext = ExtFrame::new();
     ext.draws
@@ -115,7 +108,6 @@ fn empty_ext_is_byte_identical_to_legacy_render() {
     assert_eq!(r.render_ext(&f, &ext).unwrap(), legacy);
     let st = r.ext_stats();
     assert_eq!((st.draws, st.draw_calls, st.overlay), (1, 0, false));
-    // 旧入口不受之前扩展调用影响。
     assert_eq!(r.render(&f).unwrap(), legacy);
 }
 
@@ -126,7 +118,6 @@ fn vertex_colors_form_continuous_gradient() {
     };
     let red = [1.0, 0.0, 0.0, 1.0];
     let blue = [0.0, 0.0, 1.0, 1.0];
-    // 只有 4 个顶点（横跨整个画面宽度）：中间所有颜色都来自 GPU 逐像素插值。
     let m = r
         .create_ext_mesh(&quad(-4.0, -1.0, 4.0, 1.0, 0.0, [red, blue, blue, red]))
         .unwrap();
@@ -139,7 +130,6 @@ fn vertex_colors_form_continuous_gradient() {
     for w in row.windows(2) {
         assert!(w[1][0] <= w[0][0], "红色应单调递减: {:?}", w);
         assert!(w[1][2] >= w[0][2], "蓝色应单调递增: {:?}", w);
-        // 相邻像素差不超过 2：没有分段色带。
         assert!((w[1][0] as i32 - w[0][0] as i32).abs() <= 2, "{w:?}");
     }
     for p in &row {
@@ -173,20 +163,16 @@ fn blend_semantics_are_exact() {
             .push(ExtDraw::new(mesh, Mat4::IDENTITY, mat).with_color(tint));
         center(&r.render_ext(&f, &ext).unwrap())
     };
-    // Alpha：src·a + dst·(1−a)
     let a = 0.25;
     let p = run(&mut r, ExtMaterial::alpha(), [1.0; 4]);
     let want = [0.0, 1.0, 2.0].map(|i: f32| c[i as usize] * a + bg[i as usize] * (1.0 - a));
     assert!(close(p, want, 1), "alpha {p:?} vs {want:?}");
-    // Additive：dst + src·a
     let p = run(&mut r, ExtMaterial::additive(), [1.0; 4]);
     let want = [0.0, 1.0, 2.0].map(|i: f32| bg[i as usize] + c[i as usize] * a);
     assert!(close(p, want, 1), "additive {p:?} vs {want:?}");
-    // 实例色与顶点色相乘：alpha 被实例色 ×2 → 0.5。
     let p = run(&mut r, ExtMaterial::alpha(), [1.0, 1.0, 1.0, 2.0]);
     let want = [0.0, 1.0, 2.0].map(|i: f32| c[i as usize] * 0.5 + bg[i as usize] * 0.5);
     assert!(close(p, want, 1), "tint {p:?} vs {want:?}");
-    // Opaque cutout：alpha 0.25 ≥ 0.1 → 不透明写出；实例 alpha ×0.2 → 0.05 被丢弃。
     let unlit = ExtMaterial::opaque().with_shading(Shading::Unlit);
     let p = run(&mut r, unlit, [1.0; 4]);
     assert!(close(p, [1.0, 0.6, 0.0], 1), "opaque {p:?}");
@@ -242,7 +228,6 @@ fn ext_and_legacy_share_depth_buffer() {
         .create_ext_mesh(&solid_quad(-3.0, -3.0, 3.0, 3.0, 0.5, red))
         .unwrap();
 
-    // 旧帧不透明方块遮挡后方的扩展绘制（alpha 与 opaque 都一样）。
     let mut f = front_frame();
     f.cubes.push(backdrop([0.0, 1.0, 0.0], 0.0));
     for mat in [
@@ -255,7 +240,6 @@ fn ext_and_legacy_share_depth_buffer() {
         let p = center(&r.render_ext(&f, &ext).unwrap());
         assert!(close(p, [0.0, 1.0, 0.0], 1), "{:?}: {p:?}", mat.blend);
     }
-    // 扩展不透明绘制写深度：遮挡后方的旧帧半透明粒子。
     let mut f = front_frame();
     f.particles
         .push(Particle::new([0.0, 0.0, -1.0], 2.0, green));
@@ -267,7 +251,6 @@ fn ext_and_legacy_share_depth_buffer() {
     ));
     let p = center(&r.render_ext(&f, &ext).unwrap());
     assert!(close(p, [1.0, 0.0, 0.0], 1), "粒子应被挡住: {p:?}");
-    // 关闭深度测试时，扩展绘制无视旧帧遮挡。
     let mut f = front_frame();
     f.cubes.push(backdrop([0.0, 1.0, 0.0], 0.0));
     let mut ext = ExtFrame::new();
@@ -285,7 +268,6 @@ fn depth_bias_pulls_decal_in_front_but_not_through_walls() {
     let Some(mut r) = renderer(64, 64) else {
         return;
     };
-    // 斜视地面：方块顶面 y=0，贴花比顶面低 0.004 格。
     let mut f = Frame {
         camera: Camera::look_at([0.0, 3.0, 3.0], [0.0, 0.0, 0.0], 60.0),
         environment: black_env(),
@@ -297,7 +279,6 @@ fn depth_bias_pulls_decal_in_front_but_not_through_walls() {
             .with_emissive(1.0),
     );
     let mut decal = ExtMeshData::new();
-    // 细分网格：三角化与方块顶面不同。
     let n = 16;
     for j in 0..=n {
         for i in 0..=n {
@@ -333,7 +314,6 @@ fn depth_bias_pulls_decal_in_front_but_not_through_walls() {
     assert_eq!(plain, 0, "无偏置时略低于地面的贴花应被挡住");
     assert!(biased > 500, "偏置应把贴花拉到地面之上: {biased}");
 
-    // 前方竖墙：偏置不应穿墙。
     f.cubes.push(
         Cube::new([-8.0, -1.0, 2.5], [8.0, 8.0, 2.6])
             .with_color([0.0, 1.0, 0.0, 1.0])
@@ -376,7 +356,6 @@ fn cull_modes_follow_ccw_front_faces() {
     assert!(!visible(&mut r, &back, CullMode::Back));
     assert!(!visible(&mut r, &front, CullMode::Front));
     assert!(visible(&mut r, &back, CullMode::Front));
-    // 负缩放翻转绕序：按“里朝外”处理，不自动纠正（与原版物品渲染一致）。
     let mut ext = ExtFrame::new();
     ext.draws.push(ExtDraw::new(
         mesh,
@@ -417,12 +396,9 @@ fn draw_order_phase_and_depth_sort() {
     let m = ExtMaterial::alpha();
     let da = ExtDraw::new(a, Mat4::IDENTITY, m);
     let db = ExtDraw::new(b, Mat4::IDENTITY, m);
-    // 同 order：后提交者在上。
     assert_eq!(top(&mut r, vec![da, db]), 'g');
     assert_eq!(top(&mut r, vec![db, da]), 'r');
-    // order 小的先画。
     assert_eq!(top(&mut r, vec![da.with_order(5), db.with_order(1)]), 'r');
-    // 按深度排序：近处（z=1）的红色即使先提交也画在最后。
     let near = ExtDraw::new(
         a,
         Mat4::translation([0.0, 0.0, 1.0]),
@@ -433,7 +409,6 @@ fn draw_order_phase_and_depth_sort() {
     let near_unsorted = ExtDraw::new(a, Mat4::translation([0.0, 0.0, 1.0]), m);
     assert_eq!(top(&mut r, vec![near_unsorted, db]), 'g');
 
-    // 阶段：旧帧半透明粒子（绿，z=0.5）与扩展红色面（z=0）。
     let mut f = front_frame();
     f.particles.push(Particle::new([0.0, 0.0, 0.5], 3.0, green));
     let run = |r: &mut Renderer, phase: DrawPhase| {
@@ -503,7 +478,6 @@ fn overlay_matches_cpu_reference_and_resets() {
                 let src = [0, 1, 2].map(|k| b[k] as f32 / 255.0);
                 let want = ov.apply(src, nx, ny);
                 let got = px(&img, x, y);
-                // 硬边暗角：只跳过紧贴半径边界、GPU/CPU 浮点可能落在两侧的像素。
                 let dist = (nx * nx + ny * ny).sqrt() / std::f32::consts::SQRT_2;
                 if ov.vignette.softness == 0.0 && (dist - ov.vignette.radius).abs() < 0.01 {
                     edge += 1;
@@ -519,7 +493,6 @@ fn overlay_matches_cpu_reference_and_resets() {
         assert!(worst <= 2, "叠层与 CPU 参考相差 {worst}: {ov:?}");
         assert!(edge < 200, "跳过的边界像素过多: {edge}");
     }
-    // 叠层只作用于当次调用：下一次不带叠层的渲染与基线逐字节一致（归零）。
     assert_eq!(r.render_ext(&f, &ExtFrame::new()).unwrap(), base);
     assert!(!r.ext_stats().overlay);
     assert_eq!(r.render(&f).unwrap(), base);
@@ -541,7 +514,6 @@ fn dynamic_mesh_reuses_buffers_and_cleans_up() {
     assert_eq!(center(&img)[0], 0);
     assert_eq!(r.ext_stats().draw_calls, 0);
 
-    // 大网格：整屏红色。
     let mut big = ExtMeshData::new();
     for k in 0..500 {
         let z = -0.001 * k as f32;
@@ -559,7 +531,6 @@ fn dynamic_mesh_reuses_buffers_and_cleans_up() {
     let after_grow = r.resource_stats();
     assert!(after_grow.ext_buffer_allocations > baseline.ext_buffer_allocations);
 
-    // 缩小：不重新分配，且旧数据不会残留（角落恢复为背景）。
     r.update_ext_mesh(
         id,
         &solid_quad(-0.5, -0.5, 0.5, 0.5, 0.0, [0.0, 1.0, 0.0, 1.0]),
@@ -576,12 +547,10 @@ fn dynamic_mesh_reuses_buffers_and_cleans_up() {
     assert_eq!(after_shrink.ext_mesh_bytes, after_grow.ext_mesh_bytes);
     assert_eq!(r.ext_stats().triangles, 2);
 
-    // 清空后不绘制但保留缓冲。
     r.update_ext_mesh(id, &ExtMeshData::new()).unwrap();
     assert_eq!(center(&r.render_ext(&f, &draw(id)).unwrap())[1], 0);
     assert_eq!(r.resource_stats().ext_mesh_bytes, after_grow.ext_mesh_bytes);
 
-    // 释放：资源计数回到基线；之后引用报错，但渲染器仍可正常使用。
     r.remove_ext_mesh(id).unwrap();
     let after = r.resource_stats();
     assert_eq!(after.ext_meshes, baseline.ext_meshes);
@@ -602,7 +571,6 @@ fn dynamic_mesh_reuses_buffers_and_cleans_up() {
     ));
     assert!(r.render_ext(&f, &ExtFrame::new()).is_ok());
 
-    // 纹理与网格批量创建/释放后回到基线。
     let mut made = Vec::new();
     for i in 0..20 {
         let t = r.create_texture(2, 2, &[255; 16]).unwrap();
@@ -718,7 +686,6 @@ fn invalid_ext_input_is_rejected_without_poisoning_renderer() {
         r.render_ext(&f, &unknown_tex),
         Err(RenderError::UnknownTexture(_))
     ));
-    // 出错后渲染器仍然可用。
     let good = ExtFrame {
         draws: vec![ExtDraw::new(id, Mat4::IDENTITY, ExtMaterial::alpha())],
         ..Default::default()
@@ -731,7 +698,6 @@ fn textured_ext_draw_samples_texture_times_vertex_color() {
     let Some(mut r) = renderer(32, 32) else {
         return;
     };
-    // 左半白、右半半透明黑的 2x1 纹理。
     let tex = r
         .create_texture(2, 1, &[255, 255, 255, 255, 0, 0, 0, 0])
         .unwrap();
@@ -785,7 +751,6 @@ fn msaa_resize_and_fog_work_with_ext() {
     let img = r.render_ext(&front_frame(), &ext).unwrap();
     assert_eq!((img.width, img.height), (33, 17));
     assert!(close(center(&img), [0.5, 0.0, 0.5], 2));
-    // 雾：加色绘制随距离衰减到 0。
     let mut f = front_frame();
     f.environment.fog = Some(Fog {
         color: [0.0; 3],
@@ -797,7 +762,6 @@ fn msaa_resize_and_fog_work_with_ext() {
     assert_eq!(center(&img), [0, 0, 0, 255]);
 }
 
-/// 性能与缓冲复用：每帧重建一条长拖尾 + 数百个物品实例，预热后不再分配任何 GPU 缓冲或管线。
 #[test]
 fn per_frame_rebuild_does_not_allocate_after_warmup() {
     let Some(mut r) = renderer(320, 180) else {
@@ -818,7 +782,6 @@ fn per_frame_rebuild_does_not_allocate_after_warmup() {
         ExtMaterial::alpha().with_depth_bias(-2, -1.0),
         ExtMaterial::alpha().with_depth_bias(-3, -1.0),
         ExtMaterial::opaque().with_cull(CullMode::Back),
-        // 着色与排序不参与管线键：不会多建管线。
         ExtMaterial::opaque()
             .with_cull(CullMode::Back)
             .with_shading(Shading::Unlit),
@@ -833,7 +796,6 @@ fn per_frame_rebuild_does_not_allocate_after_warmup() {
     let frames = 60;
     for k in 0..frames {
         let t0 = Instant::now();
-        // 每帧长度不同的拖尾（首帧最长 4000 段），颜色沿长度渐变。
         data.clear();
         let segs = 4000 - (k * 37) % 1000;
         for i in 0..=segs {

@@ -1,4 +1,3 @@
-// 与 studio-core 联调：用 core 自己的 studio-sim 校验 SDK 产物。二进制不存在时跳过（不在此处触发 cargo 构建）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -92,7 +91,6 @@ test('SDK 校验器与 core 夹具结论一致（有效/无效、错误码、路
   }
 });
 
-// ---------- 与 core 二进制逐条对照：上限、预算、displays、attach、零粒子、逐帧采样 ----------
 
 type CoreReport = { ok: boolean; errors?: { code: string; path: string }[]; warnings?: { code: string; path: string }[] };
 function coreValidate(scene: unknown, name: string): CoreReport {
@@ -104,7 +102,6 @@ function coreValidate(scene: unknown, name: string): CoreReport {
 }
 const pairsOf = (xs: { code: string; path: string }[] = []) => xs.map((x) => `${x.code}@${x.path}`).sort();
 
-/** SDK 与 core 结论一致：ok 相同；core 的每条 (code, path) 都出现在 SDK 结果里 */
 function assertAgree(scene: unknown, name: string): { sdk: ReturnType<typeof validateScene>; core: CoreReport } {
   const core = coreValidate(scene, name);
   const sdk = validateScene(scene, { collapse: false });
@@ -249,7 +246,6 @@ test('星盘：各变体与极值通过 core；断点逐帧采样与 SDK 求值�
   };
   const near = (a: number[], b: number[], eps: number) => a.every((v, i) => Math.abs(v - b[i]) <= eps * Math.max(1, Math.abs(b[i])));
 
-  // 断点：首帧、小数 tick、关键帧上、关键帧前一瞬、阶段边界、末帧
   const frames = new Map<number, Map<string, DI>>();
   for (const t of [0, 0.5, 4, 7.99, 90, 137.3, 250, 319.75, 320]) {
     const f = frame(t);
@@ -268,18 +264,15 @@ test('星盘：各变体与极值通过 core；断点逐帧采样与 SDK 求值�
   const dist = (p: number[]) => Math.hypot(p[0] - C[0], p[1] - C[1], p[2] - C[2]);
   const segs = scene.displays!.filter((d) => d.id.startsWith('ring'));
   const radiusOf = (id: string) => [2.3, 3.2, 4.1, 5.0][Number(/^ring(\d)/.exec(id)![1])];
-  // 展开前：所有环段缩为 0、位于中心
   for (const d of segs) {
     const g = frames.get(0)!.get(d.id)!;
     assert.ok(Math.max(...g.scale.map(Math.abs)) < 1e-6 && dist(g.translation) < 1e-6, `${d.id} 开场应收拢`);
   }
-  // 展开完成（运转开始）：每段都在本环半径上、比例为 1
   for (const d of segs) {
     const g = frames.get(90)!.get(d.id)!;
     assert.ok(Math.abs(dist(g.translation) - radiusOf(d.id)) < 0.05, `${d.id} tick 90 半径 ${dist(g.translation)}`);
     assert.ok(near(g.scale, [1, 1, 1], 1e-4), `${d.id} tick 90 scale ${g.scale}`);
   }
-  // 运转：在非关键帧 tick 上检查环段沿环移动、半径保持
   const a = frame(122);
   const b = frame(198);
   for (const d of segs) {
@@ -288,7 +281,6 @@ test('星盘：各变体与极值通过 core；断点逐帧采样与 SDK 求值�
     assert.ok(Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]) > 0.3, `${d.id} 运转段应移动`);
     assert.ok(Math.abs(dist(pb) - radiusOf(d.id)) < 0.08, `${d.id} 运转半径 ${dist(pb)}`);
   }
-  // 极值参数（最快、最大倾角）在非关键帧 tick：环段长轴（局部 z）沿切向、厚度轴（局部 y）沿径向
   const fast = buildEffect(effect!, { params: { rings: 4, density: 1.2, speed: 2, tilt: 1.3 } });
   writeFileSync(file, fast.json!);
   for (const t of [101.5, 173, 230.5]) {
@@ -306,7 +298,6 @@ test('星盘：各变体与极值通过 core；断点逐帧采样与 SDK 求值�
   }
   writeFileSync(file, r.json!);
 
-  // 收束：所有部件缩为 0，只留缩小的内核
   const end = frames.get(320)!;
   for (const [id, g] of end) {
     if (id === 'core') assert.ok(g.scale[0] > 0.2 && g.scale[0] < 0.5, `core 末帧 ${g.scale}`);

@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-// local/ 的辅助命令（只读源码；只写调用方给的构建目录）。stdout 一个 JSON，退出码 0 通过 / 1 未通过 / 2 用法错误。
-//   preflight <studio> [parts]            前置条件：工具链版本、agent 依赖、Maven 离线缓存
-//   snapshot  <studio> <out>              源码快照到 <out>/src（保持相对布局，排除 target*/node_modules/点目录），写 <out>/source.json
-//   drift     <out>                       快照与现在的源码比对（构建后源码是否被改）
-//   view      <studio> <out>              生成 STUDIO_ROOT 视图 <out>/root：软链回源码，agent/.cache 等写入落在构建目录
-//   artifacts <out> <parts>               核对并登记产物 sha256、StudioAi 条目、Paper 内嵌 core，写 <out>/manifest.json
-//   rehash    <out>                       不写文件：产物字节是否仍与 manifest 一致
-//   reconcile <out>                       用 env.sh 同样的环境跑 agent capabilities / encounter_capabilities，核对实际使用的后端
-//   mcp-smoke <out> <workspace>           stdio MCP：initialize → tools/list → capabilities → 关闭（子进程，不监听端口）
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -20,11 +11,9 @@ export const SNAPSHOT_ROOTS = [
   'Cargo.toml', 'Cargo.lock', 'crates',
   'delivery/packer', 'delivery/plugin',
   'combat/core', 'combat/ai', 'combat/director', 'combat/actor-pack', 'combat/paper',
-  // Paper 插件打包时读取的内置场景与 AI 配置
   'examples/combat', 'examples/combat-paper-ai',
 ];
 
-/** 构建产物：part → 构建目录内的固定位置。 */
 export const ARTIFACTS = {
   studio: 'bin/studio',
   project: 'bin/tickstage-project',
@@ -107,7 +96,6 @@ const cmpVer = (a, b) => {
   return 0;
 };
 
-// ---------------- preflight ----------------
 
 function preflight(studio, partsArg) {
   const parts = new Set((partsArg ?? ALL_PARTS.join(',')).split(',').filter(Boolean));
@@ -181,7 +169,6 @@ function preflight(studio, partsArg) {
   return { ok: failed.length === 0, parts: [...parts], checks, failed: failed.map((c) => c.name), warnings: checks.filter((c) => !c.ok && !c.required).map((c) => c.name) };
 }
 
-// ---------------- snapshot / drift ----------------
 
 function snapshot(studio, outDir) {
   const dest = path.join(outDir, 'src');
@@ -219,7 +206,6 @@ function drift(outDir, studio) {
   return { ok: n === 0, snapshotTree: source.tree, snapshotAt: source.createdAt, changed: changed.length, removed: removed.length, added: added.length, sample: [...changed.map((f) => `M ${f}`), ...removed.map((f) => `D ${f}`), ...added.map((f) => `A ${f}`)].slice(0, 30), note: n ? '源码在快照之后有变化：本构建的产物对应快照时的源码，不是现在的源码；要相配请重新构建' : '源码与快照一致' };
 }
 
-// ---------------- STUDIO_ROOT 视图 ----------------
 
 const VIEW_LINKS = ['audio', 'schemas', 'combat', 'crates', 'delivery', 'docs', 'examples', 'fixtures', 'sdk', 'web', 'Cargo.toml', 'Cargo.lock'];
 const AGENT_LINKS = ['src', 'scripts', 'test', 'package.json', 'package-lock.json', 'node_modules'];
@@ -234,7 +220,6 @@ function view(studio, outDir) {
   return { ok: true, root, linked, notLinked: ['target', 'out', 'tickstage / studio 启动脚本（会往共享 target 构建）', 'agent/.cache（视图内自有）'] };
 }
 
-// ---------------- 产物登记 ----------------
 
 async function zipHasEntry(studio, file, entry) {
   const mod = await import(pathToFileURL(path.join(studio, 'agent/src/combat-backend.ts')).href);
@@ -267,7 +252,6 @@ async function artifacts(outDir, partsArg, studio) {
     if (!checks.paperEmbedsBuiltCore) problems.push('Paper 插件内嵌的 core 与本次构建的 core jar 不是同一份');
   }
   if (items.studio?.built) {
-    // Tickstage 主命令与兼容入口 bin/studio 同源同批构建
     const main = path.join(outDir, TICKSTAGE_BIN);
     checks.tickstageBin = existsSync(main) ? { path: TICKSTAGE_BIN, sha256: fileSha(main), bytes: statSync(main).size } : false;
     if (!checks.tickstageBin) problems.push(`studio: ${TICKSTAGE_BIN} 不存在`);
@@ -292,7 +276,6 @@ async function artifacts(outDir, partsArg, studio) {
   return { ok: problems.length === 0, ...manifest };
 }
 
-/** 不写文件：产物是否仍与 manifest 登记的字节一致（被替换、被删都会报）。 */
 function rehash(outDir) {
   const manifest = JSON.parse(readFileSync(path.join(outDir, 'manifest.json'), 'utf8'));
   const rows = Object.entries(manifest.artifacts).filter(([, a]) => a.built).map(([part, a]) => {
@@ -303,7 +286,6 @@ function rehash(outDir) {
   return { ok: rows.every((r) => r.ok), rows, notBuilt: Object.entries(manifest.artifacts).filter(([, a]) => !a.built).map(([p]) => p) };
 }
 
-// ---------------- 与 agent 实际使用的后端对账 ----------------
 
 function agentEnv(outDir) {
   const r = spawnSync('/bin/bash', ['-c', 'set -a; source "$1"; env -0', '_', path.join(outDir, 'env.sh')], { encoding: 'utf8' });
@@ -339,7 +321,6 @@ function reconcile(outDir, studio) {
   const tb = caps.json?.backends ?? caps.json?.toolchain ?? {};
   const ecaps = agentCli(studio, env, ['encounter_capabilities'], outDir);
   const eb = ecaps.json?.backends ?? {};
-  // 直接调 agent 自己的探测函数（与 CLI/MCP 同一进程逻辑），拿完整路径与哈希
   const probe = spawnSync(process.execPath, ['--input-type=module', '-e', `
     const be = await import(${JSON.stringify(pathToFileURL(path.join(studio, 'agent/src/backend.ts')).href)});
     const cb = await import(${JSON.stringify(pathToFileURL(path.join(studio, 'agent/src/combat-backend.ts')).href)});
@@ -361,7 +342,6 @@ function reconcile(outDir, studio) {
   row('studio-director', 'director', p.director, 'combatToolchain().director');
   row('studio-ai runtime (Paper 插件 jar)', 'paper', { ...p.ai, available: p.ai.available }, 'aiRuntime()');
   const viewOk = path.resolve(p.root) === path.join(outDir, 'root');
-  // CLI 输出里的短哈希与上面一致（capabilities / encounter_capabilities 只给前 16 位）
   const cliCross = [];
   const cross = (label, got, part) => {
     const want = a[part]?.sha256;
@@ -390,13 +370,11 @@ function reconcile(outDir, studio) {
   };
 }
 
-// ---------------- MCP 冒烟 ----------------
 
 async function mcpSmoke(outDir, studio, workspace) {
   const base = path.join(studio, 'agent/node_modules/@modelcontextprotocol/sdk/dist/esm/client');
   const { Client } = await import(pathToFileURL(path.join(base, 'index.js')).href);
   const { StdioClientTransport } = await import(pathToFileURL(path.join(base, 'stdio.js')).href);
-  // 走 README 给 MCP 主机的同一个入口：local/agent.sh <构建目录> mcp --root <工作区>
   const entry = path.join(studio, 'local/agent.sh');
   const transport = new StdioClientTransport({ command: entry, args: [outDir, 'mcp', '--root', workspace], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '' }, cwd: workspace, stderr: 'pipe' });
   const client = new Client({ name: 'studio-local-smoke', version: '0.0.0' });
@@ -414,7 +392,6 @@ async function mcpSmoke(outDir, studio, workspace) {
   return { ok: tools.length > 0 && !caps.isError && shaOk, entry: `local/agent.sh <构建目录> mcp --root <工作区>`, server, tools: tools.length, toolNames: tools, capabilitiesIsError: !!caps.isError, studioSha256: studioSha ? String(studioSha).slice(0, 16) : null, studioSha256Matches: shaOk, ms: Date.now() - t0 };
 }
 
-// ---------------- main ----------------
 
 const [cmd, ...args] = process.argv.slice(2);
 const studioFromEnv = process.env.STUDIO_LOCAL_SOURCE;

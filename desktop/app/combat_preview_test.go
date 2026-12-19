@@ -38,7 +38,6 @@ type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }
 
-// 用暂停状态构造确定的回执顺序。中间 1000 次请求不得排队，迟到的旧帧也不能盖过缓存命中。
 func TestCombatLatestSeekAndPrefetch(t *testing.T) {
 	a := &App{}
 	c := &a.cb
@@ -104,8 +103,6 @@ func TestCombatLatestSeekAndPrefetch(t *testing.T) {
 	}
 }
 
-// 走真实的 CLI、GPU、管道和原 still PNG 解码路径。倒序、重复和大跳转
-// 共同验证渲染器没有带入上一个 tick 的动态状态。
 func TestCombatPreviewMatchesStill(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -176,8 +173,6 @@ func TestCombatPreviewMatchesStill(t *testing.T) {
 	}
 }
 
-// 单独终止本测试启动的导演。相同进程可跨 tick 复用，崩溃后下一帧只重启一次，
-// 空闲关闭后仍可按需唤醒，最后取消在途请求并等待进程回收。
 func TestCombatPreviewLifecycle(t *testing.T) {
 	root, _ := filepath.Abs("../..")
 	d := (&Env{Root: root}).Director()
@@ -276,7 +271,6 @@ func TestCombatSwitchWhileRendering(t *testing.T) {
 	shot := a.cb.shot
 	original := sha256.Sum256(a.cb.frames[0].Pix)
 	a.CombatSeek(542)
-	// 确保旧帧已经排到主线程，随后按原顺序执行回执。
 	var delayed func()
 	select {
 	case delayed = <-a.postQ:

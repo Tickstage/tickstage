@@ -31,7 +31,7 @@ type pendingLoad struct {
 	gen  uint64
 	read uint64
 	src  *LoadRequest
-	edit *Edit // loadLocal：触发这次载入的修改
+	edit *Edit
 }
 
 type Toast struct {
@@ -45,32 +45,31 @@ type App struct {
 	win *mygo.Window
 	vd  *Viewd
 
-	page   int // 0 启动页，1 作品
+	page   int
 	ws     Workspace
-	detail bool // false：只看作品（默认）；true：进阶编辑（六个工作区）
+	detail bool
 
 	confirm       *Confirm
 	preparing     bool
-	viewer        *App // Independent read-only viewport, never replaces the editing document.
+	viewer        *App
 	target        *bundleView
 	stage         *stageSession
 	pane          *stagePane
 	usesResources bool
 
-	// 文档
 	doc          *Doc
 	base         *Snapshot
-	pending      map[uint64]*pendingLoad // 仅一份已送出、等待 UI 处理回执的快照
-	queued       *pendingLoad            // 合并后的意图，尚未生成预览数据
-	source       *LoadRequest            // 当前画面对应的不可变输入
+	pending      map[uint64]*pendingLoad
+	queued       *pendingLoad
+	source       *LoadRequest
 	docGen       uint64
 	readSeq      uint64
 	switching    bool
-	saveFor      uint64 // 用户要求保存、但仍在等待校验的那一次修改
+	saveFor      uint64
 	invalidLocal bool
 	closed       bool
 	token        uint64
-	accepted     uint64 // 已在界面生效的场景修订（渲染帧必须与之一致）
+	accepted     uint64
 	edits        []Edit
 	editUndo     [][]Edit
 	conflicts    []Conflict
@@ -87,18 +86,16 @@ type App struct {
 	rereadWant   *loadKind
 	adapter      string
 
-	// 监视
 	watchMu   sync.Mutex
 	watch     []string
 	known     map[string]fileSig
 	watchGen  int
 	watchDeps []string
 
-	// 视图状态（重载从不改动）
 	sel          string
 	expanded     map[string]bool
 	orbit        Orbit
-	camMode      int // 0 自由相机，1 作品机位
+	camMode      int
 	tick         float64
 	playing      bool
 	playT0       time.Time
@@ -108,12 +105,11 @@ type App struct {
 	panMode      bool
 	camTouched   bool
 	startTick    float64
-	hasStartTick bool // 用户拖过视角（观看界面据此显示「回到作品机位」）
+	hasStartTick bool
 	showMark     bool
 	showChg      bool
 	propTab      int
 
-	// 帧
 	bitmap      *ui.Bitmap
 	frame       FrameResult
 	hasFrame    bool
@@ -145,15 +141,13 @@ type App struct {
 	cb  combatState
 	cb2 compareState
 
-	// 分析：独立 viewd 逐 tick 求值；分层报告来自渲染端载入结果
 	ana          *Viewd
 	scan         scanState
 	layerReports []LayerReport
 	playRate     float64
 
-	postQ chan func() // 无窗口测试时代替 win.Update
+	postQ chan func()
 
-	// 启动页
 	startFilter int
 	thumbs      map[string]*ui.Bitmap
 	thumbVD     *Viewd
@@ -162,7 +156,7 @@ type App struct {
 	thumbTokens map[uint64]string
 	thumbErr    map[string]string
 	newName     string
-	thumbsOff   bool // 无窗口测试不渲染启动页缩略图
+	thumbsOff   bool
 }
 
 func NewApp(env *Env) *App {
@@ -221,7 +215,6 @@ func (a *App) renderFailure(msg string) {
 	a.logf("viewd: %s", msg)
 }
 
-// Close 在 UI 线程调用。先停止新任务并等侧车收回在途文件，再释放未消费回执的所有权。
 func (a *App) Close() {
 	if a.closed {
 		return
@@ -273,7 +266,6 @@ func (a *App) notify(text string, isErr bool) {
 	a.logf("toast: %s", text)
 }
 
-// ---- 打开 ----
 
 func detectDoc(path string) (*Doc, error) {
 	if root, _ := stageLocation(path); root != "" {
@@ -308,7 +300,6 @@ func detectDoc(path string) (*Doc, error) {
 	return nil, fmt.Errorf("不支持的文件类型：%s", filepath.Base(abs))
 }
 
-// OpenOpts：外部命令直接指定的变体、机位与时间（都可省略）。
 type OpenOpts struct {
 	Subject  stageSubject
 	Revision string
@@ -321,7 +312,6 @@ type OpenOpts struct {
 
 func (a *App) Open(path string) error { return a.OpenWith(path, OpenOpts{}) }
 
-// isReplay：studio.replay 回放（按约定文件名或文件头识别）。
 func isReplay(path string) bool {
 	if strings.HasSuffix(strings.ToLower(path), ".replay.json") {
 		return true
@@ -339,7 +329,6 @@ func isReplay(path string) bool {
 	return strings.Contains(string(head[:n]), `"studio.replay"`)
 }
 
-// OpenReplay 直接进入战斗回放；配套的 visuals / stage 按约定自动配对。
 func (a *App) OpenReplay(path string) {
 	abs, _ := filepath.Abs(path)
 	a.LoadReplay(abs)
@@ -439,8 +428,6 @@ func (a *App) OpenWith(path string, o OpenOpts) error {
 	return nil
 }
 
-// resume 回到已打开的同一作品：不重读、不重置。本地修改、冲突、撤销、相机、播放头、选中都保留；
-// 离开期间磁盘若有变化，按外部修改载入。
 func (a *App) resume() {
 	a.page = 1
 	if !a.ws.needsDoc() {
@@ -465,10 +452,7 @@ func (a *App) resume() {
 	a.logf("resume %s stale=%v edits=%d", a.doc.Path, stale, len(a.edits))
 }
 
-// ---- 读取 / 载入 ----
 
-// 路径相同也可能已切换变体、机位，或离开后再回来。旧请求仍由原回执收尾，
-// 但不能再提交基线、错误或相机，也不能把旧的重读意图带进新文档。
 func (a *App) newGeneration() {
 	a.docGen++
 	a.queued, a.rereadWant = nil, nil
@@ -504,7 +488,6 @@ func (a *App) reload(kind loadKind) {
 
 func (a *App) onRead(r readResult, kind loadKind, sigsBefore map[string]fileSig, gen uint64) {
 	a.reading = false
-	// 必须先接力，再判断这次读取是否已经过期。始终只运行一个读取任务。
 	if want := a.rereadWant; want != nil {
 		a.rereadWant = nil
 		a.reload(*want)
@@ -516,7 +499,6 @@ func (a *App) onRead(r readResult, kind loadKind, sigsBefore map[string]fileSig,
 	a.readSeq++
 	nd := r.doc
 	a.doc = &nd
-	// 记住读取时的文件签名：之后签名再变才算新的外部写入。
 	known := map[string]fileSig{}
 	for _, f := range r.watch {
 		if s, ok := sigsBefore[f]; ok {
@@ -528,7 +510,6 @@ func (a *App) onRead(r readResult, kind loadKind, sigsBefore map[string]fileSig,
 	if r.snap != nil {
 		for f, s := range r.snap.Files {
 			if before, ok := sigsBefore[f]; ok {
-				// 合成或读文件期间发生的下一次保存不能算进本次基线。
 				before.Hash = s.Hash
 				r.snap.Files[f] = before
 			} else {
@@ -539,7 +520,6 @@ func (a *App) onRead(r readResult, kind loadKind, sigsBefore map[string]fileSig,
 	a.setWatch(r.watch, known)
 
 	if r.problem != nil {
-		// 新文件只写了一半。未发送的旧磁盘版本失效，但不能连同最新编辑一起丢弃。
 		if a.queued != nil && a.queued.kind != loadLocal {
 			if a.base == nil {
 				a.queued = nil
@@ -549,7 +529,7 @@ func (a *App) onRead(r readResult, kind loadKind, sigsBefore map[string]fileSig,
 		}
 		if a.problem == nil || a.problem.Message != r.problem.Message || a.problem.Line != r.problem.Line {
 			if a.problem != nil {
-				r.problem.Since = a.problem.Since // 持续出错从第一次算起
+				r.problem.Since = a.problem.Since
 			}
 			a.problem = r.problem
 		}
@@ -559,15 +539,13 @@ func (a *App) onRead(r readResult, kind loadKind, sigsBefore map[string]fileSig,
 	}
 }
 
-// 每次编辑仍有独立的撤销步。只合并预览工作，直到上一份载入回执抵达才
-// 在最新基线上应用当前 edits，避免拖动时反复生成、排队持有整份场景。
 func (a *App) enqueueLoad(p *pendingLoad) {
 	if a.closed {
 		return
 	}
 	a.token++
 	if p.kind == loadLocal && a.queued != nil && a.queued.kind != loadLocal {
-		a.queued.edit = p.edit // 未发送的磁盘版本必须一起校验
+		a.queued.edit = p.edit
 	} else {
 		p.gen = a.docGen
 		a.queued = p
@@ -582,7 +560,7 @@ func (a *App) flushLoad() {
 	}
 	a.queued = nil
 	if p.kind == loadLocal {
-		p.snap = a.base // 在途磁盘版本可能刚刚通过校验
+		p.snap = a.base
 	} else {
 		p.snap.Rev = a.token
 	}
@@ -607,21 +585,16 @@ func (a *App) onLoad(r LoadResult) {
 		return
 	}
 	if p.kind != loadLocal && p.read != a.readSeq {
-		// 新读取可能在解析阶段就失败了，没有后续 load 来恢复画面。
 		if a.queued == nil && a.base != nil {
 			a.applyLocal(nil)
 		}
 		return
 	}
 	if r.Token != a.token {
-		// 只有本地修改在等待时才接纳这份磁盘基线。更新的读取、同路径
-		// 重新打开和切换变体均不能由旧回执触发一次新的 applyLocal。
 		if p.kind != loadLocal && a.queued != nil && a.queued.kind == loadLocal {
 			if r.OK {
 				a.adoptBase(p, r)
 			} else {
-				// 在途校验失败可能来自已被覆盖的旧编辑。用最新修改校验一次，
-				// 只有这次的结果才能显示错误或撤回编辑。
 				a.queued.kind, a.queued.snap, a.queued.read = p.kind, p.snap, p.read
 			}
 		}
@@ -633,16 +606,13 @@ func (a *App) onLoad(r LoadResult) {
 	if !r.OK {
 		iss := loadIssue(r)
 		if iss.Code == "cache" || iss.Code == "renderer" {
-			// 系统故障不能当成字段无效，更不能删除用户的编辑。
 			a.renderFailure(iss.Message)
 			a.notify(iss.Message, true)
 			return
 		}
 		if p.kind == loadLocal {
-			// 仅在上一步确实是已通过校验的场景时自动撤销。若一次合并了
-			// 多个字段，不能把更早的错误归给最后一个有效输入。
 			if p.edit != nil && len(a.editUndo) > 0 && a.previousEditValid() {
-				a.UndoEdit() // 恢复同一字段上一笔值，以及被整项替换合并的子字段
+				a.UndoEdit()
 				a.notify(fmt.Sprintf("「%s」的新值无效，已撤回：%s", p.edit.Label, iss.Message), true)
 				return
 			}
@@ -660,7 +630,6 @@ func (a *App) onLoad(r LoadResult) {
 	}
 	if p.kind != loadLocal {
 		a.adoptBase(p, r)
-		// 项目页的缩略图跟着磁盘最新版本重画。
 		delete(a.thumbs, a.doc.Path)
 		delete(a.thumbErr, a.doc.Path)
 	}
@@ -716,7 +685,6 @@ func (a *App) loadProblem(r LoadResult) {
 	a.logf("problem: validate %s", msg)
 }
 
-// adoptBase 让一份通过校验的磁盘快照成为新的 base，并计算与旧 base 的差异。
 func (a *App) adoptBase(p *pendingLoad, r LoadResult) {
 	{
 		old := a.base
@@ -767,7 +735,6 @@ func jsonText(v any) string {
 	return string(b)
 }
 
-// initView 在首次载入时把自由相机放到作品机位，之后外部修改不再动它。
 func (a *App) initView() {
 	cam := a.base.Root.Get("camera")
 	pose := CamPose{Eye: [3]float64{0, 6, 14}, Target: [3]float64{0, 1, 0}, Fov: 50}
@@ -789,7 +756,6 @@ func (a *App) initView() {
 	if !a.camTouched {
 		a.orbit = OrbitFrom(pose)
 	}
-	// 作品机位有动画时默认跟随它，看到的就是作者设计的镜头；拖动视口即转为自由相机。
 	if !a.camTouched && cam.Get("keyframes").Len() > 0 {
 		a.camMode = 1
 	}
@@ -821,7 +787,6 @@ func (a *App) checkConflicts() {
 	a.conflicts = out
 }
 
-// ---- 本地修改 ----
 
 func (a *App) editable() bool {
 	return a.doc != nil && a.base != nil && a.doc.Kind != SrcScript
@@ -841,13 +806,11 @@ func (a *App) SetEdit(ptr string, value any, label string) {
 	val := jsonText(value)
 	for _, e := range a.edits {
 		if e.Ptr == ptr && jsonText(e.Value) == val {
-			return // 同值重复提交（如回车后又失焦）不产生新的撤销步
+			return
 		}
 	}
 	a.editUndo = append(a.editUndo, append([]Edit(nil), a.edits...))
 	a.dropEdit(ptr)
-	// 整体替换 ptr 时，其下按下标等记录的旧修改已包含在新值里（新值取自含本地修改的场景），一并合并掉，
-	// 避免关键帧数组增删后，旧的 …/keyframes/<i>/… 修改按新下标错位。
 	a.dropUnder(ptr)
 	var e *Edit
 	if val != origText {
@@ -929,7 +892,6 @@ func (a *App) DiscardEdits() {
 	a.applyLocal(nil)
 }
 
-// KeepExternal 冲突时采用外部值（丢掉本地这项修改）。
 func (a *App) KeepExternal(ptr string) {
 	a.dropEdit(ptr)
 	a.resolveConflict(ptr)
@@ -937,7 +899,6 @@ func (a *App) KeepExternal(ptr string) {
 	a.applyLocal(nil)
 }
 
-// KeepLocal 冲突时保留本地值（之后保存会覆盖外部值）。
 func (a *App) KeepLocal(ptr string) {
 	for i := range a.edits {
 		if a.edits[i].Ptr == ptr {
@@ -996,7 +957,6 @@ func baseNames(ps []string) []string {
 	return out
 }
 
-// ---- 监视 ----
 
 func (a *App) currentWatch() []string {
 	a.watchMu.Lock()
@@ -1047,7 +1007,6 @@ func (a *App) markKnown(m map[string]fileSig) {
 	a.watchMu.Unlock()
 }
 
-// watchLoop 每 120ms 比较文件签名；变化后等签名连续两次一致（写入稳定）再触发重读。
 func (a *App) watchLoop(gen int) {
 	var lastSeen map[string]fileSig
 	for {
@@ -1082,12 +1041,11 @@ func (a *App) watchLoop(gen int) {
 		if lastSeen != nil && sigMapEqual(lastSeen, now) {
 			lastSeen = nil
 			a.post(func() {
-				// 排队后可能已切换作品或自行保存。过期事件不重读当前作品。
 				if gen != a.watchGen {
 					return
 				}
 				if !sigMapEqual(known, a.known) {
-					go a.watchLoop(gen) // 载入结果可能刚刚补充了依赖文件
+					go a.watchLoop(gen)
 					return
 				}
 				a.reload(loadExternal)
@@ -1111,7 +1069,6 @@ func sigMapEqual(a, b map[string]fileSig) bool {
 	return true
 }
 
-// ---- 帧 ----
 
 func (a *App) frameSize() (int, int) {
 	w, h := float64(a.vpW), float64(a.vpH)
@@ -1180,7 +1137,6 @@ func (a *App) onFrame(r FrameResult) {
 		}
 		return
 	}
-	// 拖动中的中间帧可以顺序显示，但不许迟到的旧帧退回镜头或遮住新结果。
 	if a.target == nil && (r.Seq < a.frame.Seq || !r.OK && r.Key != a.reqKey) {
 		a.staleFrames++
 		return
@@ -1218,7 +1174,6 @@ func (a *App) avgFrameMs() float64 {
 	return s[len(s)/2]
 }
 
-// ---- 播放 ----
 
 func (a *App) SetTick(t float64) {
 	lo, hi := 0.0, 0.0
@@ -1260,8 +1215,6 @@ func (a *App) advancePlay(now time.Time) {
 		a.playFrom, a.playT0 = t, now
 	}
 	a.tick = t
-	// During playback, skip clock samples while a frame is in flight.
-	// Explicit seeks and camera gestures still supersede that frame.
 	if a.target != nil && a.target.wanted != 0 {
 		return
 	}
@@ -1294,11 +1247,9 @@ func (a *App) jumpKey(dir int) {
 	}
 }
 
-// ---- 选择与相机 ----
 
 func (a *App) Select(key string) {
 	a.sel = key
-	// 展开选中对象的父级（只展开，不收起用户展开的其他节点）。
 	if a.model != nil {
 		for n := a.model.ByKey[key]; n != nil && n.Parent != nil; n = n.Parent {
 			a.expanded[n.Parent.Key] = true
@@ -1404,7 +1355,6 @@ func (a *App) SnapView(axis int, neg bool) {
 	a.requestFrame()
 }
 
-// Pick 在视口坐标 (x, y)（DIP）处选取最近的展示实体。
 func (a *App) Pick(x, y float64) {
 	if !a.hasFrame || a.model == nil {
 		return
@@ -1431,7 +1381,6 @@ func (a *App) Pick(x, y float64) {
 	a.Select("d:" + best)
 }
 
-// resetDocDerived 清掉与上一份作品绑定的派生状态（打开新作品时）。
 func (a *App) resetDocDerived() {
 	a.scan = scanState{}
 	a.layerReports = nil

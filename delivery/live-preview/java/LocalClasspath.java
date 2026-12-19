@@ -1,5 +1,3 @@
-// Produce a compile-only classpath from the same local game and loader used by MC Pilot.
-// Neither the remapped classes nor the original game belong in the observation mod.
 import java.io.*;
 import java.nio.file.*;
 import java.util.jar.*;

@@ -1,9 +1,3 @@
-"""三种输入 → 中立事件清单 `studio-audio-cues` v1。
-
-- fxp：studio-fx-playback（或交付目录 / manifest.json），按播放器 EffectInstance 的规则重放实体位移求声音位置；
-- choreo：`studio-choreo events|export` 的 TraceEvent 数组（或带 events 的对象），取 kind=sound；
-- cues：中立清单本身。
-"""
 
 import hashlib
 import json
@@ -17,7 +11,6 @@ CATEGORIES = ["master", "music", "record", "weather", "block", "hostile", "neutr
 
 
 def rel_display(path: str) -> str:
-    """报告里的路径：在当前目录下给相对路径，否则只给文件名。"""
     ap = os.path.abspath(path)
     cwd = os.getcwd()
     if ap.startswith(cwd + os.sep):
@@ -54,7 +47,6 @@ def finite(v):
 
 def load(path: str, kind: str = "auto", *, anchor: Anchor, default_ns="minecraft", category="player",
          viewer=None, effect=None):
-    """返回 (cues, diags, auto_packs)。auto_packs 是交付目录自带的资源包路径（自定义声音）。"""
     diags = []
     packs = []
     src = path
@@ -142,7 +134,6 @@ def lerp(a, b, u):
 
 
 class _Ent:
-    """同 EffectInstance.EntityState：from/to/start/duration，retarget 从当前估算值出发。"""
 
     def __init__(self, t, tick):
         self.frm = t

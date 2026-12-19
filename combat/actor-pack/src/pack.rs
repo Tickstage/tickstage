@@ -1,11 +1,9 @@
-//! 资源包组装与合并（确定性 zip，复用 studio-delivery）。
 
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 use studio_delivery::zip::{write_zip, ZipReader};
 
-/// 1.21.11 资源包版本。
 pub const RESOURCE_PACK_FORMAT: i64 = 75;
 
 pub fn mcmeta(description: &str) -> Vec<u8> {
@@ -28,7 +26,6 @@ pub fn read_zip(data: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
     Ok(out)
 }
 
-/// pack.mcmeta 声明的可用版本区间。
 pub fn format_range(mcmeta: &[u8]) -> Result<(i64, i64), String> {
     let v: Value = serde_json::from_slice(mcmeta).map_err(|e| format!("pack.mcmeta 不是 JSON：{e}"))?;
     let p = v.get("pack").ok_or("pack.mcmeta 缺少 pack")?;
@@ -76,8 +73,6 @@ fn namespaces(files: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
     ns
 }
 
-/// 把已有资源包（如 rune_crystal）与角色包合并。同路径同内容视为共享；同路径不同内容为冲突，
-/// 不产出合并包。pack.mcmeta 重新生成，要求双方都支持 1.21.11（格式 75）。
 pub fn merge(base: &BTreeMap<String, Vec<u8>>, ours: &BTreeMap<String, Vec<u8>>, description: &str) -> (Option<BTreeMap<String, Vec<u8>>>, MergeReport) {
     let mut r = MergeReport { base_entries: base.len(), ours_entries: ours.len(), base_namespaces: namespaces(base), ..Default::default() };
     for (name, files) in [("基础包", base), ("角色包", ours)] {
@@ -103,7 +98,6 @@ pub fn merge(base: &BTreeMap<String, Vec<u8>>, ours: &BTreeMap<String, Vec<u8>>,
             }
         }
     }
-    // 原版语义：后加载的包按路径覆盖；本工具只允许无冲突合并，避免一方的模型被悄悄替换。
     merged.insert("pack.mcmeta".into(), mcmeta(description));
     r.merged_entries = merged.len();
     if r.ok() {

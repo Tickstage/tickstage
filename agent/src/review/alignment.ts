@@ -6,8 +6,6 @@ import { ffmpeg, ffprobe } from '../backend.ts';
 import { makeSheet } from './sheet.ts';
 import type { ReviewResult } from './shared.ts';
 
-// Times in a capture are presentation times from its first displayed frame.
-// All preview offsets are relative to the selected event (otherwise tick 0).
 type Box = [number, number, number, number];
 interface Marker { name: string; tick: number; ms: number; serverTick?: number }
 interface Capture {
@@ -71,8 +69,6 @@ function decode(file: string) {
   return ['-protocol_whitelist', 'file', '-f', 'mov', '-threads', '2', '-i', file];
 }
 
-// Resampling can round either side of the last frame. Validate capture
-// timestamps against the original video stream, independent of audio.
 function durationMs(movie: string) {
   const result = ffprobe(['-protocol_whitelist', 'file', '-f', 'mov', '-select_streams', 'v:0',
     '-show_entries', 'stream=duration_ts,time_base', movie], { timeoutMs: 30000 });
@@ -99,7 +95,6 @@ function motion(movie: string, dir: string, box?: Box) {
     const raw = readFileSync(tmp);
     const size = 80 * 48;
     check(raw.length >= size * 2 && raw.length <= 2400 * size, 'Use 2 to 2400 frames at 20 Hz');
-    // Suppress small compression differences. Compare activity, not game vs preview colours.
     const values: number[] = [];
     for (let i = size; i < raw.length; i += size) {
       let sum = 0;
@@ -110,7 +105,6 @@ function motion(movie: string, dir: string, box?: Box) {
   } finally { rmSync(tmp, { force: true }); }
 }
 
-// Search rigid offsets only. A time warp would conceal a late impact or a slow server.
 export function correlate(a: number[], b: number[], expected?: number) {
   const scores: { offset: number; score: number; samples: number }[] = [];
   const min = Math.max(8, Math.ceil(a.length * .8));
@@ -131,8 +125,6 @@ export function correlate(a: number[], b: number[], expected?: number) {
   }
   scores.sort((l, r) => r.score - l.score);
   const best = scores[0];
-  // Suppress shoulders of the same peak, but keep ties and distinct peaks
-  // separated by just one intervening low score.
   const rival = best && scores.find(v => {
     const d = Math.abs(v.offset - best.offset);
     return d > 2 || d > 0 && best.score - v.score < 1e-10

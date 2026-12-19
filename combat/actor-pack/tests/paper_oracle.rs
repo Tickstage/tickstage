@@ -1,5 +1,3 @@
-//! 可选的离线交叉验证。只用 JDK 编译仓库内纯 Java 引擎，播放器本身不依赖 Java。
-//! cargo test --locked --offline --test paper_oracle -- --ignored --nocapture
 mod support;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -58,7 +56,6 @@ fn compare(dir: &Path, lines: &str, compiled: &[Compiled], mode: &str) -> Value 
     let (mut visible, mut anchors, mut absent, mut transitions, mut spawns, mut frames) = (0usize, 0, 0, 0, 0, 0);
     let mut max_world = 0.0f64;
     let mut max_locator = 0.0f32;
-    // 逆序换机位采样，不能依赖上一帧的渲染状态。
     assert_eq!(lines.lines().count(), p.ix.replay.frames.len());
     for (line, input) in lines.lines().rev().zip(p.ix.replay.frames.iter().rev()) {
         let (tick, rows): (i32, BTreeMap<String, Value>) = serde_json::from_str(line).unwrap();
@@ -105,7 +102,6 @@ fn compare(dir: &Path, lines: &str, compiled: &[Compiled], mode: &str) -> Value 
             } else {
                 assert!(fr.layers.is_empty());
             }
-            // 从实际渲染姿态反推 ItemDisplay 世界矩阵，逐部件比较 Java 的 12 个系数。
             let parts = row[mode].as_array().unwrap();
             assert_eq!(parts.len(), c.plan.parts.len());
             for (part, want) in c.plan.parts.iter().zip(parts) {
@@ -126,7 +122,6 @@ fn compare(dir: &Path, lines: &str, compiled: &[Compiled], mode: &str) -> Value 
                 }
                 visible += 1;
             }
-            // Paper 没有 locator。用 Java 选定的帧与脚底坐标重新采样原始模型，不读预览反变换表。
             let root = &row[if sent { "sentRoot" } else { "poseRoot" }];
             let world =
                 Mat4::translation(std::array::from_fn(|i| root[i].as_f64().unwrap() as f32)) * Mat4::rotation_y(-root[3].as_f64().unwrap() as f32);

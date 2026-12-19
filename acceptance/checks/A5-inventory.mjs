@@ -1,5 +1,3 @@
-// Enumerate source documents independently. No compiler report, count or plan
-// is an input to this walk. A missing track cannot disappear from both sides.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -12,7 +10,6 @@ const manifest = 'tickstage.project.json';
 export function inventory(root) {
   const read = file => JSON.parse(readFileSync(path.join(root, file)));
   const project = read(manifest);
-  // Input-only lookup for the operation checks. Keep it out of serialized data.
   Object.defineProperty(project,'readAsset',{value:read});
   const tracks = new Map();
   function add(key, file, pointer) {

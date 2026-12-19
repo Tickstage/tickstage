@@ -1,7 +1,6 @@
 use serde::Serialize;
 use std::fmt;
 
-/// Stable machine-readable error/warning codes (see docs/scene.md §8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IssueCode {
@@ -47,14 +46,11 @@ impl IssueCode {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Issue {
     pub code: IssueCode,
-    /// JSON path such as `emitters[2].lifetime`; empty for the document root.
     pub path: String,
-    /// The same location as an RFC 6901 JSON Pointer, e.g. `/emitters/2/lifetime`.
     pub pointer: String,
     pub message: String,
 }
 
-/// `emitters[2].lifetime` → `/emitters/2/lifetime`.
 pub fn path_to_pointer(path: &str) -> String {
     let mut out = String::new();
     for seg in path.split('.').filter(|s| !s.is_empty()) {
@@ -94,7 +90,6 @@ impl fmt::Display for Issue {
     }
 }
 
-/// Every problem found in a scene, collected in one pass.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SceneError {
     pub errors: Vec<Issue>,
@@ -125,7 +120,6 @@ impl fmt::Display for SceneError {
 
 impl std::error::Error for SceneError {}
 
-/// Errors raised while simulating or sampling an already valid scene.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SimError {
     TimeOutOfRange { requested: f64, max: f64 },

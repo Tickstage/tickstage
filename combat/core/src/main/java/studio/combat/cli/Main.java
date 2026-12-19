@@ -23,10 +23,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * studio-combat CLI. Every command prints exactly one JSON document to stdout.
- * Exit codes: 0 ok, 1 invalid input / failed expectation, 2 usage error, 3 I/O error, 4 internal error.
- */
 public final class Main {
     private final PrintStream out;
 
@@ -37,7 +33,6 @@ public final class Main {
         System.exit(new Main(ps).dispatch(args));
     }
 
-    /** Entry point for tests: returns the exit code, writes JSON to {@code out}. */
     public static int run(String[] args, PrintStream out) { return new Main(out).dispatch(args); }
 
     static final class Usage extends RuntimeException { Usage(String m) { super(m); } }
@@ -125,7 +120,6 @@ public final class Main {
 
     private static String read(String p) throws IOException { return Files.readString(Path.of(p), StandardCharsets.UTF_8); }
 
-    /** Loads an encounter or prints diagnostics and returns null. */
     private String inputsFile;
 
     private Encounter load(String file, List<String> sets, Map<String, Object> report) throws IOException {
@@ -142,7 +136,6 @@ public final class Main {
         return r.encounter();
     }
 
-    // ------------------------------------------------------------------ commands
 
     private int validate(Args a) throws IOException {
         a.allow("set", "inputs");

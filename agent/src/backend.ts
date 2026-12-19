@@ -1,9 +1,3 @@
-/**
- * 已有后端的唯一调用点：studio（Rust 出片 CLI）、studio-fx（交付打包器）、SDK CLI（可信 TS）、ffmpeg。
- * - 只用 argv 数组 spawn，不经 shell；传给后端的输入只有本工具合成的 .json 路径或已核验的脚本路径。
- * - 不触发 cargo 构建：二进制缺失时报 unavailable 并给出构建命令。
- * - 后端 stdout 必须是 JSON，否则报 backend_error；ok 以「解析出的 ok」与退出码共同判定。
- */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -69,7 +63,6 @@ function run(bin: string, args: string[], o: RunOpts = {}): RunResult {
   return { ok: exitCode === 0 && (json?.ok ?? true) !== false, exitCode, json, stdout, stderr: (r.stderr ?? '') + (r.error ? String(r.error) : ''), ms, argv: [bin, ...args] };
 }
 
-/** 调用 studio（Rust）。args 第一个是子命令。 */
 export function studio(args: string[], o: RunOpts = {}): RunResult {
   return run(paths.studio, args, o);
 }
@@ -78,7 +71,6 @@ export function studioFx(args: string[], o: RunOpts = {}): RunResult {
   return run(paths.studioFx, args, o);
 }
 
-/** 只在 trust 校验通过后调用：执行可信 TS 脚本构建场景。 */
 export function sdk(args: string[], o: RunOpts = {}): RunResult {
   return run(paths.node, [paths.sdkCli, ...args], o);
 }
@@ -92,10 +84,8 @@ export function ffprobe(args: string[], o: RunOpts = {}): RunResult {
   return run(paths.ffprobe, ['-v', 'error', '-of', 'json', ...args], o);
 }
 
-/** 后端 JSON 失败输出 → 统一错误数组。 */
 export function backendErrors(r: RunResult, stage: string): any[] {
   if (r.json && Array.isArray(r.json.errors) && r.json.errors.length) return r.json.errors;
-  // 子阶段（如 render 的 portable 便携包）把错误放在嵌套对象里
   for (const v of Object.values<any>(r.json ?? {})) {
     if (v && typeof v === 'object' && Array.isArray(v.errors) && v.errors.length) return v.errors.map((e: any) => ({ ...e, stage: v.stage ?? stage }));
   }
@@ -105,7 +95,6 @@ export function backendErrors(r: RunResult, stage: string): any[] {
   return [{ code: 'backend_error', message: `${path.basename(r.argv[0])} 失败（退出码 ${r.exitCode}）`, stage, stderr: r.stderr.slice(-2000) }];
 }
 
-// ---------- 工具链指纹（进入缓存键） ----------
 
 interface Fingerprint {
   available: boolean;
@@ -147,9 +136,6 @@ function ffmpegFp(): Fingerprint {
   return { available: true, path: paths.ffmpeg, version, sha256: sha256(version) };
 }
 
-/**
- * 工具链指纹按文件 mtime 记忆（同一进程内二进制被上游重编后会重新计算）。
- */
 export function toolchain(): Toolchain {
   const stamp = [paths.studio, paths.studioFx, paths.sdkCli, paths.project, paths.compiler]
     .map((p) => {
@@ -185,7 +171,6 @@ try {
   limitsCache = undefined;
 }
 
-/** SDK 维护的场景上限（与 core 同步，由 SDK 测试保证）。 */
 export function sdkLimits(): unknown {
   return limitsCache;
 }
@@ -208,7 +193,6 @@ export class BackendUnavailable extends Error {
   }
 }
 
-/** 统一工程与编译器仅接受本机构建目录中的固定入口，不触发构建。 */
 export function native(name: 'project' | 'compiler', args: string[], cwd?: string): any {
   const fp = toolchain()[name];
   if (!fp.available) throw new BackendUnavailable(name, fp);

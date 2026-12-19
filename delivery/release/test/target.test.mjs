@@ -1,4 +1,3 @@
-// 目标预览发布：用替身工具覆盖绑定/回核/幂等/验收逻辑；真实 studio-fx-preview 二进制在样例存在时另测。
 import { after, afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -68,7 +67,6 @@ test('目标预览：从交付包渲染、单行胶片条、封面、如实的 s
   assert.equal(scene.bundle.resourcePack.sha256, sha256(fx.rp));
   assert.equal(scene.bundle.playback.sha256, sha256(fx.playback));
   assert.equal(scene.outputs.preview.sha256, sha256(await fs.readFile(path.join(dir, 'preview.mp4'))));
-  // 胶片条：单行，宽 = 帧数 × 缩略宽；封面取三角形最多的帧（替身第 3 帧）。
   const strip = decodePng(await fs.readFile(path.join(dir, 'filmstrip.png')));
   const ticks = report.stats.filmstrip.ticks;
   assert.equal(ticks.length, 6);
@@ -89,7 +87,6 @@ test('目标预览：从交付包渲染、单行胶片条、封面、如实的 s
   assert.equal(v.acceptance.overall, 'untested');
   const names = await fs.readdir(path.join(out, 'fx_a'));
   assert.deepEqual(names, ['1.0.0'], '渲染工作目录已清理，没有残留');
-  // 安装包与旧入口逐字节相同：呈现方式不影响安装包。
   const legacy = await publish({ report: fx.work, bundle: fx.bundle, plugin: args.plugin, out: path.join(root, 'legacy'), skipDeepVerify: true });
   assert.equal(legacy.release.packageSha256, r.release.packageSha256);
   const lr = await readJson(path.join(legacy.release.dir, 'report.json'));
@@ -157,7 +154,6 @@ const NOW = new Date('2026-12-16T00:00:00Z');
 const OLD_VIEWER = path.join(HERE, 'stub-old-viewer.mjs');
 const DIMS = ['install', 'playback', 'visual', 'performance', 'sound'];
 
-// 合成一个五维全通过的已验收版本（只用于验证失效逻辑，不代表任何人签字）。
 async function acceptedRelease() {
   const { args, root } = await setup();
   const r = await publish(args);
@@ -173,7 +169,6 @@ async function acceptedRelease() {
 }
 const tamper = async (p) => fs.writeFile(p, Buffer.concat([await fs.readFile(p), Buffer.from('re-encoded')]));
 
-// 改动后 refresh：只降级，写入 passed:false；安装、播放结论保留；之后再 verify 不再报绿标相关错误。
 async function assertRefreshed(dir, code) {
   const f = await refresh(dir, { now: NOW });
   assert.equal(f.ok, false, '目录仍不完整');
@@ -221,10 +216,8 @@ for (const [file, code] of [['cover.png', 'cover_modified'], ['filmstrip.png', '
     assert.notEqual(v.acceptance.overall, 'passed');
     assert.equal(v.acceptance.dimensions.install.status, 'passed');
     assert.equal(v.acceptance.dimensions.playback.status, 'passed');
-    // 不假设真实作品库此时显示什么；只要求 verify 对它的显示如实拦截。
     assert.equal(v.gallery.found, true);
     assert.equal(codes(v).includes('gallery_false_green'), v.gallery.verified === true, JSON.stringify(v.gallery.verification));
-    // 受控旧版查看方不看封面/胶片条，仍显示通过：verify 必须拦住，与真实作品库的状态无关。
     const s = await verifyRelease(dir, { now: NOW, scanModule: OLD_VIEWER });
     assert.equal(s.gallery.verified, true);
     assert.ok(codes(s).includes('gallery_false_green') && codes(s).includes(code), JSON.stringify(s.errors));
@@ -246,7 +239,6 @@ test('gallery_false_green：受控旧版查看方仍显示通过时 verify 必�
   const s2 = await verifyRelease(dir, { now: NOW, scanModule: OLD_VIEWER });
   assert.equal(s2.gallery.verified, false, 'refresh 写入 passed:false 后，连旧版查看方也撤销绿标');
   assert.ok(!codes(s2).includes('gallery_false_green'));
-  // 手改 verification.json 为通过：旧版查看方会变绿，verify 同时报篡改和假绿标。
   const { args } = await setup();
   const p = await publish(args);
   const pa = await attach(p.release.dir, await writeEvidence(path.join(root, 'ev2'), 'install.json', evidence(p.release.packageSha256, {}, { install: { status: 'passed', records: ['shot'] } }), SHOT));
@@ -259,7 +251,6 @@ test('gallery_false_green：受控旧版查看方仍显示通过时 verify 必�
 
 test('测试根守卫：拒绝 studio/out 下的可见位置、相对路径和非点目录名', async () => {
   const OUT = path.join(STUDIO, 'out');
-  // 在创建任何东西之前拒绝（只做路径判断与 realpath/stat），不会在 studio/out 下留下任何东西。
   for (const bad of [OUT, `${OUT}${path.sep}`, path.join(OUT, 'release-test-guard-never-created'), path.join(OUT, 'a', 'b')]) {
     await assert.rejects(resolveTestBase(bad), /默认作品库根/, bad);
   }
@@ -273,7 +264,7 @@ test('测试根守卫：拒绝 studio/out 下的可见位置、相对路径和�
     const link = path.join(root, '.link-to-out');
     await fs.symlink(OUT, link);
     await assert.rejects(resolveTestBase(link), /默认作品库根/, '点名的符号链接指向 studio/out 也要拒绝');
-    await fs.unlink(link); // 只移除本测试刚建的符号链接，不让保留根里留下指向作品库的入口
+    await fs.unlink(link);
   }
   if (process.env.STUDIO_RELEASE_TEST_ROOT) assert.ok(path.basename(path.dirname(root)).startsWith('.'), '保留的临时根位于点目录下');
 });
@@ -286,7 +277,6 @@ test('输入与参数校验：缺工具、错效果、非法参数、外部预�
   assert.ok(codes(await publish({ ...args, previewTicks: '1,x' })).includes('target_preview_params'));
   assert.ok(codes(await publish({ ...args, report: fx.work })).includes('usage_conflict'));
   assert.ok(codes(await publish({ report: fx.work, bundle: fx.bundle, plugin: args.plugin, out: args.out, previewFps: '20', skipDeepVerify: true })).includes('usage_conflict'));
-  // 外部渲染好的目标预览目录（带 .studio-fx-preview 标记）不能当作品发布。
   const ext = path.join(root, 'ext');
   spawnSync(args.studioFxPreview, [fx.bundle, '--out', ext, '--effect', 'fx_a']);
   const u = await publish({ report: path.join(ext, 'fx_a'), bundle: fx.bundle, plugin: args.plugin, out: args.out, skipDeepVerify: true });
@@ -314,7 +304,6 @@ test('五维证据：旧草图、缺预览哈希、换过的预览都不能让�
   assert.ok(ok.verification.scope.some((s) => s.startsWith('呈现方式：目标预览')));
   const g = await galleryView(dir);
   assert.equal(g.verified, false);
-  // 正确绑定的视觉结论可以导入（只是测试工具，不代表任何人签字）。
   const bound = await attach(dir, await writeEvidence(ev, 'bound.json', evidence(pkg, { sceneSha256: acc.release.sceneSha256, previewSha256: acc.release.previewSha256 }, visual), SHOT), { supersede: true });
   assert.deepEqual(bound.codes, []);
   assert.equal(bound.batch.binding.previewSha256, acc.release.previewSha256);
@@ -380,7 +369,6 @@ test('CLI：--target-preview 与 --report 二选一；--input 可传数字参数
   assert.equal((await readJson(path.join(out.release.dir, 'scene.json'))).params.requested.fps, 24);
 });
 
-// ---------- 真实二进制（只读样例；缺任何一项跳过） ----------
 
 const LANTERN = path.join(STUDIO, 'out/acceptance/target-01/lantern-bundle');
 const LANTERN_PREVIEW = path.join(STUDIO, 'out/acceptance/target-01/lantern/frost_lantern');
@@ -409,7 +397,6 @@ test('真实 studio-fx-preview：lantern 与 rune_crystal 生成目标预览，�
     assert.equal(g.verified, false);
     assert.equal((await verifyRelease(dir)).ok, true);
   }
-  // 用户原来的命令：外部目标预览目录走旧入口 → 明确拒绝并指向 --target-preview。
   if (await present(LANTERN_PREVIEW)) {
     const u = await publish({ report: LANTERN_PREVIEW, bundle: LANTERN, plugin: PLUGIN, out, skipDeepVerify: true });
     assert.deepEqual(codes(u), ['target_preview_untrusted']);

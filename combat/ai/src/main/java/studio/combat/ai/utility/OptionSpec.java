@@ -6,10 +6,6 @@ import java.util.Map;
 import studio.combat.ai.json.J;
 import studio.combat.ai.json.JsonException;
 
-/**
- * 一个可选行为：action（行为类型 + 参数）、目标枚举、条件、考量、权重、黑板认领模板。
- * 选项之间没有顺序，谁执行完全由当次打分决定。
- */
 public record OptionSpec(String id, double weight, String actionType, Map<String, Object> action, String skillId,
                          String targets, List<Condition> conditions, List<Consideration> considerations,
                          String claim, int claimTtlTicks, Behavior behavior, List<String> tags) {

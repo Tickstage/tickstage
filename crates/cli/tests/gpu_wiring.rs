@@ -1,5 +1,3 @@
-//! CLI 场景分层 → studio-render 扩展绘制（ExtFrame / 动态网格 / 剔除 / 深度偏置 / ScreenOverlay）的接线回归。
-//! 全部在真实 GPU 上运行；没有适配器时打印 SKIP 并跳过。
 #![allow(clippy::result_large_err)]
 
 use std::path::{Path, PathBuf};
@@ -79,7 +77,6 @@ fn frames_of(r: &mut Renderer, path: &Path, extra: Vec<Box<dyn FrameLayer>>) -> 
     f
 }
 
-/// 一帧：画面 + 本帧旧帧与扩展帧（克隆，便于检查与 release 后复查）。
 fn draw(r: &mut Renderer, f: &mut SceneFrames, tick: f64) -> (Image, RenderFrame, ExtFrame) {
     let mut rf = RenderFrame::default();
     f.frame_at(tick, &mut rf).unwrap();
@@ -88,7 +85,6 @@ fn draw(r: &mut Renderer, f: &mut SceneFrames, tick: f64) -> (Image, RenderFrame
     (img, rf, f.ext().clone())
 }
 
-/// 同一相机只含环境与方块（以及本帧叠层）的背景帧。
 fn backdrop(r: &mut Renderer, f: &SceneFrames, rf: &RenderFrame) -> Image {
     let mut b = rf.clone();
     b.particles.clear();
@@ -116,7 +112,6 @@ fn read(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
-/// 把分层样例复制到临时目录（场景与 fx 文件），资源引用改为绝对→相对的样例目录。
 fn copy_layers_example(dir: &Path, name: &str) -> Value {
     let mut v = read(&example(name));
     let base = root().join("examples/layers");
@@ -144,8 +139,6 @@ fn rel_from(dir: &Path, target: &Path) -> String {
     s
 }
 
-/// 每条内置轨道都在扩展帧里得到正确材质：spatial-fx 不受光、带深度偏置、按 double_sided 不剔除、贴花与光带的排序；
-/// item-fx 带纹理、背面剔除、Cutout 写深度、Translucent 不写深度且按深度排序。旧帧里不再有它们的网格。
 #[test]
 fn builtin_tracks_use_ext_materials() {
     let Some(mut r) = gpu(320, 180) else { return };
@@ -172,7 +165,6 @@ fn builtin_tracks_use_ext_materials() {
         ext.draws.iter().any(|d| d.material.depth_bias.constant < 0),
         "贴花带 RenderHints 的深度偏置"
     );
-    // spatial-fx 的网格都声明 double_sided（mesh.rs 约定），按 hints 映射为不剔除。
     assert!(
         ext.draws.iter().all(|d| d.material.cull == CullMode::None),
         "double_sided → CullMode::None"
@@ -216,8 +208,6 @@ fn builtin_tracks_use_ext_materials() {
     f.release(&mut r);
 }
 
-/// 光带的逐顶点颜色在 GPU 上连续插值：一条只有 4 段的光带，横跨屏幕的颜色是连续渐变，
-/// 而不是每个三角形一种颜色的阶梯（旧的退化路径）。
 #[test]
 fn ribbon_vertex_colors_are_continuous() {
     let Some(mut r) = gpu(320, 180) else { return };
@@ -253,7 +243,6 @@ fn ribbon_vertex_colors_are_continuous() {
     assert!(n_tri <= 16, "只有少量三角形: {n_vert} 顶点 {n_tri} 三角形");
     let y = 90;
     let row: Vec<[u8; 4]> = (0..320).map(|x| img.pixel(x, y).unwrap()).collect();
-    // 背景是灰色（天空），光带像素只有红蓝两个分量。
     let lit: Vec<&[u8; 4]> = row.iter().filter(|p| p[1] < 8).collect();
     assert!(lit.len() > 150, "光带横跨屏幕: {}", lit.len());
     let mut reds: Vec<u8> = lit.iter().map(|p| p[0]).collect();
@@ -274,7 +263,6 @@ fn ribbon_vertex_colors_are_continuous() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 贴花带负深度偏置，但仍与场景方块共用深度缓冲：前方的墙挡住它，墙内像素与无贴花的背景逐字节一致。
 #[test]
 fn decals_are_occluded_by_scene_blocks() {
     let Some(mut r) = gpu(320, 180) else { return };
@@ -325,8 +313,6 @@ fn decals_are_occluded_by_scene_blocks() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 镜头效果（震动、FOV 冲击、闪白、暗角）只作用于目标观察者：以旁观者身份渲染，
-/// 与把这些镜头效果整个删掉的 fx 逐字节一致；目标观察者自己则确实看到它们。
 #[test]
 fn non_target_observer_is_unaffected() {
     let Some(mut r) = gpu(320, 180) else { return };
@@ -373,7 +359,6 @@ fn non_target_observer_is_unaffected() {
             assert_ne!(it.data, inn.data);
         }
     }
-    // 目标观察者的镜头效果结束后（暗角 4..58 收尾），画面回到与无效果逐字节一致。
     let (it, _, et) = draw(&mut r, &mut ft, 70.0);
     let (inn, _, _) = draw(&mut r, &mut fn_, 70.0);
     assert!(et.overlay.is_identity());
@@ -384,7 +369,6 @@ fn non_target_observer_is_unaffected() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 只实现旧方法的第三方层：推旧 `MeshInstance`（一个贴屏全屏叠加）并用 `screen_overlays` 声明。
 struct LegacyVeil {
     mesh: Option<studio_render::MeshId>,
     pushed: usize,
@@ -428,7 +412,6 @@ impl FrameLayer for LegacyVeil {
     }
 }
 
-/// 旧式第三方层与内置扩展轨道同场：旧网格照常绘制、旧式叠加照常进入背景帧，两者共用一张深度缓冲。
 #[test]
 fn legacy_third_party_layer_still_renders() {
     let Some(mut r) = gpu(320, 180) else { return };
@@ -459,8 +442,6 @@ fn legacy_third_party_layer_still_renders() {
     );
 }
 
-/// 每条轨道（含六轨合奏）：随机顺序、重复取帧逐字节确定；release 后所有 GPU 资源回到基线，
-/// 旧帧与扩展帧里的句柄都已失效（不会串到下一个作品）；同一渲染器之后照常可用。
 #[test]
 fn random_access_is_deterministic_and_resources_return_to_baseline() {
     let Some(mut r) = gpu(256, 144) else { return };
@@ -501,11 +482,9 @@ fn random_access_is_deterministic_and_resources_return_to_baseline() {
         if !rf.meshes.is_empty() {
             assert!(r.render(rf).is_err(), "{name}: release 后旧网格应已删除");
         }
-        // 全新转换器取同一时刻与随机取帧结果一致。
         let mut fresh = frames_of(&mut r, &example(name), vec![]);
         let (img, _, _) = draw(&mut r, &mut fresh, ticks[0]);
         assert_eq!(img.data, shots[0].0.data, "{name}: 与全新转换器一致");
-        // 释放后同一转换器可再次使用（缓存按需重建）。
         fresh.release(&mut r);
         let (again, _, _) = draw(&mut r, &mut fresh, ticks[0]);
         assert_eq!(again.data, shots[0].0.data, "{name}: release 后再用");
@@ -518,7 +497,6 @@ fn random_access_is_deterministic_and_resources_return_to_baseline() {
     );
 }
 
-/// 某层在第 n 帧上传失败（第三方层）或提交了已失效的扩展网格：报错、不污染之后的帧和下一个作品。
 struct Flaky {
     fail_at: f64,
     tick: f64,
@@ -546,7 +524,6 @@ impl FrameLayer for Flaky {
             return Err("模拟上传失败".into());
         }
         if self.tick == self.fail_at + 1.0 {
-            // 已删除的扩展网格：渲染时报 UnknownMesh。
             let id = r
                 .create_ext_mesh(&ExtMeshData::new())
                 .map_err(|e| e.to_string())?;
@@ -590,7 +567,6 @@ fn errors_do_not_poison_frames_or_session() {
         eprintln!("SKIP: 会话部分需要 ffmpeg");
         return;
     }
-    // 会话层面：一个作品中途失败后，同一会话再渲合奏，与全新会话逐帧一致。
     let cfg = RenderConfig {
         width: 192,
         height: 108,
@@ -618,7 +594,6 @@ fn errors_do_not_poison_frames_or_session() {
     let _ = std::fs::remove_dir_all(&out);
 }
 
-/// item-fx 的 `cull`：默认 back（原版），可选 none（双面）；两者画面不同，非法值是配置错误。
 #[test]
 fn item_cull_is_selectable() {
     let Some(mut r) = gpu(320, 180) else { return };
@@ -656,8 +631,6 @@ fn item_cull_is_selectable() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 作品报告：分层作品带扩展绘制统计，fidelity 不再含过时的“稳定 API 无顶点色 / 无剔除 / 无偏置”说明；
-/// 不带分层的作品报告格式不变（没有 extDraw）。
 #[test]
 fn reports_describe_real_wiring() {
     if gpu(16, 16).is_none() || !has_ffmpeg() {

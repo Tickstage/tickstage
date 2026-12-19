@@ -1,7 +1,6 @@
 import { curve, ease, follow, lerp, progress, TAU, timeline, trail, type ModelWriter, type Vec3 } from '#stage'
 import { arm, folded, links, sides, tailRest } from './frame.ts'
 
-// 20 tick/s。演出从半个呼吸周期开始，独立动作则从各自的第零帧开始。
 export const score = timeline({
   start: 0, takeoff: 24, jump: 36, fly: 56, attack: 104, bite: 122,
   land: 152, contact: 170, rest: 184, end: 208,
@@ -23,10 +22,8 @@ const crouch = arc([takeoff, 0], [jump-4, -4], [jump, 1], [jump+5, 0], [contact-
 const recoil = arc([attack, 0], [bite-6, 1], [bite, -1], [bite+6, .3], [bite+16, 0])
 const gape = arc([attack+4, 0], [bite-4, 43], [bite-2, 39], [bite, 0], [bite+4, 9], [bite+12, 0])
 const bank = arc([fly, 0], [fly+12, 11], [fly+32, -13], [attack, 0], [bite-7, 14], [bite+2, -8], [bite+16, 0])
-// 第一记下压紧跟蹬地，最后一次回拍在爪着地前完成。
 const flare = arc([takeoff, 0], [jump-2, 1], [jump+6, 0], [land+5, 0], [contact, 1], [rest, 0])
 
-// 预跑一周，让弹簧和末节尾刃在循环接缝处也有速度。横摆 48 刻，拍翼 16 刻。
 const period = 48
 const warm = period
 const wave = (t: number) => TAU * t / period
@@ -36,7 +33,6 @@ const tailWave = trail(t => [pitch(t), sweep(t)], links, 2)
 const cycle = (time: number) => tailWave(warm + (time % period + period) % period)
 const lash = trail(follow(t => recoil(t) * 7, end, { period: 10, damping: .6 }), links, 1.5)
 
-// 由踝点反求髋、膝，再抵消脚掌的合成俯仰。蓄力和着地时脚爪保持贴地。
 function leg(height: number, stride: number, raise: number, tuck: number) {
   const y = 13 + height - raise, z = 1 + stride
   const a = Math.hypot(7, 5), b = Math.hypot(6, 4), d = Math.hypot(y, z)
@@ -56,7 +52,6 @@ function pose(t: number, mode: Mode): Pose {
   const air = envelope(t, jump, fly-4, land+4, contact)
   const open = envelope(t, takeoff+1, jump, contact, rest)
   const tuck = envelope(t, jump+1, jump+12, land+5, contact-2)
-  // 起飞与着陆各用相邻的呼吸相位，呼吸权重归零后才切换相位。
   let idleTime = t < fly ? t-takeoff : t-rest
   if (mode === 'walk') idleTime = 2*t
   if (mode === 'death') idleTime = Math.min(t, 20)
@@ -74,7 +69,6 @@ function pose(t: number, mode: Mode): Pose {
     jaw: [gape(t)+(1-air)*(3+breath*2)+fall*9, 0, 0],
   }
 
-  // 肩先压下，肘尖晚两刻翻转。滑翔时肘部舒展，翼片转平。
   const up = envelope(t, takeoff+2, jump-2, jump+1, jump+6)
   const shoulder = lerp(18+29*Math.cos(beat)+flare(t)*25+recoil(t)*11, 62, up)
   const tip = lerp(-4+35*Math.cos(beat-TAU/8)+flare(t)*18+recoil(t)*20, 31, up)
@@ -98,7 +92,6 @@ function pose(t: number, mode: Mode): Pose {
     bones[p+'_vanes'] = [open*(vaneAngle-folded.vanes), 0, 0]
   }
 
-  // 咬击反冲沿尾链传递，进入着陆动作前消退，允许攻击后直接接飞行循环。
   const ground = cycle(idleTime), flying = cycle(t-fly)
   const snap = lash(t).map(v => v*(1-ramp(t, land-8, land)))
   for (let i = 0; i < links; i++) {
@@ -117,10 +110,8 @@ export function animate(m: ModelWriter) {
     const duration = to-from
     const track = m.clip(id, duration, { loop })
     const poses = Array.from({ length: duration+1 }, (_, tick) => pose(from+tick, mode))
-    // 只在演出中烘焙世界位移。插件可以独立驱动实体升降和前移。
     if (id === 'show') track.sample('route', 'position', [0, duration], 1, t => [0, lift(t), advance(t)])
     for (const name of Object.keys(poses[0])) {
-      // 在千分度/千分像素精度下只删共线中间键，保留每次变速及首尾帧。
       const values = poses.map(p => p[name].map(v => Math.round(v*1000)))
       const keys: [number, Vec3][] = []
       values.forEach((v, t) => {

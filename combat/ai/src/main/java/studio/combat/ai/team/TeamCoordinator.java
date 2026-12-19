@@ -8,13 +8,8 @@ import java.util.TreeMap;
 import studio.combat.ai.api.PerceivedActor;
 import studio.combat.ai.json.J;
 
-/**
- * 角色分工：按规则把职责（tank / healer / peel / ...）分给存活成员，写入黑板；并据共享目击设定集火目标。
- * 只使用本队已知信息（队友状态 + 黑板目击），不读世界真值。
- */
 public final class TeamCoordinator {
 
-    /** duty：职责名；prefer：按顺序优先的角色；fallback：none | highestMaxHp | anyAlive。 */
     public record DutyRule(String duty, List<String> prefer, String fallback) {}
 
     private final List<DutyRule> rules;
@@ -34,10 +29,6 @@ public final class TeamCoordinator {
         return new TeamCoordinator(rules, J.str(m, "focus", "none"));
     }
 
-    /**
-     * @param members 本队成员（含自己，按 id 排序）
-     * @return 有变化的职责说明（用于事件日志），空表示无变化
-     */
     public List<String> assign(List<PerceivedActor> members, Blackboard board) {
         Map<String, String> next = new TreeMap<>();
         List<PerceivedActor> alive = members.stream().filter(PerceivedActor::alive)
@@ -48,7 +39,6 @@ public final class TeamCoordinator {
             for (String role : r.prefer()) {
                 List<PerceivedActor> c = alive.stream().filter(a -> a.role().equals(role)).toList();
                 if (c.isEmpty()) continue;
-                // 职责稳定：现任仍合格就不换人
                 pick = c.stream().filter(a -> a.id().equals(current)).findFirst().orElse(c.get(0));
                 break;
             }

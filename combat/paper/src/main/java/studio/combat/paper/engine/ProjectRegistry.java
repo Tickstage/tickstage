@@ -86,7 +86,6 @@ public final class ProjectRegistry<S> {
         }
         Snapshot<S> next = new Snapshot<>(settings, fallback, Collections.unmodifiableMap(sources),
                 Collections.unmodifiableMap(projects), Collections.unmodifiableMap(effects), List.copyOf(problems));
-        // 部分加载时，已有对局继续使用开局快照。
         if (failed.isEmpty() || current == null) stopAll.run();
         ActorPack.clearCache();
         current = next;

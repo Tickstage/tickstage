@@ -1,4 +1,3 @@
-# Compilers, dependencies and tool caches
 target/
 target-ai/
 node_modules/
@@ -10,7 +9,6 @@ __pycache__/
 .venv/
 .pytest_cache/
 
-# Renders, local deliveries and acceptance workspaces
 out/
 dist/
 test-work/
@@ -26,7 +24,6 @@ web/test/evidence/
 *.log
 *.svg.tmp
 
-# Per-machine settings and third-party game files
 .env
 .env.*
 !.env.example
@@ -41,13 +38,11 @@ web/test/evidence/
 .idea/
 .vscode/
 
-# Keep research notes, supplementary guides and generated previews local.
 /docs/
 *.md
 !/README.md
 !/README.zh-CN.md
 /fixtures/core/preview/
 
-# Acceptance harness: its guide and specs are tracked; downloads and bench state are not.
 !/acceptance/**/*.md
 /acceptance/.cache/

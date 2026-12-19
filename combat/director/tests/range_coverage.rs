@@ -1,8 +1,3 @@
-//! 时间片 `range` 与关键时刻覆盖率：区间外上下文、区间内未采到帧、真实漏拍三者要分开。
-//!
-//! 规则：只有击倒落在 `[fromTick, toTick]` 内的簇计入分母并判定；击倒全在区间外（只有提前量 / 停留与区间相交）的簇
-//! 列入 `context`，不判定；区间内为空时 verdict = "empty"，不是通过。
-//! 合成回放的用例总会运行；依赖 `out/acceptance/...` 的用例在文件缺失时打印 SKIP。
 
 use std::path::{Path, PathBuf};
 
@@ -56,10 +51,7 @@ fn summary_of(cov: &KeyCoverage) -> (usize, usize, &'static str) {
     (cov.moments.len(), cov.passed, cov.verdict())
 }
 
-// ------------------------------------------------------------------ 合成回放
 
-/// 一簇两次击倒：hh 在 T120 打倒 aa，T126 打倒 cc（间隔 6 ≤ 8，同簇）。aa 站在左侧远处，
-/// 用于构造"簇被区间切开、区间外受害者出画"的情形。簇窗口 = [96, 166]（无起因，提前量 24；停留 40）。
 fn cluster() -> Value {
     let mut frames = Vec::new();
     for t in 0..=200 {
@@ -88,12 +80,10 @@ fn cluster() -> Value {
     })
 }
 
-/// 只对准 hh 和 cc 的手动机位（aa 在画框左外侧）。
 fn on_hh_cc() -> Value {
     json!({"mode": "fixed", "eye": [1.5, 67.0, -11.0], "target": [1.5, 64.8, 1.5], "fov": 50})
 }
 
-/// 背对全部角色的手动机位：真实漏拍。
 fn away() -> Value {
     json!({"mode": "fixed", "eye": [1.5, 67.0, -11.0], "target": [1.5, 67.0, -40.0], "fov": 50})
 }
@@ -121,7 +111,6 @@ fn whole_cluster_in_range_requires_full_cast_and_passes() {
     let m = &cov.moments[0];
     assert_eq!(m["scope"], "inRange");
     assert_eq!(m["status"], "pass");
-    // 簇全部落在区间内时，必须同框集合 = 整簇 cast（与旧口径一致）。
     let mut req: Vec<String> = serde_json::from_value(m["required"].clone()).unwrap();
     let mut cast: Vec<String> = serde_json::from_value(m["cast"].clone()).unwrap();
     req.sort();
@@ -134,24 +123,20 @@ fn whole_cluster_in_range_requires_full_cast_and_passes() {
 #[test]
 fn falls_exactly_on_range_endpoints_are_judged() {
     let p = prepared_inline(cluster());
-    // from = 第一次击倒：提前量全被截掉（0 帧，不判），击倒当帧照常判定。
     let a = plan(&p, 120.0, 200.0, json!({"mode": "auto"})).key_coverage(&p);
     assert_eq!(summary_of(&a), (1, 1, "pass"), "{:?}", a.moments);
     assert_eq!(a.moments[0]["scope"], "inRange");
     assert_eq!(a.moments[0]["leadFrames"], 0);
     assert!(codes(&a.diags).contains(&"keyMoment.leadTruncated@T120".into()));
-    // to = 最后一次击倒：末帧恰好落在 126，击倒当帧有帧；停留 0 帧，给截断警告。
     let job = plan(&p, 0.0, 126.0, json!({"mode": "auto"}));
     assert_eq!(*job.time.ticks.last().unwrap(), 126.0);
     let b = job.key_coverage(&p);
     assert_eq!(summary_of(&b), (1, 1, "pass"), "{:?}", b.moments);
     assert_eq!(b.moments[0]["holdFrames"], 0);
     assert!(codes(&b.diags).contains(&"keyMoment.holdTruncated@T120".into()));
-    // 两端都是击倒。
     let c = plan(&p, 120.0, 126.0, json!({"mode": "auto"})).key_coverage(&p);
     assert_eq!(summary_of(&c), (1, 1, "pass"), "{:?}", c.moments);
     assert!(c.moments[0]["atEvent"].as_array().unwrap().iter().all(|x| x["status"] == "seen"));
-    // 区间退化成一个 tick，正好是最后一次击倒：第一次击倒在区间外，按区间内那一次判定。
     let d = plan(&p, 126.0, 126.0, json!({"mode": "auto"})).key_coverage(&p);
     assert_eq!(summary_of(&d), (1, 1, "pass"), "{:?}", d.moments);
     assert_eq!(d.moments[0]["scope"], "partial");
@@ -171,13 +156,11 @@ fn lead_only_hold_only_and_gap_only_are_context_not_failures() {
         assert_eq!(c["status"], "context");
         assert!(c["pass"].is_null(), "{c}");
         assert!(c["atEvent"].as_array().unwrap().iter().all(|x| x["status"] == "outOfRange" && x["counted"] == false), "{c}");
-        // 上下文仍可查：区间内的帧照样统计。
         assert!(c["frames"].as_u64().unwrap() > 0, "{c}");
         let note = cov.notes.iter().find(|n| n.0 == "keyMoment.outOfRange").unwrap_or_else(|| panic!("{:?}", cov.notes));
         assert!(note.2.contains(part), "[{from},{to}] {}", note.2);
         assert!(cov.notes.iter().any(|n| n.0 == "keyMoment.none"), "空集要明说不作判定：{:?}", cov.notes);
     }
-    // 区间完全不碰簇窗口：既不判定也不列上下文，verdict 仍是 empty。
     let cov = plan(&p, 170.0, 200.0, json!({"mode": "auto"})).key_coverage(&p);
     assert_eq!(summary_of(&cov), (0, 0, "empty"));
     assert!(cov.context.is_empty());
@@ -187,7 +170,6 @@ fn lead_only_hold_only_and_gap_only_are_context_not_failures() {
 fn cluster_split_by_range_judges_only_in_range_falls() {
     let p = prepared_inline(cluster());
     let job = plan(&p, 123.0, 200.0, on_hh_cc());
-    // 前提：这个机位确实看不到区间外受害者 aa，而 cc / hh 都在画内。
     let w = p.world();
     let (aa, cc, hh) = (p.ix.actor("aa").unwrap(), p.ix.actor("cc").unwrap(), p.ix.actor("hh").unwrap());
     let all = [aa, cc, hh];
@@ -205,14 +187,12 @@ fn cluster_split_by_range_judges_only_in_range_falls() {
     assert_eq!(m["fallsInRange"], 1);
     let req: Vec<String> = serde_json::from_value(m["required"].clone()).unwrap();
     assert!(req.contains(&"cc".into()) && req.contains(&"hh".into()) && !req.contains(&"aa".into()), "{req:?}");
-    // 区间外受害者的同框率照常列出（这里是 0），但不拉低判定。
     assert_eq!(m["castVisible"]["aa"], 0.0, "{m}");
     let ev = m["atEvent"].as_array().unwrap();
     assert_eq!(ev.iter().find(|x| x["victim"] == "aa").unwrap()["status"], "outOfRange");
     assert_eq!(ev.iter().find(|x| x["victim"] == "cc").unwrap()["status"], "seen");
     assert!(!codes(&cov.diags).iter().any(|c| c.starts_with("keyMoment.coverage")), "{:?}", cov.diags);
     assert!(cov.notes.iter().any(|n| n.0 == "keyMoment.partial"), "{:?}", cov.notes);
-    // 同一机位、区间覆盖整簇：aa 是区间内击倒的受害者，出画就是真实漏拍。
     let full = plan(&p, 96.0, 200.0, on_hh_cc()).key_coverage(&p);
     assert_eq!(summary_of(&full), (1, 0, "fail"));
     assert_eq!(full.moments[0]["status"], "missed");
@@ -256,7 +236,6 @@ fn real_miss_in_range_still_fails_with_warning() {
 fn in_range_fall_without_frame_is_unsampled_not_pass() {
     let p = prepared_inline(cluster());
     let mut job = plan(&p, 100.0, 200.0, json!({"mode": "auto"}));
-    // 模拟"区间内却没有输出帧"：去掉 125 之后的所有帧，T126 的击倒找不到帧。
     job.time.ticks.retain(|&t| t < 125.0);
     let cov = job.key_coverage(&p);
     assert_eq!(summary_of(&cov), (1, 0, "fail"), "{:?}", cov.moments);
@@ -273,7 +252,6 @@ fn in_range_fall_without_frame_is_unsampled_not_pass() {
     assert_eq!(cov.summary()["unsampled"], 1);
 }
 
-// ------------------------------------------------------------------ 真实回放：camera-02 的 last-stand 局部渲染
 
 const WIPE: &str = "out/acceptance/combat-01.FyBD1s/wipe.replay.json";
 const LAST_STAND: &str = "out/acceptance/camera-02.b004Dd/last-stand.json";
@@ -288,7 +266,6 @@ fn shot_file(rel: &str) -> Option<shot::ShotDoc> {
     Some(shot::load_str(&std::fs::read_to_string(load(rel)?).unwrap()).unwrap())
 }
 
-/// 新值 `a` 保留了旧值 `b` 的全部字段且取值相同（对象可以多出新字段）；数值允许 1e-9 误差（报告经过一次 JSON 往返）。
 fn keeps_old(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => (x.as_f64().unwrap() - y.as_f64().unwrap()).abs() < 1e-9,
@@ -308,7 +285,6 @@ fn last_stand_range_counts_only_t1563_and_keeps_t1515_as_context() {
     let m = &cov.moments[0];
     assert_eq!(m["tick"], 1563.0);
     assert_eq!(m["scope"], "inRange");
-    // T1515：击倒在区间外，只有停留段 [1523, 1535] 相交。列为上下文，不判失败、不给 warn。
     assert_eq!(cov.context.len(), 1);
     let c = &cov.context[0];
     assert_eq!(c["tick"], 1515.0);
@@ -321,7 +297,6 @@ fn last_stand_range_counts_only_t1563_and_keeps_t1515_as_context() {
     let note = cov.notes.iter().find(|n| n.0 == "keyMoment.outOfRange" && n.1 == "T1515").unwrap_or_else(|| panic!("{:?}", cov.notes));
     assert!(note.2.contains("停留段") && note.2.contains("T1523") && note.2.contains("T1535"), "{}", note.2);
 
-    // 旧字段兼容：T1563 的每个旧字段与修复前的 clean 报告一致（像素与机位不变，判定口径对完整在区间内的簇不变）。
     if let Some(rep) = load(LAST_STAND_REPORT) {
         let old: Value = serde_json::from_str(&std::fs::read_to_string(rep).unwrap()).unwrap();
         let old_m = old["keyMoments"].as_array().unwrap().iter().find(|x| x["tick"] == 1563.0).unwrap();
@@ -338,21 +313,18 @@ fn last_stand_range_counts_only_t1563_and_keeps_t1515_as_context() {
 #[test]
 fn last_stand_range_still_separates_legacy_and_hand_picked_baseline() {
     let (Some(p), Some(shot)) = (wipe(), shot_file(LAST_STAND)) else { return };
-    // 旧的纯贪心分镜：T1563 必须判不合格。
     let mut legacy = shot.clone();
     legacy.camera.key_moments = Some(false);
     let old = Job::plan(&p, legacy).key_coverage(&p);
     assert_eq!(summary_of(&old), (1, 0, "fail"), "{:?}", old.moments);
     assert_eq!(old.moments[0]["status"], "missed");
     assert!(old.diags.iter().any(|d| d.0 == "keyMoment.coverage" && d.1 == "T1563"), "{:?}", old.diags);
-    // 手选双主体固定机位（duel.json 的机位，区间换成 last-stand 的 [1523, 1612]）：必须判合格。
     if let Some(duel) = shot_file("out/acceptance/director-01.1vFN8m/duel.json") {
         let mut s = shot.clone();
         s.camera = duel.camera.clone();
         let cov = Job::plan(&p, s).key_coverage(&p);
         assert_eq!(summary_of(&cov), (1, 1, "pass"), "{:?}", cov.moments);
         assert_eq!(cov.context.len(), 1);
-        // duel.json 自己的区间 [1490, 1612] 包含 T1515 的击倒：两簇都判定。
         let own = Job::plan(&p, duel).key_coverage(&p);
         assert_eq!(own.moments.len(), 2);
         assert!(own.context.is_empty());

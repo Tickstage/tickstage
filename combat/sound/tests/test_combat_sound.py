@@ -1,9 +1,3 @@
-"""studio-combat-sound 测试。在 studio/ 下运行：
-
-    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s combat/sound/tests -v
-
-单元测试不需要 FFmpeg；集成测试需要 ffmpeg/ffprobe，验收产物（out/acceptance/...）不存在时自动跳过。
-"""
 
 import glob
 import hashlib
@@ -37,7 +31,6 @@ WIPE = os.path.join(ACC, "combat-01.FyBD1s", "wipe.replay.json")
 PARTY = os.path.join(ACC, "director-01.1vFN8m", "party", "auto_full.report.json")
 DUEL = os.path.join(ACC, "director-01.1vFN8m", "duel", "final-duel.report.json")
 HAVE_FF = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
-# 测试的临时文件只放在本工具的 QA 输出目录里，由 TemporaryDirectory 自己清理；COMBAT_SOUND_TEST_TMP 可改放别处
 TMP_ROOT = os.environ.get("COMBAT_SOUND_TEST_TMP") or os.path.join(STUDIO, "out", "combat-sound-qa", ".test-tmp")
 
 
@@ -70,7 +63,6 @@ def mini_replay(events, actors=None, ticks=200):
 
 
 class FakeInputs:
-    """绕过文件与视频，直接给 Planner 用的输入。"""
 
     def __init__(self, replay, from_tick, to_tick, segments=(), fps=30):
         self.replay = replay
@@ -84,14 +76,13 @@ def plan_for(events, from_tick=0, to_tick=150, segments=(), smap=None, listener=
     return Planner(inp, smap or load_map(), listener or {"mode": "centered"}).run(), inp
 
 
-# ---------------------------------------------------------------- TimeMap
 
 
 class TimeMapTest(unittest.TestCase):
     def test_matches_every_director_report_on_disk(self):
         paths = (glob.glob(os.path.join(ACC, "director-*", "**", "*.report.json"), recursive=True)
                  + glob.glob(os.path.join(STUDIO, "out", "director-demo", "**", "*.report.json"), recursive=True)
-                 + glob.glob(os.path.join(STUDIO, "out", "camera-qa", "**", "*.report.json"), recursive=True))  # 新版（端点帧）报告，存在才测
+                 + glob.glob(os.path.join(STUDIO, "out", "camera-qa", "**", "*.report.json"), recursive=True))
         reps = []
         for p in paths:
             try:
@@ -114,20 +105,18 @@ class TimeMapTest(unittest.TestCase):
     def test_slowmo_stretches_and_is_monotonic(self):
         a = TimeMap(0, 100, 30, 20.0, [])
         b = TimeMap(0, 100, 30, 20.0, [(40, 60, 0.25)])
-        self.assertEqual(a.frames, 150)  # 第 150 步累计量化后是 100.00005，超过 toTick
+        self.assertEqual(a.frames, 150)
         e = TimeMap(0, 100, 30, 20.0, [], "endpoint")
-        self.assertEqual((e.frames, e.ticks[-1]), (151, 100.0))  # 新规则补端点帧
+        self.assertEqual((e.frames, e.ticks[-1]), (151, 100.0))
         self.assertGreater(b.frames, a.frames + 80)
         self.assertTrue(all(x < y for x, y in zip(b.ticks, b.ticks[1:])))
         mid = b.frame_of(50)
         self.assertAlmostEqual(b.rate_at_frame(mid), 0.25, places=3)
-        # 连续反查：tick_at_seconds(frame_of(t)/fps) == ticks[frame]
         for t in (10, 45, 50, 59.5, 80):
             f = b.frame_of(t)
             self.assertAlmostEqual(b.tick_at_seconds(f / 30), b.ticks[f], places=9)
 
 
-# ---------------------------------------------------------------- 持续音配对
 
 
 class SustainSpanTest(unittest.TestCase):
@@ -164,7 +153,6 @@ class SustainSpanTest(unittest.TestCase):
               {"tick": 30, "type": "status", "op": "refresh", "actor": "boss", "target": "hero", "status": "burn", "duration": 40},
               {"tick": 35, "type": "status", "op": "expire", "actor": "boss", "target": "boss", "status": "burn"},
               {"tick": 60, "type": "status", "op": "remove", "actor": "hero", "target": "hero", "status": "burn", "reason": "cleanse"}]
-        # 施加者死亡、别人身上的同名状态到期都不影响；refresh 把结束推到 70；持有者被驱散 → cut
         self.assertEqual(self.span(ev, 0)[:2], (60, "cut"))
         ev[4] = {"tick": 90, "type": "status", "op": "expire", "actor": "hero", "target": "hero", "status": "burn"}
         self.assertEqual(self.span(ev, 0)[:2], (70.0, "expire"))
@@ -182,7 +170,6 @@ class SustainSpanTest(unittest.TestCase):
         self.assertEqual(self.span(ev, 0)[:2], (30, "cut"))
 
 
-# ---------------------------------------------------------------- 计划
 
 
 class PlanTest(unittest.TestCase):
@@ -251,7 +238,7 @@ class PlanTest(unittest.TestCase):
         tm = inp.timemap
         self.assertAlmostEqual(s["v0"], tm.frame_of(40) / 30)
         self.assertAlmostEqual(s["v1"], tm.frame_of(70) / 30)
-        self.assertGreater(s["v1"] - s["v0"], 30 / 20 * 2.5)  # 慢放把 1.5 s 拉长到 ≥3.75 s
+        self.assertGreater(s["v1"] - s["v0"], 30 / 20 * 2.5)
         self.assertEqual(s["endKind"], "resolve")
         self.assertAlmostEqual(s["progress"][0], 0.0, places=2)
         self.assertGreater(s["progress"][-1], 0.98)
@@ -265,11 +252,11 @@ class PlanTest(unittest.TestCase):
               {"tick": 20, "type": "hit", "actor": "hero", "target": "boss", "ability": "a", "amount": 5}]
         ev.sort(key=lambda e: e["tick"])
         p, inp = plan_for(ev, from_tick=50, to_tick=100)
-        self.assertEqual(len(p["records"]), 2)  # 只有 tick 70 的 area 与 tick 90 的 telegraph 在区间内
+        self.assertEqual(len(p["records"]), 2)
         a, b = sorted(p["sustains"], key=lambda s: s["v0"])
         self.assertTrue(a["enteredMidway"])
         self.assertEqual(a["v0"], 0.0)
-        self.assertGreater(a["progress"][0], 0.45)  # 从 50% 进度处进入，不从头重放
+        self.assertGreater(a["progress"][0], 0.45)
         self.assertEqual(b["endKind"], "range_end")
         self.assertAlmostEqual(b["v1"], inp.timemap.frames / 30)
 
@@ -289,7 +276,6 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(p["cues"][0]["pos"], [0.0, 65.0, 0.0])
 
 
-# ---------------------------------------------------------------- 映射与听者
 
 
 class MapTest(unittest.TestCase):
@@ -341,7 +327,6 @@ class MapTest(unittest.TestCase):
         self.assertEqual(hits, [], "技能/角色名不应出现在代码里，应写进声音映射")
 
 
-# ---------------------------------------------------------------- 合成
 
 
 class SynthTest(unittest.TestCase):
@@ -365,7 +350,6 @@ class SynthTest(unittest.TestCase):
             self.assertLess(abs(x[-1]), 0.01, kind)
 
 
-# ---------------------------------------------------------------- 集成（需要 FFmpeg）
 
 
 def run_cli(*args):
@@ -453,13 +437,11 @@ class CliTest(unittest.TestCase):
             self.assertEqual(len(hits), 1)
             self.assertEqual(len(hits[0]["events"]), 2)
             self.assertNotIn(tmp, json.dumps(full), "报告不应含本机绝对路径")
-            # 输出已存在 → 早失败；成品 MP4 有音轨 → 拒绝作为输入
             code, out = run_cli("render", "--replay", rp, "--report", rpp, "--map", MAP, "--out", out_dir)
             self.assertEqual((code, out["errors"][0]["code"]), (1, "output_exists"))
             code, out = run_cli("check", "--replay", rp, "--report", rpp, "--video", os.path.join(out_dir, "mini.mp4"), "--map", MAP)
             self.assertEqual(code, 1)
             self.assertIn("video_has_audio", {e["code"] for e in out["errors"]})
-            # 视频帧数与报告不符 → 早失败
             short = os.path.join(tmp, "short.mp4")
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", vid, "-frames:v", "10", "-c:v", "libx264", short], check=True)
             code, out = run_cli("check", "--replay", rp, "--report", rpp, "--video", short, "--map", MAP)

@@ -1,4 +1,3 @@
-// 输入根由宿主指定。只打开明确列出的独立文件，绝不遍历作者的缓存或用户目录。
 import { spawnSync } from 'node:child_process';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -42,7 +41,6 @@ export function read(root, name) {
 
 export const json = (root, name) => JSON.parse(read(root, name));
 export const digest = (root, name) => sha256(read(root, name));
-// 解码已安全打开的字节。按可见像素去重，不受压缩方式、元数据或透明区 RGB 影响。
 export function png(bytes, expected) {
   requireThat(bytes.length >= 57 && bytes.subarray(0, 16).toString('hex') === '89504e470d0a1a0a0000000d49484452'
     && bytes.subarray(-12).toString('hex') === '0000000049454e44ae426082', '缺少完整 PNG');

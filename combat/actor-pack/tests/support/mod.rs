@@ -1,8 +1,7 @@
-//! 干净检出不带 delivery/dist，测试用项目原创样例离线构建真实的合并输入。
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-#[allow(dead_code)] // paper_oracle tests only use prism_spec
+#[allow(dead_code)]
 pub fn fx(relative: &str) -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
@@ -15,8 +14,6 @@ pub fn fx(relative: &str) -> PathBuf {
     .join(relative)
 }
 
-/// Stage the existing bundle API's input from the same authored model registry
-/// that the encounter uses. Never write a second manifest beside the sources.
 pub fn prism_spec() -> PathBuf {
     static INPUT: OnceLock<PathBuf> = OnceLock::new();
     INPUT.get_or_init(|| {

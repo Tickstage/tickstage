@@ -1,5 +1,3 @@
-//! A one-shot skill presentation, not a general scene player. Keep the
-//! reachability, approval and YAML paths on the same binding rules.
 use super::*;
 use tickstage_project::MANIFEST;
 
@@ -77,8 +75,6 @@ pub(super) fn binding(
     Ok(number(get("yOffset"), 0.))
 }
 
-// Generate separate IDs even if the same bbmodel is an actor too: FX scale
-// and default orientation belong to the effect, not the actor registration.
 pub(crate) fn selected(
     ir: &ProjectIR,
     plan: &CompilePlan,
@@ -150,8 +146,6 @@ pub(super) fn emit(
             "state{{mid={mid};s={clip};loop=ONCE}} @self ~onSpawn"
         ));
         lines.push(format!("skill{{s={expire}}} @self ~onSpawn"));
-        // Marker armor stands suppress ME rendering. Let ME hide only the
-        // base and keep its model hitbox disabled. Each timer owns one stand.
         write(
             "Mobs",
             &name,

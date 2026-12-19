@@ -14,7 +14,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** External brains and inputs get exactly the same legality checks as the built-in policy. */
 class ExternalControlTest {
     @Test
     void injectedPolicyCannotCheat() {

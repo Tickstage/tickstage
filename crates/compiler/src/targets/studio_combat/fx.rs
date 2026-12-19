@@ -50,8 +50,6 @@ fn vanilla(spec: &Value, unsupported: &mut BTreeSet<usize>) -> Value {
         "particles":particles,"sounds":sounds})
 }
 
-// The player registry is global. Hash the unmodified keys so projects sharing
-// an asset namespace, punctuation variants and truncated slugs stay distinct.
 pub(crate) fn effect_id(project: &str, namespace: &str, fx: &str) -> String {
     let slug = |s: &str, n| {
         s.chars()
@@ -165,7 +163,6 @@ pub(crate) fn prepare(ir: &ProjectIR, front: &SharedFrontend) -> Result<Prepared
             source["namespace"] = json!(ir.manifest.namespace);
             source["version"] = json!(ir.manifest.package_version);
         }
-        // Native source IDs are also used in sound and model resource keys.
         let source_id = string(&source["id"]).to_string();
         if !used.insert(source_id.clone()) {
             return Err(CompileError::new("duplicate_effect_id", &source_id)
@@ -191,7 +188,6 @@ pub(crate) fn prepare(ir: &ProjectIR, front: &SharedFrontend) -> Result<Prepared
         if let Some(timeout) = spec.get("timeoutTicks") {
             source["timeoutTicks"] = timeout.clone();
         }
-        // A target must acknowledge its own losses even for pre-authored sources.
         source.as_object_mut().unwrap().shift_remove("degrade");
         fs::write(&path, serde_json::to_vec(&source)?)?;
         let empty_layers = array(&source["layers"])
@@ -270,8 +266,6 @@ pub(super) fn build(
     Ok((pack, playbacks))
 }
 
-// Both backends use the same prepared inputs, but acknowledgements are local
-// to each target. Always replace (or remove) the preceding target's list.
 pub(crate) fn build_bundle(
     ctx: &CompileContext,
     drafts: &BTreeMap<String, Draft>,

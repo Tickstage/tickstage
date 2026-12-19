@@ -7,7 +7,6 @@ import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
 import studio.fx.player.runtime.PlayOptions;
 
-/** 播放开始前触发，可取消（取消后 play() 抛出 FxException.CANCELLED）。 */
 public final class FxPlayEvent extends Event implements Cancellable {
     private static final HandlerList HANDLERS = new HandlerList();
     private final String effectId;
@@ -24,7 +23,6 @@ public final class FxPlayEvent extends Event implements Cancellable {
     }
 
     public String getEffectId() { return effectId; }
-    /** 固定坐标播放时为 null。 */
     public Entity getCaster() { return caster; }
     public Location getOrigin() { return origin.clone(); }
     public PlayOptions getOptions() { return options; }

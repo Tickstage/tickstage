@@ -9,7 +9,6 @@ import studio.fx.player.format.Op;
 import studio.fx.player.format.Playback;
 import studio.fx.player.format.Transform;
 
-/** 记录型执行端：把每次调用写成一行，供断言 tick 顺序与清理。 */
 final class FakeBackend implements FxBackend {
     static final class H implements Handle {
         final String name;

@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * 战斗工具验收轨迹：以官方 SDK 客户端连上真实 stdio MCP 服务器，在一个新目录里走完
- * 建项目 → 校验 → 单局（默认/外部策略、混合输入）→ 批测 → 失败种子回放 → 查询 → diff → 导演 → 缓存 → 未支持能力 → 坏输入。
- * 参数尽量取自上一步工具输出。所有产物写在 out/agent-combat-qa/<名字>/ 下；目录已存在且非空时拒绝（不清空、不覆盖）。
- *
- *   node agent/scripts/combat-qa.ts [名字]
- */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

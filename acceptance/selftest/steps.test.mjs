@@ -1,5 +1,3 @@
-// acceptance/lib/steps.mjs 判定逻辑的夹具自测，由 A1 的 selftest 步骤运行，也可单独 `node --test acceptance/selftest/`。
-// 每组夹具对应一种曾经能骗过检查的写法，要求判失败。
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -14,7 +12,6 @@ let seq = 0;
 const dir = (name) => { const d = path.join(TMP, `${seq++}-${name}`); mkdirSync(d, { recursive: true }); return d; };
 const ok = (text, extra = {}) => ({ code: 0, signal: null, timedOut: false, text, stdout: text, ...extra });
 
-// ------------------------------------------------------------------ surefire（B1）
 
 const CLS = 'studio.combat.paper.ActorPackTest';
 const M = 'bakedRigsMatchStudioModelReference';
@@ -130,7 +127,6 @@ describe('surefire XML', () => {
   });
 });
 
-// ------------------------------------------------------------------ cargo 汇总
 
 const block = (lines, { passed, failed = 0, ignored = 0, filtered = 0, declared = passed + failed + ignored }) =>
   `\nrunning ${declared} tests\n${lines.join('\n')}\n\ntest result: ${failed ? 'FAILED' : 'ok'}. ${passed} passed; ${failed} failed; ${ignored} ignored; 0 measured; ${filtered} filtered out; finished in 0.00s\n`;
@@ -157,7 +153,6 @@ describe('cargo 汇总', () => {
   });
 });
 
-// 继承来的环境整体换成白名单；下面的真实子进程夹具都在运行时生成，仓库里不留 pom.xml 或 Cargo.toml。
 const RED_GREEN_NODE = "import test from 'node:test';\ntest('good', () => {});\ntest('bad', () => { throw new Error('x'); });\n";
 function npmFixture() {
   const d = dir('npm');
@@ -178,7 +173,6 @@ const POM = `<?xml version="1.0" encoding="UTF-8"?>
   </plugins></build>
 </project>
 `;
-// 版本与仓库里的 Maven 工程一致，离线仓库里一定有。
 function mavenFixture(red = true) {
   const d = dir('mvn');
   mkdirSync(path.join(d, 'src/test/java/f'), { recursive: true });
@@ -251,7 +245,6 @@ describe('子进程环境', () => {
   });
 });
 
-// ------------------------------------------------------------------ 超时（B4）
 
 describe('超时', () => {
   const okSummary = block(['test a ... ok'], { passed: 1 });
@@ -276,7 +269,6 @@ describe('超时', () => {
   });
 });
 
-// ------------------------------------------------------------------ 工程清单（B2）
 
 describe('工程清单', () => {
   const metaFor = (repo, members) => ok(JSON.stringify({
@@ -330,7 +322,6 @@ describe('工程清单', () => {
   });
 });
 
-// ------------------------------------------------------------------ 展示（相对路径与引用）
 
 test('仓库根写成相对路径，仓库外的绝对路径写成 <external>', () => {
   const repo = '/x/repo';
@@ -338,7 +329,7 @@ test('仓库根写成相对路径，仓库外的绝对路径写成 <external>', 
     { a: 'out/a.log', b: ['.', '<external>', 'runner=<external>'], c: 'https://h/a/b java.base/java.lang.X /scb status' });
 });
 test('npm ci 失败时隐藏带空格的仓外日志目录', async () => {
-  const repo = npmFixture(); // 故意不写 package-lock.json
+  const repo = npmFixture();
   const env = { ...process.env, HOME: dir('Private Folder') };
   const run = createRunner({ repo, logs: repo, env, timeoutMs: 60_000, echo: () => {} });
   const r = await run('ci', ['npm', 'ci', '--offline', '--ignore-scripts']);

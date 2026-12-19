@@ -7,11 +7,6 @@ import studio.combat.ai.json.J;
 import studio.combat.ai.json.Json;
 import studio.combat.ai.json.JsonException;
 
-/**
- * 参数覆盖（实验/反事实用）。语法：selector.path=value
- * selector：actor id | role:<role> | * | scenario。
- * path：点分键；遇到数组时下一段按元素 "id" 匹配（如 options.heal_ally.weight）。value 先按 JSON 解析，失败按字符串。
- */
 public record Overrides(List<Entry> entries) {
 
     public record Entry(String selector, List<String> path, Object value, String text) {}
@@ -55,7 +50,6 @@ public record Overrides(List<Entry> entries) {
         for (Entry e : entries) if (e.selector.equals("scenario")) set(scenario, e.path, e.value, e.text);
     }
 
-    /** @return 实际命中的条数 */
     public int applyToProfile(Map<String, Object> profile, String actorId, String role) {
         int n = 0;
         for (Entry e : entries) {

@@ -1,6 +1,3 @@
-/**
- * schema 工具的自描述内容。场景字段范围摘自 docs/scene.md（core 才是权威，最终以 validate 为准）。
- */
 import { ERROR_CATALOG } from './diagnose.ts';
 import { EXPORT_TARGET, PROJECT_SCHEMA } from './project.ts';
 

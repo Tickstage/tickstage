@@ -1,7 +1,4 @@
 import { synchronous } from './synchronous.ts';
-// 层级节点（rig）：在 SDK 里直接表达父子变换、绕 pivot 开合、多层嵌套、挂点跟随与批量错峰。
-// 任意 tick 都按真实层级求世界位姿（worldAt），构建结束时自适应烘焙成 scene v1 的 displays 关键帧，
-// core 预览与 Paper 交付共用同一份 JSON，运行核心无需改动。约定见 docs/rig-authoring.md。
 import { eulerToMatrix, mulMat3, rotateVec } from './display.ts';
 import type { Mat3 } from './display.ts';
 import { clamp, ease as EASE } from './math.ts';
@@ -10,12 +7,10 @@ import { sourceFromStack } from './source.ts';
 import { TICKS_PER_SECOND } from './types.ts';
 import type { DisplayPose, RGB, SceneIssue, Vec3 } from './types.ts';
 
-// ---------- 四元数 [x, y, z, w]（与 packer / JOML 同序），单位四元数表示旋转 ----------
 export type Quat = [number, number, number, number];
 const D = Math.PI / 180;
 const I3: Mat3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 
-/** 绕 axis（无需单位化）转 deg 度，右手定则 */
 export function quatFromAxisAngle(axis: Vec3, deg: number): Quat {
   const n = Math.hypot(axis[0], axis[1], axis[2]);
   if (!(n > 1e-12)) throw new Error('quatFromAxisAngle: axis 不能为零向量');
@@ -24,7 +19,6 @@ export function quatFromAxisAngle(axis: Vec3, deg: number): Quat {
   return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(h)];
 }
 
-/** Hamilton 积 a⊗b：先作用 b 再作用 a，与 mulMat3(A, B) 对应 */
 export function quatMul(a: Quat, b: Quat): Quat {
   return [
     a[3] * b[0] + b[3] * a[0] + a[1] * b[2] - a[2] * b[1],
@@ -49,7 +43,6 @@ export function quatToMatrix(q: Quat): Mat3 {
   ];
 }
 
-/** 旋转矩阵 → 单位四元数（w ≥ 0） */
 export function matrixToQuat(m: Mat3): Quat {
   const tr = m[0][0] + m[1][1] + m[2][2];
   let q: Quat;
@@ -72,7 +65,6 @@ export function matrixToQuat(m: Mat3): Quat {
 
 export const quatFromEuler = (deg: Vec3): Quat => matrixToQuat(eulerToMatrix(deg));
 
-/** 最短弧 slerp（与 Minecraft 客户端 / packer 的 bake::slerp 一致） */
 export function quatSlerp(a: Quat, b: Quat, u: number): Quat {
   let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
   let bb = b;
@@ -91,23 +83,16 @@ export function quatSlerp(a: Quat, b: Quat, u: number): Quat {
   return quatNormalize([wa * a[0] + wb * bb[0], wa * a[1] + wb * bb[1], wa * a[2] + wb * bb[2], wa * a[3] + wb * bb[3]]);
 }
 
-/** 两个旋转矩阵之间的夹角（度，0..180） */
 export function rotationAngleDeg(a: Mat3, b: Mat3): number {
   let tr = 0;
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) tr += a[i][j] * b[i][j];
   return Math.acos(clamp((tr - 1) / 2, -1, 1)) / D;
 }
 
-/** 绕 axis 转 deg 度的矩阵（Rodrigues），右手定则 */
 export const axisAngleMatrix = (axis: Vec3, deg: number): Mat3 => quatToMatrix(quatFromAxisAngle(axis, deg));
 
 const wrap = (prev: number, v: number) => v + 360 * Math.round((prev - v) / 360);
 
-/**
- * 矩阵 → 欧拉角（度，R = Rz·Ry·Rx），并在等价解中挑最接近 prev 的一组：
- * 两组互等解 (x,y,z) 与 (x+180, 180−y, z+180)、各分量整圈平移、万向锁（局部 X 轴指向 ±世界 Z）时
- * 只确定 x∓z，保持 x = prev.x。用于把连续旋转展开成连续欧拉轨迹（多圈不回绕）。
- */
 export function matrixToEulerNear(m: Mat3, prev?: Vec3): Vec3 {
   const sy = clamp(-m[2][0], -1, 1);
   const cy = Math.hypot(m[2][1], m[2][2]);
@@ -139,19 +124,13 @@ export function matrixToEulerNear(m: Mat3, prev?: Vec3): Vec3 {
   return best;
 }
 
-// ---------- 时间与错峰工具（输入均为绝对 tick，可为小数） ----------
 type EaseName = keyof typeof EASE;
 const easeFn = (e?: EaseName | Easing): Easing => (typeof e === 'function' ? e : e ? EASE[e] : EASE.linear);
 
-/** tick 在窗口 [start, end] 内的进度 0..1（夹紧），可加缓动 */
 export function progress(tick: number, start: number, end: number, e?: EaseName | Easing): number {
   return easeFn(e)(end > start ? clamp((tick - start) / (end - start)) : tick >= end ? 1 : 0);
 }
 
-/**
- * 批量错峰：n 个对象共享窗口 [start, end]，第 i 个的起点后移 i/(n−1)·spread·(end−start)，
- * 各自用时 (1−spread)·(end−start)。spread ∈ [0,1)：0 = 齐动，越大越像波浪。返回第 i 个的进度 0..1。
- */
 export function stagger(tick: number, i: number, n: number, start: number, end: number, spread = 0.5, e?: EaseName | Easing): number {
   const span = end - start;
   const sp = clamp(spread, 0, 0.999);
@@ -159,13 +138,8 @@ export function stagger(tick: number, i: number, n: number, start: number, end: 
   return progress(tick, s0, s0 + (1 - sp) * span, e);
 }
 
-/** 匀速累计角（度）：每秒 degPerSec 度，从 start tick 起算；不取模，多圈连续 */
 export const spinDeg = (tick: number, degPerSec: number, start = 0): number => ((tick - start) / TICKS_PER_SECOND) * degPerSec;
 
-/**
- * 分段曲线：points = [[tick, value, ease?], …]，ease 描述从该点到下一点（math.ts 的 ease 名或函数）。
- * 早于首点取首点、晚于末点取末点。返回 (tick) => value。
- */
 export function curve(points: readonly (readonly [number, number, (EaseName | Easing)?])[]): (tick: number) => number {
   if (points.length === 0) throw new Error('curve(): 至少需要一个点');
   for (let i = 1; i < points.length; i++) if (!(points[i][0] > points[i - 1][0])) throw new Error(`curve(): 第 ${i} 个点的 tick 必须大于前一个`);
@@ -182,16 +156,7 @@ export function curve(points: readonly (readonly [number, number, (EaseName | Ea
   };
 }
 
-// ---------- 层级模型 ----------
 
-/**
- * 节点局部位姿（相对父节点坐标系）。局部矩阵：
- *   M_local = T(translation) · T(pivot) · R · S(scale) · T(−pivot)，R = R_orient · R_spin
- * - R_orient 来自 rotation（欧拉角，度，R = Rz·Ry·Rx）或 quat，二选一，默认不转；
- * - spin 绕节点自身局部轴（作用在 rotation 之前），deg 不取模，可多圈；
- * - pivot 是节点局部坐标里的铰点：旋转/缩放绕它进行，铰点本身落在父坐标 translation + pivot；
- * - scale 可为数或 Vec3，允许 0 与负值（镜像）。
- */
 export interface LocalPose {
   translation?: Vec3;
   rotation?: Vec3;
@@ -201,29 +166,23 @@ export interface LocalPose {
   pivot?: Vec3;
 }
 
-/** 父级继承方式：rotation 'full'（默认）| 'yaw'（只跟随父级绕世界 Y 的朝向）| 'none'（只跟随位置）；scale 默认 true */
 export interface Inherit {
   rotation?: 'full' | 'yaw' | 'none';
   scale?: boolean;
 }
 
 export interface NodeOptions {
-  /** 父节点句柄或同一 rig 内的节点 id（可先引用后声明）；省略为世界根 */
   parent?: RigNode | string;
-  /** 局部位姿：常量，或 (tick) => LocalPose（tick 为绝对 tick，可为小数） */
   pose?: LocalPose | ((tick: number) => LocalPose);
   inherit?: Inherit;
 }
 
 export interface PartOptions extends NodeOptions {
   color: RGB;
-  /** 长方体基础尺寸，默认 [1,1,1]；盒子以节点原点为中心 */
   size?: Vec3;
-  /** 输出的展示体 id，默认 `<rig>.<node>` */
   displayId?: string;
 }
 
-/** 世界位姿：world = T(translation) · R(rotation) · S(scale)，盒子角点 = T + R·(scale ∘ size ∘ c)，c ∈ {±½}³ */
 export interface WorldPose {
   translation: Vec3;
   rotation: Mat3;
@@ -231,14 +190,10 @@ export interface WorldPose {
 }
 
 export interface RigOptions {
-  /** 烘焙区间 [start, end]（整 tick），默认 [0, durationTicks]；区间外 core 保持首/末帧 */
   start?: number;
   end?: number;
-  /** 容差：position 为盒子 8 个角点的最大偏差（方块），rotationDeg 为姿态夹角（度）。默认 0.02 / 2（与 packer 烘焙容差一致） */
   tolerance?: { position?: number; rotationDeg?: number };
-  /** 每个部件的关键帧预算，默认且最多 LIMITS.maxKeyframesPerTrack（1024） */
   maxKeysPerPart?: number;
-  /** 每 tick 的误差检查点数，默认 4（检查 1/4 tick 处） */
   checksPerTick?: number;
 }
 
@@ -255,7 +210,6 @@ export interface RigPartReport {
   keys: number;
   preview: RigErrorStat;
   slerp: RigErrorStat;
-  /** 相邻关键帧间最大姿态变化（度）；> 120 时 packer 会自动拆段（entity.rotation_split） */
   maxStepRotationDeg: number;
 }
 
@@ -269,9 +223,7 @@ export interface RigReport {
   maxKeysPerPart: number;
   checksPerTick: number;
   keys: number;
-  /** core 预览语义（欧拉角逐分量线性插值）下，相对真实层级的最大误差 */
   preview: RigErrorStat;
-  /** 关键帧间按四元数最短弧插值（客户端语义）的最大误差 */
   slerp: RigErrorStat;
   partsDetail: RigPartReport[];
 }
@@ -295,17 +247,14 @@ export class RigNode {
     this.source = source;
   }
 
-  /** 部件对应的展示体 id（可作为发射器 attach）；纯分组节点为 undefined */
   get displayId(): string | undefined {
     return this.part?.displayId;
   }
 
-  /** 任意 tick 的世界位姿（真实层级求值，不经过烘焙） */
   worldAt(tick: number): WorldPose {
     return this.rig.worldAt(this, tick);
   }
 
-  /** 节点局部坐标中的点在 tick 时的世界坐标（挂点） */
   pointAt(tick: number, local: Vec3 = [0, 0, 0]): Vec3 {
     const w = this.worldAt(tick);
     const p = rotateVec(w.rotation, [local[0] * w.scale[0], local[1] * w.scale[1], local[2] * w.scale[2]]);
@@ -313,7 +262,6 @@ export class RigNode {
   }
 }
 
-/** 层级求值中的结构性错误（循环、未知父级、剪切、非有限值、非法位姿） */
 export class RigError extends Error {
   readonly code: string;
   readonly node: RigNode;
@@ -328,7 +276,6 @@ export class RigError extends Error {
   }
 }
 
-/** rig 烘焙时向构建器写展示体的最小接口（由 SceneBuilder 实现） */
 export interface RigHost {
   readonly duration: number;
   bakedDisplay(id: string, color: RGB, size: Vec3, source: string | undefined): { append(tick: number, pose: DisplayPose, source: string | undefined): unknown };
@@ -347,7 +294,6 @@ const mul3 = (a: Vec3, b: Vec3): Vec3 => [a[0] * b[0], a[1] * b[1], a[2] * b[2]]
 const add3 = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 
-/** 父级旋转里绕世界 Y 的朝向（局部 +X 在水平面的投影；+X 竖直时改用 +Z） */
 function yawMatrix(r: Mat3): Mat3 {
   let th: number;
   if (Math.hypot(r[0][0], r[2][0]) > 1e-6) th = Math.atan2(-r[2][0], r[0][0]);
@@ -357,9 +303,6 @@ function yawMatrix(r: Mat3): Mat3 {
   return [[c, 0, s], [0, 1, 0], [-s, 0, c]];
 }
 
-/**
- * 一组层级节点。s.rig(id, opts) 创建；构建结束时自动烘焙（每个部件一个展示体）。
- */
 export class Rig {
   readonly id: string;
   readonly opts: RigOptions;
@@ -382,12 +325,10 @@ export class Rig {
     return this.order.filter((n) => n.part).length;
   }
 
-  /** 分组 / 骨骼节点：不可见，只提供坐标系 */
   node(id: string, o: NodeOptions = {}): RigNode {
     return this.add(id, o, undefined);
   }
 
-  /** 可见部件：节点 + 以节点原点为中心的长方体，烘焙为一个展示体 */
   part(id: string, o: PartOptions): RigNode {
     const size: Vec3 = o.size ? [...o.size] : [1, 1, 1];
     return this.add(id, o, { color: [...o.color], size, displayId: o.displayId ?? `${this.id}.${id}` });
@@ -408,7 +349,6 @@ export class Rig {
     return `rigs.${this.id}.${node}`;
   }
 
-  /** 内部：解析父级（字符串引用在本 rig 内查找） */
   parentOf(n: RigNode): RigNode | undefined {
     const p = n.parentRef;
     if (p === undefined) return undefined;
@@ -421,7 +361,6 @@ export class Rig {
     return found;
   }
 
-  /** 内部：节点局部变换（已折算 pivot） */
   local(n: RigNode, tick: number): LocalEval {
     const p = typeof n.pose === 'function' ? synchronous('rig.pose', n.pose(tick)) : n.pose;
     const bad = (what: string, v?: unknown) => new RigError('rig_invalid_pose', n, `节点 "${n.id}" 在 tick ${tick} 的 ${what} 非法${v === undefined ? '' : `: ${JSON.stringify(v)}`}`, tick);
@@ -446,19 +385,16 @@ export class Rig {
       if (!isFiniteVec(p.spin.axis) || Math.hypot(...p.spin.axis) < 1e-9 || !Number.isFinite(p.spin.deg)) throw bad('spin（axis 应为非零向量，deg 为有限数）', p.spin);
       r = mulMat3(r, axisAngleMatrix(p.spin.axis, p.spin.deg));
     }
-    // T(t)·T(pv)·R·S·T(−pv) 的平移部分 = t + pv − R·(S∘pv)
     const tl = sub3(add3(t, pv), rotateVec(r, mul3(s, pv)));
     return { t: tl, r, s: [...s] };
   }
 
-  /** 任意 tick 的世界位姿；结构性错误抛 RigError */
   worldAt(node: RigNode | string, tick: number): WorldPose {
     const n = typeof node === 'string' ? this.nodes.get(node) : node;
     if (!n) throw new Error(`rig "${this.id}" 中没有节点 "${String(node)}"`);
     return evalWorld(n, tick, new Map(), new Set());
   }
 
-  /** 解析父级并检查循环；返回节点深度（根 = 1） */
   private topology(): Map<RigNode, number> {
     const depth = new Map<RigNode, number>();
     const visit = (n: RigNode, stack: RigNode[]): number => {
@@ -502,7 +438,6 @@ export class Rig {
     return `rigs.${n.rig.id}.${n.id}`;
   }
 
-  /** 烘焙：构建结束时由 SceneBuilder 调用一次 */
   bake(): void {
     if (this.baked) return;
     this.baked = true;
@@ -546,7 +481,6 @@ export class Rig {
       return;
     }
 
-    // 1) 在 1/Q tick 网格上按真实层级求世界位姿（同一时刻共享祖先求值）
     const G = (b - a) * Q;
     const truth = new Map<RigNode, WorldPose[]>();
     const failed = new Set<RigNode>();
@@ -566,7 +500,6 @@ export class Rig {
       }
     }
 
-    // 2) 每个部件：连续欧拉轨迹 + 误差驱动的关键帧选择
     for (const p of parts) {
       if (failed.has(p)) continue;
       const res = fitPart(p, truth.get(p)!, a, Q, tolPos, tolRot, budget);
@@ -594,9 +527,7 @@ export class Rig {
 }
 
 const MAX_TRACK_KEYS = 1024;
-/** 相邻关键帧允许的最大姿态差（度），留出余量避免最短弧在 180° 处二义 */
 const MAX_KEY_STEP_DEG = 170;
-/** 单个 rig 的真值采样上限（区间 × 检查密度 × 部件数），约束内存与耗时 */
 const MAX_BAKE_SAMPLES = 4_000_000;
 const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
 
@@ -613,7 +544,6 @@ function evalWorld(n: RigNode, tick: number, memo: Map<RigNode, WorldPose>, stac
     const pw = evalWorld(parent, tick, memo, stack);
     const rEff = n.inherit.rotation === 'none' ? I3 : n.inherit.rotation === 'yaw' ? yawMatrix(pw.rotation) : pw.rotation;
     const sEff: Vec3 = n.inherit.scale ? pw.scale : [1, 1, 1];
-    // R_eff·S_eff·R_l·S_l = (R_eff·R_l)·(R_lᵀ·S_eff·R_l)·S_l；中间项必须是对角阵，否则是剪切，T·R·S 无法表示
     const dm = mulMat3(mulMat3(transpose(l.r), diag(sEff)), l.r);
     const off = Math.max(Math.abs(dm[0][1]), Math.abs(dm[0][2]), Math.abs(dm[1][2]));
     const mag = Math.max(1, Math.abs(sEff[0]), Math.abs(sEff[1]), Math.abs(sEff[2]));
@@ -649,7 +579,6 @@ interface FitResult {
   issues: Omit<SceneIssue, 'path'>[];
 }
 
-/** 按 8 个角点求两个位姿的最大偏差（方块） */
 function cornerError(t1: Vec3, r1: Mat3, s1: Vec3, t2: Vec3, r2: Mat3, s2: Vec3, half: Vec3): number {
   let m = 0;
   for (const cx of [-1, 1])
@@ -673,7 +602,6 @@ function fitPart(p: RigNode, truth: WorldPose[], a: number, Q: number, tolPos: n
   const T = truth.map((w) => w.translation);
   const S = truth.map((w) => w.scale);
   const R = truth.map((w) => w.rotation);
-  // 连续欧拉轨迹：每个 1/Q tick 取最接近上一点的等价解，多圈旋转自然展开
   const E: Vec3[] = new Array(G + 1);
   let jump = 0;
   let jumpAt = 0;
@@ -725,7 +653,6 @@ function fitPart(p: RigNode, truth: WorldPose[], a: number, Q: number, tolPos: n
         out.at = k;
       }
     }
-    // 相邻关键帧姿态差接近 180° 时最短弧方向不确定：即使误差恰好达标也强制再分
     if (rotationAngleDeg(R[i0], R[i1]) >= MAX_KEY_STEP_DEG && visible(S[i0]) && i1 - i0 > Q) {
       out.e = Math.max(out.e, 1.5);
       if (out.at < 0) out.at = Math.round((i0 + i1) / 2);
@@ -733,7 +660,6 @@ function fitPart(p: RigNode, truth: WorldPose[], a: number, Q: number, tolPos: n
     return out;
   };
 
-  // 静止部件：一帧即可
   let constant = true;
   for (let k = 1; k <= G && constant; k++) {
     if (cornerError(T[k], R[k], S[k], T[0], R[0], S[0], half) > tolPos * 0.25 || (visible(S[k]) && rotationAngleDeg(R[k], R[0]) > tolRot * 0.25)) constant = false;
@@ -742,7 +668,6 @@ function fitPart(p: RigNode, truth: WorldPose[], a: number, Q: number, tolPos: n
     return { keys: [0], T, E, S, preview: { position: 0, rotationDeg: 0 }, slerp: { position: 0, rotationDeg: 0 }, maxStepRot: 0, issues };
   }
 
-  // 误差驱动的分裂：从首尾两帧开始，反复在最差区段的最大误差处（取整 tick）插帧
   const keys = [0, G];
   const segs: SegErr[] = [segErr(0, G)];
   let stuck = false;

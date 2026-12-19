@@ -14,10 +14,6 @@ import studio.fx.player.runtime.PlayOptions;
 
 import java.util.Set;
 
-/**
- * 唯一引用 StudioFxPlayer 类型的类。只由 {@link FxSinks} 在确认插件已启用后通过反射加载，
- * 因此 StudioFxPlayer 缺失时本类永远不会被解析，插件不会出现 NoClassDefFoundError。
- */
 public final class StudioFxBridge implements FxSink {
     private final Plugin fxPlugin;
     private final StudioFxApi api;
@@ -31,7 +27,6 @@ public final class StudioFxBridge implements FxSink {
         if (api == null) throw new IllegalStateException("StudioFxApi 服务未注册");
         this.fxPlugin = fxPlugin;
         this.api = api;
-        // 读运行时的常量值，而不是编译期内联的值
         this.apiVersion = StudioFxApi.class.getField("API_VERSION").getInt(null);
         if (apiVersion != 1) throw new IllegalStateException("StudioFxApi API_VERSION=" + apiVersion + "，本插件只支持 1");
     }
@@ -91,7 +86,6 @@ public final class StudioFxBridge implements FxSink {
                     try {
                         if (h.isRunning()) return true;
                     } catch (RuntimeException ignored) {
-                        // 播放器卸载时句柄会失效，锚点仍归本插件管理。
                     }
                     close();
                     return false;

@@ -7,10 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/**
- * Registry of object/union definitions plus the generic structural validator and JSON-Schema exporter.
- * Keys starting with {@code x-} are an extension namespace: accepted anywhere and ignored.
- */
 public final class Schema {
     public record Field(String name, T type, boolean required, Object def, String doc) {}
 
@@ -43,7 +39,6 @@ public final class Schema {
     public Map<String, UnionDef> unions() { return unions; }
     public String root() { return root; }
 
-    // ---------------------------------------------------------------- validation
 
     public List<Diagnostic> validate(Object doc) {
         List<Diagnostic> out = new ArrayList<>();
@@ -147,7 +142,6 @@ public final class Schema {
 
     private static String fmt(double d) { return d == Math.rint(d) ? Long.toString((long) d) : Double.toString(d); }
 
-    /** "did you mean" hint by edit distance; falls back to listing the options. */
     public static String suggest(String got, List<String> options) {
         String best = options.stream().min(Comparator.comparingInt((String o) -> lev(got.toLowerCase(), o.toLowerCase())).thenComparing(o -> o)).orElse(null);
         if (best != null && lev(got.toLowerCase(), best.toLowerCase()) <= Math.max(2, got.length() / 3)) return "did you mean \"" + best + "\"?";
@@ -166,7 +160,6 @@ public final class Schema {
         return p[b.length()];
     }
 
-    // ---------------------------------------------------------------- JSON Schema export
 
     public Map<String, Object> toJsonSchema(String id, String title) {
         Map<String, Object> s = new LinkedHashMap<>();

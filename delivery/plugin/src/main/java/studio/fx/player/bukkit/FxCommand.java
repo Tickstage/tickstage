@@ -19,12 +19,6 @@ import studio.fx.player.runtime.EffectInstance;
 import studio.fx.player.runtime.EndReason;
 import studio.fx.player.runtime.PlayOptions;
 
-/**
- * /studiofx play &lt;effect&gt; [player] [--hold] [--timeout N] [--yaw|--no-yaw]
- * /studiofx playat &lt;effect&gt; &lt;world&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt; [yaw] [--hold] [--timeout N]
- * /studiofx stop &lt;instance-uuid|player|all&gt;
- * /studiofx list | effects | info &lt;effect&gt; | reload
- */
 final class FxCommand implements TabExecutor {
     private final StudioFxPlugin plugin;
 

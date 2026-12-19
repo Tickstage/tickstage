@@ -22,7 +22,6 @@ import studio.fx.player.api.StudioFxApi;
 import studio.fx.player.runtime.EndReason;
 import studio.fx.player.runtime.PlayOptions;
 
-/** Test-only player API exerciser for an otherwise empty flat loopback bench. */
 public final class LoadProbe extends JavaPlugin implements Listener {
     private final List<FxHandle> handles = new ArrayList<>();
     private final StringBuilder rows = new StringBuilder();

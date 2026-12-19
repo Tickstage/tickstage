@@ -93,8 +93,6 @@ impl Reader {
         }
         Value::Null
     }
-    /// Asset-local paths (e.g. director ../models) follow the existing
-    /// format, but their resolved file must still be inside this project.
     pub fn relative(&mut self, base: &str, name: &str, at: &Source) -> Option<String> {
         let Some(file) = normalize(base, name) else {
             self.ds.error(at, "path_escape", name);
@@ -266,9 +264,6 @@ pub(super) fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(p, _)| p)
 }
 
-/// When the schema rejects a path field, loading stops at that same value, so a
-/// loader `path_escape` at that pointer repeats it. Files found inside a valid
-/// directory keep their own reports, which name the file.
 fn drop_repeated_escapes(ds: &mut ProjectDiagnostics) {
     let schema = format!("expected {PATH}");
     let rejected: BTreeSet<(String, String)> = ds
@@ -390,8 +385,6 @@ pub fn load_project(root: &Path) -> Result<LoadedProject, ProjectDiagnostics> {
     })
 }
 
-/// Write normalized tables in declaration order. Outputs must not traverse
-/// symlinks, including preexisting intermediate directories.
 pub fn write_project(ir: &ProjectIR, out_dir: &Path) -> io::Result<()> {
     fn put(out: &Path, rel: &str, bytes: &[u8]) -> io::Result<()> {
         if !safe(rel) {
@@ -432,8 +425,6 @@ pub fn write_project(ir: &ProjectIR, out_dir: &Path) -> io::Result<()> {
     put(out_dir, MANIFEST, format!("{manifest:#}\n").as_bytes())
 }
 
-// serde_json::Value otherwise keeps only the final occurrence of a registry
-// key. Inspect the keys while the original map is still a stream.
 #[derive(Deserialize)]
 struct RegistryKeys {
     #[serde(default, deserialize_with = "duplicate_keys")]

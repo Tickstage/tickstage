@@ -1,8 +1,3 @@
-"""声音映射 `studio.combat.sound.map` v1：战斗事件 → 原创音色。纯数据，代码里没有任何技能名。
-
-规则按顺序匹配，第一条命中即生效。规则要么 `silent: true`（有意静音），要么给 `sound`（一次性音色）
-和/或 `sustain`（持续音）。一条规则都没命中的事件记为 unknown，按 键 × 次数 统计。
-"""
 
 import fnmatch
 import math
@@ -13,8 +8,7 @@ from .track import SPATIAL_DEFAULTS
 FORMAT = "studio.combat.sound.map"
 MATCH_KEYS = {"type", "sub", "ability", "fx", "actor", "actorRole", "targetRole", "actorTeam", "where", "min", "max"}
 RULE_KEYS = {"match", "silent", "sound", "sustain", "volume", "pitch", "at", "priority", "cooldownMs", "fatigue", "why", "sustainVolume"}
-AT_VALUES = {"auto", "pos", "actor", "target", "center"}  # center：显式居中（不参与声像与距离）
-# 持续音只对合同里有明确"开始-结束"语义的事件类型开放（见 docs/combat.md §7.3）
+AT_VALUES = {"auto", "pos", "actor", "target", "center"}
 SUSTAIN_TYPES = {"cast", "charge", "telegraph", "phase", "status", "shield", "displace"}
 MIX_DEFAULTS = {
     "merge": {"windowMs": 45.0, "gainPerDouble": 0.3, "maxGain": 1.5},
@@ -24,9 +18,7 @@ MIX_DEFAULTS = {
     "sustainMerge": True,
     "jitter": 0.02,
     "master": 1.0,
-    # 带逐帧听者轨迹时的空间化参数（含义见 track.SPATIAL_DEFAULTS）
     "spatial": dict(SPATIAL_DEFAULTS),
-    # 关键音（priority ≥ duck.minPriority）被片尾截掉超过 (1 − minFraction) 时告警
     "tail": {"minFraction": 0.5},
 }
 
@@ -63,7 +55,6 @@ class SoundMap:
             self.mix[k] = {**v, **got} if isinstance(v, dict) and isinstance(got, dict) else (v if got is None else got)
 
     def resolve(self, e, actor_of):
-        """返回 (规则序号, 规则) 或 (None, None)。"""
         a = actor_of(e.get("actor"))
         tg = actor_of(e.get("target"))
         for i, r in enumerate(self.rules):
@@ -112,7 +103,6 @@ class SoundMap:
 
 
 def validate(doc, label, instruments, sustain_kinds):
-    """严格校验，一次列出全部问题。返回 (SoundMap|None, diags)。"""
     d = []
 
     def err(code, ptr, msg):

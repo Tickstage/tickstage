@@ -1,5 +1,3 @@
-//! Data-only MM 5.13 target. Shared frontend owns reachability, approvals,
-//! prediction scope, file hashes and publication.
 mod analysis;
 mod effects;
 mod emit;
@@ -38,8 +36,6 @@ fn ticks(v: &Value) -> u64 {
 fn key(s: &str) -> String {
     s.replace('.', "_")
 }
-// Escape the escape character too. MM variable names are case insensitive
-// and dots have special meaning, so simple character substitution aliases ids.
 fn resource_key(s: &str) -> String {
     use std::fmt::Write;
     let mut key = String::new();

@@ -1,9 +1,3 @@
-//! 原创样例角色生成器（确定性，逐字节可复现）：
-//! - `prism_colossus`：分段晶体巨像 Boss，悬浮头颅、断开的晶体臂节与拳、晶腿、环绕晶环、发光晶核；
-//! - `hero_*`：四名队员（守卫/治疗/星术/缚灵），同一套人形骨架，各自的装备、配色与法器。
-//!
-//! 全部只用编译器的已验证子集：cube、骨骼任意静态/动画旋转、cube 旋转仅单轴 ±22.5/±45、
-//! 嵌入 PNG（default / emissive），像素贴图逐面手绘规则生成。约定：+Z 为正面，脚底为原点，16 像素 = 1 格。
 
 use serde_json::{json, Map, Value};
 
@@ -12,21 +6,15 @@ type Rgb = [u8; 3];
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mat {
-    /// 晶体：底色、亮面、暗边。
     Crystal(Rgb, Rgb, Rgb),
-    /// 金属甲片。
     Metal(Rgb, Rgb, Rgb),
-    /// 布料：底色、滚边。
     Cloth(Rgb, Rgb),
     Leather(Rgb),
     Wood(Rgb),
     Skin(Rgb),
     Hair(Rgb),
-    /// 头部：正面（south）画五官，其余面用发色/肤色。
     Face { skin: Rgb, hair: Rgb, eye: Rgb },
-    /// 头盔：正面画 T 形目缝。
     Helm(Rgb, Rgb, Rgb),
-    /// 自发光（emissive 贴图）。
     Glow(Rgb, Rgb),
 }
 
@@ -46,7 +34,6 @@ struct Cube {
     rotation: V3,
     mat: Mat,
     seed: u32,
-    /// 贴图槽内的岛位置（打包后填）。
     at: (u32, u32),
 }
 
@@ -71,7 +58,6 @@ struct Anim {
     tracks: Vec<Track>,
 }
 
-/// Blockbench locator（挂点）：随父骨骼运动，导演层按名字取技能挂点。
 struct Locator {
     name: String,
     uuid: String,
@@ -127,7 +113,6 @@ impl Canvas {
     }
 }
 
-/// 面类型：0 north 1 east 2 south 3 west 4 up 5 down（与 bbmodel 面名顺序一致）。
 fn paint_face(cv: &mut Canvas, x0: u32, y0: u32, w: u32, h: u32, face: usize, mat: Mat, seed: u32) {
     for j in 0..h {
         for i in 0..w {
@@ -292,7 +277,6 @@ pub struct AnimRef<'a> {
 }
 
 impl AnimRef<'_> {
-    /// 关键帧 `(秒, 值)`，catmullrom 平滑。
     pub fn rot(self, bone: usize, keys: &[(f32, V3)]) -> Self {
         self.track(bone, "rotation", keys, "catmullrom")
     }
@@ -316,7 +300,6 @@ impl Builder {
         Self { name: name.into(), n: 0, bones: vec![], cubes: vec![], anims: vec![], locators: vec![] }
     }
 
-    /// 挂点（模型绝对像素坐标），挂在 `bone` 下随动画运动。没有挂点时 `finish()` 输出与旧版逐字节相同。
     pub fn locator(&mut self, bone: usize, name: &str, position: V3) {
         let uuid = self.uuid();
         self.locators.push(Locator { name: name.into(), uuid, bone, position });
@@ -338,7 +321,6 @@ impl Builder {
         self.bones.len() - 1
     }
 
-    /// cube；`rot` 为单轴旋转（轴, 角度），绕 `origin`（缺省为 cube 中心）。
     pub fn cube(&mut self, bone: usize, name: &str, from: V3, to: V3, mat: Mat) -> usize {
         let origin = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0, (from[2] + to[2]) / 2.0];
         let uuid = self.uuid();
@@ -351,7 +333,6 @@ impl Builder {
         self.cubes[cube].rotation[axis] = angle;
     }
 
-    /// 左右对称的一对 cube（以 X=0 镜像）。
     pub fn pair(&mut self, bone_l: usize, bone_r: usize, name: &str, from: V3, to: V3, mat: Mat) -> (usize, usize) {
         let a = self.cube(bone_l, &format!("{name}_l"), from, to, mat);
         let b = self.cube(bone_r, &format!("{name}_r"), [-to[0], from[1], from[2]], [-from[0], to[1], to[2]], mat);
@@ -364,7 +345,6 @@ impl Builder {
         AnimRef { b: self, i }
     }
 
-    /// 架子式打包：返回贴图边长（2 的幂，正方形）。
     fn pack(&mut self, emissive: bool) -> u32 {
         let mut idx: Vec<usize> = (0..self.cubes.len()).filter(|&i| self.cubes[i].mat.emissive() == emissive).collect();
         idx.sort_by_key(|&i| std::cmp::Reverse(island(&self.cubes[i]).1));
@@ -401,12 +381,12 @@ impl Builder {
         let (dx, dy, dz) = dims(c);
         let (u, v) = c.at;
         [
-            [u + dz, v + dz, u + dz + dx, v + dz + dy],                  // north
-            [u, v + dz, u + dz, v + dz + dy],                            // east
-            [u + 2 * dz + dx, v + dz, u + 2 * dz + 2 * dx, v + dz + dy], // south
-            [u + dz + dx, v + dz, u + 2 * dz + dx, v + dz + dy],         // west
-            [u + dz, v, u + dz + dx, v + dz],                            // up
-            [u + dz + dx, v, u + dz + 2 * dx, v + dz],                   // down
+            [u + dz, v + dz, u + dz + dx, v + dz + dy],
+            [u, v + dz, u + dz, v + dz + dy],
+            [u + 2 * dz + dx, v + dz, u + 2 * dz + 2 * dx, v + dz + dy],
+            [u + dz + dx, v + dz, u + 2 * dz + dx, v + dz + dy],
+            [u + dz, v, u + dz + dx, v + dz],
+            [u + dz + dx, v, u + dz + 2 * dx, v + dz],
         ]
     }
 
@@ -517,13 +497,11 @@ impl Builder {
     }
 }
 
-// ------------------------------------------------------------------ 晶体巨像 Boss
 
 pub fn prism_colossus() -> Value {
     prism_colossus_ex(false)
 }
 
-/// `locators = true`：附带导演层通用挂点（交接样例用）；false 与旧样例逐字节相同。
 pub fn prism_colossus_ex(locators: bool) -> Value {
     let mut b = Builder::new("prism_colossus");
     let amethyst = Mat::Crystal([150, 92, 214], [226, 190, 255], [58, 28, 96]);
@@ -580,8 +558,6 @@ pub fn prism_colossus_ex(locators: bool) -> Value {
     b.pair(shin_l, shin_r, "shin", [2.0, 0.0, -5.0], [10.0, 8.0, 6.0], amethyst);
     b.pair(shin_l, shin_r, "toe", [3.0, 0.0, 6.0], [9.0, 3.0, 8.0], ice);
 
-    // 动画（关键帧值按 Blockbench 约定：四肢 +X 前摆，躯干 -X 前倾；Z 正值使 +X 侧向外抬）。
-    // 循环片段首尾必须一致（自转取 360° 整数倍），否则客户端插值在回绕时会倒转一下（编译器报 loop_not_seamless）。
     let z = [0.0; 3];
     b.anim("idle", "loop", 2.0)
         .pos(hips, &[(0.0, z), (1.0, [0.0, 1.0, 0.0]), (2.0, z)])
@@ -661,7 +637,6 @@ pub fn prism_colossus_ex(locators: bool) -> Value {
         .pos(halo, &[(0.0, z), (2.0, [0.0, -40.0, 0.0])])
         .scale(halo, &[(0.0, [1.0, 1.0, 1.0]), (2.0, [1.6, 0.4, 1.6])]);
     if locators {
-        // 拳心、眼缝、胸口晶核、头顶冠尖上方；右手在 -X（模型正面 +Z）。
         b.locator(fore_r, "hand_r", [-17.0, 17.0, 0.0]);
         b.locator(fore_l, "hand_l", [17.0, 17.0, 0.0]);
         b.locator(head, "head", [0.0, 55.0, 0.0]);
@@ -673,7 +648,6 @@ pub fn prism_colossus_ex(locators: bool) -> Value {
     b.finish()
 }
 
-// ------------------------------------------------------------------ 队员
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Role {
@@ -699,7 +673,6 @@ pub fn hero(role: Role) -> Value {
     hero_ex(role, false)
 }
 
-/// `locators = true`：附带导演层通用挂点（交接样例用）；false 与旧样例逐字节相同。
 pub fn hero_ex(role: Role, locators: bool) -> Value {
     let mut b = Builder::new(role.id());
     let skin = [226, 176, 138];
@@ -859,14 +832,7 @@ pub fn hero_ex(role: Role, locators: bool) -> Value {
     b.finish()
 }
 
-/// 全部样例：(文件名, bbmodel JSON)。
-// ------------------------------------------------------------------ 召唤物（交接样例）
-//
-// 两种召唤物都把飞行高度烘进模型（导演 hover = 0），这样导演与 Paper 的离地高度来自同一份数据。
-// 部件少（4 个 + 名牌），同时多只在场也不挤占预算。退场 = `death`（坠落、收拢、缩小，停在末帧）；
-// `spawn` 只有导演层能播（Paper 没有出生动作），交接报告里列为 director-only。
 
-/// 流明精灵（小队缚灵师的召唤物）：发光灯芯躯干、晶帽、两片晶翼、环绕光点。
 pub fn lumen_sprite() -> Value {
     let mut b = Builder::new("lumen_sprite");
     let shell = Mat::Crystal([236, 214, 140], [255, 246, 200], [140, 104, 40]);
@@ -937,7 +903,6 @@ pub fn lumen_sprite() -> Value {
         .scale(body, &[(0.0, [0.2, 0.2, 0.2]), (0.6, [1.0, 1.0, 1.0])])
         .rot_lin(halo, &[(0.0, z), (0.6, [0.0, 360.0, 0.0])])
         .scale(halo, &[(0.0, [2.5, 0.3, 2.5]), (0.6, [1.0, 1.0, 1.0])]);
-    // 右手 = 右翼尖（-X），左手 = 左翼尖；胸口 = 灯芯；脚 = 地面投影点。
     b.locator(wing_r, "hand_r", [-8.25, 24.5, 0.0]);
     b.locator(wing_l, "hand_l", [8.25, 24.5, 0.0]);
     b.locator(body, "head", [0.0, 23.5, 0.0]);
@@ -948,7 +913,6 @@ pub fn lumen_sprite() -> Value {
     b.finish()
 }
 
-/// 碎晶游魂（Boss 二阶段召唤物）：洋红心核、上下晶刺与侧鳍、三枚环绕碎晶、前伸的晶鞭（两节）。
 pub fn shard_wisp() -> Value {
     let mut b = Builder::new("shard_wisp");
     let ice = Mat::Crystal([96, 196, 228], [214, 250, 255], [24, 70, 110]);
@@ -1017,7 +981,6 @@ pub fn shard_wisp() -> Value {
         .pos(root, &[(0.0, [0.0, -16.0, 0.0]), (0.8, z)])
         .scale(core, &[(0.0, [0.3, 0.3, 0.3]), (0.8, [1.0, 1.0, 1.0])])
         .scale(shards, &[(0.0, [3.0, 0.2, 3.0]), (0.8, [1.0, 1.0, 1.0])]);
-    // 右手 = 晶鞭尖（主攻击点），左手 = 左鳍尖；胸口 = 心核。
     b.locator(tip, "hand_r", [0.0, 23.0, 11.5]);
     b.locator(core, "hand_l", [5.5, 27.5, 0.0]);
     b.locator(core, "head", [0.0, 31.0, 0.0]);
@@ -1028,7 +991,6 @@ pub fn shard_wisp() -> Value {
     b.finish()
 }
 
-/// 交接样例（`examples/actor-pack/handoff/`）：5 人带挂点的版本 + 两种召唤物。旧样例 [`all`] 不变。
 pub fn handoff_all() -> Vec<(String, Value)> {
     let mut v = vec![("prism_colossus.bbmodel".to_string(), prism_colossus_ex(true))];
     for r in Role::ALL {

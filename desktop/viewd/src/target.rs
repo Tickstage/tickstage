@@ -1,6 +1,3 @@
-//! Read-only delivery viewer. Private input paths arrive on stdin only. The Go
-//! owner removes the entire scratch directory as soon as load() returns. From
-//! then on the timeline, decoded sprites and meshes live in this process.
 #![allow(dead_code, unused_imports)]
 include!(concat!(env!("OUT_DIR"), "/target_renderer.rs"));
 
@@ -28,7 +25,6 @@ fn clean_file(dir: &Path, rel: &Value) -> Option<()> {
     (path.starts_with(dir) && path.is_file()).then_some(())
 }
 
-// Preflight the manifest's read paths before handing it to the shared verifier.
 fn check_paths(dir: &Path) -> Option<()> {
     clean_file(dir, &json!("manifest.json"))?;
     let manifest: Value =
@@ -104,7 +100,6 @@ impl Target {
             "sceneCamera": pose(camera),
             "partial": lib.has_errors() || timeline.diagnostics().iter().any(|d| d.severity==fx::Severity::Error)
         });
-        // The viewer sends only sanitized metadata and raw frames to its owner.
         Ok((
             Self {
                 rev,
@@ -141,8 +136,6 @@ impl Target {
             .clamp(0., self.duration);
         let mut camera = self.camera;
         if w < h {
-            // auto_camera fits the limiting viewport dimension. Portrait
-            // windows need more distance to keep the same horizontal bounds.
             for axis in 0..3 {
                 camera.position[axis] = camera.target[axis]
                     + (camera.position[axis] - camera.target[axis]) * h as f32 / w as f32;

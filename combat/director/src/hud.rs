@@ -1,4 +1,3 @@
-//! 2D 叠层绘制：矩形、点阵文字（带阴影）、血条。坐标为像素，左上为原点。
 
 use studio_render::Image;
 
@@ -6,7 +5,6 @@ use crate::hud_font::GLYPHS;
 
 pub struct Canvas<'a> {
     pub img: &'a mut Image,
-    /// 以 720p 为基准的缩放。
     pub k: f32,
 }
 
@@ -44,7 +42,6 @@ impl<'a> Canvas<'a> {
         s.chars().count() as f32 * 6.0 * size * self.k
     }
 
-    /// `size` 为点阵像素放大倍数（720p 基准）。
     pub fn text(&mut self, x: f32, y: f32, s: &str, size: f32, c: [f32; 4]) {
         let px = (size * self.k).max(1.0);
         let shadow = [0.0, 0.0, 0.0, c[3] * 0.65];
@@ -71,7 +68,6 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// 粗线段；`dash > 0` 时按该像素长度虚线（720p 基准）。
     pub fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, c: [f32; 4], dash: f32) {
         let k = self.k;
         let (dx, dy) = (x1 - x0, y1 - y0);
@@ -92,7 +88,6 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// 以 (cx, y) 为上沿中点的带底色文字标签，返回标签高度。
     pub fn tag(&mut self, cx: f32, y: f32, s: &str, size: f32, fg: [f32; 4], bg: [f32; 4]) -> f32 {
         let k = self.k;
         let tw = self.text_width(s, size);

@@ -4,11 +4,6 @@ import studio.combat.sim.ActorView;
 
 import java.util.Locale;
 
-/**
- * 原创方块角色外观：身体、头部、法器三块展示方块，尺寸由碰撞半径推出。材质名为 Bukkit Material 名，
- * 由 Bukkit 层解析，未知时退回石头。{@code model}/{@code role} 是场景里的原始键，供角色包（actor-pack）
- * 按 model id 或 role 映射到 bbmodel 编译出的骨架；没有映射时仍用方块外观。
- */
 public record ActorLook(String body, String head, String accent, double width, double height, int teamRgb, boolean boss, boolean summon,
                         String model, String role) {
 
@@ -52,7 +47,6 @@ public record ActorLook(String body, String head, String accent, double width, d
         return false;
     }
 
-    /** 稳定的队伍色：同名队伍永远同色，不依赖哈希集合顺序。 */
     public static int teamColor(String team) {
         if (team == null) return 0xFFFFFF;
         return switch (team) {

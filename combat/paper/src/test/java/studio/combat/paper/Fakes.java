@@ -39,7 +39,6 @@ final class Fakes {
         return Files.createTempDirectory(base, prefix);
     }
 
-    /** 内置场景（与插件 jar 里同一份资源）。 */
     static ScenarioSource builtin(String name) throws IOException {
         return new Scenarios(null, List.of(), Fakes.class.getClassLoader()).resolve(name);
     }
@@ -58,7 +57,6 @@ final class Fakes {
 
     static CoreCaps realCaps() { return CoreCaps.probe(Simulation.class); }
 
-    /** 记录式 Stage：每个角色计 4 个实体（与 DisplayStage 一致），粒子只计数。 */
     static class FakeStage implements Stage {
         final Map<String, ActorFrame> actors = new LinkedHashMap<>();
         final Map<String, ActorLook> looks = new HashMap<>();
@@ -124,7 +122,6 @@ final class Fakes {
         @Override public void stop() { stops++; running = false; }
     }
 
-    /** 模拟 StudioFxPlayer：只认 effects 里的 id。 */
     static class FakeSink implements FxSink {
         final Set<String> effects;
         final List<FakeHandle> handles = new ArrayList<>();
@@ -147,7 +144,6 @@ final class Fakes {
         long running() { return handles.stream().filter(h -> h.running).count(); }
     }
 
-    /** 能力齐全的核心替身：记录 submitPose / close 调用，不改变模拟。 */
     static final class RecordingCaps implements CoreCaps {
         record Call(int tick, int simTick, String actor, Vec3 pos, double yaw) {}
 

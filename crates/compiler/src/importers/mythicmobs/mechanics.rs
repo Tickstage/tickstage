@@ -158,8 +158,6 @@ impl Call {
     }
 }
 
-// Propagate the recipient through nested calls and delays. Area and
-// projectile bodies rebind the target, while an aura pulse targets its holder.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Aim {
     Target,
@@ -403,7 +401,6 @@ impl Importer {
                 self.approx(n, "inherited_focus");
             }
         }
-        // Extracted stance changes have no remaining effect, but their call still needs validation.
         let empty = effects.is_empty();
         if c.args.contains_key("repeatinterval") && !c.args.contains_key("repeat") {
             self.skip(n, "invalid_repeat");

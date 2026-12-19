@@ -1,4 +1,3 @@
-"""编排：事件 → 选音 → 解码 → 变调/衰减/声像 → 叠加 → 限幅 → WAV/MP4 → 回读核对 → 报告。"""
 
 import hashlib
 import json
@@ -11,8 +10,8 @@ from array import array
 from . import TICK_RATE, VERSION, builtin, dsp, inputs, media
 from .resources import IntegrityError, Library, VanillaIndex, diag, open_pack
 
-PITCH_RANGE = (0.5, 2.0)        # 原版 SoundEngine 对音高的钳制（凭记忆，未对照客户端源码）
-SERVER_RANGE_BASE = 16.0        # Paper World#playSound 下发半径 16·max(volume,1)（凭记忆）
+PITCH_RANGE = (0.5, 2.0)
+SERVER_RANGE_BASE = 16.0
 FADE_MS = 5.0
 
 APPROXIMATIONS = [
@@ -41,7 +40,7 @@ class Options:
         self.packs = kw.get("packs") or []
         self.assets_root = kw.get("assets_root")
         self.asset_index = kw.get("asset_index")
-        self.listener = kw.get("listener")  # None | Listener
+        self.listener = kw.get("listener")
         self.video = kw.get("video")
         self.duration_seconds = kw.get("duration_seconds")
         self.start_tick = kw.get("start_tick", 0.0)
@@ -66,7 +65,6 @@ class Options:
 
 
 class Listener:
-    """静态位姿或相机关键帧（scene.md §3.3 语义：linear / step / smooth）。"""
 
     def __init__(self, keys, source):
         self.keys = sorted(keys, key=lambda k: k["tick"])
@@ -122,7 +120,6 @@ def rnd(v, n=6):
 
 
 def run(o: Options):
-    """返回 (report, exit_code)。exit 1 = 有错误（不落成品），0 = 成功。"""
     errors, warnings = [], []
 
     def add(d):
@@ -153,7 +150,6 @@ def run(o: Options):
             layers.append(open_pack(p))
     except (FileNotFoundError, inputs.InputError) as e:
         return fail([diag("error", "resource_not_found", "", str(e))], []), 1
-    # 内置合成只在没有显式本机原版时作为回退；给了原版就完全不用，保持原版试听的来源隔离
     vanilla = any(l.origin == "vanilla" for l in layers)
     fallback = builtin.BuiltinSynth() if o.builtin_synth and not vanilla else None
     lib = Library(layers, fallback)
@@ -183,7 +179,7 @@ def run(o: Options):
     elif o.duration_seconds is not None:
         total = int(round(o.duration_seconds * rate))
     else:
-        total = None  # 由事件结束时刻决定
+        total = None
 
     bad_events = {d.get("event") for d in errors if d.get("event")}
     occurrences = {}
@@ -274,7 +270,7 @@ def run(o: Options):
     for k in ("mixed", "truncated", "filtered", "inaudible", "omitted", "error"):
         summary[k] = sum(1 for r in records if r.get("status") == k)
     missing_status = [r["id"] for r in records if "status" not in r]
-    if missing_status:  # 守恒检查：每个输入事件必须有归宿
+    if missing_status:
         add(diag("error", "internal_unaccounted", "", f"事件 {missing_status} 没有结论"))
     summary["accounted"] = sum(summary[k] for k in ("mixed", "truncated", "filtered", "inaudible", "omitted", "error")) == len(records)
 
@@ -297,7 +293,7 @@ def run(o: Options):
     }
     if not o.builtin_synth:
         report["params"]["builtinSynth"] = "off"
-    if synth_used:  # 只在真的用到时出现，未用内置合成的报告与以前一致
+    if synth_used:
         report["tool"]["builtinSynth"] = builtin.LABEL
         report["resources"].append({"layer": builtin.LABEL, "origin": builtin.ORIGIN, "synthetic": True})
         report["builtinSynth"] = {"catalog": builtin.CATALOG_ID, "version": builtin.CATALOG_VERSION, "label": builtin.LABEL,
@@ -376,7 +372,6 @@ def fail(errors, warnings):
 def render_event(e, rec, o, lib, cache, occurrences, rate, add):
     key = e["sound"]
     ptr = e["pointer"]
-    # 严格检查：事件可能选到的每个文件都要存在（原版加载时会静默丢掉缺失文件，这里不允许）
     if key in lib.events:
         missing = False
         for ent in lib.all_files(key):
@@ -389,7 +384,7 @@ def render_event(e, rec, o, lib, cache, occurrences, rate, add):
                 if data is None:
                     ent["missing"] = rel or ent["name"]
                     if o.allow_missing:
-                        ent["weight"] = 0  # 等价于原版加载时丢弃该条目
+                        ent["weight"] = 0
                 else:
                     ent["file"] = (layer, rel, data)
             if ent.get("missing"):
@@ -491,7 +486,6 @@ def render_event(e, rec, o, lib, cache, occurrences, rate, add):
     start = int(round((e["tick"] - o.start_tick) / TICK_RATE * rate))
     stopped = 0
     if e.get("stopTick") is not None:
-        # 提前停止（打断 / 层结束 / 循环回绕）：从 stopTick 起截掉尾部，截断处 5 ms 淡出
         keep = max(0, int(round((e["stopTick"] - o.start_tick) / TICK_RATE * rate)) - start)
         if keep < len(out[0]):
             stopped = len(out[0]) - keep
@@ -545,7 +539,6 @@ def verify_mp4(o, video, mp4, master, rate, rendered, add):
 
 
 def envelope_check(master, dec, lag, rate, win_ms=10.0, floor_db=-45.0, drop_db=6.0):
-    """10 ms 窗 RMS 包络：母带有声（>floor）的每个窗，回读不得低于母带 drop_db 以上——防止静默漏音。"""
     w = int(rate * win_ms / 1000)
     n = len(master[0])
     worst, worst_at, active, drops = 0.0, None, 0, 0
@@ -576,8 +569,6 @@ def envelope_check(master, dec, lag, rate, win_ms=10.0, floor_db=-45.0, drop_db=
 
 
 def estimate_lag(master, dec, rendered, rate, win=4096, search=1100):
-    """以第一个有声起音为中心取窗（含起音前的静音，避免周期信号的整周期歧义），
-    对 ±search 采样做归一化互相关；相关度并列时取 |lag| 最小者。"""
     m = array("d", map(lambda a, b: a + b, master[0], master[1]))
     d = array("d", map(lambda a, b: a + b, dec[0], dec[1]))
     n = len(m)

@@ -55,7 +55,6 @@ function prepare(r: Request, tmp: string, events: string): Doc {
   throw new ToolError('unsupported_fx', id + ' 没有独立画面接口，支持 scene、model 和含粒子的 vanilla');
 }
 
-// 用绑定姿态和播放轨道中的位移、缩放估算取景范围。最终是否碰边以渲染像素为准。
 function modelCamera(r: Request, layer: Doc): Pose {
   const bb = readJson<Doc>(r.project.resolve(layer.model));
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
@@ -130,7 +129,6 @@ function batch(r: Request, file: string, scene: Doc, ticks: number[], out: strin
 
 export function sceneFrames(r: Request): ReviewResult {
   const tmp = mkdtempSync(path.join(r.dir, 'batch-'));
-  // 层引用相对物化场景解析，临时 JSON 必须与隔离副本的清单同级。
   const file = path.join(r.project.root, 'review-' + randomUUID() + '.json');
   const events = file + '.events.json';
   try {

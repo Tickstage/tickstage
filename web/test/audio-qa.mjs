@@ -1,8 +1,3 @@
-// 有声作品的真实交接实测：只读扫描 calibration-02 的原创与本机原版样例 → 经 HTTP 下载作品 ZIP 与便携包 ZIP
-// → 解压到 web/ 下点前缀的新目录（移位）→ 用现有 target/release/studio 校验（validate --strict）并按清单重渲
-// → 对照 WAV 与原作品 report.audio 记录 → 回扫重渲产物。本机原版样例只下载、核对 ZIP 里没有原版声音，不重渲、不复制。
-// 用法（在任意目录）：node studio/web/test/audio-qa.mjs [--keep] [--no-render]
-// 证据：web/test/evidence/audio-portable/summary.json（另存 HTTP 头、ZIP 清单、CLI 输出）。
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -33,16 +28,13 @@ const check = (name, ok, detail) => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`);
 };
 const rel = (p) => path.relative(ROOT, p).split(path.sep).join('/');
-// 证据里不留本机绝对路径：QA 临时目录写成 <qa>，仓库根写成 <repo>。
 const scrub = (text) => text.split(work).join('<qa>').split(ROOT).join('<repo>');
 
-// 移位：STUDIO_ROOT 指向 QA 临时目录（不是仓库），CLI 的受控根就是接手方的新位置；studio-audio 仍用仓库里的同一份工具。
-// 若 STUDIO_ROOT 留在仓库根，解压目录位于仓库内的点前缀目录，重渲后自动打包会按 portable_hidden_path 拒绝（见 notes）。
 function studio(args, cwd, label, { root = work } = {}) {
   const env = { ...process.env, STUDIO_ROOT: root, STUDIO_AUDIO: path.join(ROOT, 'audio/bin/studio-audio') };
   const r = spawnSync(BIN, args, { cwd, env, encoding: 'utf8', maxBuffer: 64 << 20 });
   let json = null;
-  try { json = JSON.parse(r.stdout); } catch { /* 下面记录原文 */ }
+  try { json = JSON.parse(r.stdout); } catch {  }
   fs.writeFileSync(path.join(EVIDENCE, `${label}.json`), `${scrub(JSON.stringify({ args, cwd: rel(cwd), status: r.status, stdout: json ?? r.stdout.slice(0, 20000), stderr: r.stderr.slice(-4000) }, null, 2))}\n`);
   return { status: r.status, json: json && JSON.parse(scrub(JSON.stringify(json))) };
 }
@@ -80,7 +72,6 @@ async function serve(root) {
   return { server, port: server.address().port, lib };
 }
 
-// 渲染参数取自清单 replay.render，去掉输入与 --audio（作品目录 / 包会自动使用包内音效配置）。
 function renderOpts(manifest) {
   const a = manifest.replay.render.slice(2);
   const out = [];
@@ -92,7 +83,6 @@ function renderOpts(manifest) {
 }
 
 try {
-  // ---------------- 原创有声作品 ----------------
   const { server, port, lib } = await serve(ORIGINAL_ROOT);
   for (const e of lib.entries) {
     const w = { key: e.key, replay: e.replay.state, audio: e.audio.state, markers: e.audio.markers, downloads: {} };
@@ -122,7 +112,6 @@ try {
     const manifest = JSON.parse(fs.readFileSync(path.join(pkgDir, 'portable.json'), 'utf8'));
     check(`${e.id}: 便携包 ZIP 只含清单登记的文件`, pz.names.filter((n) => !n.endsWith('/')).length === (await verifyPackage(pkgDir)).order.length);
 
-    // 移位后用现有 studio 校验
     for (const [label, cwd, input] of [['bundle', path.dirname(workDir), `./${e.id}`], ['portable', path.dirname(pkgDir), `./${e.id}-portable`]]) {
       const v = studio(['validate', input, '--strict'], cwd, `${e.id}-validate-${label}`);
       w[`validate_${label}`] = { status: v.status, ok: v.json?.ok ?? null, input: v.json?.input ?? null, audio: v.json?.audio ? { distribution: v.json.audio.distribution, summary: v.json.audio.summary, check: v.json.audio.check?.ok ?? null } : null };
@@ -146,7 +135,6 @@ try {
           check(`${e.id}: 重渲产物回扫仍为可独立重放 + 原创声音`, re.replay.state === 'ok' && re.audio.state === 'original', w[`rescan_${label}`]);
         }
       }
-      // 对照：STUDIO_ROOT 仍是仓库根时，位于仓库内点前缀目录的包重渲后自动打包会被拒绝（画面与声音照常产出）。
       const out = path.join(work, 'rerender', `${e.id}-repo-root`);
       const r = studio(['render', `./${e.id}-portable`, ...opts, '--out', out], path.dirname(pkgDir), `${e.id}-render-repo-root`, { root: ROOT });
       const wav = path.join(out, e.id, 'preview.wav');
@@ -156,7 +144,6 @@ try {
   }
   server.close();
 
-  // ---------------- 本机原版（只读、只下载、不重渲） ----------------
   const v = await serve(VANILLA_ROOT);
   const e = v.lib.entries[0];
   const ringDir = path.join(VANILLA_ROOT, e.rel);
@@ -187,7 +174,6 @@ try {
   }
   const inline = await get(v.port, `/media/${encodeURIComponent(e.key)}/preview`);
   check('minimal-ring: 本机内联播放照常', inline.status === 200 && inline.headers['x-studio-audio'] === 'local-playback-local-only', pick(inline.headers));
-  // 降级的便携包：画面可校验；声音需本机原版资源（本机未设置原版环境变量，也不加 --audio-vanilla）。
   const pz = unzip(pOk.body, 'minimal-ring-portable');
   const pkg = path.join(pz.dir, 'minimal-ring-portable');
   const withAudio = studio(['validate', './minimal-ring-portable', '--strict'], path.dirname(pkg), 'minimal-ring-validate-portable');

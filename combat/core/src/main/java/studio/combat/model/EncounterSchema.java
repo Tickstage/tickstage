@@ -7,7 +7,6 @@ import static studio.combat.model.Schema.opt;
 import static studio.combat.model.Schema.req;
 import static studio.combat.model.T.*;
 
-/** The single source of truth for the shape of {@code studio.encounter} v1. */
 public final class EncounterSchema {
     private EncounterSchema() {}
 
@@ -21,7 +20,6 @@ public final class EncounterSchema {
             "self", "focus", "lowestAlly", "lowestOtherAlly", "castingEnemy", "nearestEnemy", "farthestEnemy",
             "randomEnemy", "lowestEnemy", "focusPoint", "selfPoint", "randomEnemyPoint", "role:<role>"};
 
-    /** Effect `type` -> object definition name. Tests assert every compiled effect kind appears here. */
     public static final Map<String, String> EFFECTS = effects();
 
     private static final Schema SCHEMA = build();

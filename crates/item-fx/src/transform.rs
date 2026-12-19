@@ -1,10 +1,8 @@
-//! 展示实体 `transformation`（平移 · 左旋 · 缩放 · 右旋）及其 JSON 写法。
 
 use crate::math::{self, Mat4, Quat, Vec3};
 use serde::Serialize;
 use serde_json::Value;
 
-/// 分解形式的仿射变换。矩阵为 `T · L · S · R`，与原版 `Transformation.getMatrix()` 一致。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Transformation {
@@ -27,7 +25,6 @@ impl Transformation {
         Mat4::translation(self.translation) * self.left_rotation.to_mat4() * Mat4::scale(self.scale) * self.right_rotation.to_mat4()
     }
 
-    /// 原版展示实体插值：平移/缩放线性，两个旋转分别 slerp。
     pub fn interpolate(&self, to: &Transformation, t: f32) -> Transformation {
         Transformation {
             translation: math::lerp3(self.translation, to.translation, t),
@@ -38,7 +35,6 @@ impl Transformation {
     }
 }
 
-/// `transformation` 的两种 JSON 写法：分解对象，或 16 个数的行主序矩阵。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TransformationValue {
     Decomposed(Transformation),
@@ -65,7 +61,6 @@ fn vec3(v: &Value, what: &str) -> Result<Vec3, String> {
     }
 }
 
-/// 旋转：`[x, y, z, w]` 四元数，或 `{"angle": 弧度, "axis": [x, y, z]}`。
 pub fn parse_rotation(v: &Value, what: &str) -> Result<Quat, String> {
     match v {
         Value::Array(a) if a.len() == 4 => {

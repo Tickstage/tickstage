@@ -1,4 +1,3 @@
-"""A3 / A4. All game operations go through the checkout-local, guarded bench."""
 import json
 import os
 import re
@@ -66,7 +65,6 @@ class Check:
                 try:
                     stdout, _ = proc.communicate()
                 except (InterruptedError, KeyboardInterrupt):
-                    # Give bench.sh its EXIT trap instead of killing the guard.
                     if proc.poll() is None:
                         proc.terminate()
                     proc.communicate()
@@ -152,8 +150,6 @@ class Check:
         require(not (HOME / "state.env").exists(), "已有测试台记录，请先核实归属")
         require(self.game.resolve().is_relative_to(REPO) and not self.game.is_symlink(),
                 "客户端必须属于本 checkout 的独立 MCT_HOME")
-        # Install the exact ZIP as a client resource pack. No extra HTTP listener,
-        # server plugin or client mod. Only change this bench instance when idle.
         options = self.game / "options.txt"
         warmup = not options.is_file()
         if warmup:
@@ -211,8 +207,6 @@ class Check:
         return state
 
     def close(self):
-        # Let the real linger task do its work. A forced stop here would hide
-        # a broken automatic cleanup path.
         deadline = time.monotonic() + 35
         while True:
             state = self.status()
@@ -359,7 +353,6 @@ class Check:
             hit = self.mct("entity", "attack", "--id", str(proxies[0]["id"]), "--max-distance", "3", name=f"attack-{i}")
             require(hit["success"] and hit["entityId"] == proxies[0]["id"]
                     and hit["entityType"] == "minecraft:interaction", "客户端没有击中 Boss")
-            # The server resets the vanilla cooldown on each accepted attack.
             if i != 3:
                 time.sleep(0.35)
         state = self.status("finished")

@@ -5,16 +5,6 @@ import java.util.List;
 import java.util.Map;
 import studio.combat.model.Diagnostic;
 
-/**
- * 宿主把 core 世界投影给 combat-ai 时，额外提供哪些公开信息。默认 {@link #LEGACY}：与旧版运行时、旧桥逐位一致。
- * <ul>
- *   <li>{@code bodyRadius}：单位体型半径。射程按 core 的 edge 语义判定（对单位施放量到目标体表，对地点施放量到中心）。</li>
- *   <li>{@code summonOwner}：召唤物的主人（公开可见）。{@code self.ownSummons} 按主人计数，不再依赖 ArenaSim 的命名约定。</li>
- *   <li>{@code statuses}：本人全部状态；他人身上带可见特效（fx）的状态。都在记帧时快照，按反应延迟回看。</li>
- *   <li>{@code skillShape}：技能的实际作用半径（真正结算效果的那层 area 的半径），供 clusterSize 等事实使用。</li>
- * </ul>
- * 时间事实（{@code time.tick}、{@code self.phaseTicks} 与 afterTick 条件）不受开关影响，总是可用：它们只读真实战斗 tick。
- */
 public record Projection(boolean bodyRadius, boolean summonOwner, boolean statuses, boolean skillShape) {
     public static final Projection LEGACY = new Projection(false, false, false, false);
     public static final Projection CORE_V2 = new Projection(true, true, true, true);
@@ -34,7 +24,6 @@ public record Projection(boolean bodyRadius, boolean summonOwner, boolean status
         return m;
     }
 
-    /** "legacy" | "core-v2" | {"preset": ..., 各开关: bool}。缺省为 legacy。 */
     static Projection parse(Object spec, List<Diagnostic> errs) {
         if (spec == null) return LEGACY;
         if (spec instanceof String s) {

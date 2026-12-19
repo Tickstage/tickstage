@@ -1,8 +1,3 @@
-"""战斗事件 → 声音计划（一次性 cue + 持续音实例）。纯函数：同样输入得到同样计划。
-
-时间一律用"视频时间"：事件起点 = 导演报告里该事件的 frame / fps（即视觉第一次出现的那一帧）。
-持续音的起止 tick 经复刻的 TimeMap 换成帧；片段外的部分裁掉，片段开始前已在进行的持续音从中段进入。
-"""
 
 import hashlib
 import math
@@ -17,13 +12,11 @@ def finite_num(v):
 
 
 def h01(*parts):
-    """确定性 [0,1) 哈希。"""
     d = hashlib.sha256("|".join(str(p) for p in parts).encode()).digest()
     return int.from_bytes(d[:8], "big") / 2 ** 64
 
 
 class World:
-    """回放查询：演员信息与某 tick 的位置。"""
 
     def __init__(self, replay):
         self.actors = {a["id"]: a for a in replay["actors"] if isinstance(a, dict) and "id" in a}
@@ -55,7 +48,6 @@ class World:
 
 
 def event_position(e, at, world):
-    """返回 (位置, 来源)。at: auto|pos|actor|target|center（显式居中，不给位置）。"""
     if at == "center":
         return None, "center"
     order = {"pos": ["pos"], "actor": ["actor"], "target": ["target", "actor"],
@@ -72,11 +64,9 @@ def event_position(e, at, world):
     return None, "none"
 
 
-# ---------------------------------------------------------------- 持续音的起止配对（合同语义，与技能名无关）
 
 
 def sustain_span(i, e, events, by_actor_after):
-    """返回 (endTick, endKind, nominalTicks)。endKind: resolve（正常结算）/ cut（打断、取消、死亡）/ expire。"""
     t = e["tick"]
     typ = e["type"]
     if typ in ("cast", "charge"):
@@ -112,7 +102,6 @@ def sustain_span(i, e, events, by_actor_after):
         return t + dur, "expire", dur
     dur = float(e.get("duration") or 0)
     if typ in ("status", "shield"):
-        # 持有者：apply/gain/refresh/break 的 target，expire/remove 的 actor（合同 §7.3：到期和移除类事件的 actor 是持有者）
         def holder(f):
             if f["type"] in ("status", "shield") and f.get("op") in ("expire", "remove"):
                 return f.get("actor")
@@ -136,7 +125,7 @@ def sustain_span(i, e, events, by_actor_after):
             elif op == "expire":
                 return f["tick"], "expire", dur
             elif op in ("apply", "gain"):
-                return f["tick"], "cut", dur  # 被新实例顶替
+                return f["tick"], "cut", dur
         return (end if math.isfinite(end) else t), "expire", dur
     if typ in ("phase", "displace"):
         for j in by_actor_after(e.get("actor"), i):
@@ -156,7 +145,7 @@ class Planner:
         self.tm = inputs.timemap
         self.world = World(inputs.replay)
         self.events = inputs.replay["events"]
-        self.listener = listener  # {"mode": "centered"|"static", ...}
+        self.listener = listener
         self._by_actor = {}
         for j, e in enumerate(self.events):
             self._by_actor.setdefault(e.get("actor"), []).append(j)
@@ -178,7 +167,7 @@ class Planner:
         video_end = tm.frames / fps
         events = self.events
         in_range = set(self.inp.in_range)
-        records = {}  # 区间内每个事件一条
+        records = {}
         coverage = {}
         unknown = {}
         oneshots = []
@@ -195,7 +184,6 @@ class Planner:
             sub = sub_of(e)
             key = e["type"] + (f".{sub}" if sub else "")
             if not inside:
-                # 片段外：只关心"在片段开始前起、跨进片段"的持续音
                 if rule and rule.get("sustain") and e["tick"] < tm.from_tick:
                     s = self._sustain(i, e, ri, rule, video_end, before_range=True)
                     if s:
@@ -221,7 +209,6 @@ class Planner:
                 continue
             cov(key, "voiced")
             if frame is None:
-                # 区间内但晚于最后一帧（片尾延长之外的最后零点几 tick）
                 rec["status"] = "after_last_frame"
                 continue
             if rule.get("sound"):
@@ -249,7 +236,6 @@ class Planner:
         return {"records": records, "coverage": coverage, "unknown": sorted(unknown.values(), key=lambda u: -u["count"]),
                 "cues": cues, "sustains": sus, "stats": stats}
 
-    # ------------------------------------------------------------ 持续音
 
     def _sustain(self, i, e, ri, rule, video_end, before_range):
         tm = self.tm
@@ -260,7 +246,7 @@ class Planner:
         if t1 < tm.from_tick:
             return None
         f0 = tm.frame_of(t0) if t0 >= tm.from_tick else None
-        v0 = f0 / tm.fps if f0 is not None else (t0 - tm.from_tick) / TICK_RATE  # 片段前的部分按原速外推，反正会被裁掉
+        v0 = f0 / tm.fps if f0 is not None else (t0 - tm.from_tick) / TICK_RATE
         f1 = tm.frame_of(t1)
         if f1 is None or t1 > tm.to_tick:
             v1, end_kind_eff = video_end, "range_end"
@@ -272,7 +258,6 @@ class Planner:
         pos, src = event_position(e, rule.get("at", "auto"), self.world)
         name = rule["sustain"]
         spec = self.m.sustains[name]
-        # 进度：每 10 ms 一个点，按 TimeMap 把视频时间换回 tick，再除以名义时长
         steps = int(math.ceil((v1 - vs) / 0.01)) + 2
         nom = nominal if nominal > 0 else max(1.0, t1 - t0)
         prog = []
@@ -309,14 +294,13 @@ class Planner:
             s["gain"] = min(1.0, s["gain"] * min(mg["maxGain"], 1 + mg["gainPerDouble"] * math.log2(n)))
         return out
 
-    # ------------------------------------------------------------ 一次性音：合并、冷却、疲劳、预算、闪避、慢放
 
     def _shape_oneshots(self, cues, records, stats):
         tm, mix = self.tm, self.m.mix
         cues.sort(key=lambda c: (c["t"], -c["priority"], c["lead"]))
         mg = mix["merge"]
         kept = []
-        last = {}  # preset -> 最近一个保留的 cue
+        last = {}
         for c in cues:
             p = last.get(c["preset"])
             if p is not None:
@@ -345,7 +329,6 @@ class Planner:
             if n > 1:
                 c["gain"] *= min(mg["maxGain"], 1 + mg["gainPerDouble"] * math.log2(n))
                 c["notes"].append(f"merged×{n}")
-        # 时间窗预算：同窗内最多 maxVoices 个，总增益不超过 maxGain（优先级低的先让）
         bd = mix["budget"]
         win = bd["windowMs"] / 1000.0
         buckets = {}
@@ -362,7 +345,6 @@ class Planner:
             live = [c for c in group if id(c) not in dropped]
             total = sum(c["gain"] for c in live)
             if total > bd["maxGain"] and len(live) > 1:
-                # 关键事件（死亡、转阶段……priority ≥ duck.minPriority）不让路，且至少保住最响的一个；其余按比例让出空间
                 guard = mix["duck"]["minPriority"]
                 protected = [c for c in live if c["priority"] >= guard] or live[:1]
                 yielding = [c for c in live if c not in protected]
@@ -375,7 +357,6 @@ class Planner:
                         c["notes"].append(f"budget×{k:.2f}")
                         stats["budgetScaled"] += 1
         kept = [c for c in kept if id(c) not in dropped]
-        # 滑动窗响度预算：密集段里尾音会跨窗累积，次要的 cue 按剩余空间让路（重要的 cue 豁免）
         span = bd["spanMs"] / 1000.0
         recent = []
         for c in kept:
@@ -388,7 +369,6 @@ class Planner:
                     c["notes"].append(f"span×{k:.2f}")
                     stats["spanScaled"] += 1
             recent.append(c)
-        # 闪避：死亡、转阶段这类高优先级 cue 之后的一小段，低优先级 cue 让路
         dk = mix["duck"]
         heads = [c["t"] for c in kept if c["priority"] >= dk["minPriority"]]
         if heads:
@@ -397,7 +377,6 @@ class Planner:
                     c["gain"] *= dk["gain"]
                     c["notes"].append(f"duck×{dk['gain']}")
                     stats["ducked"] += 1
-        # 慢放：一次性音不拉伸（会糊），只轻微降调以配合画面；抖动避免机枪感
         sm = mix["slowmo"]
         for c in kept:
             rate = tm.rate_at_frame(c["frame"])

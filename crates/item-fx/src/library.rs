@@ -1,4 +1,3 @@
-//! 资源库：物品定义 → 模型（父链/纹理别名/display）→ 纹理，全部带缓存与诊断。
 
 use crate::bake::{self, BakedModel, FaceTexture};
 use crate::diag::{DiagCode, Diagnostic, ResourceLocation, Severity};
@@ -13,20 +12,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-/// 父模型链最大深度。
 pub const MAX_PARENT_DEPTH: usize = 64;
-/// 物品模型定义（composite/condition 等）的最大嵌套深度。
 pub const MAX_ITEM_MODEL_DEPTH: usize = 32;
-/// 单个物品展开后的最大图层数。
 pub const MAX_ITEM_LAYERS: usize = 64;
 
-/// 物品渲染时的一个图层（`composite` 会产生多个）。每层使用**自己模型**的 display 变换。
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemLayer {
     pub model: Arc<BakedModel>,
-    /// 按 `tintindex` 下标的 RGB 着色（0..1）；越界的索引为白色。
     pub tints: Vec<[f32; 3]>,
-    /// 物品定义中的 `transformation`（含父级 composite 的复合），在 display 变换之后、模型居中之前应用。
     pub transform: Mat4,
 }
 
@@ -39,12 +32,10 @@ impl ItemLayer {
     }
 }
 
-/// `item_model` ID 解析后的结果。
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedItem {
     pub id: String,
     pub layers: Vec<ItemLayer>,
-    /// 定义缺失或无法解析（此时 layers 为一个紫黑方块）。
     pub missing: bool,
 }
 
@@ -72,18 +63,14 @@ thread_local! {
 }
 
 impl AssetLibrary {
-    /// 默认只读本地目录。若外层通过 `with_scoped_fallback` 显式指定了资源层，则在打开时绑定。
     pub fn open(root: impl AsRef<Path>) -> Result<Self, Diagnostic> {
         Self::open_inner(root.as_ref(), SCOPED_FALLBACK.with(|f| f.borrow().clone()))
     }
 
-    /// 只在包内文件不存在时才查询只读资源层。不会将其内容写回目录或暴露给 `pack()`。
     pub fn open_with_fallback(root: impl AsRef<Path>, fallback: Arc<dyn AssetFallback>) -> Result<Self, Diagnostic> {
         Self::open_inner(root.as_ref(), Some(fallback))
     }
 
-    /// 供在内部调用 `open` 的同步分层加载器使用；只影响本线程、此闭包内新打开的库。
-    /// 嵌套调用、提前返回或 panic 展开时均恢复旧值。可直接传参时优先使用 `open_with_fallback`。
     pub fn with_scoped_fallback<T>(fallback: Arc<dyn AssetFallback>, load: impl FnOnce() -> T) -> T {
         struct Restore(Option<Arc<dyn AssetFallback>>);
         impl Drop for Restore {
@@ -124,7 +111,6 @@ impl AssetLibrary {
         Ok(bytes)
     }
 
-    // 返回是否使用了补充层，防止给用户自己的 PNG 套上另一个来源的动画元数据。
     fn read_asset(&self, kind: AssetKind, loc: &ResourceLocation) -> Result<(Option<Vec<u8>>, bool), Diagnostic> {
         match self.pack.read(kind, loc)? {
             Some(data) => Ok((Some(data), false)),
@@ -136,7 +122,6 @@ impl AssetLibrary {
         &self.pack
     }
 
-    /// 所有已加载纹理；`TextureId(i)` 即下标 `i`。下标 0 恒为缺失纹理。
     pub fn textures(&self) -> &[TextureAsset] {
         &self.textures
     }
@@ -163,15 +148,11 @@ impl AssetLibrary {
         }
     }
 
-    /// 已解析过的物品（`Timeline::compile` 之后可无副作用地查询）。
     pub fn cached_item(&self, id: &str) -> Option<&Arc<ResolvedItem>> {
         self.items.get(id)
     }
 
-    // ---------------- 物品定义 ----------------
 
-    /// 解析 `item_model` ID（如 `crystal_ripple:ripple/f0` → `assets/crystal_ripple/items/ripple/f0.json`）。
-    /// 永不失败：问题记入诊断，并以紫黑方块代替（与真客户端的缺失模型一致）。
     pub fn item(&mut self, id: &str) -> Arc<ResolvedItem> {
         if let Some(i) = self.items.get(id) {
             return i.clone();
@@ -276,7 +257,6 @@ impl AssetLibrary {
                 }
             },
             "range_dispatch" => {
-                // 展示实体中的默认物品属性值按 0 处理：取阈值 ≤ 0 的最后一项，否则 fallback。
                 let entries = o.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
                 let mut pick: Option<(f64, Value)> = None;
                 for e in &entries {
@@ -333,7 +313,6 @@ impl AssetLibrary {
         })
     }
 
-    // ---------------- 模型 ----------------
 
     fn missing_model(&mut self, id: ResourceLocation) -> Arc<BakedModel> {
         Arc::new(bake::bake_missing(id, self.missing_texture))
@@ -373,7 +352,6 @@ impl AssetLibrary {
         result.map(Some).ok_or(())
     }
 
-    /// 解析并烘焙模型（含父链合并）。失败时返回缺失模型占位并记录诊断。
     pub fn model(&mut self, loc: &ResourceLocation) -> Arc<BakedModel> {
         if let Some(m) = self.models.get(loc) {
             return m.clone();
@@ -437,7 +415,6 @@ impl AssetLibrary {
             }
         }
 
-        // 合并：纹理按键由根向子覆盖；display 每个上下文取最近定义；几何取最近的 elements。
         let mut textures: HashMap<String, RawTexture> = HashMap::new();
         for m in chain.iter().rev() {
             for (k, t) in &m.textures {
@@ -506,7 +483,6 @@ impl AssetLibrary {
         }
     }
 
-    /// 解析面上的纹理引用（`#var` 或 `var`），沿别名链查找，检测循环。
     fn face_texture(&mut self, reference: &str, textures: &HashMap<String, RawTexture>, subject: &str) -> FaceTexture {
         let mut name = reference.strip_prefix('#').unwrap_or(reference).to_string();
         let mut visited = vec![name.clone()];
@@ -540,9 +516,7 @@ impl AssetLibrary {
         }
     }
 
-    // ---------------- 纹理 ----------------
 
-    /// 按图集规则加载纹理（含 `.png.mcmeta` 动画）。失败返回缺失纹理并记录诊断。
     pub fn load_texture(&mut self, sprite: &ResourceLocation) -> TextureId {
         if let Some(id) = self.texture_ids.get(sprite) {
             return *id;

@@ -5,11 +5,6 @@ import java.util.Map;
 import studio.combat.ai.json.J;
 import studio.combat.ai.json.JsonException;
 
-/**
- * 公开静态地形：XZ 平面网格，格 (i,k) 覆盖 x∈[i,i+1), z∈[k,k+1)，地面高度 groundY。
- * 字符：'.' 地面，'#' 墙（挡路挡视线），'o' 晶柱（挡路挡视线），',' 碎晶（挡路不挡视线）。
- * rows[0] 对应 k=0（z 最小的一行）。
- */
 public final class GridMap {
     private final int width;
     private final int depth;
@@ -70,15 +65,12 @@ public final class GridMap {
 
     public boolean walkableAt(Vec3 p) { return walkable(cellX(p.x()), cellZ(p.z())); }
 
-    /** 视线检测：沿 XZ 线段做网格遍历（Amanatides-Woo），起止格自身不算遮挡。 */
     public boolean lineOfSight(Vec3 a, Vec3 b) {
         return traverse(a, b, true);
     }
 
-    /** 直线可走：线段经过的所有格都可走（用于路径拉直）。 */
     public boolean straightWalkable(Vec3 a, Vec3 b) {
         if (!traverse(a, b, false)) return false;
-        // 线段两侧各偏移一点再测，避免擦角穿墙
         double dx = b.x() - a.x(), dz = b.z() - a.z();
         double len = StrictMath.sqrt(dx * dx + dz * dz);
         if (len < 1e-9) return true;
@@ -105,7 +97,6 @@ public final class GridMap {
             if (tMaxX < tMaxZ) { tMaxX += tDeltaX; i += stepI; }
             else if (tMaxZ < tMaxX) { tMaxZ += tDeltaZ; k += stepK; }
             else {
-                // 恰好穿过格点：两个相邻格都要检查
                 if (sight ? (blocksSight(i + stepI, k) && blocksSight(i, k + stepK))
                           : (!walkable(i + stepI, k) || !walkable(i, k + stepK))) return false;
                 tMaxX += tDeltaX; tMaxZ += tDeltaZ; i += stepI; k += stepK;

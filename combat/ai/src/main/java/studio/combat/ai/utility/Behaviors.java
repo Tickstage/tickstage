@@ -11,10 +11,6 @@ import studio.combat.ai.geom.Vec3;
 import studio.combat.ai.json.J;
 import studio.combat.ai.json.JsonException;
 
-/**
- * 内置行为：cast（施放）、move（approach / keepRange / escape / away / follow）、idle。
- * 这些只是「自己这边能判断的」可行性检查；规则层仍会独立裁决。
- */
 public final class Behaviors {
     private Behaviors() {}
 
@@ -111,7 +107,6 @@ public final class Behaviors {
             }
             if (!r.ok() || r.status() == Pathfinder.Status.ALREADY_THERE) {
                 String reason = Navigator.failReason(r);
-                // 目标处在已知危险区里时，「找不到路」的真正原因是没有安全落脚点
                 if (r.status() == Pathfinder.Status.UNREACHABLE && t != null
                         && nav.dangerAt(t.pos(), ctx.profile().nav().hazardLookaheadTicks()) != null) {
                     reason = "no_safe_position";

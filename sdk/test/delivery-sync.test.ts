@@ -1,4 +1,3 @@
-// 防漂移：DELIVERY_LIMITS.paper 必须与 delivery/packer 源码中的公开常量逐项一致（读源码文本，不依赖二进制）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -42,13 +41,11 @@ test('DELIVERY_LIMITS.paper 与 packer 公开常量一致', { skip }, () => {
     assert.notEqual(packer, undefined, `packer 缺少常量 ${name}（被改名或删除？）`);
     assert.equal(sdk, packer, `${name}: packer=${packer} SDK=${sdk}`);
   }
-  // 关键帧字段范围写在解析调用里
   assert.match(source, /opt_vec3\("rotation", -36_000\.0, 36_000\.0/);
   assert.equal(L.maxRotationDeg, 36000);
   assert.match(source, /opt_vec3\("scale", -64\.0, 64\.0/);
   assert.equal(L.maxScale, 64);
   assert.match(source, /req_vec3\("translation", -MAX_LOCAL, MAX_LOCAL/);
-  // from-scene：每个展示体一个实体，缩放 = scale × size；小数 tick 记为 timing.subtick（approximate）
   assert.match(sceneImport, /for d in &scene\.displays/);
   assert.match(sceneImport, /k\.value\.scale\.mul_elem\(d\.size\)/);
   assert.match(capability, /"timing\.subtick", Approximate/);

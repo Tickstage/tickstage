@@ -1,4 +1,3 @@
-"""输入加载与"回放 ↔ 导演报告 ↔ 视频"对应性校验。任何一项不满足都早失败，不写文件。"""
 
 import hashlib
 import json
@@ -13,7 +12,6 @@ from .timemap import RULES, TimeMap
 
 
 def display_path(path):
-    """报告里的路径：在当前目录下给相对路径，否则只给文件名（不泄漏本机绝对路径）。"""
     ap = os.path.abspath(path)
     cwd = os.getcwd()
     return os.path.relpath(ap, cwd) if ap.startswith(cwd + os.sep) else os.path.basename(ap)
@@ -98,11 +96,10 @@ def check_report(rep):
         raise Fail(d)
 
 
-PSNR_MIN = 20.0  # 同一份视频与其关键帧 PNG 实测约 29 dB（h264 有损）；不同机位约 13 dB
+PSNR_MIN = 20.0
 
 
 def keyframe_spotcheck(report, report_path, video_path, limit=3):
-    """旧报告的补充校验：报告旁的封面/关键帧 PNG 是渲染时的原始帧，与视频对应帧比 PSNR。"""
     base = os.path.dirname(os.path.abspath(report_path))
     cands = []
     cov = report.get("cover") or {}
@@ -146,12 +143,11 @@ def probe_video(path):
 
 
 class Inputs:
-    """校验通过的一组输入。"""
 
     def __init__(self, replay_path, report_path, video_path, require_video_hash=False):
         self.replay_path, self.report_path = replay_path, report_path
         self.require_video_hash = require_video_hash
-        self.warnings = []  # 不阻断、但必须让调用方看见的问题（例如旧报告只能弱校验视频）
+        self.warnings = []
         self.replay, raw = load_json(replay_path, "replay")
         self.replay_sha = hashlib.sha256(raw).hexdigest()
         self.report, _ = load_json(report_path, "report")
@@ -189,7 +185,6 @@ class Inputs:
         tick_rate = float(r.get("tickRate", 20))
         if tick_rate != 20.0:
             d.append(Diag("error", "unsupported_tick_rate", "replay/tickRate", "studio-audio 时间轴固定 20 tick/s，这里只支持 tickRate 20 的回放"))
-        # 导演层的帧序列规则有过演进（见 timemap.RULES）：按报告的帧数与逐事件 frame 选出唯一能复现的那一版
         cands = [TimeMap(rep["range"]["fromTick"], rep["range"]["toTick"], rep["timeMap"]["fps"], tick_rate, rep["timeMap"]["segments"], rule)
                  for rule in RULES]
 
@@ -203,7 +198,6 @@ class Inputs:
         if tm.frames != rep["timeMap"]["frames"]:
             d.append(Diag("error", "timemap_mismatch", "report/timeMap/frames",
                           f"按报告的 range/segments 用已知规则 {list(RULES)} 复刻 TimeMap 得到 {[t.frames for t in cands]} 帧，报告是 {rep['timeMap']['frames']} 帧（导演层的 TimeMap 规则又变了，需要同步 timemap.py）"))
-        # 报告事件 ↔ 回放事件逐条对应；报告 frame ↔ 复刻 TimeMap 逐条一致
         evs = r["events"]
         mism, frame_bad = [], []
         for k, re_ in enumerate(rep["events"]):
@@ -229,7 +223,6 @@ class Inputs:
             d.append(Diag("error", "replay_report_mismatch", "report/events",
                           f"报告列出 {len(rep['events'])} 个区间内事件，回放在 [{tm.from_tick},{tm.to_tick}] 内有 {len(in_range)} 个"))
         self.in_range = in_range
-        # 视频：报告不含视频哈希，只能核对帧数/帧率/分辨率（弱对应，如实写进报告）
         info = probe_video(self.video_path)
         vs = [s for s in info.get("streams", []) if s.get("codec_type") == "video"]
         aus = [s for s in info.get("streams", []) if s.get("codec_type") == "audio"]
@@ -257,7 +250,6 @@ class Inputs:
         return corr
 
     def _video_identity(self, cv, d):
-        """新版导演报告记录了落盘 MP4 的 sha256：逐字节强校验。旧报告没有：弱校验 + 关键帧抽查 + 醒目警示。"""
         want = self.report["video"].get("sha256")
         cv["reportSha256"] = want
         if isinstance(want, str):
@@ -290,7 +282,6 @@ class Inputs:
                                   + "需要强校验请用新版 studio-director 重新出片，或加 --require-video-hash 让这种情况直接失败"))
 
     def recheck_video(self):
-        """混音前再核一次：校验之后视频被替换也不能写出成品。"""
         now = sha256_file(self.video_path)
         if now != self.correspondence["video"]["sha256"]:
             raise Fail([Diag("error", "video_changed", "video", "视频在校验之后被改动或替换（sha256 变了），拒绝混音")])

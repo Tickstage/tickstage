@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// 最小端到端：只调用现有 studio-agent CLI（与 MCP 同一工具表），后端全部取自一个 local 构建目录。
-//   node local/lib/e2e.mjs <构建目录> <新工作区> [--seeds 7,11] [--film-seeds 7,11] [--no-film] [--no-fx]
-// 工作区必须不存在或为空；每次调用的请求与响应写在 <工作区>/calls/，汇总写 <工作区>/e2e.json 与 summary.md。
-// 特效：create_project → 写原创片段 → validate（按诊断 fix 修）→ render → select → export（blocked 时按 acceptTemplate 显式确认）→ verify_package
-// 战斗：encounter_create paper-party-ai → encounter_validate → encounter_simulate（studio-ai，各种子）→ encounter_direct render + sound
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -25,7 +20,6 @@ const WORK = path.resolve(workArg);
 const SEEDS = opt('--seeds', '7,11').split(',').map(Number);
 const FILM = argv.includes('--no-film') ? [] : opt('--film-seeds', '7,11').split(',').map(Number);
 const DO_FX = !argv.includes('--no-fx');
-// 胜负、tick、摘要沿用 Paper 对照值。指纹使用当前拆分工程物化后的配置与输入字节。
 const REFERENCE = { 11: { durationTicks: 1714, digest: '741a7ee1b897edf8', winner: 'party', fingerprint: 'ff41660926b98e69' } };
 
 if (existsSync(WORK) && readdirSync(WORK).length) {
@@ -69,7 +63,6 @@ function call(tool, args, why) {
   return { exit: r.status, data, file };
 }
 
-/** 响应里出现的所有长十六进制串，用来判断它引用了哪个后端产物。 */
 function hexes(v) {
   return new Set(JSON.stringify(v).match(/\b[0-9a-f]{16,64}\b/g) ?? []);
 }
@@ -85,7 +78,6 @@ function sharedTargetRefs(v) {
 const t0 = Date.now();
 const summary = { build: BUILD, work: WORK, manifestTree: manifest.source.tree, fx: {}, combat: {} };
 
-// ---------------- 特效 ----------------
 if (DO_FX) {
   const caps = call('capabilities', {}, '能力与后端身份');
   check('capabilities 成功', caps.exit === 0, caps.data?.status);
@@ -97,7 +89,6 @@ if (DO_FX) {
   const man = JSON.parse(call('read_file', { project: 'fx', path: 'tickstage.project.json' }, '读清单').data?.content ?? '{}');
   const fxId = Object.keys(man.fx ?? {})[0];
   const includePtr = Array.isArray(man.fx?.[fxId]?.include) ? `/fx/${fxId}/include` : undefined;
-  // 原创片段：贴地一圈冷色螺旋 + 两道交错上升的光迹
   const frag = {
     note: '霜环：贴地冷色双臂螺旋，两道交错上升的光迹在顶端汇合',
     emitters: [
@@ -132,7 +123,6 @@ if (DO_FX) {
   check('export 生成交付包', e.data?.status === 'exported' && !!e.data?.package, e.data?.status);
   const vp = e.data?.package ? call('verify_package', { project: 'fx', package: e.data.package }, '独立复核交付包') : undefined;
   check('verify_package 通过', vp?.exit === 0 && vp?.data?.ok !== false, vp?.data?.status);
-  // 渲染版本的 version.json 记录了 studio 的哈希；交付包不记录打包器哈希，studio-fx 身份只能取 capabilities 的报告
   const vjson = pick ? path.join(WORK, 'fx/out/versions', pick, 'version.json') : '';
   const vSeen = existsSync(vjson) ? backendsSeen(readFileSync(vjson, 'utf8')) : {};
   check('选定版本由本构建的 studio 渲染（version.json）', !!vSeen.studio, { version: pick, seen: Object.keys(vSeen) });
@@ -141,7 +131,6 @@ if (DO_FX) {
   summary.fx = { example: exName, versions: items.length, selected: pick, exportFirst: blockedFirst ? 'blocked' : e.data?.status, export: e.data?.status, package: e.data?.package, verify: vp?.data?.status ?? vp?.data?.ok, inGameVerified: false };
 }
 
-// ---------------- 战斗 ----------------
 const ecaps = call('encounter_capabilities', {}, '战斗后端身份');
 const sai = ecaps.data?.backends?.studioAi;
 check('studio-ai 后端可用且就是本构建的 Paper 插件 jar', sai?.available && builtShas.paper?.startsWith(String(sai.sha256 ?? '').slice(0, 16)), { available: sai?.available, sha256: sai?.sha256, path: sai?.path });
@@ -176,7 +165,6 @@ for (const seed of FILM) {
   const d = call('encounter_direct', { project: 'party', run, mode: 'render', sound: true }, `seed ${seed} 整场出片 + 原创配音`);
   const take = d.data?.takes?.[0] ?? d.data;
   const work = take?.sound?.work ?? d.data?.sound?.work;
-  // 工具返回的产物路径相对项目目录
   const workAbs = work ? path.resolve(WORK, 'party', work) : undefined;
   let audioStreams;
   if (workAbs && existsSync(path.join(workAbs, 'preview.mp4'))) {

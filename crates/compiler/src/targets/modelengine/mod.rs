@@ -1,6 +1,3 @@
-//! Model Engine R4 consumes self-contained Blockbench blueprints. The shared
-//! frontend owns parsing and source tracking. Never copy a texture path or
-//! editor state into the distributable blueprint.
 mod animation;
 mod rig;
 
@@ -246,7 +243,6 @@ fn valid_name(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-.".contains(&b))
 }
 
-// Stable IDs also make small hand-authored models with symbolic UUIDs usable.
 fn uuid(kind: &str, index: usize) -> String {
     let h = studio_actor_pack::pack::sha256_hex(format!("tickstage/me/{kind}/{index}").as_bytes());
     format!(

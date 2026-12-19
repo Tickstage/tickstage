@@ -1,6 +1,3 @@
-/**
- * 最小 PNG 读写（8 位 RGB/RGBA、非隔行，正是渲染器输出的格式），用于版本间逐像素比较与差异图。
- */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 
@@ -101,15 +98,12 @@ export function encodePng(img: Image): Buffer {
 export interface DiffStats {
   width: number;
   height: number;
-  /** 平均每通道绝对差（0..255）。 */
   meanAbsDiff: number;
-  /** 任一通道差 > threshold 的像素占比。 */
   changedRatio: number;
   threshold: number;
   identical: boolean;
 }
 
-/** a、b 同尺寸；返回统计与差异热图（变化处按差值亮度着色，未变处为 a 的暗化灰度）。 */
 export function diffImages(a: Image, b: Image, threshold = 8): { stats: DiffStats; heat: Image; side: Image } {
   if (a.width !== b.width || a.height !== b.height) throw new Error('尺寸不同');
   const n = a.width * a.height;

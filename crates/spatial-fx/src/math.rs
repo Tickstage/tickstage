@@ -1,4 +1,3 @@
-//! 最小向量数学。内部一律 f64，输出网格时再转 f32。
 
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub};
 
@@ -114,7 +113,6 @@ pub fn smoothstep(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// 线性 0→1 包络：`attack` 上升、`hold` 保持、`release` 下降；区间外严格为 0。
 pub fn envelope(age: f64, attack: f64, hold: f64, release: f64) -> f64 {
     if !(age >= 0.0) {
         return 0.0;
@@ -134,8 +132,6 @@ pub fn envelope(age: f64, attack: f64, hold: f64, release: f64) -> f64 {
     }
 }
 
-/// 向心 Catmull-Rom（alpha = 0.5）。在 p1→p2 之间按 t∈[0,1] 求值，
-/// 对不均匀间距不产生尖点或自交环。
 pub fn catmull_rom_centripetal(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f64) -> Vec3 {
     fn knot(a: Vec3, b: Vec3) -> f64 {
         a.distance(b).sqrt().max(1e-6)
@@ -153,7 +149,6 @@ pub fn catmull_rom_centripetal(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f64) -
     b1 * ((t2 - u) / (t2 - t1)) + b2 * ((u - t1) / (t2 - t1))
 }
 
-/// 确定性 32 位整数哈希（无状态，适合按 tick 格点取噪声）。
 pub fn hash_u32(mut x: u32) -> u32 {
     x ^= x >> 16;
     x = x.wrapping_mul(0x7feb_352d);
@@ -163,7 +158,6 @@ pub fn hash_u32(mut x: u32) -> u32 {
     x
 }
 
-/// 格点值 → [-1, 1]。
 pub fn lattice(seed: u32, channel: u32, i: i64) -> f64 {
     let h = hash_u32(
         seed ^ hash_u32(
@@ -174,7 +168,6 @@ pub fn lattice(seed: u32, channel: u32, i: i64) -> f64 {
     (h as f64 / u32::MAX as f64) * 2.0 - 1.0
 }
 
-/// 平滑一维值噪声，`x` 为格点坐标，输出 [-1, 1]，对 x 连续。
 pub fn value_noise(seed: u32, channel: u32, x: f64) -> f64 {
     let i = x.floor();
     let f = x - i;

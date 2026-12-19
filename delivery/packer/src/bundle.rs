@@ -1,4 +1,3 @@
-//! 构建与校验交付包：资源包 ZIP + 播放文件 + 导出预览 + 清单（哈希/版本/能力报告）。
 
 use crate::capability::{self, BakeStats, Report};
 use crate::hash::{hex, sha1, sha256};
@@ -26,14 +25,12 @@ pub struct Checked {
     pub source_sha256: String,
 }
 
-/// 解析 + 烘焙 + 能力评估（不写文件）。失败时附带（若已生成）能力报告。
 #[allow(clippy::result_large_err)]
 pub fn check(path: &Path) -> Result<(Checked, Issues), (Issues, Option<Report>)> {
     let (mut src, mut iss) = load_source(path).map_err(|i| (i, None))?;
     let bytes = std::fs::read(path).unwrap_or_default();
     let mut occs = src.occurrences.clone();
     let mut baked = playback::bake_all(&src, &mut occs);
-    // item-fx 分层：导出为普通展示实体，追加到源实体之后（播放文件与导出预览按同一路径处理）
     let mut taken: BTreeSet<String> = src.entities.iter().map(|e| e.id.clone()).collect();
     let mut layer_iss = Issues::default();
     for l in src.layers.clone() {
@@ -44,7 +41,6 @@ pub fn check(path: &Path) -> Result<(Checked, Issues), (Issues, Option<Report>)>
         }
         layer_iss.extend(li);
     }
-    // model 分层：在 item-fx 之后导出，按剩余的模型数 / 实体数预算平分
     let model_layers: Vec<_> = src.layers.iter().filter(|l| matches!(l.status, crate::source::LayerStatus::ExportModel(_))).cloned().collect();
     if !model_layers.is_empty() {
         let mut used_models: BTreeSet<String> = BTreeSet::new();
@@ -85,7 +81,6 @@ pub fn check(path: &Path) -> Result<(Checked, Issues), (Issues, Option<Report>)>
             layer_iss.extend(li);
         }
     }
-    // Sampled layers also consume the shared entity/model/operation budgets.
     for l in src.layers.clone() {
         let crate::source::LayerStatus::Sampled(spec) = &l.status else { continue };
         let exported = if l.kind == "choreography" {
@@ -148,8 +143,6 @@ pub fn check(path: &Path) -> Result<(Checked, Issues), (Issues, Option<Report>)>
     Ok((Checked { source: src, baked, report, source_sha256: hex(&sha256(&bytes)) }, iss))
 }
 
-// Check the expanded operation counts before allocating JSON. A single
-// ring specification can otherwise expand into millions of operations.
 fn check_limits(src: &Source, baked: &playback::Baked, issues: &mut Issues) {
     let mut per_tick = vec![0usize; src.duration as usize + 1];
     let mut models = BTreeSet::new();
@@ -193,13 +186,10 @@ fn file_entry(path: &str, data: &[u8]) -> Value {
     json!({ "path": path, "size": data.len(), "sha1": hex(&sha1(data)), "sha256": hex(&sha256(data)) })
 }
 
-/// 构建；成功返回清单。失败时不写任何输出文件。
 pub fn build(inputs: &[PathBuf], opts: &BuildOptions) -> Result<(Value, Issues), (Issues, Vec<Value>)> {
     build_named(inputs, opts, &BTreeMap::new())
 }
 
-/// Project namespacing affects the playback registry only. Preserve the source
-/// id for model and custom sound resource keys.
 pub fn build_named(inputs: &[PathBuf], opts: &BuildOptions, playback_ids: &BTreeMap<String, String>) -> Result<(Value, Issues), (Issues, Vec<Value>)> {
     let mut all = Issues::default();
     let mut checked = Vec::new();
@@ -247,7 +237,6 @@ pub fn build_named(inputs: &[PathBuf], opts: &BuildOptions, playback_ids: &BTree
             return Err((all, reports));
         }
     };
-    // 分层资源：原样复制的引用闭包；多层/多源共用同一文件时按内容去重，同路径不同内容即冲突
     for (si, c) in checked.iter().enumerate() {
         for ex in &c.baked.layers {
             for (path, data) in &ex.files {
@@ -295,7 +284,6 @@ pub fn build_named(inputs: &[PathBuf], opts: &BuildOptions, playback_ids: &BTree
         let id = playback_ids.get(&c.source.id).unwrap_or(&c.source.id);
         let mut pb = playback::compile(&c.source, &c.baked, &meta);
         pb["effect"]["id"] = json!(id);
-        // 自检：编译结果必须通过独立校验
         let mut pi = Issues::default();
         let summary = playback::validate_playback(&pb, &mut pi);
         if !pi.ok() {
@@ -401,7 +389,6 @@ fn prefix(all: &mut Issues, iss: Issues, n: usize, i: usize) {
 }
 
 fn write_outputs(out: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(), String> {
-    // 先写入临时目录再整体替换，避免半成品
     let tmp = out.with_extension("tmp-build");
     let _ = std::fs::remove_dir_all(&tmp);
     for (rel, data) in files {
@@ -410,7 +397,6 @@ fn write_outputs(out: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(), St
         std::fs::write(&p, data).map_err(|e| format!("{}: {e}", p.display()))?;
     }
     if out.exists() {
-        // 只删除本工具生成过的目录（以 manifest.json 判断），避免误删用户目录
         if !out.join("manifest.json").exists() && std::fs::read_dir(out).map(|mut d| d.next().is_some()).unwrap_or(false) {
             let _ = std::fs::remove_dir_all(&tmp);
             return Err(format!("{} 已存在且不是 studio-fx 输出目录，拒绝覆盖", out.display()));
@@ -420,7 +406,6 @@ fn write_outputs(out: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(), St
     std::fs::rename(&tmp, out).map_err(|e| format!("{}: {e}", out.display()))
 }
 
-/// 独立校验一个构建目录：哈希、ZIP 完整性、播放文件、引用闭合、版本匹配。
 pub fn verify(dir: &Path, vanilla: Option<&Vanilla>) -> (Issues, Value) {
     verify_with(|rel| std::fs::read(dir.join(rel)).map_err(|e| e.to_string()), vanilla)
 }

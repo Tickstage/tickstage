@@ -1,5 +1,3 @@
-//! The small vocabulary used by schema.rs and the combat/core schema.
-//! This is intentionally not a general JSON Schema interpreter.
 use super::*;
 use schema::{ANCHOR, DEFINITIONS, ID, KEY, NS, PATH, SEMVER, SIZE};
 use std::collections::BTreeSet;
@@ -127,10 +125,6 @@ pub(super) fn shape(ds: &mut ProjectDiagnostics, at: &Source, v: &Value, s: &Val
         let Some(branches) = s[keyword].as_array() else {
             continue;
         };
-        // Prefer a branch selected by the discriminator, even when several
-        // fields in that branch are invalid. Keep their original pointers.
-        // Each Effect variant has a distinct tag. Only visit its own children.
-        // Trying every recursive effects[] branch would be exponential in depth.
         if branches
             .iter()
             .all(|b| b["properties"]["type"].get("const").is_some())
@@ -201,8 +195,6 @@ pub(super) fn shape(ds: &mut ProjectDiagnostics, at: &Source, v: &Value, s: &Val
     }
 }
 
-// Use the same reference walk for validation and for the reachability closure.
-// Do not walk user-defined resource names, metadata, animation bindings or x-*.
 pub(super) fn references(v: &Value, at: &Source, f: &mut impl FnMut(&'static str, &str, &Source)) {
     for (k, x) in entries(v) {
         let loc = at.child(k);
@@ -307,7 +299,6 @@ pub(super) fn cross(
                 {
                     return;
                 }
-                // A simulation-only actor may use a director byModel key without a bbmodel.
                 if table == "models"
                     && name == "encounters"
                     && id.contains(':')

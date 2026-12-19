@@ -1,4 +1,3 @@
-//! 目标预览输入层（`--features preview`）：只读交付目录 → 校验 → 解压 → item-fx 中立层。
 #![cfg(feature = "preview")]
 
 use serde_json::{json, Value};
@@ -48,7 +47,6 @@ fn tri_count(lib: &mut fx::AssetLibrary, id: &str) -> usize {
     lib.item(id).layers.iter().flat_map(|l| l.model.batches.iter()).map(|b| b.indices.len() / 3).sum()
 }
 
-/// 不透明（alpha ≥ 0.1）像素占比。
 fn coverage(lib: &mut fx::AssetLibrary, id: &str) -> f64 {
     let item = lib.item(id);
     let b = &item.layers[0].model.batches[0];
@@ -62,13 +60,10 @@ fn rune_crystal_uses_real_models_not_bounding_boxes() {
     let b = build("rune_crystal", "fid-rune");
     let mut l = load(&b, &tmp("fid-rune-out"));
     assert!(!l.lib.has_errors(), "{:?}", l.lib.diagnostics());
-    // 圆盘：镂空符文贴图（大量透明像素），绝非实心方片
     let disc = "studiofx:rune_crystal/disc_awakened";
     let cov = coverage(&mut l.lib, disc);
     assert!(cov > 0.05 && cov < 0.9, "圆盘贴图覆盖率 {cov}");
-    // 水晶：多元素立体模型，三角形远多于一个包围盒（12）
     assert!(tri_count(&mut l.lib, "studiofx:rune_crystal/crystal_awakened") > 24);
-    // 模型切换：tick 39 仍是 dormant，tick 40 起为 awakened；三块碎片在 tick 40 出现、90 消失
     let ids = |t: u64| -> Vec<(String, String)> {
         l.tl.sample(&l.lib, fx::TickTime { tick: t, frac: 0.0 }).entities.iter().map(|e| (e.id.clone(), e.item_model.clone())).collect()
     };
@@ -78,7 +73,6 @@ fn rune_crystal_uses_real_models_not_bounding_boxes() {
     assert_eq!(ids(39).iter().filter(|(i, _)| i.starts_with("shard")).count(), 0);
     assert_eq!(ids(90).iter().filter(|(i, _)| i.starts_with("shard")).count(), 0);
     assert!(ids(100).is_empty(), "实例在 durationTicks 结束时移除全部实体");
-    // 粒子事件全部转出，且能生成轨迹
     let n_ops = l.fxp["timeline"].as_array().unwrap().iter().flat_map(|t| t["ops"].as_array().unwrap()).filter(|o| o["op"] == "particle").count();
     assert_eq!(l.layers.particles.len(), n_ops);
     assert!(ParticleSim::new(&l.layers.particles).tracks.len() > n_ops);
@@ -89,7 +83,6 @@ fn rune_crystal_uses_real_models_not_bounding_boxes() {
 fn sampled_transformation_reaches_playback_targets() {
     let b = build("rune_crystal", "fid-interp");
     let l = load(&b, &tmp("fid-interp-out"));
-    // 对每条 transform：若其插值结束前同一实体没有新的 transform，则结束时刻的采样值必须等于目标
     let mut ops: Vec<(u64, String, Value, u64)> = Vec::new();
     for step in l.fxp["timeline"].as_array().unwrap() {
         for op in step["ops"].as_array().unwrap() {
@@ -101,7 +94,6 @@ fn sampled_transformation_reaches_playback_targets() {
     let mut checked = 0;
     for (i, (t, ent, target, d)) in ops.iter().enumerate() {
         let end = t + d;
-        // 下一段恰在 end 开始时，end 时刻的值仍是本段目标（新段从当前值出发）
         if ops[i + 1..].iter().any(|(t2, e2, _, _)| e2 == ent && *t2 < end) {
             continue;
         }
@@ -127,12 +119,10 @@ fn second_example_is_handled_generically() {
     let mut l = load(&b, &tmp("fid-frost-out"));
     assert!(!l.lib.has_errors(), "{:?}", l.lib.diagnostics());
     assert_eq!(l.fxp["effect"]["namespace"], "glacierfx");
-    // 半透明冰壳 → Translucent 批次；item/generated 精灵 → 逐像素挤出（远多于 12 个三角形）
     let lantern = l.lib.item("glacierfx:frost_lantern/lantern_lit");
     assert!(lantern.layers[0].model.batches.iter().any(|b| b.material == fx::Material::Translucent));
     assert!(lantern.layers[0].model.batches.iter().any(|b| !b.shade));
     assert!(tri_count(&mut l.lib, "glacierfx:frost_lantern/glyph") > 40);
-    // 未设 brightness 的实体给出说明；锚点 fixed 不跟随朝向
     assert!(l.layers.notes.iter().any(|n| n.code == "world_light"));
     assert_eq!(l.layers.timeline["meta"]["anchor"]["followYaw"], false);
     let f = l.tl.sample(&l.lib, fx::TickTime { tick: 55, frac: 0.0 });
@@ -152,7 +142,6 @@ fn tampered_or_mismatched_bundles_are_refused() {
     let err = fidelity::open_bundle(&b, &out).unwrap_err().0;
     assert!(err.errors.iter().any(|e| e.code == "hash_mismatch"), "{:?}", err.errors);
     assert!(!out.join("pack").exists(), "校验失败时不得解压");
-    // 不覆盖陌生目录
     let foreign = tmp("fid-foreign");
     std::fs::create_dir_all(&foreign).unwrap();
     std::fs::write(foreign.join("keep.txt"), b"x").unwrap();
@@ -172,13 +161,11 @@ fn unsupported_capabilities_are_reported() {
     let l = fidelity::layers_from_playback(&fxp, AnchorOpts { yaw: 45.0 });
     let codes: Vec<&str> = l.notes.iter().map(|n| n.code.as_str()).collect();
     assert!(codes.contains(&"billboard") && codes.contains(&"world_light") && codes.contains(&"anchor_static"), "{codes:?}");
-    // followYaw=false 时忽略施法者 yaw（与插件一致）
     assert_eq!(l.timeline["entities"][0]["yaw"], 0.0);
 }
 
 #[test]
 fn vanilla_references_outside_the_pack_are_stubbed_or_reported() {
-    // icicle 改用 minecraft:block/block 父模型；新增一个覆盖成原版贴图的模型
     let src = tmp("fid-vanilla-src");
     let ex = delivery().join("examples/frost_lantern");
     for d in ["models", "textures"] {
@@ -205,7 +192,6 @@ fn vanilla_references_outside_the_pack_are_stubbed_or_reported() {
     let overlay = fidelity::vanilla_overlay(&ob.pack_dir, &ob.verify_summary, None).unwrap();
     assert!(overlay.records().is_empty(), "不能预取未请求的父模型");
     let mut lib = fx::AssetLibrary::open_with_fallback(&ob.pack_dir, overlay.clone()).unwrap();
-    // 父模型空桩后 icicle 是真实几何；原版贴图没有 jar 时无法补，必须是 Error（预览不忠实 → 退出码 1）
     let icicle = lib.item("glacierfx:frost_lantern/icicle");
     assert!(!icicle.layers[0].model.missing);
     assert_eq!(overlay.records(), vec![json!({"file": "assets/minecraft/models/block/block.json", "source": "stub(display-only)", "inMemory": true})]);
@@ -213,7 +199,6 @@ fn vanilla_references_outside_the_pack_are_stubbed_or_reported() {
     let _ = lib.item("glacierfx:frost_lantern/lantern_vanilla");
     let errs: Vec<String> = lib.diagnostics().iter().filter(|d| d.severity == fx::Severity::Error).map(|d| d.subject.clone()).collect();
     assert_eq!(errs, vec!["textures/minecraft:block/ice".to_string()], "{:?}", lib.diagnostics());
-    // 命令行：不忠实时退出码 1，report 标 faithfulModels=false
     let cli_out = tmp("fid-vanilla-cli");
     let st = std::process::Command::new(env!("CARGO_BIN_EXE_studio-fx-preview"))
         .arg(&b)
@@ -227,8 +212,6 @@ fn vanilla_references_outside_the_pack_are_stubbed_or_reported() {
     assert_eq!(r["resourcePack"]["vanillaOverlay"][0]["source"], "stub(display-only)");
 }
 
-/// 背面剔除（`CullMode::Back`，正面 = 逆时针）的前提：item-fx 烘焙出的三角形绕序与面法线一致。
-/// 覆盖立方体元素、零厚度双面元素与 item/generated 逐像素挤出（正反两面各有自己的三角形）。
 #[test]
 fn baked_winding_agrees_with_normals_so_back_face_cull_is_safe() {
     for ex in ["rune_crystal", "frost_lantern"] {
@@ -263,7 +246,6 @@ fn baked_winding_agrees_with_normals_so_back_face_cull_is_safe() {
     }
 }
 
-/// 七个项目模型的独立逐面参考值。只检查烘焙输出，不需要客户端、探针或录制文件。
 #[test]
 fn reference_facing_for_all_rotated_models() {
     let lamp = "DUNSWE DUNSWE DUNSSN DUNSSE DUNSSE DUNESE DUNSWE DUNSWE";
@@ -300,12 +282,9 @@ fn reference_facing_for_all_rotated_models() {
 }
 
 fn client_jar() -> Option<PathBuf> {
-    // 日常回归一律可独立运行。历史素材对照只接受显式指定的路径。
     std::env::var_os("STUDIO_FX_CLIENT_JAR").map(PathBuf::from)
 }
 
-/// scene.cli.json 不能静默丢掉原版粒子：x-layers 带 `vanilla-particles` 项、meta.warnings 列出降级，
-/// 并区分有 jar / 无 jar 两种模式（report.json 与 scene.cli.json 一致）。
 #[test]
 fn cli_scene_wires_particle_events_lighting_and_jar_mode() {
     let b = build("frost_lantern", "fid-cli-scene");

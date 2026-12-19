@@ -204,7 +204,6 @@ fn integer_frame_matches_state_and_interpolates_between() {
         f3.particles.iter().map(|p| p.position).collect::<Vec<_>>(),
         state
     );
-    // speed 0.2 radial from radius 1: horizontal distance is 1 + 0.2·t
     let f = sim.frame_at(3.5).unwrap();
     for p in &f.particles {
         let r = (p.position[0].powi(2) + p.position[2].powi(2)).sqrt();
@@ -214,7 +213,6 @@ fn integer_frame_matches_state_and_interpolates_between() {
             p.position
         );
     }
-    // lifetime 10: visible on ticks 0..=9 only
     assert_eq!(sim.frame_at(9.9).unwrap().particles.len(), 4);
     assert_eq!(sim.frame_at(10.0).unwrap().particles.len(), 0);
 }
@@ -230,7 +228,7 @@ fn end_is_exclusive_and_fractional_counts_accumulate() {
     assert_eq!(spawn_count(e, 4), 0);
     assert_eq!(spawn_count(e, 15), 0);
     let total: u32 = (0..40).map(|t| spawn_count(e, t)).sum();
-    assert_eq!(total, 3); // floor(10 * 0.35)
+    assert_eq!(total, 3);
     let mut sim = Simulation::new(scene);
     sim.seek(14).unwrap();
     let at14 = sim.particles().len();
@@ -307,7 +305,6 @@ fn attached_trail_follows_display_and_axis_rotates() {
     }));
     let mut sim = Simulation::new(scene);
     let f = sim.frame_at(10.0).unwrap();
-    // local [0,1,0] scaled by 2, rotated 45° about Z, plus translation [5,5,0]
     let p = f
         .particles
         .iter()
@@ -325,7 +322,6 @@ fn attached_trail_follows_display_and_axis_rotates() {
         "{:?}",
         d.model
     );
-    // at tick 30 rotation is 90° about Z: the ring plane normal is -X, so all ring points share x
     let f = sim.frame_at(30.0).unwrap();
     let ring: Vec<_> = f.particles.iter().filter(|p| p.emitter == 1).collect();
     assert_eq!(ring.len(), 8);
@@ -383,7 +379,6 @@ fn rejects_unsupported_version_cleanly() {
 
 #[test]
 fn ring_basis_convention_and_spin_direction() {
-    // axis +Y: θ=0 → +X, θ=90° → −Z (right-handed about +Y)
     let scene = one_emitter(
         json!({"kind": "ring", "start": 0, "end": 2, "position": [0, 5, 0], "color": [1, 1, 1],
                "count": 4, "radius": 2, "speed": 0, "lifetime": 5, "size": 0.1, "gravity": 0,
@@ -403,7 +398,6 @@ fn ring_basis_convention_and_spin_direction() {
         "{:?}",
         f.particles[1].position
     );
-    // spin 5 turns/s = 90° per tick: tick 1's first particle sits at θ=90°
     let f = sim.frame_at(1.0).unwrap();
     let first_new = f.particles.iter().find(|p| p.age == 0.0).unwrap();
     assert!(
@@ -431,7 +425,6 @@ fn attached_ring_phase_follows_display_rotation_continuously() {
     for t in 0..=36u32 {
         let f = sim.frame_at(f64::from(t)).unwrap();
         let p = f.particles[0].position;
-        // local θ=0 point (1,0,0) rotated by t·5° about Z
         let a = (f64::from(t) * 5.0).to_radians();
         let want = [a.cos() as f32, 5.0 + a.sin() as f32, 0.0];
         assert!(

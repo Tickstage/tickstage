@@ -1,5 +1,3 @@
-//! 极简 CPU 光栅化预览（无 GPU 时自检用，非最终渲染器）：透视、深度缓冲、
-//! 镂空丢弃、半透明从后往前混合、原版风格面明暗与光照等级。
 
 use crate::bake::Material;
 use crate::frame::{FrameData, WorldTriangle};
@@ -16,7 +14,6 @@ pub struct PreviewCamera {
     pub height: u32,
 }
 
-/// 原版实体/物品渲染的方向明暗近似：上 1.0、下 0.5、南北 0.8、东西 0.6。
 fn face_shade(n: Vec3) -> f32 {
     let up = if n[1] > 0.0 { 1.0 } else { 0.5 };
     n[0] * n[0] * 0.6 + n[2] * n[2] * 0.8 + n[1] * n[1] * up
@@ -83,7 +80,6 @@ impl Target {
                 if depth >= self.depth[idx] {
                     continue;
                 }
-                // 透视校正重心坐标
                 let b = [w0 * pr.inv_w[0] / iw, w1 * pr.inv_w[1] / iw, w2 * pr.inv_w[2] / iw];
                 let Some(c) = shade(b[0], b[1], b[2]) else { continue };
                 let dst = &mut self.color[idx];
@@ -98,7 +94,6 @@ impl Target {
     }
 }
 
-/// 渲染一帧为 RGBA8。附带 y=0 的棋盘地面作空间参照。
 pub fn render(frame: &FrameData, lib: &AssetLibrary, cam: &PreviewCamera) -> Vec<u8> {
     let (w, h) = (cam.width, cam.height);
     let mut color = Vec::with_capacity((w * h) as usize);
@@ -110,7 +105,6 @@ pub fn render(frame: &FrameData, lib: &AssetLibrary, cam: &PreviewCamera) -> Vec
     }
     let mut tgt = Target { w, h, color, depth: vec![f32::INFINITY; (w * h) as usize] };
 
-    // 地面
     let g = 3.0f32;
     for quad in [[[-g, 0.0, -g], [-g, 0.0, g], [g, 0.0, g]], [[-g, 0.0, -g], [g, 0.0, g], [g, 0.0, -g]]] {
         if let Some(pr) = project(cam, quad) {
@@ -127,7 +121,6 @@ pub fn render(frame: &FrameData, lib: &AssetLibrary, cam: &PreviewCamera) -> Vec
     let tris = frame.world_triangles();
     let mut frames_cache: HashMap<(u32, u32, u32, u32), Vec<u8>> = HashMap::new();
     let mut draw = |t: &WorldTriangle, tgt: &mut Target, write_depth: bool| {
-        // 原版物品渲染开启背面剔除：按绕序（世界空间法线朝向相机）判断。负缩放会把模型翻成“里朝外”，与原版一致。
         if math::dot(t.normal, math::sub(cam.eye, t.positions[0])) <= 0.0 {
             return;
         }
@@ -174,7 +167,6 @@ fn to8(v: f32) -> u8 {
     (v.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
-/// 把多张同尺寸图拼成网格（`cols` 列），间隔 `gap` 像素。
 pub fn contact_sheet(images: &[Vec<u8>], w: u32, h: u32, cols: u32, gap: u32) -> (u32, u32, Vec<u8>) {
     let cols = cols.max(1);
     let rows = (images.len() as u32).div_ceil(cols).max(1);

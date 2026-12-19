@@ -1,13 +1,3 @@
-/**
- * 验收演示：一个只依赖工具自描述的调用方，经 stdio MCP 从空目录走完
- * 创作 → 错误定位修正 → 多版本渲染 → 选择对比 → 交付检查，并演示缓存命中与单依赖修改。
- *
- * 每一步的参数都取自前一步工具的输出（范例名来自 examples、修复来自 diagnostics[].fix、
- * 版本 id 来自 render、降级确认模板来自 export 的 acceptTemplate）。唯一由脚本「拍板」的是创作内容本身
- * 与降级理由——这正是调用方（AI）应当做的决定。它不是独立大模型的盲测，见 docs/agent.md。
- *
- *   node agent/scripts/demo.ts [--out out/agent-demo]
- */
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -96,7 +86,6 @@ function dirHash(d: string): string {
 
 const checks: Record<string, unknown> = {};
 
-// 1. 发现能力与格式
 const caps = await call('capabilities', { probeGpu: true }, '了解后端、模块、目标与限制');
 checks.unavailableModules = Object.entries(caps.modules).filter(([, v]: any) => v.available === false).map(([k]) => k);
 await call('schema', {}, '列出可查的格式 topic');
@@ -105,18 +94,15 @@ await call('schema', { topic: 'include' }, '读片段格式（准备新写一个
 const ex = await call('examples', {}, '找范例');
 const exampleName = ex.examples[0].name;
 
-// 2. 在空目录建项目，并写入原创内容
 const created = await call('create_project', { dir: PROJECT, example: exampleName, id: 'ember-lantern', title: '余烬灯笼' }, '从范例复制出可修改的项目');
 const variants: string[] = created.variants;
 const manifest = JSON.parse((await call('read_file', { project: PROJECT, path: 'tickstage.project.json' }, '看清单结构')).content);
-// 以下目标全部从清单推导：数据源的 include 列表、默认机位的相机文件、带独有片段的变体
 const fxId = Object.keys(manifest.fx)[0];
 const includePtr = Array.isArray(manifest.fx[fxId].include) ? `/fx/${fxId}/include` : undefined;
 const mainShot: string = manifest.preview.defaults?.shot ?? Object.keys(manifest.preview.shots)[0];
 const mainCamFile: string = manifest.preview.shots[mainShot];
 const [depVariant, depVariantDef] = Object.entries<any>(manifest.preview.fxVariants).find(([, v]) => v.include?.length) ?? [];
 if (!includePtr || typeof mainCamFile !== 'string' || !depVariant) throw new Error('范例清单缺少演示需要的结构');
-// 新的原创片段：萤火环绕 + 收尾的上升螺旋；故意带两个错误（字段拼写、结束 tick 越界），模拟真实创作中的失误
 const fireflies = {
   note: '萤火：三束绕灯芯的轨迹光点，结尾一道上升螺旋',
   emitters: [
@@ -128,7 +114,6 @@ const fireflies = {
 await call('write_file', { project: PROJECT, path: 'scene/fireflies.json', content: JSON.stringify(fireflies, null, 2) + '\n' }, '写入原创片段');
 await call('patch_json', { project: PROJECT, file: 'tickstage.project.json', ops: [{ op: 'append', pointer: includePtr, value: 'scene/fireflies.json' }] }, '把片段接入清单');
 
-// 3. 校验 → 按诊断里的 fix 修正 → 再校验
 const v1 = await call('validate', { project: PROJECT }, '首次校验（预期报错）');
 checks.firstValidate = { status: v1.status, located: v1.diagnostics.map((d: any) => `${d.code} @ ${d.source?.file}:${d.source?.line} ${d.source?.pointer ?? ''}${d.tick !== undefined ? ` tick=${d.tick}` : ''}`) };
 for (const d of v1.diagnostics) {
@@ -138,7 +123,6 @@ const v2 = await call('validate', { project: PROJECT, variants: '*' }, '修正�
 checks.secondValidate = v2.status;
 if (!v2.ok) throw new Error('修正后仍未通过：' + JSON.stringify(v2.diagnostics));
 
-// 4. 批量多版本渲染
 const before = sourceHashes(path.join(OUT, PROJECT));
 const r1 = await call('render', { project: PROJECT, variants: '*', shots: '*', outputs: 'draft' }, '变体×机位批量出草稿');
 const r1b = await call('render', { project: PROJECT, variants: '*', shots: '*', outputs: 'draft' }, '原样重跑：应全部命中缓存');
@@ -147,7 +131,6 @@ checks.sourcesUnchangedByRender = JSON.stringify(before) === JSON.stringify(sour
 await call('render', { project: PROJECT, variants: variants[0], mode: 'frames', ticks: [0, '50%', 'end'] }, '渲染指定帧');
 await call('render', { project: PROJECT, variants: variants[0], mode: 'range', from: '2s', to: '3.5s' }, '渲染指定时间段');
 
-// 5. 读报告、比较、选择
 const ids = r1.items.map((x: any) => x.versionId);
 const front = r1.items.filter((x: any) => x.target.split('.')[1] === mainShot);
 await call('report', { project: PROJECT, version: front[0].versionId, keyframes: true }, '读首个版本的路径、统计与关键帧');
@@ -155,7 +138,6 @@ const cmp = await call('compare', { project: PROJECT, a: front[0].versionId, b: 
 const pick = (cmp.statsDiff.peakParticles?.delta ?? 0) > 0 ? cmp.b.versionId : cmp.a.versionId;
 await call('select', { project: PROJECT, version: pick, note: '峰值更饱满的一版' }, '选定交付版本');
 
-// 6. 交付检查
 const e1 = await call('export', { project: PROJECT, version: 'selected' }, '首次导出（预期被能力校验拦下）');
 if (e1.status === 'blocked') {
   const args = structuredClone(e1.acceptTemplate.args);
@@ -166,7 +148,6 @@ const e2 = await call('export', { project: PROJECT, version: 'selected' }, '确�
 const vp = await call('verify_package', { project: PROJECT, package: e2.package }, '独立复核交付包');
 checks.export = { first: e1.status, second: e2.status, verify: vp.status, inGameVerified: e2.delivery?.levels?.inGameVerified };
 
-// 7. 缓存：换机位 / 改单个依赖
 const oldDirs = Object.fromEntries(ids.map((id: string) => [id, dirHash(path.join(OUT, PROJECT, 'out/versions', id))]));
 const cam = JSON.parse((await call('read_file', { project: PROJECT, path: mainCamFile }, `读 ${mainShot} 机位文件`)).content);
 const eye = cam.eye.map((x: number, i: number) => (i === 1 ? x + 0.6 : x * 0.85));

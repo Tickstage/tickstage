@@ -1,11 +1,3 @@
-"""Run real-window replay QA on macOS without screen recording or global input.
-
-python3 -B desktop/qa/combat_metal.py NEW_DIR STUDIO_DIRECTOR [seconds] [--readback]
-Go's build overlay adds timing probes to a disposable test build only. Match
-the RGBA checksum in the scene to the director frame, including deferred Metal
-draws. Count a changed image only when its drawable has a nonzero presentedTime.
-With --readback, count changed pixels in the window's software capture instead.
-"""
 from pathlib import Path
 import argparse
 import json
@@ -44,10 +36,6 @@ func combatObserve(drawable id, sum uint32) {
 """
 
 
-# When the display is locked, the OS suspends window animations. An explicit
-# capture of this window will still build and rasterize its entire scene.
-# Use the raw CapturePage buffer before PNG compression. This measures UI
-# readback throughput, never display presentation or hardware refresh rate.
 READBACK = r"""
 func sampleCombatWindow(a *App) {
     start := time.Now()
@@ -60,7 +48,6 @@ func sampleCombatWindow(a *App) {
             if a.closed || !a.cb.playing { return }
             w,h,b := a.win.CombatReadback()
             if w == 0 || h == 0 || a.cb.bmp == nil { return }
-            // Center of the battle image. Exclude the toolbar, timer and timeline.
             var sum uint32
             for y := h*24/100; y < h*43/100; y++ {
                 sum = crc32.Update(sum, crc32.IEEETable, b[4*(y*w+w*3/8):4*(y*w+w*5/8)])
@@ -78,8 +65,6 @@ def build(out, env, readback):
     module = subprocess.check_output(
         ["go", "list", "-m", "-f", "{{.Dir}}", "github.com/egoist/mygo"],
         cwd=APP, env=env, text=True).strip()
-    # Go forbids overlays of the module cache. Resolve a private copy with a
-    # separate modfile so neither the project nor the shared cache is edited.
     local = out / "mygo"
     shutil.copytree(module, local)
     modfile = out / "qa.mod"
@@ -201,7 +186,6 @@ def replay(out, env, name, seconds, readback):
     for at, crc, tick, ms in samples:
         if not visible or (visible[-1][1] != crc and visible[-1][2] != tick):
             visible.append((at, crc, tick, ms))
-    # Exclude the first second and the pause boundary. Keep missing ticks.
     warm = [v for v in visible if 20 <= v[2] < int(20 * seconds)]
     if len(warm) < 2:
         raise RuntimeError(f"No measurable interval. Check for an occluded or locked display. See {trace}")
@@ -219,7 +203,7 @@ def replay(out, env, name, seconds, readback):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='python3 -B desktop/qa/combat_metal.py NEW_DIR STUDIO_DIRECTOR [seconds] [--readback]')
     parser.add_argument("out", type=Path)
     parser.add_argument("director", type=Path)
     parser.add_argument("seconds", nargs="?", default=12, type=float)

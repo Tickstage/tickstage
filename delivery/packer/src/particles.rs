@@ -1,16 +1,11 @@
-//! 第一阶段支持的原版粒子白名单（键与数据类型来自 Paper API 1.21.11 的 `org.bukkit.Particle`）。
-//! 插件加载时会用服务器实际的 `Particle#getDataType()` 再核对一次。
 
 use crate::jsonv::Issues;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Data {
     None,
-    /// `Particle.DustOptions(color, size)`
     Dust,
-    /// `Particle.DustTransition(from, to, size)`
     DustTransition,
-    /// `org.bukkit.Color`
     Color,
 }
 
@@ -60,7 +55,6 @@ pub fn data_of(key: &str) -> Option<Data> {
     PARTICLES.iter().find(|(n, _)| *n == name).map(|(_, d)| *d)
 }
 
-/// 校验粒子键与其数据字段是否匹配；缺字段或多字段都报错，不静默补齐/丢弃。
 pub fn check_particle(key: &str, color: bool, to_color: bool, size: bool, p: &str, iss: &mut Issues) {
     let Some(data) = data_of(key) else {
         iss.err(

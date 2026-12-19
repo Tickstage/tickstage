@@ -1,4 +1,3 @@
-"""纯函数 DSP：重采样、距离衰减、声像、叠加、限幅、WAV 读写。数据用 array('d')，按声道分开。"""
 
 import math
 import struct
@@ -8,7 +7,6 @@ MASK48 = (1 << 48) - 1
 
 
 class JavaRandom:
-    """java.util.Random / Minecraft LegacyRandomSource 的 48 位 LCG，用于按种子选音。"""
 
     def __init__(self, seed: int):
         self.s = (seed ^ 0x5DEECE66D) & MASK48
@@ -33,7 +31,6 @@ class JavaRandom:
 
 
 def resample(channels, src_rate: int, pitch: float, out_rate: int):
-    """按播放速率 src_rate·pitch 读源，输出 out_rate 采样；Catmull-Rom 三次插值，越界视为 0。"""
     step = src_rate * pitch / out_rate
     n_src = len(channels[0])
     if n_src == 0:
@@ -72,16 +69,15 @@ def norm(v):
 
 
 def listener_right(eye, target):
-    """右手方向 = forward × up（y 向上）。面朝 +Z 时右手是 −X。"""
     f = sub(target, eye)
     n = norm(f)
     if n < 1e-9:
         f = [0.0, 0.0, 1.0]
     else:
         f = [f[0] / n, f[1] / n, f[2] / n]
-    r = [-f[2], 0.0, f[0]]  # f × (0,1,0)
+    r = [-f[2], 0.0, f[0]]
     rn = norm(r)
-    if rn < 1e-9:  # 正上/正下看：退化为 +X 右
+    if rn < 1e-9:
         return [1.0, 0.0, 0.0]
     return [r[0] / rn, r[1] / rn, r[2] / rn]
 
@@ -96,20 +92,17 @@ def pan_of(eye, target, pos):
 
 
 def pan_gains(pan: float):
-    """等功率声像：中间各 −3 dB。"""
     th = (pan + 1.0) * math.pi / 4.0
     return math.cos(th), math.sin(th)
 
 
 def linear_attenuation(distance: float, max_distance: float) -> float:
-    """OpenAL AL_LINEAR_DISTANCE，参考距离 0，滚降 1，距离钳到 max。"""
     if max_distance <= 0:
         return 0.0
     return max(0.0, 1.0 - min(distance, max_distance) / max_distance)
 
 
 def add_into(dst, src, offset: int, gain: float, fade_in: int = 0, fade_out: int = 0):
-    """把 src[j] 叠加到 dst[offset+j]（越界部分丢弃），返回实际写入的 [起, 止) 源区间。"""
     n = len(dst)
     j0 = max(0, -offset)
     j1 = min(len(src), n - offset)
@@ -134,7 +127,6 @@ def db(x: float) -> float:
 
 
 def limit(chans, rate: int, ceiling_db: float = -1.0, attack_ms: float = 5.0, release_ms: float = 80.0):
-    """前瞻峰值限幅：逐帧所需增益，反向线性攻击、正向线性释放；保证输出峰值不超过 ceiling。"""
     ceiling = 10.0 ** (ceiling_db / 20.0)
     n = len(chans[0])
     pre = peak(chans)
@@ -164,7 +156,6 @@ def limit(chans, rate: int, ceiling_db: float = -1.0, attack_ms: float = 5.0, re
     out = []
     for c in chans:
         o = array("d", map(lambda v, k: v * k, c, g))
-        # 浮点舍入保护：限幅后仍超出的样本强制夹到 ceiling（计入统计）
         for i, v in enumerate(o):
             if v > ceiling:
                 o[i] = ceiling

@@ -1,6 +1,3 @@
-//! studio-choreo: validate / sample / export choreography timelines.
-//!
-//! Exit codes: 0 ok, 1 invalid timeline/inputs, 2 usage, 3 IO or sampling error.
 
 use std::process::ExitCode;
 use studio_choreography::{parse_inputs, parse_timeline, svg, Issue, Plan, Viewer};

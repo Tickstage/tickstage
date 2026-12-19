@@ -1,4 +1,3 @@
-"""Use an isolated mct project. No other acceptance server or client is reused."""
 import hashlib
 import json
 import os
@@ -26,7 +25,6 @@ def changed(a, b):
 
 
 def build_probe(root, server, plugin, run):
-    # Use the public API on the supplied plugin's classpath, without vendoring it.
     with zipfile.ZipFile(plugin) as z:
         api, = (name.rsplit("/", 1)[0].replace("/", ".") for name in z.namelist()
                 if name.endswith("/EmberEngineApi.class"))
@@ -41,7 +39,6 @@ def build_probe(root, server, plugin, run):
 
 
 def probe_target(dest, output, require):
-    # Invalid acceptance inputs must fail even on a machine without game jars.
     from A13_material import bones
     model = os.getenv("TICKSTAGE_EMBER_MODEL", "prism_colossus")
     clip = os.getenv("TICKSTAGE_EMBER_CLIP", "cast")
@@ -80,8 +77,6 @@ def live(repo, work, dest, output, run, require):
     require(digest(jar) == metadata["downloads"]["server:default"]["checksums"]["sha256"], "Paper 缓存校验失败")
     ports = [int(os.getenv("TICKSTAGE_" + k, d)) for k, d in (("BENCH_PORT", 39891), ("BENCH_WS_PORT", 39892))]
     require(ports[0] != ports[1] and all(1024 <= n <= 65535 for n in ports), "实机端口配置无效")
-    # create_server permits a quick rerun during TCP TIME_WAIT on POSIX,
-    # while an active listener still prevents the probe from starting.
     for port in ports:
         with socket.create_server(("127.0.0.1", port)):
             pass
@@ -137,7 +132,6 @@ def live(repo, work, dest, output, run, require):
             shutil.copytree(seed, runtime)
         mct("create", "client", "create", instance, "--version", "1.21.11", "--loader", "fabric",
             "--account", "EmberProbe", "--ws-port", str(ports[1]), "--mute", "--width", "1280", "--height", "720")
-        # The default mct profile can lag the minimum loader of the supplied mod.
         profiles = []
         for file in (runtime / "versions").glob("1.21.11-fabric*/1.21.11-fabric*.json"):
             version = file.stem.split("fabric")[-1]
@@ -153,7 +147,6 @@ def live(repo, work, dest, output, run, require):
             shutil.copy(mod, game / "mods")
         shutil.copytree(dest / "bundle", game / ".ember/packs")
         try:
-            # Paper extracts its public compile classpath on first boot.
             mct("bootstrap", "server", "start", name, "--eula")
             mct("bootstrap-stop", "server", "stop", name)
             shutil.copy(paper, server / "plugins")
@@ -169,7 +162,6 @@ def live(repo, work, dest, output, run, require):
             status = console("ember status")
             require(output["compiler"]["manifestSha256"][:12] in status and "1 / 1" in status,
                     "客户端未验证同一份资产清单")
-            # Wait for the login toast and chat to leave the image.
             time.sleep(9)
             camera = mct("camera", "position", "get")
             bg = shot("background")
@@ -178,7 +170,6 @@ def live(repo, work, dest, output, run, require):
             before = console(f"a13probe pose {bone}")
             idle = shot("idle")
             require("A13 playing " + clip in console(f"a13probe play {clip}"), "动作未播放")
-            # Capture the held end pose of the probe's cast clip.
             time.sleep(1.6)
             after = console(f"a13probe pose {bone}")
             cast = shot("cast")

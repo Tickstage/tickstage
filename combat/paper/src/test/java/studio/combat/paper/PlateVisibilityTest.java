@@ -20,10 +20,6 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * 完整接管时只对操作者本人隐藏其角色名牌：替身双观察者（操作者 A、旁观队友 B）验收，
- * 覆盖交还/离开/死亡/换世界/离场/断线重连/强停/禁用/自然结束保留期/补建/同局多次接管/不同会话，以及状态不变时零调用。
- */
 class PlateVisibilityTest {
     static final UUID A = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
     static final UUID B = UUID.fromString("00000000-0000-0000-0000-0000000000bb");
@@ -31,7 +27,6 @@ class PlateVisibilityTest {
 
     record Plate(String session, String actor, int gen) {}
 
-    /** 替身观察者：每名玩家一个"客户端"，记录它看不到哪些名牌；断线即丢弃该客户端状态（与 Paper 重连后新玩家对象一致）。 */
     static final class Viewers implements PlateVisibility.Viewers<Plate> {
         final Set<UUID> online = new HashSet<>(Set.of(A, B));
         final Map<UUID, Set<Plate>> hidden = new HashMap<>();
@@ -59,7 +54,6 @@ class PlateVisibilityTest {
         boolean nothingHidden() { return hidden.values().stream().allMatch(Set::isEmpty); }
     }
 
-    /** 与 DisplayStage 相同的挂钩时机：生成/补建名牌后 bound，移除后 unbound，回收时 releaseAll。 */
     static final class PlateStage implements Stage {
         final Fakes.FakeStage inner = new Fakes.FakeStage();
         final String sid;
@@ -95,7 +89,6 @@ class PlateVisibilityTest {
         @Override public int particlesThisTick() { return inner.particlesThisTick(); }
     }
 
-    /** 一局：会话 + 名牌对账器，tick 与 SessionManager.Entry#tick 相同（先推进，再对账）。 */
     static final class Game {
         final CombatSession s;
         final PlateStage stage;
@@ -141,7 +134,6 @@ class PlateVisibilityTest {
         assertTrue(msg.contains("已接管"), msg);
     }
 
-    /** A 看不到 actor 的名牌，B 看得到；其余名牌两人都看得到。 */
     static void onlyAHides(Game g, Viewers v, String actor) {
         for (Map.Entry<String, Plate> e : g.stage.plates.entrySet()) {
             assertTrue(v.sees(B, e.getValue()), "旁观者 B 始终看得到 " + e.getKey());
@@ -176,7 +168,6 @@ class PlateVisibilityTest {
         assertEquals(calls, v.calls(), "状态不变的 200 tick 内零调用");
         onlyAHides(g, v, STAR);
 
-        // 队友 B 仅技能代管：照常看得到所有名牌（包括自己代管的角色），A 的隐藏不受影响
         take(g, B, MENDER, true);
         g.tick(5);
         assertFalse(g.bodyHidden(MENDER));
@@ -191,7 +182,6 @@ class PlateVisibilityTest {
         take(g, A, STAR, false);
         g.tick(3);
         int calls = v.calls();
-        // 站到场地外但仍在 leaveDistance 内：身体显示出来让玩家走回，名牌仍不贴脸
         g.port.poses.put(A, TakeoverTest.at(17, 0, 0));
         g.tick(5);
         assertEquals(STAR, g.s.controlledBy(A));
@@ -208,7 +198,6 @@ class PlateVisibilityTest {
         Viewers v = new Viewers();
         Game g = game("pv3", v);
 
-        // 交还
         take(g, A, STAR, false);
         g.tick(1);
         onlyAHides(g, v, STAR);
@@ -216,7 +205,6 @@ class PlateVisibilityTest {
         g.tick(1);
         allVisible(g, v);
 
-        // 退出
         take(g, A, STAR, false);
         g.tick(1);
         onlyAHides(g, v, STAR);
@@ -225,7 +213,6 @@ class PlateVisibilityTest {
         allVisible(g, v);
         g.s.join(A);
 
-        // 玩家死亡（SessionManager.playerDied 与 feedPlayers 两条路径）
         take(g, A, STAR, false);
         g.tick(1);
         g.s.untakeAndNotify(A, "玩家死亡");
@@ -240,7 +227,6 @@ class PlateVisibilityTest {
         allVisible(g, v);
         g.port.poses.put(A, p);
 
-        // 换世界
         take(g, A, STAR, false);
         g.tick(1);
         g.port.poses.put(A, new PlayerPort.Pose("other_world", p.x(), p.y(), p.z(), p.yaw(), p.eyeY(), p.lookX(), p.lookY(), p.lookZ(), false));
@@ -249,7 +235,6 @@ class PlateVisibilityTest {
         allVisible(g, v);
         g.port.poses.put(A, p);
 
-        // 离场超过 leaveDistance
         take(g, A, STAR, false);
         g.tick(1);
         g.port.poses.put(A, TakeoverTest.at(40, 0, 0));
@@ -279,7 +264,6 @@ class PlateVisibilityTest {
         g.tick(20);
         assertEquals(calls, v.calls(), "离线后不再重试");
 
-        // 重连：新客户端本来看得见；再接管则重新隐藏
         v.online.add(A);
         g.port.poses.put(A, TakeoverTest.at(2, -6, 0));
         allVisible(g, v);
@@ -304,7 +288,6 @@ class PlateVisibilityTest {
         assertEquals(5, v.hides);
         assertEquals(5, v.shows);
 
-        // 直接换接管：旧角色恢复、新角色隐藏
         take(g, A, STAR, false);
         g.tick(1);
         take(g, A, MENDER, false);
@@ -312,7 +295,6 @@ class PlateVisibilityTest {
         onlyAHides(g, v, MENDER);
         assertTrue(v.sees(A, g.plate(STAR)));
 
-        // 两人各完整接管一个：各自只看不到自己的
         take(g, B, STAR, false);
         g.tick(1);
         assertFalse(v.sees(A, g.plate(MENDER)));
@@ -320,14 +302,12 @@ class PlateVisibilityTest {
         assertFalse(v.sees(B, g.plate(STAR)));
         assertTrue(v.sees(B, g.plate(MENDER)));
 
-        // B 交还后 A 接手同一角色：名牌从对 B 隐藏转为对 A 隐藏
         g.s.untake(B, "swap");
         g.s.untake(A, "swap");
         take(g, A, STAR, false);
         g.tick(1);
         onlyAHides(g, v, STAR);
 
-        // 完整接管改成仅技能：名牌恢复
         take(g, A, STAR, true);
         g.tick(1);
         allVisible(g, v);
@@ -337,7 +317,6 @@ class PlateVisibilityTest {
     void respawnedPlateIsHiddenAgainAndOldHandleReleased() throws Exception {
         Viewers v = new Viewers();
         Game g = game("pv6", v);
-        // 未隐藏时补建：不发任何调用
         int calls = v.calls();
         g.stage.newPlate(MENDER);
         assertEquals(calls, v.calls());
@@ -356,7 +335,6 @@ class PlateVisibilityTest {
         g.tick(30);
         assertEquals(after, v.calls());
 
-        // 补建后再交还：恢复的是新实体
         g.s.untake(A, "test");
         g.tick(1);
         allVisible(g, v);
@@ -402,7 +380,6 @@ class PlateVisibilityTest {
         onlyAHides(g, v, STAR);
         assertEquals(calls, v.calls(), "保留期内冻结帧仍在玩家脚下，名牌不还到眼前");
 
-        // 保留期内退出：立即恢复
         g.s.leave(A, "test");
         g.tick(1);
         allVisible(g, v);
@@ -410,7 +387,6 @@ class PlateVisibilityTest {
         assertEquals(CombatSession.State.CLOSED, g.s.state());
         assertTrue(v.nothingHidden());
 
-        // 自然结束 + 保留期，保留期结束回收后无残留
         Game n = game("pv8b", v, Fakes.cfg(20, 0));
         take(n, A, STAR, false);
         int guard = 0;
@@ -487,7 +463,6 @@ class PlateVisibilityTest {
         vis.sync(Map.of("x", A));
         assertEquals(1, v.calls());
 
-        // 离线玩家：hide 失败不记账
         v.online.remove(B);
         Plate p2 = new Plate("u", "y", 1);
         vis.bound("y", p2);

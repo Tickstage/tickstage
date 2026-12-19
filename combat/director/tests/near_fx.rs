@@ -1,6 +1,3 @@
-//! 视点附近特效碎片保护：碎片按真实视点与投影大小渐隐，远处输出不变，与技能名 / 颜色 / 观察者模式无关。
-//!
-//! 全部用合成回放（不依赖 out/ 下的验收产物）。GPU 用例在没有可用适配器时跳过（打印 SKIP）。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,7 +17,6 @@ fn ex(p: &str) -> PathBuf {
 
 const STAGE: &str = "examples/director/stage.crystal_hollow.json";
 
-/// a 站在原点、b 在 +x 3 格；`events` 由用例给出。
 fn scene(events: Value, vis: Value) -> Prepared {
     let st = stage::load_file(&ex(STAGE)).unwrap();
     let at = |x: f32| json!([x, st.ground_y(x, 0.0), 0.0]);
@@ -69,7 +65,6 @@ fn fingerprint(o: &FxOut) -> String {
     format!("{}|{}|{:?}|{}", parts.join(";"), particles.join(";"), o.active, o.shake)
 }
 
-/// 不变式：不透明碎片的投影角尺寸不超过渐隐起点；任何碎片 / 粒子在角尺寸 ≥ 终点时已完全淡出。
 fn assert_guarded(o: &FxOut, eye: V3, what: &str) {
     for p in o.parts.iter().filter(|p| is_fragment(p.unit)) {
         let ang = part_radius(p) / math::dist(eye, p.center()).max(1e-4);
@@ -129,7 +124,6 @@ fn far_viewpoints_leave_burst_untouched() {
         let sa = shards(&a);
         assert_eq!(sa.len(), 12, "t={t} 远处 12 块晶片全部保留");
         assert!(sa.iter().all(|s| s.blend == Blend::Opaque && s.color[3] == 1.0 && s.emissive == 0.8), "远处晶片保持原材质");
-        // 两个远视点只差在与视点有关的量（震动衰减、条带朝向）；碎片部件逐字节相同。
         let fa: Vec<String> = a.parts.iter().map(|x| format!("{:?}{:?}{:?}", x.blend, x.color, x.m.cols)).collect();
         let fb: Vec<String> = b.parts.iter().map(|x| format!("{:?}{:?}{:?}", x.blend, x.color, x.m.cols)).collect();
         assert_eq!(fa, fb, "t={t}");
@@ -141,11 +135,9 @@ fn far_viewpoints_leave_burst_untouched() {
 fn shard_flying_through_the_eye_fades_but_event_and_shake_stay() {
     let p = burst("strike_a", [0.55, 0.9, 1.0, 1.0], true);
     let mut hit = 0;
-    // shake 持续 10..22，burst 持续 10..30。
     for t in [12.0, 14.0, 16.667, 19.0, 21.5] {
         let far = render(&p, t, [0.0, 40.0, 60.0]);
         for s in shards(&far) {
-            // 视点放在晶片中心附近：未保护时该晶片会糊满画面。
             let eye = math::add(s.center(), [0.02, 0.03, -0.05]);
             assert!(part_radius(&s) / math::dist(eye, s.center()) > NEAR_FADE_END);
             let near = render(&p, t, eye);
@@ -153,7 +145,6 @@ fn shard_flying_through_the_eye_fades_but_event_and_shake_stay() {
             assert!(!near.parts.iter().any(|q| q.unit == Unit::Bipyramid && q.blend == Blend::Opaque && math::dist(q.center(), s.center()) < 1e-4), "t={t} 贴脸晶片仍不透明");
             assert_eq!(near.active, far.active, "事件实例仍然活跃（事件同步不受影响）");
             assert!(near.shake > 0.0 && near.shake >= far.shake, "镜头震动保留");
-            // 地面冲击环与中心闪光（非碎片）照常输出。
             assert!(near.add.mesh.indices.len() == far.add.mesh.indices.len());
             hit += 1;
         }
@@ -230,7 +221,6 @@ fn other_fragment_kinds_are_guarded() {
     }
 }
 
-// ------------------------------------------------------------------ GPU：真实出片
 
 fn red_fraction(r: &Renderer) -> f32 {
     let img = &r.img;
@@ -246,7 +236,6 @@ fn red_fraction(r: &Renderer) -> f32 {
 
 #[test]
 fn gpu_eye_inside_shard_is_not_a_blank_or_red_frame() {
-    // 纯红晶片、无震动（视点不抖），固定机位把视点放在某块晶片里。
     let p = burst("strike_a", [1.0, 0.0, 0.0, 1.0], false);
     let r = Renderer::new(&p, 320, 180);
     let mut r = match r {
@@ -271,14 +260,12 @@ fn gpu_eye_inside_shard_is_not_a_blank_or_red_frame() {
         assert!(red_fraction(&r) < 0.1, "t={t} 红色晶片糊屏 {:.3}", red_fraction(&r));
         hashes.push((job, t, session::sha256_hex(&r.img.data)));
     }
-    // 乱序回跳重渲染逐字节一致。
     for (job, t, h) in hashes.iter().rev() {
         r.render(job, *t, false, true).unwrap();
         assert_eq!(&session::sha256_hex(&r.img.data), h, "t={t} 重渲染不一致");
     }
 }
 
-/// 逐帧亮度标准差扫描（手动 QA 用）：NEAR_FX_REPLAY / VISUALS / STAGE / SHOT 环境变量指定输入。
 #[test]
 #[ignore]
 fn probe_std() {

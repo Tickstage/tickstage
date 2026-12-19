@@ -1,4 +1,3 @@
-"""Negative controls for the live Model Engine assertions, no jars or game needed."""
 import gzip
 import io
 import json

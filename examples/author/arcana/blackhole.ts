@@ -6,7 +6,6 @@ const hub: Vec3 = [0, 56, 0]
 const ink = '#03020a', grape = '#6b238f', rose = '#ff2871', red = '#fc442c'
 const amber = '#ff962a', ivory = '#ffefa2', white = '#fffceb'
 
-// 每条流束先在吸积盘外侧绕行，随后沿弧长加速沉入中心。尾迹复用此前的采样。
 function stream(i: number) {
   const curve = arcPath(u => {
     const a = i * 2.4 - u * 7.9
@@ -19,7 +18,6 @@ function stream(i: number) {
 
 const asset = model('blackhole', m => {
   const c = m.clip('cast', end)
-  // 分层切片接近球面，侧视依然能遮挡背面的吸积盘。
   const shadow = m.bone('shadow', { origin: hub })
   for (let y = -15; y <= 15; y += 2) {
     const r = Math.sqrt(16.2 ** 2 - y * y)
@@ -34,7 +32,6 @@ const asset = model('blackhole', m => {
   c.track('shadow', 'scale', [[2, unit(.19)], [open, unit(1)], [feed, unit(1.14)], [fall - 4, unit(1.34)], [fall, unit(0)]])
 
   m.bone('plane', { origin: hub, rotation: [13, 0, 12] })
-  // 内圈炽白且快，外圈冷却成断续的紫红色。所有角度均保留累计圈数。
   for (let i = 0; i < 3; i++) {
     const id = 'disk' + i, band = m.bone(id, { parent: 'plane', origin: hub })
     const colors = [[ivory, white, amber, ivory], [red, amber, rose, amber], [rose, grape, red, '']][i]
@@ -75,7 +72,6 @@ const asset = model('blackhole', m => {
     }
   }
 
-  // 坍缩后短暂留黑，再以双向喷流、断环和径向碎片爆发。
   const jet = m.bone('jet', { origin: hub, rotation: [0, 0, 12] })
   star(jet, 'sun', hub, 53, amber)
   jet.box('beam', { center: hub, size: [1.2, 96, 1.2], paint: white })

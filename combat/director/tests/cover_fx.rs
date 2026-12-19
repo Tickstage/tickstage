@@ -1,7 +1,3 @@
-//! 被取消的合同投射物：弹道按回放的取消时刻 / 取消点终止，不穿墙、不画墙后命中、不补伤害、不改回放。
-//!
-//! 全部用合成回放（不依赖 out/ 下的验收产物）。断言里的 tick、位置、障碍都从回放的 object_end / cancel 事件推出，
-//! 不写死角色、技能或 tick。GPU 用例在没有可用适配器时打印 SKIP 并返回。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -24,12 +20,11 @@ const STAGE: &str = "examples/director/terrain/stage.pillar_gate.json";
 const FLOOR: f64 = 64.0;
 const ORANGE: [f32; 4] = [1.0, 0.5, 0.25, 1.0];
 
-/// 可调的合成场景：施法者 c 在 +z，目标 t 在 −z，中间一面沿 x 的墙（z ∈ [−0.5, 0.5]）。
 #[derive(Clone)]
 struct Spec {
-    names: [&'static str; 4], // 施法者、目标、技能、墙
+    names: [&'static str; 4],
     wall: bool,
-    cancel: Option<Option<[f64; 3]>>, // None=不取消（命中）；Some(None)=取消但无 pos；Some(Some(p))=取消于 p
+    cancel: Option<Option<[f64; 3]>>,
     cancel_tick: f64,
     target_moves: bool,
     caster_moves: bool,
@@ -61,7 +56,6 @@ fn replay_json(s: &Spec) -> Value {
         } else if tick <= 22.0 {
             [8.0 * (tick - LAUNCH) / 12.0, FLOOR, 8.0]
         } else {
-            // 绕过墙端走到墙的另一侧。
             [8.0, FLOOR, 8.0 - 11.0 * ((tick - 22.0) / 18.0).min(1.0)]
         }
     };
@@ -123,7 +117,6 @@ fn render(p: &Prepared, t: f64, eye: V3) -> FxOut {
 
 const FAR: V3 = [30.0, 90.0, 0.0];
 
-/// 只画一个实例（同帧其它对象的几何不混进断言）。
 fn render_one(p: &Prepared, inst: &FxInst, t: f64, eye: V3) -> FxOut {
     let plan = FxPlan { insts: vec![inst.clone()], slow: Vec::new(), mods: HashMap::new(), max_life: inst.end - inst.start };
     let anchors = HashMap::new();
@@ -133,7 +126,6 @@ fn render_one(p: &Prepared, inst: &FxInst, t: f64, eye: V3) -> FxOut {
     out
 }
 
-/// 回放里被取消的合同投射物实例（由 object_end 推出，不认 id / tick）。
 fn cancelled(p: &Prepared) -> Vec<&FxInst> {
     let ix = &p.ix;
     let v: Vec<&FxInst> = p.fx.insts.iter().filter(|i| matches!(i.kind.as_str(), "projectile" | "beam") && ix.object_end.get(&i.event).is_some_and(|o| o.cancelled)).collect();
@@ -147,7 +139,6 @@ fn cancelled(p: &Prepared) -> Vec<&FxInst> {
     v
 }
 
-/// 区间 [a, b) 内的取样 tick：整数、小数，且乱序。
 fn ticks(a: f64, b: f64) -> Vec<f64> {
     let mut v: Vec<f64> = (0..).map(|k| a + k as f64 * 0.37).take_while(|t| *t < b).collect();
     v.extend([a, b - 0.5, b - 0.01, (a + b) * 0.5]);
@@ -156,7 +147,6 @@ fn ticks(a: f64, b: f64) -> Vec<f64> {
     (0..n).map(|i| v[(i * 7919) % n]).collect()
 }
 
-/// 帧里所有特效几何点：部件中心、条带顶点、粒子。
 fn fx_points(o: &FxOut) -> Vec<V3> {
     let mut v: Vec<V3> = o.parts.iter().map(|p| p.center()).collect();
     v.extend(o.add.mesh.positions.iter().copied());
@@ -166,7 +156,6 @@ fn fx_points(o: &FxOut) -> Vec<V3> {
 }
 
 fn head(o: &FxOut) -> V3 {
-    // 光球 / 箭头 / 晶片：所有部件中心的平均（它们都贴着弹头）。
     let n = o.parts.len().max(1) as f32;
     let s = o.parts.iter().fold([0.0; 3], |a, p| math::add(a, p.center()));
     math::mul(s, 1.0 / n)
@@ -176,7 +165,6 @@ fn xz(p: V3) -> V3 {
     [p[0], 0.0, p[2]]
 }
 
-/// 核心断言：取消前每个特效点都在发射点一侧，弹头从未越过回放给出的撞墙点；取消后什么都不画；目标没有受击闪光。
 fn assert_stops_at_cancel(p: &Prepared, what: &str) -> usize {
     assert_stops(p, what, true)
 }
@@ -206,8 +194,6 @@ fn assert_stops(p: &Prepared, what: &str, no_flash: bool) -> usize {
             }
             checked += 1;
         }
-        // 取消前一瞬：弹头贴着撞墙点，离目标很远。
-        // 弹头 = 沿飞行方向最靠前的部件（光束取光端，箭取箭尖）。
         let last = render_one(p, inst, inst.end - 0.01, FAR);
         let h = last.parts.iter().map(|q| q.center()).max_by(|a, b| math::dot(xz(math::sub(*a, launch)), dir).total_cmp(&math::dot(xz(math::sub(*b, launch)), dir))).expect("取消前一瞬仍应画出弹头");
         assert!(math::dist(xz(h), xz(stop)) < 0.8, "{what} 取消时刻弹头应在撞墙点（{h:?} vs {stop:?}）");
@@ -215,7 +201,6 @@ fn assert_stops(p: &Prepared, what: &str, no_flash: bool) -> usize {
             let tp = ix.sample(tg, inst.end).unwrap().pos;
             assert!(math::dist(xz(h), xz(tp)) > 3.0, "{what} 弹头不应到达目标");
         }
-        // 取消之后（含任意小数 tick）：这个对象的弹道、光束、目标身上的表现都不再画（发射点 / 字幕类绑定不受影响）。
         for t in [inst.end, inst.end + 0.01, inst.end + 0.5, inst.end + 3.3] {
             let o = render(p, t, FAR);
             for &k in &o.active {
@@ -246,14 +231,12 @@ fn fingerprint(o: &FxOut) -> String {
     format!("{}|{:?}|{:?}|{:?}", parts.join(";"), o.add.mesh.positions, o.particles.iter().map(|q| q.position).collect::<Vec<_>>(), o.active)
 }
 
-// ------------------------------------------------------------------ 语义
 
 #[test]
 fn cancelled_orb_stops_at_the_wall_at_the_cancel_tick() {
     let p = prepare(&Spec::default());
     assert_eq!(cancelled(&p).len(), 1);
     assert!(assert_stops_at_cancel(&p, "orb") > 50);
-    // 回放本身没有被改：规范化输出里仍然只有原来的事件，没有新增 hit。
     let r = replay_json(&Spec::default());
     let canon: Value = serde_json::from_str(&p.ix.canonical_json()).unwrap();
     assert_eq!(canon["events"].as_array().unwrap().len(), r["events"].as_array().unwrap().len());
@@ -274,7 +257,6 @@ fn uncancelled_twin_still_reaches_the_target_on_schedule() {
     let tg = ix.actor(ix.events()[inst.event].target.as_deref().unwrap()).unwrap();
     let h = head(&render(&p, inst.end - 0.01, FAR));
     assert!(math::dist(h, math::add(ix.sample(tg, inst.end).unwrap().pos, [0.0, 1.1, 0.0])) < 0.3, "未取消：弹头到达目标胸口 {h:?}");
-    // 序列化：未取消的实例不带 stop 字段（旧报告字节不变）。
     assert!(serde_json::to_value(inst).unwrap().get("stop").is_none());
 }
 
@@ -297,7 +279,6 @@ fn cancel_without_pos_stops_midflight_on_the_nominal_schedule() {
         let k = math::dist(xz(launch), xz(h)) / total;
         assert!(k >= last - 1e-4, "单调前进");
         last = k;
-        // 名义时长 30 tick，取消在第 15 tick：最多走到一半多一点（含缓动），绝不到目标。
         assert!(k < 0.7, "t={t} 无 pos 的取消不应压缩时间飞到目标（进度 {k:.2}）");
     }
     assert!(render(&p, 25.0, FAR).active.is_empty(), "取消时刻结束");
@@ -360,7 +341,6 @@ fn objects_launched_on_the_same_tick_settle_independently() {
         c["tick"] = json!(tick);
         c
     };
-    // 同一 tick、同施法者 / 目标 / 技能的三发：1 命中，2 与 3 在同一 tick 被不同位置的墙挡下（cancel 逆序给出）。
     let hit = json!({"tick": LAUNCH + DURATION, "type": "hit", "actor": "c", "target": "t", "ability": "orb", "amount": 5});
     r["events"] = json!([mk(1, 0.0), mk(2, -3.0), mk(3, 3.0), cancel(3, 3.0, 38.0), cancel(2, -3.0, 38.0), hit]);
     r["terrain"]["obstacles"] = json!([{"id": "w", "min": [-6, 64, -0.5], "max": [-1, 68, 0.5]}, {"id": "w2", "min": [1, 64, -0.5], "max": [6, 68, 0.5]}]);
@@ -383,7 +363,6 @@ fn objects_launched_on_the_same_tick_settle_independently() {
 
 #[test]
 fn hits_are_claimed_per_object_not_per_primitive() {
-    // 一发绑两个弹道基元（光球 + 光束），连发两发、各有自己的 hit：同一发的两个基元指向同一个 hit，第二发拿到自己的。
     let s = Spec { cancel: None, prims: json!([{"kind": "projectile", "size": 0.3}, {"kind": "beam", "width": 0.2}]), ..Spec::default() };
     let mut r = replay_json(&s);
     let ev = r["events"].as_array().unwrap().clone();
@@ -413,7 +392,6 @@ fn hits_are_claimed_per_object_not_per_primitive() {
 
 #[test]
 fn target_side_prims_after_the_cancel_are_not_drawn() {
-    // 绑定作者用 delay 在名义到达时刻画"命中"：取消后这些都不能出现；发射时的表现照常。
     let impact = DURATION;
     let prims = json!([
         {"kind": "projectile", "style": "orb", "size": 0.38, "color": ORANGE, "color2": ORANGE},
@@ -445,7 +423,6 @@ fn sampling_is_pure_and_order_independent() {
     rev.reverse();
     let b: Vec<String> = rev.iter().map(|&t| fingerprint(&render(&p, t, FAR))).rev().collect();
     assert_eq!(a, b, "乱序 / 回跳取样一致");
-    // 重新构建（例如镜头只取 [0, 30) 的片段）不影响任一时刻的几何。
     let q = prepare(&Spec { target_moves: true, caster_moves: true, ..Spec::default() });
     for (t, f) in ts.iter().zip(&a) {
         assert_eq!(&fingerprint(&render(&q, *t, FAR)), f, "t={t}");
@@ -488,7 +465,6 @@ fn near_camera_guard_still_applies_to_a_stopped_orb() {
 
 #[test]
 fn legacy_replays_are_untouched() {
-    // 无 id 的旧式弹道（release → hit）与没有地形的合同投射物：没有 stop，生命周期与命中照旧。
     let legacy = json!({
         "format": replay::FORMAT, "version": 1, "id": "legacy", "tickRate": 20, "durationTicks": 40,
         "actors": [{"id": "a", "team": "x", "role": "r", "name": "A"}, {"id": "b", "team": "y", "role": "r", "name": "B"}],
@@ -509,18 +485,15 @@ fn legacy_replays_are_untouched() {
     assert!(q.fx.insts.iter().all(|i| i.stop.is_none()));
 }
 
-// ------------------------------------------------------------------ GPU：真实出片
 
 const W: u32 = 480;
 const H: u32 = 270;
 
-/// 机位在 +x 上方看向墙：墙平面 z=0 投到画面正中竖线，发射点一侧（+z）在左，墙后（−z）在右。
 fn gate_shot() -> shot::ShotDoc {
     shot::load_str(&json!({"format": "studio.director.shot", "version": 1, "output": {"width": W, "height": H, "fps": 20}, "range": {"fromTick": 0, "toTick": 60}, "hud": false, "autoSlowmo": false,
         "camera": {"mode": "fixed", "eye": [16.0, 82.0, 0.0], "target": [0.0, 64.0, 0.0], "fov": 45}}).to_string()).unwrap()
 }
 
-/// 某帧与"不画这个技能"的同场景之差：特效像素的列号（以及这一帧的真实机位）。
 fn fx_columns(r: &mut Renderer, bare: &mut Renderer, job: &Job, bare_job: &Job, t: f64) -> (Vec<u32>, Cam) {
     let (info, _) = r.render(job, t, false, true).unwrap();
     bare.render(bare_job, t, false, true).unwrap();
@@ -535,7 +508,6 @@ fn fx_columns(r: &mut Renderer, bare: &mut Renderer, job: &Job, bare_job: &Job, 
     (cols, info.cam)
 }
 
-/// 墙背面再往后 0.5 格（z = −1）在飞行线深度处的屏幕列：其右侧就是"墙后"。
 fn beyond_column(cam: &Cam) -> f32 {
     let ndc = project(cam, W as f32 / H as f32, [0.0, 65.1, -1.0]).unwrap();
     (ndc[0] + 1.0) * 0.5 * W as f32
@@ -552,7 +524,6 @@ fn gpu_cancelled_orb_never_shows_behind_the_wall_while_the_hit_control_does() {
 
 #[test]
 fn gpu_moving_caster_and_target_still_stop_at_the_wall() {
-    // 出片时锚点来自真实骨架（而不是语义用例里的采样兜底）。
     gpu_case(Spec { target_moves: true, caster_moves: true, ..Spec::default() });
 }
 
@@ -580,24 +551,20 @@ fn gpu_case(cover: Spec) {
         assert_eq!(beyond, 0, "t={t} 有掩体：墙后出现 {beyond} 个特效像素");
         seen_cover += cols.len();
         hashes.push((t, session::sha256_hex(&rc.img.data)));
-        // 对照（无墙、命中）：同机位、同 tick，弹体按名义时间越过 z=−1。
         let (ocols, _) = fx_columns(&mut ro, &mut rob, &jo, &job, t);
         seen_open_beyond += ocols.iter().filter(|&&c| c as f32 > limit + 1.0).count();
     }
     assert!(seen_cover > 200, "有掩体：取消前弹体必须可见（{seen_cover} 像素）");
     assert!(seen_open_beyond > 200, "对照组应能在墙后看到弹体（检测有效性），实际 {seen_open_beyond}");
-    // 取消之后：与"不画技能"逐字节相同。
     for t in [inst.end, inst.end + 0.5, inst.end + 4.0] {
         assert!(fx_columns(&mut rc, &mut rcb, &jc, &jcb, t).0.is_empty(), "t={t} 取消后仍有特效像素");
     }
-    // 乱序回跳重渲染逐字节一致。
     for (t, h) in hashes.iter().rev() {
         rc.render(&jc, *t, false, true).unwrap();
         assert_eq!(&session::sha256_hex(&rc.img.data), h, "t={t} 重渲染不一致");
     }
 }
 
-/// 手动 QA：COVER_FX_REPLAY / VISUALS / STAGE / SHOT 指定输入，打印每个被取消对象的取消前弹头位置与是否越过撞墙点。
 #[test]
 #[ignore]
 fn probe_real_replay() {

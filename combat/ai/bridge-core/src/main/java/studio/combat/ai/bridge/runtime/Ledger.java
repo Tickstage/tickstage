@@ -7,10 +7,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/**
- * 决策记录的去处。每条记录在生命周期结束（被拒、移动/待机被接受、打断、或释放后效果窗口结束）时交到这里：
- * 永远折叠进按角色的计数；只有 level ≥ SUMMARY 且通过角色过滤的才保留原文。NONE 模式下内存与决策条数无关。
- */
 final class Ledger {
     static final int NOTABLE_CAP = 20;
 
@@ -59,7 +55,6 @@ final class Ledger {
         this.maxKept = maxKept;
     }
 
-    /** 把一个角色的计数并入汇总行（长时间托管时清理已消失的召唤物用）。总计不变。 */
     void fold(String actor, String into) {
         Stats s = stats.remove(actor);
         if (s == null) return;

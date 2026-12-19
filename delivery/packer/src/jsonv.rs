@@ -1,5 +1,3 @@
-//! 严格 JSON 读取：收集全部问题（JSON Pointer 定位），未知字段是错误而非警告
-//! （交付格式不允许静默忽略内容）；以 `x-` 开头的键视为显式扩展。
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -75,7 +73,6 @@ impl<'a> Obj<'a> {
         }
         v
     }
-    /// 把指定键标记为已识别（例如能力检查单独处理的高级字段）。
     pub fn mark(&mut self, key: &str) {
         if let Some((k, _)) = self.map.get_key_value(key) {
             self.used.push(k.as_str());
@@ -234,12 +231,10 @@ pub fn as_vec<const N: usize>(v: &Value, p: &str, min: f64, max: f64, iss: &mut 
     ok.then_some(out)
 }
 
-/// `[A-Za-z0-9_]`… 等字符集校验。
 pub fn charset_ok(s: &str, extra: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || extra.contains(c))
 }
 
-/// Minecraft 资源位置：命名空间 `[a-z0-9_.-]`，路径 `[a-z0-9_./-]`。
 pub fn is_resource_location(s: &str) -> bool {
     match s.split_once(':') {
         Some((ns, path)) => {

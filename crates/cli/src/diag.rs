@@ -1,5 +1,3 @@
-//! 机器可读的诊断：警告（[`Notice`]）与失败（[`Failure`]）。
-//! 退出码与 SDK CLI / studio-sim 一致：0 成功，1 场景非法，2 用法错误，3 脚本/IO/渲染错误。
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -11,7 +9,6 @@ pub mod exit {
     pub const RUNTIME: u8 = 3;
 }
 
-/// 一条警告：`{code, path?, message}`。
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Notice {
     pub code: String,
@@ -34,21 +31,17 @@ impl Notice {
     }
 }
 
-/// 失败时已知的作品信息，用于写 `status: failed` 的报告。
 #[derive(Clone, Debug, Default)]
 pub struct Partial {
     pub id: Option<String>,
     pub title: Option<String>,
     pub seed: Option<u64>,
     pub duration_ticks: Option<u32>,
-    /// 原始场景字节（若已拿到）。
     pub bytes: Option<Vec<u8>>,
 }
 
-/// 一次失败。`errors` 原样保留上游（SDK / core）的字段，如 `source`、`hint`、`pointer`。
 #[derive(Clone, Debug)]
 pub struct Failure {
-    /// `usage` / `input` / `sdk` / `core` / `render` / `encode` / `io` / `output`
     pub stage: &'static str,
     pub exit: u8,
     pub errors: Vec<Value>,
@@ -85,7 +78,6 @@ impl Failure {
         }
     }
 
-    /// 给第一条错误补充 hint。
     pub fn hint(mut self, hint: &str) -> Self {
         if let Some(Value::Object(m)) = self.errors.first_mut() {
             m.insert("hint".into(), Value::String(hint.to_string()));

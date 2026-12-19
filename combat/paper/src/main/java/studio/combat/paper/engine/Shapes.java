@@ -5,10 +5,6 @@ import studio.combat.model.Vec3;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 预警/结算形状的粒子采样点（场景坐标，XZ 平面）。几何约定与核心 {@code Geometry.touches} 相同：
- * sector 以 yaw 前向为中线，rect 从中心沿前向延伸 length、总宽 width。只用于表现，不参与命中判定。
- */
 public final class Shapes {
     private Shapes() {}
 
@@ -16,7 +12,6 @@ public final class Shapes {
 
     public record Spec(String shape, Vec3 center, double yaw, double radius, double inner, double angleDeg, double width, double length) {}
 
-    /** 轮廓线。 */
     public static List<Vec3> outline(Spec s, double step) {
         List<Vec3> out = new ArrayList<>();
         double y = s.center().y() + 0.08;
@@ -47,7 +42,6 @@ public final class Shapes {
         return thin(out);
     }
 
-    /** 进度线：从内向外推进到结算边界，progress 0..1。 */
     public static List<Vec3> progress(Spec s, double p, double step) {
         p = Math.max(0, Math.min(1, p));
         List<Vec3> out = new ArrayList<>();
@@ -68,7 +62,6 @@ public final class Shapes {
         return thin(out);
     }
 
-    /** 结算闪光：形状内部的稀疏网格。 */
     public static List<Vec3> fill(Spec s, double step) {
         List<Vec3> out = new ArrayList<>();
         double ext = s.shape().equals("rect") ? Math.max(s.length(), s.width()) + 1 : s.radius() + 0.5;
@@ -129,7 +122,6 @@ public final class Shapes {
         for (int k = 0; k <= n; k++) out.add(a.add(b.sub(a).mul((double) k / n)));
     }
 
-    /** 均匀抽稀到 MAX_POINTS 以内，保证粒子预算有上限。 */
     private static List<Vec3> thin(List<Vec3> in) {
         if (in.size() <= MAX_POINTS) return in;
         List<Vec3> out = new ArrayList<>(MAX_POINTS);

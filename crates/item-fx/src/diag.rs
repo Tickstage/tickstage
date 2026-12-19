@@ -1,4 +1,3 @@
-//! 诊断信息与资源位置（命名空间 ID）。
 
 use serde::Serialize;
 use std::fmt;
@@ -6,11 +5,8 @@ use std::fmt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
-    /// 预览结果与真客户端不同（缺失模型/纹理会以紫黑方块代替）。
     Error,
-    /// 能预览，但可能与真客户端不一致，或使用了近似。
     Warning,
-    /// 提示性信息（例如条件分支取了回退值）。
     Info,
 }
 
@@ -50,7 +46,6 @@ pub enum DiagCode {
 pub struct Diagnostic {
     pub severity: Severity,
     pub code: DiagCode,
-    /// 出问题的资源 ID、文件或时间线路径。
     pub subject: String,
     pub message: String,
 }
@@ -76,7 +71,6 @@ impl fmt::Display for Diagnostic {
     }
 }
 
-/// `namespace:path` 形式的资源 ID；省略命名空间时为 `minecraft`。
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ResourceLocation {
     pub namespace: String,
@@ -84,8 +78,6 @@ pub struct ResourceLocation {
 }
 
 impl ResourceLocation {
-    /// 按 Minecraft 规则校验：命名空间 `[a-z0-9_.-]`，路径 `[a-z0-9_.-/]`；
-    /// 额外拒绝空段、`.`、`..` 段，保证解析后的文件路径不可能逃出资源包。
     pub fn parse(s: &str) -> Result<Self, String> {
         let (ns, path) = match s.split_once(':') {
             Some((ns, p)) => (ns, p),

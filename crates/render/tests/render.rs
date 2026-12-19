@@ -1,4 +1,3 @@
-//! 真实 GPU 像素测试。没有 GPU 适配器的环境会打印 SKIP 并跳过。
 
 use studio_render::*;
 
@@ -18,7 +17,6 @@ fn renderer(w: u32, h: u32) -> Option<Renderer> {
     }
 }
 
-/// 纯黑天空、无雾，默认光照。
 fn black_env() -> Environment {
     Environment {
         sky_zenith: [0.0; 3],
@@ -150,10 +148,10 @@ fn face_lighting_follows_world_normal() {
     };
     let big = || Cube::centered([0.0; 3], [4.0; 3]);
     let cases = [
-        ([0.0, 10.0, 0.001], [0.0, 1.0, 0.0]), // 俯视看 up 面
-        ([0.0, 0.0, 10.0], [0.0, 0.0, 1.0]),   // 看 south 面
-        ([0.0, 0.0, -10.0], [0.0, 0.0, -1.0]), // 看 north 面（背光）
-        ([10.0, 0.0, 0.0], [1.0, 0.0, 0.0]),   // east
+        ([0.0, 10.0, 0.001], [0.0, 1.0, 0.0]),
+        ([0.0, 0.0, 10.0], [0.0, 0.0, 1.0]),
+        ([0.0, 0.0, -10.0], [0.0, 0.0, -1.0]),
+        ([10.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
         ([0.0, -10.0, 0.001], [0.0, -1.0, 0.0]),
     ];
     let mut values = Vec::new();
@@ -173,7 +171,6 @@ fn face_lighting_follows_world_normal() {
         "顶面 > 南面 > 北面: {values:?}"
     );
 
-    // 绕 Y 旋转 30° 后，从南面正对看到的是原 south 面，法线变为 (sin30, 0, cos30)。
     let mut f = frame(Camera::look_at([0.0, 0.0, 10.0], [0.0; 3], 20.0));
     f.cubes.push(big().rotated([0.0; 3], [0.0, 30.0, 0.0]));
     let c = center(&r.render(&f).unwrap());
@@ -207,7 +204,6 @@ fn nearest_texture_and_face_uv_orientation() {
         return;
     };
     let tex = checker_texture(&mut r);
-    // 南面 z=1，从 +Z 看，视野刚好被面填满。
     let cam = Camera::look_at([0.5, 0.5, 2.0], [0.5, 0.5, 0.0], 53.13);
     let mut f = frame(cam);
     f.cubes.push(
@@ -242,7 +238,6 @@ fn nearest_texture_and_face_uv_orientation() {
         "下排应为 蓝 白: {q:?}"
     );
 
-    // 顺时针旋转 90°：原左上(红)转到右上。
     f.cubes[0] = f.cubes[0].with_face(
         FaceDir::South,
         Face {
@@ -256,7 +251,6 @@ fn nearest_texture_and_face_uv_orientation() {
         "旋转后右上应为红、左上为蓝: {q:?}"
     );
 
-    // 隐藏 south 面后透过去看到 north 面内侧（双面渲染）。从内侧看 uv 左右镜像：右上为红、左上为绿。
     f.cubes[0] = f.cubes[0].with_face(FaceDir::South, Face::HIDDEN);
     let img = r.render(&f).unwrap();
     assert!(
@@ -276,7 +270,6 @@ fn uv_rect_from_atlas_pixels() {
     let Some(mut r) = renderer(64, 64) else {
         return;
     };
-    // 4x2 图集，只取右半 2x2（蓝、黄 / 青、品红）。
     let mut atlas = vec![0u8; 4 * 2 * 4];
     let colors = [
         [0, 0, 0],
@@ -321,7 +314,6 @@ fn alpha_cutout_discards_transparent_texels() {
     );
     let img = r.render(&f).unwrap();
     assert!(near(img.pixel(16, 32).unwrap(), [255, 0, 0], 0));
-    // 右半纹素 alpha=0 被裁掉，透过去看到薄片背面（north 面内侧镜像，仍是红色纹素），不能是白色。
     assert!(
         near(img.pixel(48, 32).unwrap(), [255, 0, 0], 0),
         "{:?}",
@@ -344,7 +336,6 @@ fn particles_blend_and_are_occluded() {
         "半透明白粒子叠黑底"
     );
 
-    // 粒子在不透明方块后面：被遮挡。
     let wall = Cube::centered([0.0, 0.0, 0.0], [2.0, 2.0, 0.2]).with_emissive(1.0);
     let mut f = frame(cam);
     f.cubes.push(wall);
@@ -355,12 +346,10 @@ fn particles_blend_and_are_occluded() {
         "方块后的粒子应被深度测试挡住"
     );
 
-    // 粒子在方块前面：半透明红叠白。
     f.particles[0].position = [0.0, 0.0, 1.0];
     f.particles[0].color = [1.0, 0.0, 0.0, 0.5];
     assert!(near(center(&r.render(&f).unwrap()), [255, 128, 128], 1));
 
-    // 加色混合。
     let mut f = frame(cam);
     for z in [0.0, 0.5] {
         f.particles.push(Particle {
@@ -388,8 +377,6 @@ fn transparent_sorting_is_back_to_front() {
         let mut f = frame(Camera::look_at([0.0, 0.0, 5.0], [0.0; 3], 30.0));
         f.cubes = cubes;
         let c = center(&r.render(&f).unwrap());
-        // 每个薄片前后两层：蓝 ×2 后红 ×2（单层 α=0.5，两层总 α=0.75）。
-        // blue: 0 → 191.25；red: r=191.25, b=191.25*0.25=47.8
         assert!(near(c, [191, 0, 48], 2), "排序后应为红在蓝前: {c:?}");
     }
 }
@@ -421,7 +408,6 @@ fn linear_fog() {
     });
     f.cubes
         .push(Cube::new([-20.0, -20.0, -51.0], [20.0, 20.0, -50.0]).with_emissive(1.0));
-    // 距离 50 → 雾因子 0.8：白 * 0.2 + 蓝 * 0.8
     assert!(near(center(&r.render(&f).unwrap()), [51, 51, 255], 2));
 }
 
@@ -582,7 +568,6 @@ fn clear_errors() {
     })
     .is_err());
 
-    // 出错后渲染器仍可用。
     f.cubes.clear();
     r.render(&f).unwrap();
 }
@@ -656,7 +641,6 @@ fn zero_thickness_plane_shows_correct_side() {
     }
 }
 
-/// 锁定文档中的面 UV 朝向表：从外面看每个面，屏幕左上必须是纹素 (0,0)=红、右上=绿。
 #[test]
 fn six_face_uv_orientation_table() {
     let Some(mut r) = renderer(64, 64) else {
@@ -701,7 +685,6 @@ fn glass_and_particles_interleave_by_depth() {
     let mut f = frame(Camera::look_at([0.0, 0.0, 5.0], [0.0; 3], 20.0));
     f.cubes.push(glass);
     f.particles.push(behind);
-    // 红粒子在玻璃后：红被半透明蓝覆盖 → (128, 0, 128)，而不是粒子盖在玻璃上的纯红。
     assert!(
         near(center(&r.render(&f).unwrap()), [128, 0, 128], 1),
         "{:?}",

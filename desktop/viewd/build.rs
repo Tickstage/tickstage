@@ -1,7 +1,3 @@
-// The target renderer still lives in the packer's CLI binary. Compile that same
-// implementation inside our private module so we can retain its GPU state.
-// include! cannot accept inner //! docs. Exclude the CLI's export driver
-// (report writing, video and standalone tests) from the resident process.
 use std::{env, fs, path::PathBuf};
 
 fn main() {

@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-/**
- * studio-agent CLI：与 MCP 共用同一张工具表（src/tools.ts）。
- *
- *   node agent/src/cli.ts                         帮助（列出工具）
- *   node agent/src/cli.ts tools                   工具表 JSON（与 MCP tools/list 相同的 name/description/inputSchema）
- *   node agent/src/cli.ts help <tool>             单个工具的描述与参数 schema
- *   node agent/src/cli.ts <tool> --json '{…}'     以 JSON 传参（也可 --input args.json）
- *   node agent/src/cli.ts <tool> --project p --variants a,b --ticks 0,50%,end
- *
- * 全局选项：--root DIR（工作区，可重复，默认当前目录）  --trust-scripts DIR（允许运行 ts 的目录，可重复）
- * stdout 只有一个 JSON；退出码 0 成功 / 1 校验失败或被拦截 / 2 用法错误 / 3 后端不可用或运行错误。
- */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

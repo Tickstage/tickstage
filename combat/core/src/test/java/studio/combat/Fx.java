@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-/** Test helpers. */
 final class Fx {
     private Fx() {}
 
@@ -53,10 +52,6 @@ final class Fx {
     @SuppressWarnings("unchecked")
     static Map<String, Object> tree(String json) { return (Map<String, Object>) Json.parse(json); }
 
-    /**
-     * A tiny two-actor arena: hero (team a) vs brute (team b, two phases). Both scripted by default so tests drive
-     * them precisely through inputs. %INPUTS% is replaced by the given input array body.
-     */
     static String duel(String inputs) {
         return """
             {

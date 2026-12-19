@@ -17,16 +17,10 @@ import studio.combat.ai.api.PerceivedActor;
 import studio.combat.ai.api.PerceivedHazard;
 import studio.combat.ai.json.J;
 
-/**
- * Utility AI 决策器：枚举 (选项 × 目标) 候选 → 条件门控 → 考量打分（补偿乘积）→ 偏好/惯性/熟练度噪声
- * → 按分数从高到低尝试落成意图（寻路、射程等可行性失败就记录原因并试下一个）。
- * 不读任何世界真值；同一观察 + 同一随机源得到同一结果。
- */
 public final class UtilityBrain implements DecisionPolicy {
     private final AgentProfile profile;
     private final Registry registry;
 
-    /** 「若放开会怎样」只对这些外部约束有意义；fact_failed 之类是选项自身的门槛，不算反事实。 */
     private static final java.util.Set<String> INFORMATIVE_BLOCKS = java.util.Set.of("claimed_by_teammate", "cooldown",
             "out_of_range", "no_line_of_sight", "target_not_visible", "not_my_duty", "unreachable",
             "would_be_hit_while_casting", "busy", "no_safe_position", "path_search_cap", "path_budget_exceeded", "unknown_enemy_skill");
@@ -84,7 +78,6 @@ public final class UtilityBrain implements DecisionPolicy {
                     double s = base;
                     for (double m : mult.values()) s *= m;
                     if (fail != null) {
-                        // 被拒候选只保留失败的那条条件，考量明细省略（分数仍保留，用于反事实）
                         rejected.add(new CandidateTrace(opt.id(), t == null ? null : t.id(), null, opt.weight(), base,
                                 mult, 0, s, List.of(), List.of(condTrace.get(condTrace.size() - 1)), fail.reason(),
                                 fail.detail()));
@@ -131,7 +124,6 @@ public final class UtilityBrain implements DecisionPolicy {
             idx++;
             break;
         }
-        // 熟练度失误：以 (1-熟练度)×失误率 的概率改选次优的可行候选
         String blunder = null;
         if (chosen != null && profile.blunderRate() > 0 && idx < passing.size()
                 && dctx.random().nextDouble() < (1 - profile.proficiency()) * profile.blunderRate()) {
@@ -152,7 +144,6 @@ public final class UtilityBrain implements DecisionPolicy {
         }
         for (int j = idx; j < passing.size(); j++) {
             CandidateTrace t = passing.get(j).trace();
-            // 前三名备选保留考量明细，其余只留分数
             ranked.add(ranked.size() < 3 ? t : new CandidateTrace(t.optionId(), t.target(), null, t.weight(), t.base(),
                     t.multipliers(), t.noise(), t.score(), List.of(), List.of(), null, null));
         }
@@ -188,10 +179,6 @@ public final class UtilityBrain implements DecisionPolicy {
         return new Decision(intent, trace, claims);
     }
 
-    /**
-     * 注视：移动/待机时把视线留在威胁上，避免走开后把 Boss 甩出视野角。
-     * 优先候选目标（若是敌人），其次集火目标，再次最近的已知敌人。只用观察里的信息。
-     */
     static Intent withAttention(Intent intent, PerceivedActor target, Observation obs) {
         String face = null;
         if (target != null && !target.team().equals(obs.self().team())) face = target.id();
@@ -227,7 +214,6 @@ public final class UtilityBrain implements DecisionPolicy {
                 reason, detail);
     }
 
-    /** 补偿乘积（避免考量越多分数越低）：s' = s + (1−s)·(1−1/n)·s。 */
     private static double score(OptionSpec opt, EvalContext ctx, List<Map<String, Object>> trace) {
         int n = opt.considerations().size();
         if (n == 0) return 1;
@@ -260,7 +246,6 @@ public final class UtilityBrain implements DecisionPolicy {
         if (profile.inertia() > 0 && label.equals(obs.lastResult().option()) && !obs.lastResult().rejected()) {
             m.put("inertia", 1 + profile.inertia());
         }
-        // 规则层刚拒绝过同一候选：大幅降权，避免在过期感知上反复撞墙（原因写在 lastResult.reason）
         if (label.equals(obs.lastResult().option()) && obs.lastResult().rejected()) {
             m.put("lastRejected", 0.1);
         }
@@ -281,7 +266,6 @@ public final class UtilityBrain implements DecisionPolicy {
         };
     }
 
-    /** 反事实：备选需要多大的权重倍数才能胜出；被条件挡住但分数更高的候选说明「若放开会怎样」。 */
     private static List<Map<String, Object>> counterfactuals(CandidateTrace chosen, List<CandidateTrace> ranked,
                                                              List<CandidateTrace> rejected) {
         List<Map<String, Object>> out = new ArrayList<>();

@@ -1,7 +1,5 @@
-//! 晴天世界的公共取景和材质。坐标、光照和纹理都由场景给出，不依赖客户端。
 use crate::{Cube, Environment, Fog, Light};
 
-/// 天空使用世界方向，云层高度相对当前场地。时间冻结时云也冻结，方便背景差分。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Atmosphere {
     pub daylight: f32,
@@ -45,7 +43,6 @@ impl Atmosphere {
     }
 }
 
-/// 只给世界方块使用。模型、贴花和粒子仍按各自的材质和 UV 绘制。
 #[repr(u32)]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
@@ -53,15 +50,11 @@ pub enum Surface {
     Model,
     Stone,
     Bricks,
-    /// 单张可重复方块贴图。与普通图集分开，避免跨格串色。
     Tiled,
-    /// 使用方块的固定面明暗，保留作者的图集坐标。
     Atlas,
-    /// 浅灰石砖的灰浆和基材色差小于深板岩砖。
     StoneBricks,
 }
 
-/// 以方块中心为锚的预览台。整个平台只提交一个长方体，着色器按世界格子铺砖。
 pub fn masonry(half_extent: f32, top: f32, color: [f32; 3]) -> Cube {
     Cube::new(
         [-half_extent, top - 1., -half_extent],
@@ -72,8 +65,6 @@ pub fn masonry(half_extent: f32, top: f32, color: [f32; 3]) -> Cube {
 }
 
 impl Cube {
-    /// 从可见面的外侧检查两个邻格和对角格。结果随静态地形缓存，着色器只做插值。
-    /// 位置在未施加实例变换的世界空间中。
     pub fn bake_occlusion(&mut self, solid: impl Fn([f32; 3]) -> bool) {
         for (face, (axis, u, v, sign)) in [
             (2, 0, 1, -1.),
@@ -115,7 +106,6 @@ impl Cube {
     }
 }
 
-// 粗粒度的尘团从外围碎裂到中心。相邻帧共享侵蚀顺序，避免孔洞跳动或规则棋盘纹。
 pub fn dust_sprites(reverse: bool) -> Vec<crate::Image> {
     let mut cells: Vec<u32> = (0..64).collect();
     cells.sort_by_cached_key(|&p| {

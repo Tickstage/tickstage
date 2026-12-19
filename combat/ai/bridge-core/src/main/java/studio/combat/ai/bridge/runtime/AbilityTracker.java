@@ -11,10 +11,6 @@ import studio.combat.sim.CombatEvent;
 import studio.combat.sim.CombatListener;
 import studio.combat.sim.WorldView;
 
-/**
- * 只读监听：记录指定技能每次开始施放（core 的 cast 事件）的真实 tick、施法者和施法者当时的阶段，
- * 并和遭遇里 core 规则写的时间门槛（brain.rules[].when.afterTick）对照。不影响结算，digest 不变。
- */
 final class AbilityTracker implements CombatListener {
     record Cast(String ability, String actor, int tick, String phase, Integer gate) {}
 
@@ -29,7 +25,6 @@ final class AbilityTracker implements CombatListener {
         this.gates = coreGates(enc);
     }
 
-    /** 遭遇里每个技能在 core 规则中的最早时间门槛（任何角色或模板的规则都算，取最小值）。 */
     static Map<String, Integer> coreGates(Encounter enc) {
         Map<String, Integer> g = new TreeMap<>();
         List<Encounter.ActorDef> defs = new ArrayList<>(enc.actors());
@@ -42,7 +37,6 @@ final class AbilityTracker implements CombatListener {
         return g;
     }
 
-    /** 绑定被监听的世界（读施法者当时的阶段）；在 Simulation 开跑前调用。 */
     void bind(WorldView w) { world = w; }
 
     @Override
@@ -79,12 +73,10 @@ final class AbilityTracker implements CombatListener {
         timeline.add(m);
     }
 
-    /** 单局时间线：阶段切换、死亡、被追踪技能的开始施放 / 释放 / 打断，按发生顺序。 */
     List<Map<String, Object>> timeline() { return List.copyOf(timeline); }
 
     List<Cast> casts() { return List.copyOf(casts); }
 
-    /** 单局：每个技能的施放次数、首次 tick、违反 core 门槛的次数。 */
     Map<String, Object> perRun() {
         Map<String, Object> m = new LinkedHashMap<>();
         for (String ab : abilities) {
@@ -103,7 +95,6 @@ final class AbilityTracker implements CombatListener {
         return m;
     }
 
-    /** 批测汇总（按种子顺序合并，与线程数无关）。 */
     static Map<String, Object> summarize(List<String> abilities, Map<String, Integer> gates, List<List<Cast>> runs) {
         Map<String, Object> out = new LinkedHashMap<>();
         for (String ab : abilities) {

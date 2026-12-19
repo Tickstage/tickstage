@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Keep the packer check independent of project materialization and the compiler.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)

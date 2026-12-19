@@ -1,5 +1,3 @@
-//! Parsing, validation and compilation of the static parts of a timeline
-//! (models, rigs, poses, actions, scripts) into index-based tables.
 
 use crate::doc::*;
 use crate::issue::{Issue, Issues, Loc, Severity};
@@ -29,7 +27,6 @@ pub struct Parsed {
     pub warnings: Vec<Issue>,
 }
 
-/// Parse and validate timeline JSON. Errors contain every problem found.
 pub fn parse_timeline(text: &str) -> Result<Parsed, Vec<Issue>> {
     let mut issues = Issues::default();
     if text.len() > limits::INPUT_BYTES {
@@ -96,7 +93,6 @@ pub fn parse_inputs(text: &str) -> Result<Inputs, Vec<Issue>> {
     }
 }
 
-/// Re-deserialize element by element so type errors carry a path (serde stops at the first).
 fn locate_schema_errors(raw: &Value, issues: &mut Issues) -> bool {
     fn each<T: serde::de::DeserializeOwned>(raw: &Value, key: &str, issues: &mut Issues) -> bool {
         let mut found = false;
@@ -142,7 +138,6 @@ fn locate_schema_errors(raw: &Value, issues: &mut Issues) -> bool {
     found
 }
 
-/// Keys present in the input but dropped by the typed round trip are unknown.
 fn unknown_fields(raw: &Value, round: &Value, loc: &Loc, issues: &mut Issues) {
     match (raw, round) {
         (Value::Object(a), Value::Object(b)) => {
@@ -169,13 +164,10 @@ fn unknown_fields(raw: &Value, round: &Value, loc: &Loc, issues: &mut Issues) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Compiled tables
 
 #[derive(Clone, Debug)]
 pub struct CPart {
     pub id: String,
-    /// Blocks.
     pub size: Vec3,
     pub origin: Vec3,
     pub rotation: Mat3,
@@ -195,7 +187,6 @@ pub struct CModel {
 pub struct CBone {
     pub name: String,
     pub parent: Option<usize>,
-    /// Blocks.
     pub pivot: Vec3,
     pub rest: Vec3,
     pub first_person: bool,
@@ -208,7 +199,6 @@ pub struct CSocket {
     pub local: Affine,
 }
 
-/// Bones are stored parents-first, so one forward pass computes world transforms.
 #[derive(Clone, Debug)]
 pub struct CRig {
     pub id: String,
@@ -226,7 +216,6 @@ impl CRig {
     }
 }
 
-/// Partial bone channels in blocks/degrees.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ChanOpt {
     pub rot: Option<Vec3>,
@@ -255,7 +244,6 @@ pub struct CPhase {
     pub loop_ticks: Option<f64>,
 }
 
-/// An action over named bones (`bones[i]` ↔ pose index `i`); bound to a rig when played.
 #[derive(Clone, Debug)]
 pub struct CAction {
     pub id: String,
@@ -279,7 +267,6 @@ pub struct Library {
     rig_ix: HashMap<String, usize>,
     action_ix: HashMap<String, usize>,
     script_ix: HashMap<String, usize>,
-    /// Single-bone rig synthesized for every model.
     model_rig: Vec<usize>,
 }
 
@@ -336,7 +323,6 @@ impl Library {
             model_rig: Vec::new(),
         };
 
-        // Models.
         let all_models: Vec<(Loc, &ModelDef, bool)> = b_models
             .iter()
             .map(|m| (Loc::root().key("<builtin>"), m, true))
@@ -385,7 +371,6 @@ impl Library {
             lib.models.push(CModel { id: m.id.clone(), parts });
         }
 
-        // Rigs.
         let all_rigs: Vec<(Loc, &RigDef, bool)> = b_rigs
             .iter()
             .map(|r| (Loc::root().key("<builtin>"), r, true))
@@ -414,7 +399,6 @@ impl Library {
             });
         }
 
-        // Poses.
         let mut poses: HashMap<&str, &Pose> = HashMap::new();
         for (i, p) in t.poses.iter().enumerate() {
             let loc = root.key("poses").index(i);
@@ -424,7 +408,6 @@ impl Library {
             }
         }
 
-        // Actions.
         for (i, a) in t.actions.iter().enumerate() {
             let loc = root.key("actions").index(i);
             check_user_id(&a.id, &loc.key("id"), issues);
@@ -437,7 +420,6 @@ impl Library {
             lib.actions.push(ca);
         }
 
-        // Scripts (ids first, so steps can reference later scripts).
         for (i, s) in t.scripts.iter().enumerate() {
             let loc = root.key("scripts").index(i);
             check_user_id(&s.id, &loc.key("id"), issues);
@@ -495,7 +477,6 @@ fn compile_rig(r: &RigDef, loc: &Loc, lib: &Library, issues: &mut Issues) -> Opt
         vec3(b.pivot, &loc.key("bones").index(i).key("pivot"), issues);
         vec3(b.rotation, &loc.key("bones").index(i).key("rotation"), issues);
     }
-    // Topological order, parents first.
     let mut order: Vec<usize> = Vec::new();
     let mut state = vec![0u8; r.bones.len()];
     for start in 0..r.bones.len() {
@@ -576,7 +557,6 @@ fn compile_action(a: &ActionDef, loc: &Loc, poses: &HashMap<&str, &Pose>, issues
     let f = a.unit.factor();
     let mut bones: Vec<String> = Vec::new();
     let mut touched: Vec<u8> = Vec::new();
-    // Collect every bone the action touches, in first-seen order.
     let resolve = |r: &PoseRef, l: &Loc, issues: &mut Issues| -> Option<Pose> {
         match r {
             PoseRef::Inline(p) => Some(p.clone()),
@@ -863,7 +843,6 @@ fn check_user_id(id: &str, loc: &Loc, issues: &mut Issues) {
     }
 }
 
-/// Object/scope/play names: no `/` or `#` (they are path and socket separators).
 fn check_local_name(id: &str, loc: &Loc, issues: &mut Issues) {
     let ok = !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
     if !ok {
@@ -893,8 +872,6 @@ pub fn has_errors(list: &[Issue]) -> bool {
     list.iter().any(|i| i.severity == Severity::Error)
 }
 
-// ---------------------------------------------------------------------------
-// Built-in original block figure (px units, faces +Z, right side at -X).
 
 fn part(id: &str, size: [f64; 3], origin: [f64; 3], color: [f64; 3]) -> PartDef {
     PartDef { id: id.into(), size, origin, rotation: [0.0; 3], color, texture: None, emissive: false, alpha: 1.0 }
@@ -912,7 +889,6 @@ fn socket(name: &str, bone: &str, offset: [f64; 3]) -> SocketDef {
     SocketDef { name: name.into(), bone: bone.into(), offset, rotation: [0.0; 3] }
 }
 
-/// The built-in `builtin:blockman` rig and its models.
 pub fn builtin() -> (Vec<ModelDef>, Vec<RigDef>) {
     const SKIN: [f64; 3] = [0.86, 0.72, 0.58];
     const CLOTH: [f64; 3] = [0.24, 0.42, 0.58];

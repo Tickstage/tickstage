@@ -1,4 +1,3 @@
-//! CPU-only compiler for validated Tickstage projects.
 mod artifact;
 pub mod capability;
 mod frontend;
@@ -175,7 +174,6 @@ pub fn compile(
         let accepted = if backend.implemented() {
             registry.evaluate(&tracks, &mut analysis, &a)?
         } else {
-            // Acknowledging an omission can never enable an absent backend.
             registry.evaluate(&tracks, &mut analysis, &[])?;
             analysis.accept_template.clear();
             AcceptedSet::new()

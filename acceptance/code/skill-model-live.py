@@ -1,7 +1,3 @@
-"""Run from the checkout with the local build env and TICKSTAGE_COMPILE_BIN
-pointing at this build. python3 acceptance/code/skill-model-live.py
-Uses the same isolated Paper bench, local plugin jars and prerequisites as A12.
-"""
 import json
 import os
 import re
@@ -20,7 +16,6 @@ import A12_live as live
 from live import HOME, SERVER
 from live_project import load, require, save
 
-# No shared client, observer world, or implicit port fallback.
 live.PORTS = {"PORT": 39741, "WS_PORT": 39742}
 live.PACK = "skill-model.zip"
 CLIENT = "fabric-tickstage-n2-12111"
@@ -67,8 +62,6 @@ class SkillCheck(live.ModelCheck):
         return super().launch(*flags)
 
     def install_observer(self):
-        # Record only changes. No clocks, entities or skills in the delivery
-        # are modified by this vanilla data pack.
         self.observer.mkdir(parents=True)
         self.owns_observer = True
         save(self.observer / "pack.mcmeta", {"pack": {"description": "Skill test observer",
@@ -158,7 +151,6 @@ data modify storage ts_skill_probe:log changes append from storage ts_skill_prob
         self.server("kill @e[type=husk,x=0,y=-60,z=0,distance=..3]")
         self.shot("after-death")
         require(not self.displays("death-clean"), "死亡后仍有模型")
-        # Observe past the delayed release even if the test host stalls.
         self.server("schedule function ts_skill_probe:finish 45t replace")
         deadline = time.monotonic() + 12
         while True:
@@ -175,8 +167,6 @@ data modify storage ts_skill_probe:log changes append from storage ts_skill_prob
         self.server("mm debug 0")
 
     def record_cast(self):
-        # FFmpeg joins the client process group. Keep all guarded commands
-        # outside recording, and let the dedicated client finish automatically.
         status = self.mct("record", "status", name="before-recording")
         require(status["supported"] and status["state"] != "recording", "录制不可用")
         width, height = status["sourceWidth"], status["sourceHeight"]
@@ -212,8 +202,6 @@ data modify storage ts_skill_probe:log changes append from storage ts_skill_prob
         rows = self.transitions("film")
         require([r["n"] for r in rows] == [1, 2, 1, 0], "录像场次未完成两次触发与回收")
         require(len(self.displays("film-end")) == len(self.idle), "录像结束仍有特效残留")
-        # Check the orange model in the upper central region against the two
-        # blue idle frames. A passing entity counter alone cannot prove playback.
         raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", dest, "-vf",
             "fps=10,scale=320:180,crop=120:84:100:6", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
         size = 120*84*3
@@ -225,8 +213,6 @@ data modify storage ts_skill_probe:log changes append from storage ts_skill_prob
             centers.append(sum(ys)/len(ys) if len(ys) >= 12 else None)
         active = [v for v in centers if v is not None]
         save(self.work / "film-centers.json", centers)
-        # Smaller image Y is higher. Both the leading and trailing portions
-        # should show upward motion while only a single flare is visible.
         from statistics import median
         require(len(centers) >= 95 and len(active) >= 40
                 and median(active[:5]) - median(active[12:17]) > 4

@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""跨脚本集成的离线测试：target-preview.sh / particle-validation.sh 的 bash 3.2 兼容与防覆盖，
-multi-real.py 的旧口径参照选择（标准库；不联网、不启动游戏、不读写任何已有 out/ 目录）。
-
-  COMPARE_REAL_TEST_DIR=<新建的空目录> python3 -I -B delivery/scripts/tests/test_frame_integration.py [-v]
-
-所有临时目录建在 COMPARE_REAL_TEST_DIR 下，测试不清理。未设置时只跑不写文件的静态检查。
-脚本一律用 macOS 自带的 /bin/bash（3.2）、LANG=C.UTF-8 运行，复现 “MODE�: unbound variable” 这类问题。
-"""
 import importlib.util
 import json
 import os
@@ -27,7 +19,6 @@ _spec.loader.exec_module(MR)
 BASE = os.environ.get("COMPARE_REAL_TEST_DIR")
 BASH = "/bin/bash"
 SHELL_SCRIPTS = ("target-preview.sh", "particle-validation.sh")
-# $NAME 后紧跟非 ASCII 字节：bash 3.2 在 C.UTF-8 等不被识别的 locale 下会把该字节并入变量名
 UNBRACED = re.compile(rb"\$[A-Za-z_][A-Za-z0-9_]*[\x80-\xff]")
 
 
@@ -57,7 +48,6 @@ def mkdir(prefix):
 
 @unittest.skipUnless(BASE, "需要 COMPARE_REAL_TEST_DIR")
 class TargetPreviewShell(unittest.TestCase):
-    """复用模式 + 空实拍根：跳过全部对照，只验证入口在 bash 3.2 / C.UTF-8 下能走完，以及不覆盖已有汇总。"""
 
     def run_tp(self, out, **extra):
         root = out.parent
@@ -74,7 +64,6 @@ class TargetPreviewShell(unittest.TestCase):
         self.assertIn(f"模式：reuse；取帧：nearest（半帧 later）；预览：{out.parent / 'reuse'}；输出：{out}", text)
         self.assertIn("跳过 rune_crystal（找不到实拍", text)
         self.assertTrue((out / "summary.json").exists() and (out / "summary-legacy.json").exists())
-        # 已有汇总：拒绝覆盖（退出 2），STUDIO_FX_OVERWRITE=1 才覆盖
         before = (out / "summary.json").stat().st_mtime_ns
         r2 = self.run_tp(out)
         self.assertEqual(r2.returncode, 2, r2.stderr.decode(errors="replace"))
@@ -96,8 +85,6 @@ def write_json(p, doc):
 
 
 def cal_dir(layout):
-    """假校准目录。old：compare/ 无 frameRule + summary.json；new：compare/ 为 nearest、compare-legacy/ 为 legacy；
-    nearest-only：只有新口径主结果。"""
     root = mkdir(f"cal-{layout}-")
     nearest = {"frameRule": {"name": "nearest", "halfFrame": "later"}, "after": "/x/after", "seeds": []}
     legacy = {"frameRule": {"name": "legacy", "halfFrame": None}, "after": "/x/after", "seeds": []}
@@ -133,7 +120,6 @@ class LegacyReferences(unittest.TestCase):
         refs = MR.legacy_references(root)
         self.assertEqual(refs["lantern-noon"], str(root / "lantern-noon" / "compare" / "compare.json"))
         self.assertEqual(refs["summary"], str(root / "summary.json"))
-        # 相对路径（calibration-02 cmp*/ 的写法）按 studio 根解析
         p = MR.reference_previews(json.loads(Path(refs["lantern-noon"]).read_text()))
         self.assertEqual(p["after"], str(MR.STUDIO / "out/target-calibration/lantern-noon/after/frost_lantern"))
 
@@ -151,7 +137,6 @@ class LegacyReferences(unittest.TestCase):
 
 @unittest.skipUnless(BASE, "需要 COMPARE_REAL_TEST_DIR")
 class ParticleValidationShell(unittest.TestCase):
-    """只走到写 manifest 之前的分支：不读实拍、不渲染。"""
 
     def fake_renders(self, root, seeds=2):
         r = root / "renders"

@@ -27,7 +27,6 @@ class PerceptionTest {
             "#..................#",
             "####################");
 
-    // 观察者在 (9.5, 1.5)，面朝 +Z（yaw 0）
     final PerceivedActor me = Fixtures.actor("me", "party", "healer", 9.5, 1.5, 0, 100);
 
     private Observation look(PerceivedActor enemy, Perceiver p) {
@@ -45,7 +44,6 @@ class PerceptionTest {
     @Test
     void blindSpotBehindIsNotSeenButHearingRangeIs() {
         Perceiver p = new Perceiver("me", Fixtures.perception(20, 120, 2, 0, 50));
-        // 正右侧 6 格（方位角约 -87°）：超出 120° 视野角
         PerceivedActor behind = new PerceivedActor("e", "foe", "boss", "e", new Vec3(15.5, 0, 1.2), 0, 100, 100, "idle", null, true, true, 0, "sight");
         Observation o = look(behind, p);
         assertNull(o.actor("e"), "enemy at the side/back outside FOV must be invisible");
@@ -66,7 +64,6 @@ class PerceptionTest {
         Perceiver p = new Perceiver("me", Fixtures.perception(20, 360, 1, 0, 10));
         PerceivedActor e = Fixtures.actor("e", "foe", "boss", 3.5, 6.5, 0, 100);
         Fixtures.World w = new Fixtures.World(map).constant(0, 5, List.of(me, e), List.of());
-        // 第 6 tick 起敌人躲到柱子后面
         PerceivedActor hidden = Fixtures.actor("e", "foe", "boss", 9.5, 7.5, 0, 40);
         w.constant(6, 40, List.of(me, hidden), List.of());
         w.observe(p, 5, Fixtures.self(me, List.of()), BoardView.EMPTY);
@@ -116,7 +113,6 @@ class PerceptionTest {
 
     @Test
     void futureHazardInHostFrameIsFilteredOut() {
-        // 即使宿主错误地把未来才发布的预警塞进帧里，感知层也会按 publishTick 过滤
         PerceivedHazard future = new PerceivedHazard("hz9", "boss", "nova", "ring", new Vec3(9.5, 0, 1.5), 8, 3, 60, 90, 60, 80);
         Fixtures.World w = new Fixtures.World(map).rawFrame(50, List.of(me), List.of(future));
         Observation o = w.observe(new Perceiver("me", Fixtures.perception(20, 160, 2, 0, 50)), 50,
@@ -127,7 +123,6 @@ class PerceptionTest {
 
     @Test
     void hiddenTruthDoesNotChangeObservationBytes() {
-        // 两个世界只在「看不见的东西」上不同：柱后敌人的位置/血量/动作，以及尚未发布的预警
         PerceivedActor seen = Fixtures.actor("boss", "foe", "boss", 3.5, 6.5, 0, 100);
         PerceivedActor hiddenA = Fixtures.actor("add", "foe", "add", 9.5, 7.5, 0, 100);
         PerceivedActor hiddenB = new PerceivedActor("add", "foe", "add", "add", new Vec3(10.2, 0, 7.8), 90, 13, 100,

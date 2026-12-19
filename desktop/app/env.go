@@ -10,7 +10,6 @@ import (
 	"sync"
 )
 
-// Env：仓库位置、外部工具、缓存目录与用户设置（最近项目、受信脚本目录）。
 type Env struct {
 	visuals       localVisuals
 	stopResources context.CancelFunc

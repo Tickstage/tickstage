@@ -1,15 +1,3 @@
-//! 角色交接（handoff）：一份 actor-pack 清单 → 一个可单独搬走的目录，同时给导演层和原版 Paper 用。
-//!
-//! - `director/`：`visuals.json`（`archetype: "model"` 绑定，可在基础 visuals 上替换，保留技能表现）、
-//!   `models/`（与服务端骨架同源的 bbmodel 原文件）、`deps/`（基础 visuals 引用的模型/编排，已改写为相对路径）、
-//!   `stage.json` / `replay.json` / `shots/`（可选，原样拷贝并记哈希）。
-//! - `server/plugins/StudioCombat/actor-pack/`、`pack/`、`client/resourcepacks/`：由 [`bundle::build`] 生成的 Paper 角色包；
-//!   合并 rune_crystal 时，`server/plugins/StudioFxPlayer/effects/` 下给出改绑到合并包哈希的 fxp 副本（不改默认包）。
-//! - `handoff.json`（`studio.actor.handoff` v1）：哈希、依赖、覆盖、预算、导演/服务端对照与不支持项，全部可机查；
-//!   `README.md`：安装与出片命令（相对本目录）。
-//!
-//! 对照默认不宣称一致：每一项都带 `level`（`same-data` / `differs` / `director-only` / `server-only` /
-//! `approximate`），客户端像素未验证（`verifiedInClient: false`）。逐帧对照见 `tests/handoff.rs`（真实导演层）。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -25,13 +13,10 @@ use crate::pack;
 
 pub const HANDOFF_FORMAT: &str = "studio.actor.handoff";
 pub const VISUALS_FORMAT: &str = "studio.director.visuals";
-/// 导演层通用挂点（`combat/director/src/actors/mod.rs` 的 `ANCHORS`）。
 pub const DIRECTOR_ANCHORS: [&str; 7] = ["hand_r", "hand_l", "head", "eye", "chest", "feet", "overhead"];
-/// 导演层常量（同上文件）：消散淡出、无 spawn 动画时的出生缩放、基础层交叉淡化缺省。
 const DIRECTOR_VANISH_TICKS: u32 = 18;
 const DIRECTOR_SPAWN_GROW_TICKS: u32 = 8;
 const DIRECTOR_BLEND_TICKS: u32 = 4;
-/// 导演层把这些扩展名的字符串当作文件；其余像路径的字符串只报告不拷贝。
 const PATH_EXTS: [&str; 7] = [".bbmodel", ".json", ".png", ".ogg", ".wav", ".mcmeta", ".zip"];
 
 pub struct HandoffOptions {
@@ -46,7 +31,6 @@ pub struct HandoffOptions {
     pub preview: bool,
 }
 
-/// 可机查的问题清单：`severity` ∈ error/warning/info，`side` ∈ server/director/both/input。
 #[derive(Default)]
 struct Issues(Vec<Value>);
 
@@ -74,7 +58,6 @@ fn file_name(p: &Path) -> String {
     p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// 规范 JSON（键排序、紧凑）的 sha256：映射/动作表的可比哈希。
 pub fn canonical_sha256(v: &Value) -> String {
     fn sort(v: &Value) -> Value {
         match v {
@@ -95,7 +78,6 @@ fn looks_like_path(s: &str) -> bool {
     !s.contains(' ') && PATH_EXTS.iter().any(|e| l.ends_with(e)) && (s.contains('/') || s.len() > 5)
 }
 
-/// 服务端（Paper `ActorPack.resolve`）：先 model 精确匹配（忽略大小写），再 role。
 fn server_resolve(entries: &[ActorEntry], model: &str, role: &str) -> Option<(usize, &'static str)> {
     let (m, r) = (model.to_lowercase(), role.to_lowercase());
     if !m.is_empty() {
@@ -111,7 +93,6 @@ fn server_resolve(entries: &[ActorEntry], model: &str, role: &str) -> Option<(us
     None
 }
 
-/// 导演层（`VisualsDoc::look_for`）：byId → byModel（区分大小写）→ byRole → byTeam → default。
 fn director_resolve(vis: &Value, id: &str, model: &str, role: &str, team: &str) -> String {
     let a = &vis["actors"];
     if a["byId"].get(id).is_some() {
@@ -133,7 +114,6 @@ fn anim_name(c: &Compiled, key: &str) -> Option<String> {
     c.plan.clip(key).map(|cl| c.plan.model.animations[cl.anim].name.clone())
 }
 
-/// 服务端动作表：action → {anim, mode, frames}。
 fn server_actions(c: &Compiled) -> Value {
     let mut m = Map::new();
     for (a, key) in &c.plan.actions {
@@ -156,7 +136,6 @@ fn check_director_field(k: &str, v: &Value) -> bool {
     }
 }
 
-/// 一个包内角色的导演层绑定。`prev` 是基础 visuals 里被替换的同 model id 绑定（只取其非模型外观做回退）。
 fn director_binding(e: &ActorEntry, c: &Compiled, model_rel: &str, prev: Option<&Value>, issues: &mut Issues) -> Value {
     let mut actions = Map::new();
     for (a, key) in &c.plan.actions {
@@ -188,7 +167,6 @@ fn director_binding(e: &ActorEntry, c: &Compiled, model_rel: &str, prev: Option<
     look.insert("model".into(), json!(model_rel));
     look.insert("scale".into(), json!(e.scale));
     look.insert("hover".into(), json!(0));
-    // 回退外观：基础绑定里的非模型外观（模型载入失败时才画）；模型/sidecar/rig 不残留。
     let fallback = prev.and_then(|p| if p["archetype"] == "model" { p.get("fallback").cloned() } else { Some(p.clone()) });
     let tag = e.director.get("tagColor").cloned().or_else(|| prev.and_then(|p| p.get("tagColor").cloned())).or_else(|| fallback.as_ref().and_then(|f| f.get("tagColor").cloned()));
     if let Some(t) = tag {
@@ -215,7 +193,6 @@ struct Deps<'a> {
 }
 
 impl Deps<'_> {
-    /// 拷贝一个被引用的文件到 `director/deps/`，返回新的相对路径。
     fn adopt(&mut self, rel: &str, kind: &str, at: &str, issues: &mut Issues) -> Option<String> {
         let src = self.base.join(rel);
         if let Some(n) = self.by_src.get(&src) {
@@ -303,7 +280,6 @@ impl Deps<'_> {
     }
 }
 
-/// 找出整份文档里像路径、但没被识别为依赖的字符串（只报告）。
 fn stray_paths(v: &Value, at: &str, known: &BTreeSet<String>, out: &mut Vec<(String, String)>) {
     match v {
         Value::Object(o) => o.iter().for_each(|(k, x)| stray_paths(x, &format!("{at}.{k}"), known, out)),
@@ -313,7 +289,6 @@ fn stray_paths(v: &Value, at: &str, known: &BTreeSet<String>, out: &mut Vec<(Str
     }
 }
 
-/// 回放里一个角色的静态信息。
 struct ReplayActor {
     id: String,
     model: String,
@@ -337,8 +312,6 @@ fn replay_actors(r: &Value) -> Vec<ReplayActor> {
         .unwrap_or_default()
 }
 
-/// 按 Paper `Presenter.actors` + `ActorModels.spawn/remove` 的次序逐帧模拟实体预算：
-/// 先按帧内次序生成新角色（超预算则该角色永久回退方块），再回收不在场的角色。
 fn budget(r: &Value, actors: &[ReplayActor], entries: &[ActorEntry], built: &Built) -> Value {
     let max = built.manifest.limits.max_entities_per_session;
     let need: Vec<usize> = built.actors.iter().map(|c| c.plan.parts.len() + 1).collect();
@@ -423,7 +396,6 @@ fn budget(r: &Value, actors: &[ReplayActor], entries: &[ActorEntry], built: &Bui
     })
 }
 
-/// 静态对照：同一份数据在导演层与 Paper 端各自如何解释。不跑回放，只比数据与已知语义。
 fn static_parity(e: &ActorEntry, c: &Compiled, binding: &Value, model_sha: &str, issues: &mut Issues) -> Value {
     let rig = &binding["rig"];
     let mut actions = Map::new();
@@ -487,7 +459,6 @@ fn static_parity(e: &ActorEntry, c: &Compiled, binding: &Value, model_sha: &str,
     })
 }
 
-/// 保持 director/ 可单独搬走。直接复制交付给 Paper 的字节，编译器补充部件到源骨骼的反变换。
 fn write_paper_preview(o: &HandoffOptions, built: &Built, issues: &mut Issues) -> Result<Value, String> {
     let server = o.out.join("server/plugins/StudioCombat/actor-pack");
     let paper = o.out.join("director/paper");
@@ -505,7 +476,6 @@ fn write_paper_preview(o: &HandoffOptions, built: &Built, issues: &mut Issues) -
             "rigSha256": sha, "parts": c.plan.preview_parts(),
             "scale": e.scale, "facing": if e.forward_neg_z { 180 } else { 0 },
         });
-        // 只有 role 的映射在影视模式下刻意不接管 byRole。同步模式也要能解析。
         if e.models.is_empty() {
             b["roleLook"] = director_binding(e, c, &format!("models/{}.bbmodel", e.id), None, issues);
         }
@@ -536,7 +506,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
     let entries = &built.manifest.actors;
     let ddir = o.out.join("director");
 
-    // ---- 清单层面的约束
     for e in entries {
         for (k, v) in &e.director {
             if !check_director_field(k, v) {
@@ -562,7 +531,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         }
     }
 
-    // ---- 导演层模型（与服务端骨架同一份源文件）
     let mut models = Vec::new();
     let mut model_info = Map::new();
     for (e, c) in entries.iter().zip(&built.actors) {
@@ -610,7 +578,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         models.push((rel, sha));
     }
 
-    // ---- visuals：基础文档 + 替换包内 model id 的 byModel 绑定
     let (mut vis, base_dir, base_info) = match &o.base_visuals {
         Some(p) => {
             let text = fs::read_to_string(p).map_err(|e| fail("visuals", vec![format!("{}: {e}", p.display())]))?;
@@ -623,7 +590,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         }
         None => (json!({ "format": VISUALS_FORMAT, "version": 1 }), PathBuf::from("."), Value::Null),
     };
-    // 重新交接时不可沿用基础文档里的另一份角色包。
     vis.as_object_mut().unwrap().remove("paperPreview");
     if !vis["actors"].is_object() {
         vis["actors"] = json!({});
@@ -661,7 +627,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         }
     }
 
-    // ---- 回放（可选）：byId 遮蔽、覆盖、撞名、预算
     let replay = match &o.replay {
         Some(p) => {
             let bytes = fs::read(p).map_err(|e| fail("replay", vec![format!("{}: {e}", p.display())]))?;
@@ -688,7 +653,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         }
     }
 
-    // ---- 依赖：基础 visuals 里仍在用的模型/sidecar/编排，拷到 deps/ 并改写路径
     let mut deps = Deps { base: &base_dir, dir: &ddir, copied: BTreeMap::new(), by_src: BTreeMap::new() };
     for sect in ["byId", "byModel", "byRole", "byTeam"] {
         let keys: Vec<String> = vis["actors"][sect].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
@@ -739,7 +703,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
     write(&ddir.join("visuals.sent.json"), &pretty(&sync)).map_err(|e| fail("write", vec![e]))?;
     write(&ddir.join("visuals.json"), &vis_bytes).map_err(|e| fail("write", vec![e]))?;
 
-    // ---- 舞台与镜头
     let stage_info = match &o.stage {
         Some(p) => {
             let bytes = fs::read(p).map_err(|e| fail("stage", vec![format!("{}: {e}", p.display())]))?;
@@ -765,7 +728,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         shots.push(json!({ "file": file_name(p), "path": rel, "sha256": pack::sha256_hex(&bytes) }));
     }
 
-    // ---- 资源包：命名空间与原版素材检查、客户端副本、fxp 改绑
     let mut packs = Map::new();
     let merged_hash = built.report["merge"].get("merged").map(|m| m["hash"].clone());
     let mut pack_list = vec![("actorPack", "pack/actor-pack.zip", built.report["pack"]["hash"].clone())];
@@ -825,7 +787,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         write(&o.out.join("server/plugins/StudioFxPlayer/config.resource-pack.yml"), yml.as_bytes()).map_err(|e| fail("write", vec![e]))?;
     }
 
-    // ---- 回放分析
     let mut coverage = Value::Null;
     let mut budget_v = Value::Null;
     let mut collisions = Vec::new();
@@ -868,7 +829,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
                 }
             }
         }
-        // 死亡与离场同 tick：Paper 下一帧就整组删除，dead 片段几乎看不到；导演层播死亡并淡出。
         let mut dead_frames: BTreeMap<String, (u64, u64)> = BTreeMap::new();
         let death_tick: BTreeMap<&str, i64> = r["events"].as_array().into_iter().flatten().filter(|e| e["type"] == "death").filter_map(|e| Some((e["actor"].as_str()?, e["tick"].as_i64()?))).collect();
         let hidden: BTreeSet<&str> = r["actors"]
@@ -919,7 +879,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         } else if budget_v["staticWorstCase"].as_u64().unwrap_or(0) as usize > built.manifest.limits.max_entities_per_session {
             issues.push("warning", "entity_budget_tight", "server", "limits.maxEntitiesPerSession", format!("各 model 峰值同时出现时需要 {} 个实体", budget_v["staticWorstCase"]));
         }
-        // 导演层会直接播放与回放帧 `anim` 同名的模型动画（优先于 rig.actions），Paper 只看 action。
         let mut seen: BTreeMap<(String, String, String), u64> = BTreeMap::new();
         for f in r["frames"].as_array().into_iter().flatten() {
             for a in f["actors"].as_array().into_iter().flatten() {
@@ -943,7 +902,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         }
     }
 
-    // ---- 对照与不支持项
     let mut parity = Map::new();
     for (e, c) in entries.iter().zip(&built.actors) {
         let Some(m) = e.models.first() else { continue };
@@ -951,7 +909,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
         let sha = model_info[&e.id]["sha256"].as_str().unwrap().to_string();
         parity.insert(e.id.clone(), static_parity(e, c, b, &sha, &mut issues));
     }
-    // 同一维度、同一结论的角色合并成一条，便于人读；逐角色细节在 parity 里。
     let mut agg: BTreeMap<(String, String, String), Vec<String>> = BTreeMap::new();
     for (id, p) in &parity {
         for (k, v) in p.as_object().unwrap() {
@@ -991,7 +948,6 @@ pub fn handoff(o: &HandoffOptions) -> Result<Value, Value> {
     }
     issues.push("info", "client_pixels_unverified", "server", "pack", "原版客户端像素未在本环境验证（light_emission、Y 翻转、逐面 UV 方向等，见 docs/actor-pack.md §10）");
 
-    // ---- 哈希
     let mut action_hashes = Map::new();
     let mut mapping_hashes = Map::new();
     for (e, c) in entries.iter().zip(&built.actors) {

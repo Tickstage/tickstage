@@ -6,7 +6,6 @@ import studio.combat.paper.engine.FxSink;
 
 import java.lang.reflect.InvocationTargetException;
 
-/** 能力探测：StudioFxPlayer 已启用且 API 兼容时返回桥接，否则返回带原因的降级实现。 */
 final class FxSinks {
     private FxSinks() {}
 

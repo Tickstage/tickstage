@@ -7,7 +7,6 @@ license = "MIT OR Apache-2.0"
 rust-version = "1.87"
 publish = false
 
-# 独立工程：不并入 studio 根 workspace，自带锁文件与 target。
 [workspace]
 
 [lib]

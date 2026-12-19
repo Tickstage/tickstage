@@ -1,8 +1,3 @@
-/**
- * 迭代用的画面度量：只看真实渲染出的像素。
- * 每个采样 tick 有三张同机位同尺寸的帧：full（成片）、bg（去掉发射器）、env（只剩天空与地面）。
- * 粒子像素 = full 与 bg 的差；主体像素 = bg 与 env 的差（方块 + 展示体）。
- */
 import type { Image } from './png.ts';
 
 export const DELTA_THRESHOLD = 24;
@@ -11,7 +6,6 @@ const ACTIVE_COVERAGE = 0.002;
 
 export interface TickMetrics {
   tick: number;
-  /** 多变体采样或逐 tick 复核时标明这一帧属于哪个变体 */
   variant?: string;
   particles?: number;
   coverage: number;
@@ -25,10 +19,6 @@ export interface TickMetrics {
   subjectPixels: number;
 }
 
-/**
- * agg：度量怎么由逐帧值汇总。max = 各帧最大值（任何一帧超上限即可判定违反，与其余帧无关）；
- * mean / ratio = 全体帧上的平均或比例（只有扫完整段才能下结论）。
- */
 export const METRICS: Record<string, { unit: string; meaning: string; perTick?: keyof TickMetrics; agg: 'max' | 'mean' | 'ratio' }> = {
   'coverage.peak': { unit: '0..1', meaning: '各采样帧里粒子像素占画面比例的最大值（粒子像素 = 成片与去粒子帧任一通道差 > 24）', perTick: 'coverage', agg: 'max' },
   'coverage.mean': { unit: '0..1', meaning: '粒子像素占比在各采样帧上的平均', perTick: 'coverage', agg: 'mean' },
@@ -119,10 +109,6 @@ export function aggregate(ticks: TickMetrics[]): Record<string, number> {
 
 export interface Objective { metric: string; min?: number; max?: number; weight?: number; scale?: number }
 
-/**
- * 多变体：每个变体单独汇总，再对每个目标取该目标下最差的那个变体的值（任一变体不满足即违反），
- * 不把各变体的帧混在一起平均（否则一个变体的不足会被另一个变体摊平）。目标以外的度量取全体帧汇总。
- */
 export function combineVariants(objectives: Objective[], byVariant: Record<string, TickMetrics[]>): { metrics: Record<string, number>; perVariant: Record<string, Record<string, number>>; from: Record<string, string> } {
   const names = Object.keys(byVariant).filter((v) => byVariant[v].length);
   const perVariant = Object.fromEntries(names.map((v) => [v, aggregate(byVariant[v])]));
@@ -151,7 +137,6 @@ export function scaleOf(o: Objective): number {
   return Math.max(ref, 0.01);
 }
 
-/** 单个目标在度量值 v 下的加权惩罚（0 = 满足）。 */
 export function penaltyOf(o: Objective, v: number): number {
   const w = o.weight ?? 1;
   const s = scaleOf(o);
@@ -178,7 +163,6 @@ export function evaluate(objectives: Objective[], metrics: Record<string, number
   return { score: r6(score), violations, satisfied };
 }
 
-/** 盒式缩小到 ≤ maxW 宽（整数倍）。 */
 function shrink(img: Image, maxW: number): Image {
   const f = Math.max(1, Math.ceil(img.width / maxW));
   if (f === 1) return img;
@@ -206,7 +190,6 @@ function shrink(img: Image, maxW: number): Image {
   return { width: w, height: h, rgba: out };
 }
 
-/** 诊断图：粒子像素着橙、盖住主体处着红、过曝处着品红、其余为暗化灰度；四周边带画浅线。 */
 export function maskImage(full: Image, bg: Image, env: Image): Image {
   const { width: w, height: h } = full;
   const out = new Uint8Array(w * h * 4);
@@ -238,7 +221,6 @@ export function maskImage(full: Image, bg: Image, env: Image): Image {
   return { width: w, height: h, rgba: out };
 }
 
-/** 联系表：上排成片帧，下排诊断图，左到右为采样 tick。 */
 export function contactSheet(cols: { full: Image; mask: Image }[], maxWidth = 1440): Image {
   const tw = Math.max(16, Math.floor(maxWidth / Math.max(1, cols.length)));
   const tiles = cols.map((c) => ({ a: shrink(c.full, tw), b: shrink(c.mask, tw) }));

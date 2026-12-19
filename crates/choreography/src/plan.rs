@@ -1,7 +1,3 @@
-//! Resolution: a timeline plus run inputs is resolved once, in tick order, into
-//! an immutable [`Plan`]. Every discrete decision (triggers, branches, cancels,
-//! swaps) is made here; sampling the plan afterwards is a pure function of time,
-//! so seeking can never replay or resurrect cancelled child events.
 
 use crate::doc::*;
 use crate::issue::{Issue, Issues, Loc};
@@ -44,22 +40,16 @@ pub fn mask_views(mask: u8) -> Vec<View> {
     v
 }
 
-/// One entry of the downstream event track. `tick` is integer; events at the same
-/// tick keep resolution order (`seq`).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TraceEvent {
     pub seq: u32,
     pub tick: u32,
     pub kind: &'static str,
-    /// Scope that produced the event (`""` = root / external input).
     pub scope: String,
-    /// Actor whose first/third views apply (`""` = none).
     pub owner: String,
     pub target: Option<String>,
-    /// Audience; `null` = everyone.
     pub views: Option<Vec<View>>,
-    /// World position (sound / cue / camera with an anchor), resolved from the plan.
     pub position: Option<[f64; 3]>,
     pub data: Value,
 }
@@ -83,7 +73,6 @@ pub struct PartRef {
     pub part: usize,
 }
 
-/// Parts drawn per bone (rig bone order).
 pub type Skin = Vec<Vec<PartRef>>;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -126,7 +115,6 @@ pub struct ObjectRec {
     pub owner: String,
     pub rig: usize,
     pub spawn: u32,
-    /// Exclusive end tick; the fade-out runs after it.
     pub end: Option<u32>,
     pub fade_in: Option<Fade>,
     pub fade_out: Option<Fade>,
@@ -139,7 +127,6 @@ pub struct ObjectRec {
 }
 
 impl ObjectRec {
-    /// Last tick (exclusive) at which anything of this object is drawn.
     pub fn draw_end(&self) -> f64 {
         match self.end {
             None => f64::INFINITY,
@@ -151,7 +138,6 @@ impl ObjectRec {
 #[derive(Clone, Debug)]
 pub struct PlayRec {
     pub id: String,
-    /// Requested name; phase signals are `<local>.<phase>`.
     pub local: String,
     pub object: usize,
     pub scope: usize,
@@ -168,11 +154,9 @@ pub struct PlayRec {
 pub struct CaptureRec {
     pub at: PointRef,
     pub tick: u32,
-    /// Self-capture: evaluate the object with only its first `n` motion segments.
     pub seg_limit: Option<usize>,
 }
 
-/// Resolved, immutable timeline run.
 #[derive(Debug)]
 pub struct Plan {
     pub id: String,
@@ -183,10 +167,7 @@ pub struct Plan {
     pub scopes: Vec<ScopeRec>,
     pub plays: Vec<PlayRec>,
     pub events: Vec<TraceEvent>,
-    // Separate from the public trace so source locations never change the
-    // serialized replay or the event ordering.
     event_sources: BTreeMap<u32, Arc<str>>,
-    /// Resolution warnings (unresolved references, conflicts, overflow).
     pub issues: Vec<Issue>,
     pub captures: Vec<CaptureRec>,
     pub capture_values: Vec<Affine>,
@@ -195,7 +176,6 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// Validate, compile and resolve. `inputs` replaces the timeline's default inputs.
     pub fn build(timeline: &Timeline, inputs: Option<&Inputs>) -> Result<Plan, Vec<Issue>> {
         let lib = Arc::new(Library::compile(timeline)?);
         let inputs = inputs.map(|i| i.inputs.clone()).unwrap_or_else(|| timeline.inputs.clone());
@@ -212,7 +192,6 @@ impl Plan {
         Ok(Resolver::new(timeline, lib, inputs).run())
     }
 
-    /// Timeline JSON Pointer of the actor or script step that produced an event.
     pub fn event_source(&self, event: &TraceEvent) -> Option<&str> {
         self.event_sources.get(&event.seq).map(AsRef::as_ref)
     }
@@ -230,7 +209,6 @@ impl Plan {
         self.plays.iter().rev().find(|p| p.id == id)
     }
 
-    /// Events with `from <= tick < to`, filtered for `viewer` when given.
     pub fn events_between(&self, from: u32, to: u32, viewer: Option<&crate::sample::Viewer>) -> Vec<&TraceEvent> {
         let a = self.events.partition_point(|e| e.tick < from);
         let b = self.events.partition_point(|e| e.tick < to);
@@ -238,7 +216,6 @@ impl Plan {
     }
 }
 
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug)]
 enum Work {
@@ -364,7 +341,6 @@ impl<'t> Resolver<'t> {
     }
 
     fn run(mut self) -> Plan {
-        // Actors exist from tick 0 in the root scope and own themselves.
         let actors = self.t.actors.clone();
         for (i, a) in actors.iter().enumerate() {
             let first = self.events.len();
@@ -430,7 +406,6 @@ impl<'t> Resolver<'t> {
             play_order,
             event_points: self.event_points,
         };
-        // Locked points and event positions depend only on the final plan.
         let mut ctx = Ctx::new(&plan, true);
         for i in 0..plan.captures.len() {
             ctx.capture(i);
@@ -451,7 +426,6 @@ impl<'t> Resolver<'t> {
         plan
     }
 
-    // ----- lookups -----------------------------------------------------------
 
     fn chain(&self, scope: usize) -> Vec<usize> {
         let mut v = vec![scope];
@@ -541,7 +515,6 @@ impl<'t> Resolver<'t> {
         }
     }
 
-    // ----- scopes, signals ---------------------------------------------------
 
     fn start_scope(&mut self, script: usize, name: &str, parent: usize, caster: String, bind: BTreeMap<String, String>, detached: bool) -> usize {
         let base = join(&self.scopes[parent].id, name);
@@ -632,7 +605,6 @@ impl<'t> Resolver<'t> {
         }
     }
 
-    // ----- objects -----------------------------------------------------------
 
     fn spawn(&mut self, scope: usize, spec: &SpawnSpec, owner_override: Option<String>) -> Option<usize> {
         let id = join(&self.scopes[scope].id, &spec.id);
@@ -828,7 +800,6 @@ impl<'t> Resolver<'t> {
             }
         };
         let seg = MotionSeg { start: self.now, kind, bob: m.bob, spin: m.spin };
-        // Live anchors (follow/orbit) of another object must not lead back here.
         let live: Vec<usize> = match &seg.kind {
             CMotion::Follow { anchor, .. } | CMotion::Orbit { anchor, .. } => vec![anchor.obj],
             _ => self.seg_deps(&seg).into_iter().filter(|&d| d != obj).collect(),
@@ -840,7 +811,6 @@ impl<'t> Resolver<'t> {
         Some(seg)
     }
 
-    // ----- plays -------------------------------------------------------------
 
     fn rebuild(&mut self, p: usize) {
         let action = &self.lib.actions[self.plays[p].action];
@@ -899,7 +869,6 @@ impl<'t> Resolver<'t> {
         }
         let now = self.now;
         let blend_in = act.blend_in;
-        // A newer play on the same layer takes over once it has blended in.
         for &old in &self.objects[obj].plays.clone() {
             if self.plays[old].layer == layer && f64::from(now) < self.plays[old].built.end && self.plays[old].control.superseded.is_none() {
                 self.plays[old].control.superseded = Some(now + blend_in);
@@ -917,7 +886,6 @@ impl<'t> Resolver<'t> {
         self.rebuild(p);
     }
 
-    // ----- skins / visibility ------------------------------------------------
 
     fn set_skin(&mut self, o: usize, skin: Skin) {
         let now = self.now;
@@ -968,7 +936,6 @@ impl<'t> Resolver<'t> {
         }
     }
 
-    // ----- dispatch ----------------------------------------------------------
 
     fn dispatch(&mut self, w: Work) {
         match w {
@@ -1085,7 +1052,6 @@ impl<'t> Resolver<'t> {
 
     fn point_event(&mut self, kind: &'static str, scope: usize, at: Option<&str>, views: Option<u8>, data: Value) {
         let point = at.and_then(|a| self.find_point(scope, a));
-        // Target = resolved absolute id (plus `#socket`), like every other event.
         let target = point.map(|p| {
             let id = self.objects[p.obj].id.clone();
             match at.and_then(|a| a.split_once('#')) {
@@ -1144,7 +1110,6 @@ impl<'t> Resolver<'t> {
             }
             Op::RemapModel { target, model, skin } => {
                 let Some(o) = self.live_target(scope, target, "remap_model") else { return };
-                // Listed bones get the whole new model (dropping partial swaps); others keep their state.
                 let rig = self.objects[o].rig;
                 let mut map: Vec<Option<usize>> = vec![None; self.lib.rigs[rig].bones.len()];
                 if let Some(m) = model.as_deref().and_then(|m| self.lib.model(m)) {

@@ -1,11 +1,6 @@
 import { EASES, EMITTER_KINDS, SCENE_VERSION } from './types.ts';
 import type { Block, Display, Emitter, SceneIssue } from './types.ts';
 
-/**
- * studio-core 的资源上限镜像（crates/core/src/scene.rs `pub mod limits` 与 collision.rs），
- * 超出即 limit_exceeded。test/limits-sync.test.ts 逐项比对 core 源码，防止两份常量漂移。
- * warnPeakParticles 是 SDK 自有的软提醒阈值。
- */
 export const LIMITS = {
   maxInputBytes: 8 * 1024 * 1024,
   maxDurationTicks: 72000,
@@ -14,15 +9,12 @@ export const LIMITS = {
   maxDisplays: 256,
   maxKeyframesPerTrack: 1024,
   maxKeyframesTotal: 65536,
-  /** 关键帧 tick 上限 = 2 × maxDurationTicks */
   maxKeyTick: 144000,
   maxCountPerTick: 1000,
   maxLifetime: 1200,
   maxPeakEstimate: 200000,
   maxParticleSteps: 1e9,
-  /** 碰撞粒子步数 × 碰撞查询密度 */
   maxCollisionWork: 2e10,
-  /** collision.rs：网格边长与“大方块”判定 */
   collisionCell: 4,
   maxCellsPerBlock: 64,
   maxCoord: 1e6,
@@ -36,21 +28,14 @@ export interface SceneStats {
   blocks: number;
   emitters: number;
   emittersByKind: Record<string, number>;
-  /** 总生成粒子数 Σ count×(end-start) */
   totalParticles: number;
-  /** 逐 tick 模拟的同屏粒子峰值（假设粒子活满 lifetime） */
   peakParticles: number;
   peakTick: number;
-  /** core 的保守估算 Σ count·min(lifetime+1, end−start)，上限 LIMITS.maxPeakEstimate */
   peakEstimateCore: number;
-  /** Σ count·(end−start)·lifetime，上限 LIMITS.maxParticleSteps */
   particleSteps: number;
   displays: number;
-  /** 全场景关键帧（相机 + 展示体 + motion），上限 LIMITS.maxKeyframesTotal */
   keyframes: number;
-  /** 碰撞工作量 = 碰撞粒子步数 × 查询密度，上限 LIMITS.maxCollisionWork */
   collisionWork: number;
-  /** 每次轴向查询最多检测的方块数（大方块数 + 最挤网格格子），与 core World::query_density 一致 */
   collisionDensity: number;
 }
 
@@ -97,7 +82,6 @@ class Checker {
     this.warnings.push(issue(code, 'warning', path, message, value, hint));
   }
 
-  /** 检查对象形状：缺必填 → missing_field；未知键 → unknown_field 警告（x- 前缀忽略） */
   obj(v: unknown, path: string, shape: Shape): v is Record<string, unknown> {
     if (typeof v !== 'object' || v === null || Array.isArray(v)) {
       this.err('wrong_type', path, '应为对象', v);
@@ -175,7 +159,6 @@ class Checker {
     if (v !== undefined && this.str(v, path) && !(EASES as readonly unknown[]).includes(v)) this.err('invalid_value', path, `ease 应为 ${EASES.join('|')}`, v);
   }
 
-  /** 列表：类型与条数上限。超限时与 core 一样只报 limit_exceeded，不再逐项校验 */
   list(v: unknown, path: string, max: number, what: string, hint?: string): unknown[] | undefined {
     if (!Array.isArray(v)) {
       this.err('wrong_type', path, '应为数组', v);
@@ -185,11 +168,9 @@ class Checker {
       this.err('limit_exceeded', path, `${what} ${v.length} 超过 core 上限 ${max}`, v.length, hint);
       return undefined;
     }
-    // 稀疏数组的空洞序列化后是 null，这里按 undefined 逐项报错而不是被 forEach 跳过
     return Array.from(v);
   }
 
-  /** 关键帧轨道：1..maxKeyframesPerTrack 个，tick ∈ [0, maxKeyTick] 且严格递增 */
   track(v: unknown, path: string, shape: Shape, each: (k: Record<string, unknown>, p: string) => void): void {
     const keys = this.list(v, path, LIMITS.maxKeyframesPerTrack, '单轨关键帧', '降低采样密度（path 的 step/keys）或拆成多个展示体');
     if (!keys) return;
@@ -223,18 +204,12 @@ function issue(code: string, severity: SceneIssue['severity'], path: string, mes
   return out;
 }
 
-/** 场景文本的 UTF-8 字节数超过 core 输入上限时返回 input_too_large（core 在解析前检查） */
 export function checkInputSize(text: string): SceneIssue | undefined {
   const bytes = Buffer.byteLength(text, 'utf8');
   if (bytes <= LIMITS.maxInputBytes) return undefined;
   return issue('input_too_large', 'error', '', `场景 JSON ${bytes} 字节，超过 core 上限 ${LIMITS.maxInputBytes}`, bytes, '减少展示体关键帧采样密度、方块或发射器数量');
 }
 
-/**
- * 校验任意 JSON 值是否为合法 v1 场景。规则、错误码、路径与 studio-core 的 scene.rs 对齐
- * （含 displays、attach 引用、关键帧总量、粒子与碰撞预算）；输入字节数由 checkInputSize 单独检查。
- * 权威结论仍以 `studio-sim validate --strict` 为准。
- */
 export function validateScene(scene: unknown, opts: { collapse?: boolean } = {}): ValidationResult {
   const fold = opts.collapse === false ? (x: SceneIssue[]) => x : (x: SceneIssue[]) => collapseIssues(x);
   const c = new Checker();
@@ -243,7 +218,6 @@ export function validateScene(scene: unknown, opts: { collapse?: boolean } = {})
     c.err('wrong_type', '', '应为对象', scene);
     return done();
   }
-  // 与 core 一致：version 缺失或不是 1 时立即停止，只报这一条
   const version = (scene as Record<string, unknown>).version;
   if (version === undefined) {
     c.err('missing_field', 'version', '缺少字段 "version"');
@@ -299,14 +273,12 @@ export function validateScene(scene: unknown, opts: { collapse?: boolean } = {})
     c.vec3(b.position, `${p}.position`);
     c.vec3(b.size, `${p}.size`, SIZE);
     c.color(b.color, `${p}.color`);
-    // core 对方块 id 只要求是字符串，不做格式与查重
     if (b.id !== undefined) c.str(b.id, `${p}.id`);
     c.bool(b.collide, `${p}.collide`);
     if (b.lightEmission !== undefined) c.num(b.lightEmission, `${p}.lightEmission`, { int: true, min: 0, max: 15 });
     if (c.errors.length === before) validBlocks.push(b as unknown as Block);
   });
 
-  // displays 先于 emitters 解析：attach 只有在 displays 整体合法时才会报 unknown_reference（同 core）
   const displayIds = new Set<string>();
   const validDisplays: Display[] = [];
   let displaysOk = true;
@@ -369,7 +341,6 @@ export function validateScene(scene: unknown, opts: { collapse?: boolean } = {})
       c.num(e.lifetime, `${p}.lifetime`, { int: true, min: 1, max: LIMITS.maxLifetime });
       c.num(e.size, `${p}.size`, { min: 0, minOpen: true, max: 16 });
       c.num(e.gravity, `${p}.gravity`, { min: -1, max: 1 });
-      // 扩展字段
       if (e.id !== undefined && c.ident(e.id, `${p}.id`)) {
         if (ids.has(e.id)) c.err('duplicate_id', `${p}.id`, `发射器 id "${e.id}" 与 emitters[${ids.get(e.id)}] 重复`, e.id);
         else ids.set(e.id, i);
@@ -406,7 +377,6 @@ export function validateScene(scene: unknown, opts: { collapse?: boolean } = {})
       collisionWork: raw.collisionWork,
       collisionDensity: raw.density,
     });
-    // 预算按未取整的原始值与上限比较（同 core）
     if (raw.peak > LIMITS.maxPeakEstimate) {
       c.err('limit_exceeded', 'emitters', `core 估算同屏粒子 ${raw.peak.toFixed(0)} 超过 ${LIMITS.maxPeakEstimate}`, raw.peak, '降低 count、lifetime 或发射时长');
     } else if (stats.peakParticles > LIMITS.warnPeakParticles) {
@@ -439,7 +409,6 @@ export function validateScene(scene: unknown, opts: { collapse?: boolean } = {})
   return { ...done(), stats };
 }
 
-/** 展示体最后一次位姿变化的 tick（相邻关键帧位姿相同视为静止） */
 function lastMovingTick(d: Display): number {
   const k = d.keyframes;
   for (let i = k.length - 1; i > 0; i--) {
@@ -449,7 +418,6 @@ function lastMovingTick(d: Display): number {
 }
 const poseOf = (k: Display['keyframes'][number]) => [k.translation, k.rotation ?? [0, 0, 0], k.scale ?? [1, 1, 1]];
 
-/** core World::query_density 的镜像：大方块数 + 最挤网格格子的方块数（仅 collide 方块） */
 export function collisionDensity(blocks: readonly Block[]): number {
   const cell = (v: number) => Math.floor(v / LIMITS.collisionCell);
   const grid = new Map<string, number>();
@@ -476,7 +444,6 @@ export function collisionDensity(blocks: readonly Block[]): number {
   return large + crowd;
 }
 
-/** 与 scene.rs 相同的预算公式（未取整） */
 function budget(emitters: readonly Emitter[], blocks: readonly Block[]) {
   let peak = 0;
   let steps = 0;
@@ -492,7 +459,6 @@ function budget(emitters: readonly Emitter[], blocks: readonly Block[]) {
   return { peak, steps, collidingSteps, density, collisionWork: collidingSteps * density };
 }
 
-/** 折叠同类问题（同 code + 同脚本位置或同路径模式），每类保留前 keep 条 */
 export function collapseIssues(issues: readonly SceneIssue[], keep = 3): SceneIssue[] {
   const groups = new Map<string, SceneIssue[]>();
   for (const i of issues) {
@@ -510,7 +476,6 @@ export function collapseIssues(issues: readonly SceneIssue[], keep = 3): SceneIs
   return out;
 }
 
-/** 逐 tick 统计存活粒子（假设粒子活满 lifetime；小数 count 按 core 的累计取整） */
 export function computeStats(
   durationTicks: number,
   blocks: number,

@@ -1,4 +1,3 @@
-// 最小 ZIP 读写：读取时逐条校验 CRC，拒绝加密、ZIP64、穿越路径；写出确定性归档（固定时间戳、条目排序、无扩展字段）。
 import zlib from 'node:zlib';
 
 const LOCAL = 0x04034b50;
@@ -68,7 +67,6 @@ export function safeEntryName(name) {
 
 const STORE_EXT = /\.(zip|jar|png|jpg|jpeg|webp|mp4|ogg|gz)$/i;
 
-// files: [{ name, data }]；按名称排序写出，时间戳固定为 1980-01-01 00:00。
 export function writeZip(files) {
   const sorted = [...files].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const locals = [];

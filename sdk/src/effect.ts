@@ -25,14 +25,9 @@ export interface EffectDef<P extends ParamSchema> {
   description?: string;
   tags?: string[];
   params: P;
-  /** 命名变体：只需写与默认值不同的参数；color 用 "#rrggbb" */
   variants?: Record<string, ParamInput>;
   durationTicks: number | ((p: ParamValues<P>) => number);
   defaultSeed?: number;
-  /**
-   * 显式交付目标。预览上限（core）始终强制；含 'paper' 时 Paper 打包器上限（64 实体、±64 格、整 tick…）
-   * 不满足即构建失败（target_limit）。未声明时只在 manifest.delivery 里报告余量，不阻断、不警告。
-   */
   targets?: Target[] | ((p: ParamValues<P>) => Target[]);
   build: (s: SceneBuilder, p: ParamValues<P>, rng: Rng) => void;
 }
@@ -53,11 +48,8 @@ export interface BuildOptions {
   seed?: number;
   variant?: string;
   params?: ParamInput;
-  /** 覆盖场景 id；默认 <effect>.<variant>.<seed> */
   id?: string;
-  /** 是否在场景里写入 meta（core 忽略）；默认 true */
   meta?: boolean;
-  /** 覆盖效果声明的 targets */
   targets?: Target[];
 }
 
@@ -74,18 +66,14 @@ export interface SceneManifest {
   stats?: SceneStats;
   sha256?: string;
   warnings: SceneIssue[];
-  /** 显式交付目标（未声明时为 ['preview']） */
   targets?: Target[];
-  /** rig 烘焙报告：关键帧数、预算、预览/最短弧两种插值下的实测最大误差 */
   rigs?: RigReport[];
-  /** 交付余量：Paper 打包器上限检查（未显式声明 paper 目标时仅供参考） */
   delivery?: { paper: DeliveryCheck };
 }
 
 export interface BuildResult {
   ok: boolean;
   scene?: Scene;
-  /** 规范化的场景 JSON 文本（以换行结尾），同输入必得同字节 */
   json?: string;
   manifest: SceneManifest;
   errors: SceneIssue[];
@@ -104,7 +92,6 @@ export function stackSource(err: unknown): string | undefined {
   return sourceFromStack(err instanceof Error ? err.stack : undefined);
 }
 
-/** 在构建期间禁用非确定性来源，违反时抛出明确错误 */
 function withDeterminismGuard<T>(fn: () => T): T {
   const rand = Math.random;
   const now = Date.now;
@@ -173,8 +160,6 @@ export function buildEffect<P extends ParamSchema>(effect: Effect<P>, opts: Buil
         throw new Error(`durationTicks 必须是正整数，得到 ${duration}`);
       }
       const b = new SceneBuilder(manifest.sceneId, seed, duration, new Rng(deriveSeed(seed, effect.id)));
-      // TypeScript allows promise-returning functions in a void callback.
-      // Never finalize a scene when author code is still emitting its tracks.
       if (isAsyncFunction(effect.build)) throw new Error('effect.build must be synchronous');
       synchronous('effect.build', effect.build(b, p, b.rng));
       b.finalize();
@@ -213,7 +198,6 @@ export function buildEffect<P extends ParamSchema>(effect: Effect<P>, opts: Buil
           : ((m[3] !== undefined ? builder.displayTracks[n]?.keySources[Number(m[3])] : undefined) ?? builder.displaySources[n]);
     return src ? { ...i, source: src } : i;
   };
-  // 用未折叠的明细回填脚本位置后再按位置折叠，避免一个循环刷出上千条同类错误
   const raw = validateScene(scene, { collapse: false });
   const skipCamera = errors.some((e) => e.code === 'missing_camera');
   const tooMany = raw.errors.find((i) => i.code === 'limit_exceeded' && i.path === 'emitters' && /发射器数/.test(i.message));
@@ -254,7 +238,6 @@ export function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
-/** 规范化输出：顶层缩进，每个方块/发射器/展示体关键帧单独一行，便于 diff 与 AI 阅读 */
 export function formatScene(scene: Scene): string {
   const j = JSON.stringify;
   const list = (items: unknown[]) => (items.length === 0 ? '[]' : `[\n${items.map((x) => `    ${j(x)}`).join(',\n')}\n  ]`);

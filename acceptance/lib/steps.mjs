@@ -1,4 +1,3 @@
-// 检查脚本共用的步骤执行与判定。判定函数只看传入的数据，便于用夹具单独验证（acceptance/selftest/）。
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -7,34 +6,28 @@ import { StringDecoder } from 'node:string_decoder';
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const uniq = (xs) => [...new Set(xs)];
 
-// ------------------------------------------------------------------ 环境
 
-// 构建与测试子进程只拿到白名单里的变量，再加上固定项。继承来的其他变量一律丢弃，
-// 包括会改变用例选择（NODE_OPTIONS、npm_config_*、MAVEN_ARGS、JAVA_TOOL_OPTIONS、cargo runner 等）
-// 或输出格式（CARGO_TERM_QUIET、RUST_TEST_NOCAPTURE、Maven 时间戳）的项。理由见 acceptance/specs/A1.md「环境」。
 export const ENV_KEEP = [
-  'PATH', // 找 cargo、mvn、node、ffmpeg 等工具
-  'HOME', // ~/.cargo、~/.rustup、~/.m2、~/.npm 的默认位置
-  'USER', 'LOGNAME', // 部分工具读取当前用户名
-  'TMPDIR', // macOS 的每用户临时目录，测试在这里建临时文件
-  'JAVA_HOME', // Maven 与 Java 测试使用的 JDK
-  'CARGO_HOME', 'RUSTUP_HOME', // Rust 工具链装在非默认位置时需要
-  'STUDIO_LOCAL_M2', // local/build.sh 的约定：指定 Maven 本地仓库
+  'PATH',
+  'HOME',
+  'USER', 'LOGNAME',
+  'TMPDIR',
+  'JAVA_HOME',
+  'CARGO_HOME', 'RUSTUP_HOME',
+  'STUDIO_LOCAL_M2',
 ];
 export const ENV_FIXED = {
   LANG: 'C.UTF-8',
   LC_ALL: 'C.UTF-8',
-  MAVEN_SKIP_RC: 'true', // 不读 ~/.mavenrc 与 /etc/mavenrc
+  MAVEN_SKIP_RC: 'true',
   CARGO_TERM_COLOR: 'never',
 };
-// Maven 命令统一追加，锁定日志格式。
 export function mavenArgs(env = process.env) {
   const args = ['-B', '-Dorg.slf4j.simpleLogger.showDateTime=false'];
   if (env.STUDIO_LOCAL_M2) args.push('-Dmaven.repo.local=' + path.resolve(env.STUDIO_LOCAL_M2));
   return args;
 }
 
-// 返回子进程环境与被丢弃的变量名（只记名字，不记值）。
 export function buildEnv(source) {
   const env = {};
   for (const k of ENV_KEEP) if (source[k] != null) env[k] = source[k];
@@ -43,18 +36,14 @@ export function buildEnv(source) {
   return { env, dropped };
 }
 
-// ------------------------------------------------------------------ 展示
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// 仓库外的绝对路径（至少两级，前面不是路径、URL 或 "$PWD" 的一部分）一律写成 <external>。
-// 中间目录名可含空格。不能跨行，也不能把空格后另起的绝对路径当作同一个目录。
 const EXTERNAL = /(?<![\w.~:/$@-])(?<!\$PWD")(?:\/(?!\s)[^\r\n/'"`<>|;,，。；：、（）()[\]{}]+(?<!\s))+\/[^\s'"`<>|;,，。；：、（）()[\]{}]*/g;
 
 function repoRoots(repo) {
   return uniq([repo, safeRealpath(repo)]).sort((a, b) => b.length - a.length);
 }
 
-// 结果与报告里的路径：仓库根换成相对路径，仓库外的绝对路径换成 <external>。
 export function relativize(value, repo) {
   const res = repoRoots(repo).map((r) => new RegExp(`${escapeRe(r)}(/|(?![\\w.-]))`, 'g'));
   const fix = (s) => res.reduce((acc, re) => acc.replace(re, (_, slash) => (slash ? '' : '.')), s).replace(EXTERNAL, '<external>');
@@ -66,11 +55,9 @@ export function shellQuote(arg) {
   return arg === '' ? "''" : /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
-// 展示用命令：在仓库根执行即可复现。仓库内的绝对路径写成 "$PWD"/…，仓库外的写成 <external>。
 export function displayCommand(cmd, repo) {
   const split = new RegExp(`(?:${repoRoots(repo).map(escapeRe).join('|')})(?=/|$)`);
   return cmd.map((arg) => arg.split(split).map((part, i) => {
-    // 仓库根之后紧跟的是仓库内的相对部分，保留；其余部分里的绝对路径都在仓库外。
     const keep = i ? (part.match(/^\/[^\s'"]*/)?.[0] ?? '') : '';
     const rest = part.slice(keep.length).replace(EXTERNAL, '<external>');
     return (i ? '"$PWD"' : '') + (keep + rest ? shellQuote(keep + rest) : '');
@@ -81,9 +68,7 @@ function safeRealpath(p) {
   try { return realpathSync(p); } catch { return p; }
 }
 
-// ------------------------------------------------------------------ 执行
 
-// 每步在独立进程组里运行。超时单独记录（timedOut），不管主进程退出码是多少都判失败。
 export function createRunner({ repo, logs, timeoutMs, env = process.env, tag = 'A1', graceMs = 5000, echo = (s) => process.stdout.write(s) }) {
   const { env: clean, dropped } = buildEnv(env);
   const active = new Set();
@@ -124,7 +109,6 @@ export function createRunner({ repo, logs, timeoutMs, env = process.env, tag = '
       const timer = setTimeout(() => {
         timedOut = true;
         kill('SIGKILL');
-        // 逃出进程组的子进程可能仍占着管道，宽限期后不再等待。
         setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); finish(); }, graceMs).unref();
       }, timeoutMs);
       child.on('error', (e) => { error = e.message; finish(); });
@@ -137,7 +121,6 @@ export function createRunner({ repo, logs, timeoutMs, env = process.env, tag = '
   return run;
 }
 
-// 步骤失败的原因；成功时为空串。
 export function failureOf(r, timeoutMs) {
   if (!r) return '没有运行';
   if (r.timedOut) return `超时（${Math.round(timeoutMs / 1000)} 秒），已终止进程组`;
@@ -146,9 +129,7 @@ export function failureOf(r, timeoutMs) {
   return '';
 }
 
-// ------------------------------------------------------------------ cargo
 
-// 按块核对 libtest 输出：每个 `running N tests` 对应一条 `test result`，N 等于各项之和，逐条结果行数与汇总一致。
 export function parseCargo(stdout, text = stdout) {
   const problems = [];
   const blocks = [];
@@ -186,10 +167,7 @@ export function parseCargo(stdout, text = stdout) {
   return { counts, problems: uniq(problems), details: [...failed, ...errors, ...ignored] };
 }
 
-// ------------------------------------------------------------------ surefire
 
-// 控制台的最终汇总：不带 "Time elapsed" 的 `Tests run` 行在整个输出里收集，单模块工程必须恰好一条，
-// 且恰好一个 `Results:`、汇总在它之后。多出来的汇总行（不论出现在哪一段）都判失败。
 export function parseSurefireConsole(text) {
   const lines = text.split(/\r?\n/);
   const results = [];
@@ -212,7 +190,6 @@ export function parseSurefireConsole(text) {
 
 const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 const xmlChar = (c) => c === 0x9 || c === 0xa || c === 0xd || (c >= 0x20 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || (c >= 0x10000 && c <= 0x10ffff);
-// 只接受 XML 预定义的 5 个实体和合法的数字字符引用；裸 & 与 &#0; 之类都报错。
 function decodeEntities(s) {
   return s.replace(/&([^;&<\s]*)(;?)/g, (all, e, semi) => {
     if (!semi || !e) throw new Error(`实体引用不完整：${JSON.stringify(all)}`);
@@ -227,7 +204,6 @@ function decodeEntities(s) {
   });
 }
 
-// 单遍顺序扫描：依次吃掉声明、注释、CDATA、标签和文本，建出元素树。吃不下的片段直接报错。
 export function parseXml(src) {
   let i = src.charCodeAt(0) === 0xfeff ? 1 : 0;
   const root = { name: '#document', attrs: {}, children: [], text: '' };
@@ -295,7 +271,6 @@ export function parseXml(src) {
 const COUNT_ATTRS = ['tests', 'failures', 'errors', 'skipped'];
 const STATUS_TAGS = new Set(['failure', 'error', 'skipped', 'rerunFailure', 'rerunError', 'flakyFailure', 'flakyError']);
 
-// 解析一份 TEST-*.xml：根元素必须是 testsuite，只认它的直接子元素 testcase，声明的计数必须与用例状态逐项相等。
 export function parseSurefireXml(src) {
   const suite = parseXml(src);
   if (suite.name !== 'testsuite') throw new Error(`根元素是 <${suite.name}>，应为 <testsuite>`);
@@ -305,7 +280,6 @@ export function parseSurefireXml(src) {
     declared[k] = +suite.attrs[k];
   }
   const nested = (el) => el.children.some((c) => c.name === 'testcase' || c.name === 'testsuite' || nested(c));
-  // 状态标签只能是 testcase 的直接子元素；出现在其他任何位置都说明报告被改过或不是 surefire 写的。
   const misplaced = (el, parent) => (STATUS_TAGS.has(el.name) && parent?.name !== 'testcase' ? el.name : el.children.map((c) => misplaced(c, el)).find(Boolean));
   const stray = misplaced(suite, null);
   if (stray) throw new Error(`状态标签 <${stray}> 不在 testcase 的直接子层级`);
@@ -346,11 +320,9 @@ export function readSurefireReports(dir) {
   return { files: files.length, cases, problems };
 }
 
-// ------------------------------------------------------------------ node --test
 
 export const NODE_SUMMARY = ['tests', 'suites', 'pass', 'fail', 'cancelled', 'skipped', 'todo'];
 
-// node --test 的末尾汇总：每个字段必须恰好出现一次，缺失或重复都记为问题。
 export function parseNodeTest(text) {
   const counts = {};
   const summaryProblems = [];
@@ -365,9 +337,7 @@ export function parseNodeTest(text) {
   return { counts, summaryProblems, details: uniq([...failed.map((l) => `FAIL ${l}`), ...skipped.map((l) => `SKIP ${l}`)]).slice(0, 40) };
 }
 
-// ------------------------------------------------------------------ 判定
 
-// 测试步骤的判定。kind 为 cargo、maven、node；每步都必须有实际通过的用例。
 export function judgeTestStep(r, kind, { timeoutMs, surefireDir, mustPass = [] } = {}) {
   const problems = [];
   const why = failureOf(r, timeoutMs);
@@ -395,7 +365,6 @@ export function judgeTestStep(r, kind, { timeoutMs, surefireDir, mustPass = [] }
       const off = pairs.filter(([a, b]) => con.totals[a] !== x[b]);
       if (off.length) problems.push(`XML 与控制台汇总不一致：${off.map(([a, b]) => `${a} 控制台 ${con.totals[a]}、XML ${x[b]}`).join('，')}`);
     }
-    // 类名与方法名分别比较；每个必跑用例恰好出现一次并且通过。
     for (const [classname, name] of mustPass) {
       const hits = xml.cases.filter((c) => c.classname === classname && c.name === name);
       const id = `${classname}#${name}`;
@@ -407,7 +376,6 @@ export function judgeTestStep(r, kind, { timeoutMs, surefireDir, mustPass = [] }
     const p = parseNodeTest(r.text);
     ({ counts, details } = p);
     passed = counts.pass ?? 0;
-    // tests === pass > 0；fail、cancelled、skipped、todo 必须为 0；suites 只是分组数，不作要求。
     problems.push(...p.summaryProblems);
     if (!p.summaryProblems.length) {
       if (!(counts.tests === counts.pass && counts.pass > 0)) problems.push(`tests ${counts.tests} 与 pass ${counts.pass} 不一致或为 0`);
@@ -424,10 +392,7 @@ export function judgeTestStep(r, kind, { timeoutMs, surefireDir, mustPass = [] }
   };
 }
 
-// ------------------------------------------------------------------ 工程清单
 
-// 仓库里每个独立的 Cargo 工程（不属于根 workspace）和每个 pom.xml 都必须登记或注明排除理由。
-// 路径用 NUL 分隔读取，不受 core.quotePath 和特殊字符影响；根 workspace 成员按 workspace_members 核对。
 export async function inventory(run, { repo, registered, excluded = {}, timeoutMs }) {
   const ls = await run('inventory', ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard']);
   const meta = await run('inventory-cargo-metadata', ['cargo', 'metadata', '--no-deps', '--format-version', '1', '--offline', '--locked', '--manifest-path', 'Cargo.toml']);
@@ -442,7 +407,6 @@ export function judgeInventory({ ls, meta, repo, registered, excluded = {}, time
   if (metaWhy) problems.push(`cargo metadata ${metaWhy}`);
   let listed = [];
   if (!lsWhy) {
-    // 路径按字节读取：不是合法 UTF-8 的文件名无法与登记表比较，明确判失败，不静默丢弃。
     try {
       listed = new TextDecoder('utf-8', { fatal: true }).decode(ls.stdoutBytes ?? Buffer.from(ls.stdout)).split('\0').filter(Boolean);
     } catch {
@@ -476,7 +440,6 @@ export function judgeInventory({ ls, meta, repo, registered, excluded = {}, time
   const reg = new Set(registered);
   const independent = files.filter((f) => f.endsWith('pom.xml') || f === 'Cargo.toml' || !members.has(f));
   if (!files.length) problems.push('没有找到任何 Cargo.toml 或 pom.xml');
-  // 拿不到成员列表时无法区分 Cargo 工程，只核对 pom.xml，避免把每个成员都报成未登记。
   for (const f of independent) if (!reg.has(f) && !(f in excluded) && (membersKnown || f.endsWith('pom.xml'))) problems.push(`未登记的工程 ${JSON.stringify(f)}`);
   for (const f of [...reg, ...Object.keys(excluded)]) if (!files.includes(f)) problems.push(`清单里的 ${f} 在仓库里不存在`);
   const details = [

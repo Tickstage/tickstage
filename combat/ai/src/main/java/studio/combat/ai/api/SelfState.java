@@ -7,10 +7,6 @@ import java.util.TreeMap;
 import studio.combat.ai.geom.Vec3;
 import studio.combat.ai.json.J;
 
-/**
- * 自身状态（无延迟、精确）。extras 是规则层愿意告诉自己的私有量，
- * 例如 Boss 自己的仇恨表 "threat.<id>"、阶段 "phase"；对手永远看不到这些。
- */
 public record SelfState(String id, String team, String role, String name, Vec3 pos, double yaw, double hp,
                         double maxHp, boolean alive, double speed, String castingSkill, int castRemaining,
                         List<SkillView> skills, Map<String, Double> extras) {

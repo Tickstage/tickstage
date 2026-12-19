@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// 试听同步回归：比较页两路在“有声一路换时钟”时的实际显示帧对齐。用 ffmpeg 合成不同片长、帧率、带正弦音轨的夹具，
-// 在 Playwright Chromium 里用 requestVideoFrameCallback 记录两路每次呈现的帧，取两路呈现时刻的并集，
-// 每个时刻比较两路“当前在屏”的帧号：取各帧中点（时间戳 + 半帧，各按自己的帧率），换算到较粗的帧格；同帧率时就是帧号差。不装音频探针，不改页面计时。
-// 场景：静音/试听 A/试听 B/再静音 反复切换（切换后 1 秒内算瞬态，之后算持续）、20 秒以上持续有声、
-// 0.5×/0.25×/0.1× 慢放带声、循环回绕、不同帧率、暂停与逐帧。
-// 用法：node studio/web/test/sync-e2e.mjs <新的输出目录> [--rounds 4] [--headed] [--app <对照用 app.js>]
-// 输出目录必须不存在或为空：夹具与 summary.json 写在里面，脚本不删除任何文件。
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -19,14 +12,11 @@ const WEB = path.resolve(here, '..');
 const argv = process.argv.slice(2);
 const ri = argv.indexOf('--rounds');
 const ROUNDS = ri >= 0 ? Number(argv.splice(ri, 2)[1]) : 4;
-// --headed：有头 Chromium（真实显示刷新与音频设备路径）；页面音量压到 3%，仍非零，不改变有声一路的计时方式。
 const hi = argv.indexOf('--headed');
 const HEADED = hi >= 0;
 if (HEADED) argv.splice(hi, 1);
-// --app <文件>：用另一份 app.js 替换页面脚本（只在浏览器里拦截替换，不改 public/），用来在同一套测量下对照改动前的版本。
 const ai = argv.indexOf('--app');
 const APP = ai >= 0 ? path.resolve(argv.splice(ai, 2)[1]) : null;
-// --only <词>：只跑名称含该词的场景（调试用；正式记录跑全部）。
 const oi = argv.indexOf('--only');
 const ONLY = oi >= 0 ? argv.splice(oi, 2)[1] : null;
 if (!argv[0]) {
@@ -44,11 +34,7 @@ fs.mkdirSync(FIX);
 
 const { chromium } = await import('playwright-core');
 
-// 浏览器给开关声音的一路换音频时钟，阶跃可能在切换当下，也可能晚一两秒（静音一路延后切到空输出），所以不按“切换后固定时长”
-// 划分瞬态，而看偏差持续了多久：任何时刻帧差 ≤ max；帧差 ≥ 1 的连续时长 ≤ run1Ms；帧差 ≥ 2 的连续时长 ≤ run2Ms。
-// 另记切换后 1 秒内外的最大帧差（transient / steady）和持续段平均时钟差，仅供参考。
 const SETTLE_MS = 1000;
-// max 取 3：此前有头 Chrome 实测出现过“上一阶段晚到的阶跃还没追平就又切换”叠成 3 帧（约 0.12 秒，0.33 秒内回到 1 帧以内）。
 const LIMITS = { max: 3, run1Ms: 1500, run2Ms: 500 };
 
 function makeWork(id, { seconds, fps, tone }) {
@@ -71,7 +57,6 @@ const FIXTURES = {
   'b60': { seconds: 8, fps: 60, tone: 880 },
   'a25': { seconds: 9, fps: 25, tone: 440 },
   'b25': { seconds: 8, fps: 25, tone: 880 },
-  // 与 listen-e2e 的 tone-a / tone-b 相同，用来按旧口径复现那两项同步检查。
   'la': { seconds: 6, fps: 30, tone: 440 },
   'lb': { seconds: 4, fps: 30, tone: 880 },
 };
@@ -107,7 +92,6 @@ const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, d
 if (APP) await ctx.route(/\/app\.js(\?|$)/, (route) => route.fulfill({ path: APP, contentType: 'text/javascript; charset=utf-8' }));
 const errors = [];
 
-// 打开比较页并装记录器：每路每次呈现记 [expectedDisplayTime, mediaTime]；另逐帧记未静音路数、走带时钟和 seeking/pause/emptied 事件。
 async function openPair(a, b) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
@@ -137,7 +121,6 @@ async function openPair(a, b) {
 const mark = (page, name) => page.evaluate((n) => window.__rec.mark(n), name);
 const pick = (page, label) => page.locator('.snd-pick', { hasText: label }).click();
 
-// 把记录切成阶段：每个阶段从 mark 到下一个 mark；给出在屏帧差（A 帧号 − B 帧号，按较粗帧率）的瞬态/持续最值与直方图。
 async function analyse(page) {
   const raw = await page.evaluate(() => {
     const R = window.__rec;
@@ -165,7 +148,6 @@ async function analyse(page) {
     const tr = seg.filter((d) => d[0] < t0 + SETTLE_MS).map((d) => d[1]);
     const stSeg = seg.filter((d) => d[0] >= t0 + SETTLE_MS);
     const st = stSeg.map((d) => d[1]);
-    // 持续段两路帧中点的平均差（毫秒）：去掉逐帧呈现抖动后的时钟偏差。
     const steadyMeanMs = stSeg.length ? Math.round((stSeg.reduce((s, d) => s + d[2], 0) / stSeg.length) * 10000) / 10 : null;
     const ab = (xs) => (xs.length ? Math.max(...xs.map(Math.abs)) : null);
     const settle = (() => { const last = seg.findLastIndex((d) => d[1] !== 0); return last < 0 ? 0 : Math.round(seg[last][0] - t0); })();
@@ -179,12 +161,10 @@ async function analyse(page) {
       if (from != null) best = Math.max(best, seg[seg.length - 1][0] - from);
       return Math.round(best);
     };
-    // 旧口径（listen-e2e）：起点后 500–950 ms，两路同一显示时刻（取整毫秒）配对，|帧时间差| × 30 取整。
     const other = new Map(raw.shown[1].map((x) => [Math.round(x[0]), x[1]]));
     const old = raw.shown[0].filter((x) => x[0] >= t0 + 500 && x[0] < Math.min(t1, t0 + 950)).map((x) => [x, other.get(Math.round(x[0]))]).filter(([, y]) => y != null).map(([x, y]) => Math.round(Math.abs(x[1] - y) * 30));
     phases.push({ name, n: seg.length, oldWindowMax: old.length ? Math.max(...old) : null, max: ab(seg.map((d) => d[1])), run1Ms: run(1), run2Ms: run(2), transient: ab(tr), steady: ab(st), steadyMeanMs, steadyNonZeroPct: st.length ? Math.round((st.filter((x) => x !== 0).length / st.length) * 1000) / 10 : null, lastNonZeroMs: settle, hist: seg.reduce((h, d) => { h[d[1]] = (h[d[1]] ?? 0) + 1; return h; }, {}) });
   }
-  // 只看连续播放中相邻两帧（跳转、循环回绕之外）的时钟是否倒退。
   const back = raw.ticks.filter((x, i) => i && x[3] && raw.ticks[i - 1][3] && x[0] - raw.ticks[i - 1][0] < 100 && x[1] < raw.ticks[i - 1][1] - 1e-3 && x[1] > 0.2).length;
   return { phases, events: raw.events, rates: raw.rates, maxUnmuted: Math.max(0, ...raw.ticks.map((x) => x[2])), clockBack: back };
 }
@@ -202,14 +182,9 @@ const assertPhases = (phases, label, lim = LIMITS) => {
     assert.ok(p.max <= lim.max && (lim.run1Ms == null || p.run1Ms <= lim.run1Ms) && p.run2Ms <= lim.run2Ms, why);
   }
 };
-// 只有 30 fps 是同步目标（现有作品全是 30 fps）。另两组按实测界定：
-// 25 fps 在 60 Hz 合成下每帧停 2 或 3 次刷新，两路节奏各自错开，有声时改动前后都实测到 2–3 帧；
-// 24/60 帧率不同，帧格本身就错开，页面不做在屏帧追赶（走改动前的 currentTime 阈值路径，代码与改动前相同），
-// 此前有头 Chrome 实测出现过 3 帧（75 ms），只核对 ≥2 帧不持续。run1Ms 为 null 表示不限。
 const PAIR_LIMITS = { 'a24/b60': { max: 3, run1Ms: null, run2Ms: 500 }, 'a25/b25': { max: 3, run1Ms: null, run2Ms: 1000 } };
 
 try {
-  // ---- 1. 同帧率、不同片长：反复切换 ----
   await check(`切换 ${ROUNDS} 轮（30fps，26s / 10s）：帧差 ≤ ${LIMITS.max}，≥1 帧不超过 ${LIMITS.run1Ms} ms、≥2 帧不超过 ${LIMITS.run2Ms} ms；不跳转、不暂停、不重置时钟、最多一路有声`, async () => {
     const page = await openPair('a30-long', 'b30-short');
     const rounds = [];
@@ -250,7 +225,6 @@ try {
     assertPhases(res.phases, '切换');
   });
 
-  // ---- 1b. 带声起播：先选好试听哪一版再按播放 ----
   await check(`带声起播（30fps，A、B 各 6 次，每次看 3 秒）：帧差 ≤ ${LIMITS.max}，≥1 帧不超过 ${LIMITS.run1Ms} ms、≥2 帧不超过 ${LIMITS.run2Ms} ms`, async () => {
     const page = await openPair('a30-long', 'b30-short');
     for (const side of ['A', 'B']) {
@@ -273,7 +247,6 @@ try {
     assertPhases(res.phases, '带声起播');
   });
 
-  // ---- 2. 长时间有声：A 12 秒、B 10 秒，看是否随时间累积 ----
   await check(`持续有声 22 秒（30fps，26s / 24s）：偏差不持续，后段（各自开声 5–6 秒后）不累积（最大 1 帧，≥1 帧不超过 ${LIMITS.run1Ms} ms）`, async () => {
     const page = await openPair('a30-long', 'b30-long');
     await page.evaluate(() => window.__gallery.seek(0.5));
@@ -295,11 +268,9 @@ try {
     await page.close();
     measurements.longAudible = { ...res, worst: worst(res.phases) };
     assertPhases(res.phases, '持续有声');
-    // 后段也可能遇到浏览器延后几秒才做的换时钟（实测开声约 6 秒后出现过一次 1 帧、533 ms 即拉回），只要求不出现 2 帧、不累积。
     for (const p of res.phases.filter((x) => /late/.test(x.name))) assert.ok(p.max <= 1 && p.run1Ms <= LIMITS.run1Ms, `${p.name} 后段帧差 ${p.max}，≥1 帧持续 ${p.run1Ms} ms（${JSON.stringify(p.hist)}）`);
   });
 
-  // ---- 3. 慢放带声 ----
   await check(`慢放 0.5× / 0.25× / 0.1× 带声（30fps）：帧差 ≤ ${LIMITS.max}，偏差不持续；暂停后速度复原`, async () => {
     const page = await openPair('a30-long', 'b30-long');
     const out = {};
@@ -327,7 +298,6 @@ try {
     assertPhases(res.phases, '慢放');
   });
 
-  // ---- 4. 循环回绕（有声） ----
   await check(`循环回绕带声（30fps，26s / 10s）：回绕后偏差不持续，有声一路不变`, async () => {
     const page = await openPair('a30-long', 'b30-short');
     await pick(page, 'B');
@@ -348,7 +318,6 @@ try {
     assertPhases(res.phases, '循环');
   });
 
-  // ---- 5. 其他帧率：24/60 混合、25/25 ----
   for (const [a, b] of [['a24', 'b60'], ['a25', 'b25']]) {
     const lim = PAIR_LIMITS[`${a}/${b}`];
     await check(`帧率 ${FIXTURES[a].fps}/${FIXTURES[b].fps} fps 切换 2 轮（按实测界定）：按较粗帧格帧差 ≤ ${lim.max}，≥2 帧不超过 ${lim.run2Ms} ms`, async () => {
@@ -376,7 +345,6 @@ try {
     });
   }
 
-  // ---- 5b. 画面滚出视口 ----
   await check('有声播放时画面滚出视口 5 秒：不误变速、不误跳转；滚回后两路帧差 ≤ 1', async () => {
     const page = await openPair('a30-long', 'b30-long');
     await page.evaluate(() => window.__gallery.seek(0.5));
@@ -414,7 +382,6 @@ try {
     assertPhases(res.phases, '滚回', { max: 1, run1Ms: LIMITS.run1Ms, run2Ms: 0 });
   });
 
-  // ---- 6. 暂停与逐帧 ----
   await check('暂停与逐帧（带声播放后）：暂停后两路 currentTime 差 < 半帧，逐帧 ±1/±3 两路停在同一帧、速度回到选定值', async () => {
     const page = await openPair('a30-long', 'b30-short');
     const fails = [];
@@ -444,7 +411,6 @@ try {
     assert.deepEqual(fails, []);
   });
 
-  // ---- 7. 旧口径复现：listen-e2e 里两项同步检查的同一夹具、同一步骤、同一算法（同毫秒配对、点击后立即量） ----
   await check('旧口径复现（listen-e2e 同步两项）：切换 4 轮各窗帧差 ≤ 1、带声起播 A/B 各 8 次帧差 ≤ 1、暂停后差 < 半帧', async () => {
     const sp = await ctx.newPage();
     sp.on('pageerror', (e) => errors.push(e.message));

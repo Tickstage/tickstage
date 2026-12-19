@@ -6,18 +6,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Tuning overrides applied to the raw document before validation: {@code path=value}.
- * Path segments: {@code key}, {@code [n]}, {@code [id=x]} (first array element whose id is x).
- * Value is parsed as JSON, falling back to a plain string. Example:
- * {@code abilities[id=prism_rain].effects[0].warnTicks=30}.
- */
 public final class Overrides {
     private Overrides() {}
 
     @SuppressWarnings("unchecked")
     public static void apply(Object tree, String spec) {
-        // the first '=' outside brackets separates path from value
         int depth = 0, eq = -1;
         for (int k = 0; k < spec.length(); k++) {
             char c = spec.charAt(k);

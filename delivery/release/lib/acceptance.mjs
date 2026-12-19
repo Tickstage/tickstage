@@ -1,4 +1,3 @@
-// 实机验收：按维度分别记录，证据只追加不覆盖。工具只会降级结论，绝不替人填“通过”。
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { HEX64, ISO_TIME, Issues, isObj, parseJson, privacyHits, readFileOr, sha256, stableJson, str } from './util.mjs';
@@ -28,8 +27,6 @@ export function emptyAcceptance({ name, version, packageSha256, sceneSha256, com
   };
 }
 
-// 当前状态：每个维度取最近一批给出非“未测”结论的证据；过期、失效的证据不计。
-// staleDims：发布目录里对应的被测对象已变化（如预览被改），这些维度已有的结论一律作废。
 export function derive(acc, now, invalidBatches = new Set(), staleDims = new Set()) {
   const dims = {};
   for (const d of acc.required ?? DIMENSIONS) dims[d] = { status: 'untested', batch: null };
@@ -65,7 +62,6 @@ function parseChecksums(text) {
   return out;
 }
 
-// 证据绑定：实测组件必须与本版本的资源包、插件、每个播放文件逐个哈希相同；同名不同哈希视为“换包”。
 function bindTested(tested, subject, packageSha256, checksumEntries, iss) {
   const pairs = [];
   if (tested.packageSha256 != null) {
@@ -118,7 +114,6 @@ export async function attachEvidence(releaseDir, evidencePath, { supersede = fal
     else if (Date.parse(ev.expiresAt) <= nowMs) iss.err('evidence_expired', `证据已于 ${ev.expiresAt} 过期，不能导入。`, { path: 'evidence#/expiresAt', hint: '重新实测后导入新的证据。' });
   }
 
-  // 绑定
   const tested = isObj(ev.tested) ? ev.tested : {};
   let checksumEntries = [];
   let checksumsSha = null;
@@ -135,7 +130,6 @@ export async function attachEvidence(releaseDir, evidencePath, { supersede = fal
   else if (testedScene && testedScene !== acc.release.sceneSha256) iss.err('evidence_scene_mismatch', '证据对照的离线预览场景不是本版本的场景（跨场景证据）。', { path: 'evidence#/tested/sceneSha256', expected: acc.release.sceneSha256, actual: testedScene });
   if (testedPreview && targetMode && testedPreview !== acc.release.previewSha256) iss.err('evidence_preview_mismatch', '证据对照的预览视频不是本版本的 preview.mp4（预览被重新渲染或换成了别的视频）。', { path: 'evidence#/tested/previewSha256', expected: acc.release.previewSha256, actual: testedPreview, hint: '预览变化后旧的视觉结论失效，请对照当前 preview.mp4 重新实测。' });
 
-  // 记录文件
   const records = [];
   const ids = new Set();
   for (const [i, r] of (Array.isArray(ev.records) ? ev.records : []).entries()) {
@@ -159,7 +153,6 @@ export async function attachEvidence(releaseDir, evidencePath, { supersede = fal
     records.push({ id, kind, src, buf, sha256: digest, size: buf.length, private: priv, privacy: scan, video, name: path.basename(src), note: str(r.note) });
   }
 
-  // 维度结论
   const dimIn = isObj(ev.dimensions) ? ev.dimensions : {};
   if (!Object.keys(dimIn).length) iss.err('evidence_no_dimensions', '证据没有给出任何维度结论（dimensions）。', { path: 'evidence#/dimensions' });
   const dims = {};
@@ -180,7 +173,6 @@ export async function attachEvidence(releaseDir, evidencePath, { supersede = fal
   }
   if (ev.overall != null && !['passed', 'failed', 'partial'].includes(ev.overall)) iss.err('invalid_status', 'overall 只能是 passed/failed/partial，或者不写。', { path: 'evidence#/overall' });
 
-  // 改判需要显式确认
   const current = derive(acc, nowMs);
   for (const [d, v] of Object.entries(dims)) {
     const cur = current.dimensions[d];
@@ -221,7 +213,6 @@ export async function attachEvidence(releaseDir, evidencePath, { supersede = fal
   return { iss, batch, state, verification };
 }
 
-// 给作品库的验证文件：passed 只在整体结论为 passed 时为 true，其余一律 false 并逐维度说明。
 export function projectVerification(acc, release) {
   const batches = acc.batches ?? [];
   const last = batches.at(-1);

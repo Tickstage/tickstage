@@ -5,7 +5,6 @@ import { impact } from './timing.ts'
 const pos = 'position',
   rot = 'rotation',
   sc = 'scale'
-// 原分镜使用 30 tick。22 tick 的蓄力提前一帧落位，让冲击前仍有停顿。
 function beat(t: number) {
   return t === 22 ? Math.floor((t * impact) / 30) : Math.round((t * impact) / 30)
 }
@@ -368,7 +367,6 @@ export const keeper = model(
       b('spray', 4 * i, h + 3, 6 + (i % 2), 1.6, 1.6, 1.6)
       b('jade', 4 * i, 0.8, -7, 3.5, 1.5, 5 + (i % 2) * 2)
     }
-    // Water is stored inside the pedestal while stowed.
     let rails = bone('foam', [0, 9, 0], undefined, undefined, 0.2)
     for (let s of [-1, 1]) for (let i = 0; i < 8; i++) rails('spray', s * 16, 1, 5 + i * 4, 1.3, 1.3, 3)
     tidal.track('crest', pos, [

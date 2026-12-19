@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# 一键：打包器测试 → 构建示例交付包 → 独立校验 → 插件测试与打包 → 汇总到 dist/。
-# 离线运行（cargo --offline / mvn -o）；首次在无缓存的机器上请去掉这两个离线参数。
-# 可选的原版离线核对（只读）：
-#   STUDIO_FX_CLIENT_JAR=<minecraft 1.21.11 client.jar>  STUDIO_FX_VANILLA_SOUNDS=<1.21.11 sounds.json>
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DELIVERY="$(pwd)"
@@ -37,7 +33,6 @@ cp dist/plugin/studio-fx-player-0.1.0.jar dist/server-layout/plugins/
 cp dist/rune_crystal/effects/*.fxp.json dist/server-layout/plugins/StudioFxPlayer/effects/
 SHA1=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["resourcePack"]["sha1"])' dist/rune_crystal/manifest.json)
 cat > dist/server-layout/plugins/StudioFxPlayer/config.yml <<YML
-# 由 scripts/build-all.sh 生成：资源包哈希与 dist/rune_crystal/manifest.json 一致
 allow-version-mismatch: false
 resource-pack:
   sha1: "$SHA1"

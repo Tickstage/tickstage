@@ -1,23 +1,4 @@
 #!/usr/bin/env python3
-"""生成 model_sides.bbmodel：model 轨道剔除 / 混合 / 序列帧 / UV 滚动回归用的最小原创模型。
-
-一排 10 个只有 +Z（south）面的元素（每个 6×6 像素，间隔 8 像素），从正面看全部可见，从背面看只有双面贴图可见：
-
-| 下标 | 形状 | 贴图 | 用途 |
-|---|---|---|---|
-| 0 | cube | opaque（单面） | cube 正反面 |
-| 1 | mesh | opaque（单面） | mesh 正反面 |
-| 2 | cube | cutout（左半实心、右半镂空） | 镂空 |
-| 3 | cube | translucent（a=128） | 半透明 |
-| 4 | cube | additive | 加色 |
-| 5 | cube | sequence（2 帧，frame_time 5） | 序列帧 |
-| 6 | cube | double（render_sides=double） | 双面对照 |
-| 7 | cube | asym（左黄右绿），骨骼 mirror 缩放 x=-1 | 反射变换：仍为正面、左右互换 |
-| 8 | cube | scroll（左红右蓝），骨骼 scroll 的 uv_offset 每 20 tick 滚一个周期 | UV 滚动 |
-| 9 | cube | glass（a=128，render_sides=double） | 双面半透明：相机反向时的前后互换 |
-
-确定性输出：python3 gen.py > model_sides.bbmodel
-"""
 import base64
 import json
 import struct

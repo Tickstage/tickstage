@@ -7,7 +7,6 @@ export interface NativePackResult {
   files: Record<string, string>;
   digest: string;
   directory?: string;
-  /** Only true after reading the delivered files back from disk. */
   verified: boolean;
   verificationScope: 'file-bytes-only';
   semanticsVerified: false;
@@ -28,7 +27,6 @@ function absolute(dir: string): string {
   return path.resolve(dir);
 }
 
-// Check each existing ancestor, including dangling links, before creating anything.
 function directoryExists(dir: string): boolean {
   let current = path.parse(dir).root;
   for (const part of dir.slice(current.length).split(path.sep)) {
@@ -83,7 +81,6 @@ function manifest(root: string, contents?: Map<string, Buffer>): Record<string, 
   return files;
 }
 
-/** Independent native MM delivery. Never interpret YAML or certify an engine target. */
 export function nativePack(root: string, out: string, emit: boolean): NativePackResult {
   if (typeof emit !== 'boolean') invalid('native_emit', '需要显式指定是否交付原生包');
   root = absolute(root);
@@ -94,7 +91,6 @@ export function nativePack(root: string, out: string, emit: boolean): NativePack
   if (!directoryExists(root)) invalid('native_directory', `原生包源目录不存在 ${root}`);
   if (directoryExists(out)) invalid('native_exists', `拒绝覆盖已有目录 ${out}`);
 
-  // Keep the exact bytes hashed at preflight. Never reopen author paths for copying.
   const contents = emit ? new Map<string, Buffer>() : undefined;
   const files = manifest(root, contents);
   const result: NativePackResult = {
@@ -104,7 +100,7 @@ export function nativePack(root: string, out: string, emit: boolean): NativePack
   if (!contents) return result;
 
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.mkdirSync(out); // Exclusive claim. Never clean up an existing destination.
+  fs.mkdirSync(out);
   try {
     const created = new Set([out]);
     function createDirectory(dir: string) {

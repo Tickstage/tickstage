@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * studio-agent 的标准 stdio MCP 服务器（@modelcontextprotocol/sdk，版本在 package.json 锁定）。
- * tools/list 与 CLI 的 `tools` 输出来自同一张表；tools/call 走同一个 callTool。
- * stdout 只承载协议消息：后端进程的输出全部被捕获，不会漏进来。不部署、不外发、不提供 shell。
- *
- *   node agent/src/mcp.ts [--root DIR]… [--trust-scripts DIR]…
- */
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,7 +55,6 @@ export function createServer(argv: string[] = process.argv.slice(2), table = reg
         if (statSync(abs).size > 4 * 1024 * 1024) continue;
         content.push({ type: 'image', data: readFileSync(abs).toString('base64'), mimeType: 'image/png' });
       } catch {
-        /* 图片缺失时只返回文本 */
       }
     }
     for (const bytes of r.imageBytes ?? []) {

@@ -1,7 +1,3 @@
-// 作品的声音（docs/audio.md §13，./studio render --audio）：交叉核对来源标记，核对成品音轨与混音记录，决定能否分享。
-// 原则：只有每个来源标记都一致指向“原创”、且成品视频 / WAV 的哈希与 report.audio 记录相符时，带声音的文件才进分享包；
-// 任何一处指向本机原版、互相矛盾、无法核实或与记录不符，都按本机专用处理（可本机试听，不进 ZIP、不提供下载）。
-// 没有任何声音信号的旧作品不受影响。
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { vanillaFromInputs } from './portable.mjs';
@@ -20,10 +16,6 @@ const short = (h) => (typeof h === 'string' && h.length > 16 ? `${h.slice(0, 12)
 export const isAudioFile = (rel) => AUDIO_EXT.has(path.extname(rel).toLowerCase());
 export const isVideoFile = (rel) => VIDEO_EXT.has(path.extname(rel).toLowerCase());
 
-/**
- * MP4/MOV 是否带音轨：读 moov 里各 trak 的 hdlr，handler 为 soun 即有声音。
- * 不解码、不依赖 ffprobe；无法解析时返回 null（调用方按“无法确认”处理）。WebM 不解析，返回 null。
- */
 export async function hasSoundTrack(abs) {
   const ext = path.extname(abs).toLowerCase();
   if (ext === '.webm') return null;
@@ -72,11 +64,6 @@ const NOTICE = {
   'original-bad': '这段预览的音轨与混音记录不符，可能被替换；只在本机试听，不随作品导出。',
 };
 
-/**
- * ctx：{ report, files（白名单，带 abs）, packageAudio（verifyPackage 的 audio 摘要，可无）,
- *        hash(file) → sha256, readJson(abs) }。
- * 返回值里 blockedAbs / pinned 带绝对路径，只在服务端使用；publicAudio() 去掉它们。
- */
 export async function inspectAudio({ report, files, packageAudio = null }, io) {
   const out = {
     present: false, declared: false, distribution: 'none', label: '', notice: null,
@@ -86,7 +73,6 @@ export async function inspectAudio({ report, files, packageAudio = null }, io) {
   const problem = (code, where, message, extra = {}) => out.problems.push({ code, path: where, message, ...extra });
   const okFiles = Object.values(files ?? {}).filter((f) => f.ok);
 
-  // 白名单里带声音的文件：音频文件，以及带音轨的视频。
   const sound = [];
   for (const f of okFiles) {
     if (isAudioFile(f.rel)) sound.push({ f, kind: 'audio' });
@@ -107,7 +93,6 @@ export async function inspectAudio({ report, files, packageAudio = null }, io) {
   ].filter(Boolean);
   out.soundFiles = sound.map((x) => ({ name: x.f.name, rel: x.f.rel, kind: x.kind }));
   if (!signals.length) {
-    // 没有任何声音信号：旧作品或普通静音作品。无法解析音轨的视频不因此被拦（与旧版行为一致）。
     return out;
   }
   out.present = true;
@@ -118,7 +103,6 @@ export async function inspectAudio({ report, files, packageAudio = null }, io) {
   if (!ra) {
     problem('audio_undeclared', 'report.json#/audio', `有声音（${signals.join('、')}），但 report.json 没有 audio 记录，无法确认声音来源`);
   } else {
-    // ---- 来源标记：逐个读出“原创 / 本机原版 / 无法判断” ----
     const dist = s(ra.distribution);
     mark('report.audio.distribution', dist === 'original' ? 'original' : dist === 'local-only' ? 'local' : 'unknown', ra.distribution);
     mark('report.audio.vanilla', ra.vanilla === false ? 'original' : ra.vanilla === true ? 'local' : 'unknown', ra.vanilla);
@@ -143,7 +127,6 @@ export async function inspectAudio({ report, files, packageAudio = null }, io) {
       mark('preview.report.json 的 resources', vanillaLayer ? 'local' : 'original', mix.resources.map((r) => s(r?.layer)).join(', ') || '无');
     }
 
-    // ---- 成品与记录：preview.mp4 / preview.wav / audio.json / audio.cues.json ----
     const byRel = new Map(okFiles.map((f) => [f.rel, f]));
     for (const [key, label] of [['preview', '有声预览视频'], ['wav', 'WAV 母带']]) {
       const o = isObj(ra.outputs?.[key]) ? ra.outputs[key] : null;
@@ -177,7 +160,6 @@ export async function inspectAudio({ report, files, packageAudio = null }, io) {
     }
   }
 
-  // ---- 结论 ----
   const says = new Set(out.markers.map((m) => m.says));
   if (!ra || says.has('unknown')) out.distribution = says.has('local') ? 'local-only' : 'unverified';
   else if (says.has('local')) out.distribution = 'local-only';
@@ -193,7 +175,6 @@ export async function inspectAudio({ report, files, packageAudio = null }, io) {
   out.notice = NOTICE[key] ?? null;
   out.state = key;
 
-  // 只有“全部标记为原创 + 没有任何问题 + 与记录逐字节相符”的成品可以分享，其余带声音的文件一律拦下。
   for (const x of sound) {
     if (key === 'original' && out.pinned.has(x.f.abs)) continue;
     const reason = key === 'local-only' ? '含本机原版声音，仅限本机试听'
@@ -206,7 +187,6 @@ export async function inspectAudio({ report, files, packageAudio = null }, io) {
   return out;
 }
 
-/** 声音不是原创（本机原版、来源无法核实）时，核对通过的便携包降级为“需本机资源”：画面可重放，声音不能完整重放。 */
 export function applyAudioToReplay(replay, audio) {
   if (!replay || !audio?.present) return replay;
   replay.audioState = audio.state;
@@ -229,7 +209,6 @@ export function applyAudioToReplay(replay, audio) {
   return replay;
 }
 
-/** 无法核对（报告读不出、核对出错）时：所有音频与视频文件按来源不明拦下，只降级。 */
 export function blockAllSound(files, label, problem) {
   const sound = Object.values(files ?? {}).filter((f) => f.ok && (isAudioFile(f.rel) || isVideoFile(f.rel)));
   return {
@@ -239,7 +218,6 @@ export function blockAllSound(files, label, problem) {
   };
 }
 
-/** inspectAudio 的安全外壳：出错时 blockAllSound。 */
 export function workAudio(report, files, packageAudio, io) {
   return inspectAudio({ report, files, packageAudio }, io).catch((err) => blockAllSound(files, `声音核对出错（${err.code ?? err.name}），按来源不明处理`,
     { code: 'audio_unreadable', path: 'report.json#/audio', message: `核对声音时出错：${err.code ?? err.name}` }));

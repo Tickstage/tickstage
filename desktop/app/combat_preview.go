@@ -1,7 +1,5 @@
 package main
 
-// 一个回放、绑定、舞台和镜头共用一个导演进程。只有 loop 读写管道，
-// UI 收到回执才发下一次请求，因此最多一帧在途，不积压播放或拖动历史。
 
 import (
 	"context"
@@ -47,7 +45,6 @@ type combatPreview struct {
 	bin, shot, cache string
 	src              combatSrc
 
-	// 以下两个字段仅由 loop 访问。
 	pipe    *directorPipe
 	oldShot string
 }
@@ -62,7 +59,6 @@ func (p *combatPreview) args(mode, shot string) []string {
 	return []string{mode, "--replay", p.src.Replay, "--visuals", p.src.Visuals, "--stage", p.src.Stage, "--shot", shot}
 }
 
-// 不让长时间运行的子进程把诊断累计在内存里。只在 Wait 后读取。
 type directorLog struct{ strings.Builder }
 
 func (l *directorLog) Write(b []byte) (int, error) {
@@ -83,7 +79,6 @@ type directorPipe struct {
 func (p *combatPreview) start() (*directorPipe, error) {
 	d := &directorPipe{cmd: exec.CommandContext(p.ctx, p.bin, p.args("preview", p.shot)...), done: make(chan struct{})}
 	d.cmd.Stderr = &d.log
-	// stdout 由调用方持有，Wait 可以立即回收崩溃的子进程，不会提前关闭仍有缓冲数据的读端。
 	out, writer, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -92,7 +87,6 @@ func (p *combatPreview) start() (*directorPipe, error) {
 	d.out, d.cmd.Stdout = out, writer
 	d.cmd.WaitDelay = directorExit
 	d.cmd.Cancel = func() error {
-		// 即使外部包装程序还持有写端，也立即解除读取阻塞。
 		_ = out.Close()
 		return d.cmd.Process.Kill()
 	}
@@ -115,7 +109,7 @@ func (d *directorPipe) stop() {
 	if d == nil {
 		return
 	}
-	d.in.Close() // 正常情况让导演从 EOF 退出
+	d.in.Close()
 	d.out.Close()
 	select {
 	case <-d.done:
@@ -127,8 +121,6 @@ func (d *directorPipe) stop() {
 
 var errNoPreview = errors.New("导演不支持 preview")
 
-// TSP1 与 studio-director preview 一致。固定尺寸，校验回显后才接收像素，
-// 短读、超时和错帧均丢弃整条管道，不能在半帧处继续读。
 func (d *directorPipe) frame(req combatRequest, first bool) (*image.RGBA, error) {
 	tick := req.tick
 	if tick < 0 || uint64(tick) > 1<<32-1 {
@@ -177,7 +169,6 @@ func (p *combatPreview) render(req combatRequest) (*image.RGBA, error) {
 		if err == nil {
 			return img, nil
 		}
-		// 已经出过图的会话断开时，重连一次。新会话失败则报错，避免反复拉起。
 		p.pipe.stop()
 		p.pipe = nil
 		if p.ctx.Err() != nil {
@@ -240,7 +231,6 @@ func (p *combatPreview) loop(idle time.Duration, deliver func(combatResult)) {
 	}
 }
 
-// 仅旧版导演需要临时镜头和 PNG。每个会话有独立文件，切回同名镜头也不会互相覆盖。
 func (p *combatPreview) still(shot string, tick int) (*image.RGBA, error) {
 	out := shot + ".png"
 	defer os.Remove(out)

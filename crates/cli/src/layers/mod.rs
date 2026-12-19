@@ -1,12 +1,3 @@
-//! 通用场景分层：场景 JSON 顶层的 `x-layers` 数组，每项是一条挂在同一 core 时间轴上的渲染轨道。
-//!
-//! 规范见 `docs/scene-layers.md`。流程分两段：
-//! 1. [`load`]（纯 CPU，`validate` 与 `render` 共用）：解析每项配置（未知字段即报错）、按场景文件目录解析
-//!    资源引用、读取并哈希依赖文件、构造层实例、给出静态警告；
-//! 2. 层实例实现 [`FrameLayer`]，由 [`crate::adapter::SceneFrames`] 逐帧驱动，GPU 资源在作品结束时释放。
-//!
-//! 新轨道只需：在 [`KINDS`] 登记 kind、写一个 `fn build(&Common, &Map, &mut Ctx) -> Result<Box<dyn FrameLayer>, ()>`、
-//! 在 [`build_layer`] 里分派。公共字段（时间映射、摆放、确认清单）由 [`Common`] 统一处理。
 
 mod choreo;
 mod item_fx;
@@ -17,8 +8,6 @@ mod vanilla;
 #[path = "../../../../delivery/packer/src/vparticles.rs"]
 mod vparticles;
 
-// studio-render 官方接线参考（docs/render-fx.md §4），原样编译进 CLI，不复制维护。
-// 其中只供样例 / 演示用的辅助函数（ground_geometry、base_camera 等）在 CLI 中不调用。
 #[allow(dead_code)]
 #[path = "../../../render/examples/fx_wiring/item.rs"]
 mod fx_item;
@@ -37,9 +26,7 @@ use crate::diag::{exit, Failure, Notice};
 use crate::imaging::sha256_hex;
 use crate::input::{Env, Prepared};
 
-/// 场景中的分层字段。
 pub const KEY: &str = "x-layers";
-/// 已接通的轨道类型。
 pub const KINDS: &[&str] = &["item-fx", "model", "choreography", "spatial-fx", "vanilla-particles"];
 
 const COMMON_FIELDS: &[&str] = &[
@@ -57,15 +44,12 @@ const COMMON_FIELDS: &[&str] = &[
     "note",
 ];
 
-/// 每条轨道共有的字段：时间映射、摆放、对“不渲染特性”的显式确认。
 #[derive(Clone, Debug)]
 pub struct Common {
     pub index: usize,
     pub id: String,
     pub kind: String,
-    /// 本项在场景里的路径，如 `x-layers[2]`。
     pub path: String,
-    /// 场景 tick → 层内 tick：`(t − startTick) × timeScale`，再按 `loopTicks` 取模。
     pub start_tick: f64,
     pub end_tick: Option<f64>,
     pub time_scale: f64,
@@ -73,12 +57,10 @@ pub struct Common {
     pub offset: [f64; 3],
     pub yaw_deg: f64,
     pub scale: f64,
-    /// 作者明确接受“不渲染”的特性名（如 `events`、`cues`）。被确认的项写入 report 的 `acknowledged`，不进 warnings。
     pub acknowledge: Vec<String>,
 }
 
 impl Common {
-    /// 场景 tick 对应的层内 tick；层未开始或已结束时为 `None`。
     pub fn local_tick(&self, scene_tick: f64) -> Option<f64> {
         if scene_tick < self.start_tick || self.end_tick.is_some_and(|e| scene_tick >= e) {
             return None;
@@ -90,14 +72,12 @@ impl Common {
         })
     }
 
-    /// 层空间 → 世界：`T(offset) · Ry(yawDeg) · S(scale)`。
     pub fn matrix(&self) -> Mat4 {
         Mat4::translation(self.offset.map(|v| v as f32))
             * Mat4::rotation_y(self.yaw_deg as f32)
             * Mat4::scale([self.scale as f32; 3])
     }
 
-    /// 世界点 → 层空间（[`Common::matrix`] 的逆）。
     pub fn to_layer(&self, p: [f64; 3]) -> [f64; 3] {
         let d = [
             p[0] - self.offset[0],
@@ -105,7 +85,6 @@ impl Common {
             p[2] - self.offset[2],
         ];
         let (s, c) = self.yaw_deg.to_radians().sin_cos();
-        // Ry(θ)⁻¹ = Ry(−θ)
         let x = c * d[0] - s * d[2];
         let z = s * d[0] + c * d[2];
         [x / self.scale, d[1] / self.scale, z / self.scale]
@@ -131,16 +110,13 @@ impl Common {
     }
 }
 
-/// 一个依赖资源（文件或目录）的可追溯记录。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dependency {
     pub layer: String,
     pub role: String,
-    /// 仓库内为相对仓库根的路径，否则为绝对路径。
     pub path: String,
     pub sha256: String,
     pub bytes: u64,
-    /// 目录依赖（资源包）包含的文件数；文件依赖为 `None`。
     pub files: Option<u64>,
 }
 
@@ -157,7 +133,6 @@ impl Dependency {
     }
 }
 
-/// 加载期上下文：错误、警告、依赖都收集在这里，最后一次性返回。
 pub struct Ctx<'a> {
     pub scene: &'a Scene,
     base: &'a Path,
@@ -205,7 +180,6 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// 读取一个依赖文件并记录哈希。
     pub fn file(&mut self, c: &Common, field: &str, rel: &str) -> Option<(PathBuf, Vec<u8>)> {
         let p = self.resolve(c, field, rel)?;
         match std::fs::read(&p) {
@@ -231,7 +205,6 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// 一个依赖目录（资源包）：递归哈希全部非隐藏文件（按相对路径排序）。
     pub fn dir(&mut self, c: &Common, field: &str, rel: &str) -> Option<PathBuf> {
         let p = self.resolve(c, field, rel)?;
         let mut files = Vec::new();
@@ -297,7 +270,6 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 配置字段读取：类型错误记入 `ctx`，返回 `None`。
 pub struct Fields<'m> {
     pub map: &'m Map<String, Value>,
     pub path: String,
@@ -387,7 +359,6 @@ impl<'m> Fields<'m> {
         }
     }
 
-    /// 未在 `COMMON_FIELDS` 与 `own` 中的字段一律报错（拼错的字段不会被静默忽略）。
     pub fn deny_unknown(&self, ctx: &mut Ctx, own: &[&str]) {
         for k in self.map.keys() {
             if !COMMON_FIELDS.contains(&k.as_str()) && !own.contains(&k.as_str()) {
@@ -405,24 +376,19 @@ impl<'m> Fields<'m> {
     }
 }
 
-/// 加载结果。没有 `x-layers` 时为空，`inputs_sha256` 等于场景 sha256。
 pub struct Loaded {
     pub present: bool,
     pub layers: Vec<Box<dyn FrameLayer>>,
-    /// 静态警告（未知轨道、未渲染特性、资源诊断、超出场景时长等）。
     pub notices: Vec<Notice>,
     pub deps: Vec<Dependency>,
-    /// 场景 + 全部依赖的合成哈希，用于版本冲突判断。
     pub inputs_sha256: String,
 }
 
 impl Loaded {
-    /// 取走层实例（交给 [`crate::adapter::SceneFrames`]），元数据留在这里写报告。
     pub fn take_layers(&mut self) -> Vec<Box<dyn FrameLayer>> {
         std::mem::take(&mut self.layers)
     }
 
-    /// 交给覆盖检查的认领：`x-layers` 整体由加载器负责（里面的每一项都已逐项给出结构化结果）。
     pub fn claims(&self) -> Vec<String> {
         if self.present {
             vec![KEY.to_string()]
@@ -518,7 +484,6 @@ fn parse_common(ctx: &mut Ctx, index: usize, map: &Map<String, Value>, kind: &st
     }
 }
 
-/// 层在场景时间轴上实际可见的层内时长；用于“轨道比场景长、被截断”的提示。
 pub fn check_span(ctx: &mut Ctx, c: &Common, natural_ticks: f64) {
     let scene_end = f64::from(ctx.scene.duration_ticks);
     if c.loop_ticks.is_some() {
@@ -559,7 +524,6 @@ fn build_layer(ctx: &mut Ctx, c: &Common, map: &Map<String, Value>) -> Option<Bo
     }
 }
 
-/// 解析并构造场景的全部分层（不触碰 GPU）。配置或资源错误 → `Failure`（stage `layer`，退出码 1）。
 pub fn load(p: &Prepared, env: &Env) -> Result<Loaded, Failure> {
     let Some(entries) = p.raw.get(KEY) else {
         return Ok(Loaded {
@@ -645,7 +609,6 @@ pub fn load(p: &Prepared, env: &Env) -> Result<Loaded, Failure> {
     })
 }
 
-/// 本作品每帧新建、下一帧（或作品结束时）释放的 GPU 资源。
 #[derive(Default)]
 pub struct Transient {
     meshes: Vec<MeshId>,
@@ -681,8 +644,6 @@ impl Transient {
     }
 }
 
-/// 把顶点平移到包围盒中心，返回中心（实例变换里补回）。半透明实例按变换原点排序，
-/// 世界坐标网格若都用单位变换，排序键全是原点，层间遮挡顺序会错。
 pub fn rebase(positions: &mut [[f32; 3]]) -> [f32; 3] {
     if positions.is_empty() {
         return [0.0; 3];
@@ -708,12 +669,8 @@ pub fn rebase(positions: &mut [[f32; 3]]) -> [f32; 3] {
     c
 }
 
-/// 颜色表纹理 `(宽, 高, RGBA8)`。
 pub type ColorTable = (u32, u32, Vec<u8>);
 
-/// 只能走旧 `MeshData` 的第三方层用的退化方案：每个三角形取三顶点平均色，写进一张颜色表纹理的
-/// 独立纹素，三角形三个顶点的 UV 都指向这个纹素中心（采样器为最近邻，颜色在三角形内恒定）。
-/// 内置轨道不再使用（逐顶点颜色走 `ExtMeshData`）。返回去索引后的网格与纹理 `(w, h, rgba)`；三角形为空时返回 `None`。
 pub fn bake_triangle_colors(
     positions: &[[f32; 3]],
     colors: &[[f32; 4]],
@@ -751,11 +708,9 @@ pub fn bake_triangle_colors(
     Some((mesh, (w, h, rgba)))
 }
 
-/// 场景方块 + groundY 构成的地面高度（层空间），供 spatial-fx 贴花投影等使用。
 #[derive(Clone, Debug)]
 pub struct SceneGround {
     ground_y: f64,
-    /// (x0, z0, x1, z1, top)
     cols: Vec<(f64, f64, f64, f64, f64)>,
     pub grid_aligned: bool,
 }
@@ -785,7 +740,6 @@ impl SceneGround {
         }
     }
 
-    /// 世界 (x, z) 处最高的顶面（方块顶面或地面）。
     pub fn height(&self, x: f64, z: f64) -> f64 {
         self.cols
             .iter()
@@ -794,7 +748,6 @@ impl SceneGround {
     }
 }
 
-/// 运行中出现的诊断按 (code, path) 去重、保序累计。
 #[derive(Default, Clone, Debug)]
 pub struct NoticeSet(Vec<Notice>);
 
@@ -810,7 +763,6 @@ impl NoticeSet {
     }
 }
 
-/// 层 report 的公共骨架。
 pub fn report_base(c: &Common, fidelity: &[&str], acknowledged: &[String], extra: Value) -> Value {
     let mut v = c.summary();
     v["fidelity"] = json!(fidelity);
@@ -819,12 +771,10 @@ pub fn report_base(c: &Common, fidelity: &[&str], acknowledged: &[String], extra
     v
 }
 
-/// 报告 `limits` 中的一项：渲染端无法按源语义精确表达、但不构成警告的已知限制（机器可读 `code`）。
 pub fn limit(code: &str, message: &str) -> Value {
     json!({ "code": code, "message": message })
 }
 
-/// 未被确认的“不渲染特性”记为警告，已确认的记入 `acknowledged`。
 pub fn unrendered(
     ctx: &mut Ctx,
     c: &Common,

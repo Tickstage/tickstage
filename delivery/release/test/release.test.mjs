@@ -43,7 +43,6 @@ function baseEvidence(rel, extra = {}) {
 }
 const EV_FILES = { 'shot.png': Buffer.from('png-bytes'), 'server.log': Buffer.from('[INFO] loaded 1 effect\n') };
 
-// ---------- publish ----------
 
 test('正常发布：新版本目录、可安装 ZIP、作品库识别为已导出但未验证', async () => {
   const { args, fx, out } = await setup();
@@ -207,7 +206,6 @@ test('非法版本号与发布名', async () => {
   assert.ok(codes(await publish({ ...args, name: 'Bad Name' })).includes('release_name'));
 });
 
-// ---------- attach / acceptance ----------
 
 test('部分结论：安装播放已测、视觉返工、性能音效未测 → 不会变绿', async () => {
   const { root, args } = await setup();
@@ -383,7 +381,6 @@ test('refresh：过期后重写 verification.json', async () => {
   assert.equal(v.passed, false);
 });
 
-// ---------- CLI ----------
 
 function cli(args, input) {
   const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', input });

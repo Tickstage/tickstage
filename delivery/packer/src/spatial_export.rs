@@ -1,5 +1,3 @@
-//! Deterministic dust approximation of the evaluated mesh, including the
-//! parent's ground, observer filtering, motion, cancellation and layer clock.
 use crate::{
     capability::Occurrence,
     itemfx_export::LayerExport,
@@ -31,8 +29,6 @@ impl Ground for Projection<'_> {
     }
 }
 
-// An emitter per sample lane, not per vertex or per tick. Split long runs to
-// refresh the approximated colour and opacity and bound motion key counts.
 #[derive(Default)]
 pub(crate) struct Lane {
     motion: Vec<(u32, [f64; 3])>,

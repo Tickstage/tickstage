@@ -1,5 +1,3 @@
-//! 报告里的听者轨迹（listenerTrack）与视频哈希：编码往返、切镜/第一人称分段、左右手性锚点、
-//! 与渲染器实际机位逐帧一致、video.sha256 与落盘文件一致。GPU 用例在没有适配器时跳过。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -32,7 +30,6 @@ fn small(w: u32, h: u32, extra: Value) -> ShotDoc {
     shot::load_str(&v.to_string()).unwrap()
 }
 
-/// 带一段手动第一人称（硬切进入、硬切离开）和一段慢放的请求。
 fn cut_and_slowmo() -> Value {
     json!({
         "range": {"fromTick": 280, "toTick": 340},
@@ -54,7 +51,7 @@ fn encode_decode_roundtrip_and_segments() {
     let mut frames = Vec::new();
     for (k, &t) in job.time.ticks.iter().enumerate() {
         let mut cam = job.path.at(t);
-        cam.eye[0] += k as f32 * 1e-3; // 让每帧可区分
+        cam.eye[0] += k as f32 * 1e-3;
         let s = job.path.shot_at(t);
         frames.push(TrackFrame { cam, shot: s.map(|x| x.0), first_person: s.and_then(|x| x.1.spec.as_ref()).is_some_and(|sp| sp.mode == "first_person") });
     }
@@ -67,7 +64,6 @@ fn encode_decode_roundtrip_and_segments() {
         assert_eq!(a.target, b.cam.target);
         assert_eq!(a.fov, b.cam.fov);
     }
-    // 分段：首尾相接覆盖全部帧；第一人称段是硬切进入
     let segs = v["segments"].as_array().unwrap();
     assert_eq!(segs[0]["fromFrame"], 0);
     assert_eq!(segs.last().unwrap()["toFrame"], frames.len());
@@ -79,17 +75,13 @@ fn encode_decode_roundtrip_and_segments() {
     assert_eq!(fp[0]["cut"], true, "手动分段进入是硬切");
     let after = segs.iter().find(|s| s["fromFrame"] == fp[0]["toFrame"]).expect("第一人称段之后还有帧");
     assert_eq!(after["cut"], true, "离开手动分段也是硬切");
-    // 慢放：第一人称段 20 tick 里有一部分在 0.4 倍速内，帧数多于常速的 30 帧
     let n_fp = fp[0]["toFrame"].as_u64().unwrap() - fp[0]["fromFrame"].as_u64().unwrap();
     assert!(n_fp > 30, "慢放应拉长帧数：{n_fp}");
-    // 坏数据不解码
     let mut bad = v.clone();
     bad["frames"] = json!(frames.len() + 1);
     assert!(decode_listener_track(&bad).is_none());
 }
 
-/// 绝对锚点：屏幕右侧（project 的 x > 0）的点，在下游声像公式 right = (-f.z, 0, f.x) 上也是正值。
-/// 只测"镜像机位声像反号"会在整体左右颠倒时照样通过，所以这里直接对齐渲染投影。
 #[test]
 fn handedness_matches_screen_projection() {
     let cams = [
@@ -120,7 +112,6 @@ fn gpu<'p>(p: &'p Prepared, w: u32, h: u32) -> Option<Renderer<'p>> {
     }
 }
 
-/// run() 写进报告的轨迹 = 渲染器每帧实际用的机位（含抖动、第一人称），帧数 = 视频帧数。
 #[test]
 fn gpu_report_track_is_the_rendered_camera() {
     let p = fixture_prepared();
@@ -143,7 +134,6 @@ fn gpu_report_track_is_the_rendered_camera() {
     let _ = std::fs::remove_dir(&tmp);
 }
 
-/// video.sha256 是编码结束后对落盘 MP4 计算的。
 #[test]
 fn gpu_video_sha256_matches_file_on_disk() {
     let p = fixture_prepared();

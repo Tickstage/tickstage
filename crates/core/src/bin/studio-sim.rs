@@ -1,4 +1,3 @@
-//! studio-sim: command-line front end for studio-core.
 
 use std::process::ExitCode;
 use studio_core::preview::{render_svg, PreviewOptions};
@@ -19,7 +18,6 @@ commands:
 
 exit codes (same as the SDK CLI): 0 ok, 1 invalid scene, 2 usage/argument error, 3 io/simulation error";
 
-/// Exit code plus message: 2 for usage errors, 3 for io/simulation errors.
 struct CliError(u8, String);
 
 impl From<String> for CliError {
@@ -109,7 +107,6 @@ fn write_out(out: Option<String>, text: &str) -> Result<(), CliError> {
         Some(path) => std::fs::write(&path, text).map_err(|e| runtime(format!("{path}: {e}"))),
         None => {
             use std::io::Write;
-            // A closed pipe (e.g. `| head`) is not an error for the caller.
             let _ = writeln!(std::io::stdout().lock(), "{text}");
             Ok(())
         }

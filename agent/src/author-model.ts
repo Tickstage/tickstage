@@ -1,4 +1,3 @@
-/** 用户给出几何、色板与关键帧。所有 UUID、纹理和时间转换可重现，无模板资产。 */
 import { encodePng } from './png.ts';
 import { EXIT, ToolError, sha256 } from './util.ts';
 

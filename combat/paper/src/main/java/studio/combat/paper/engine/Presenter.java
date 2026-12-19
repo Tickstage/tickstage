@@ -17,13 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 表现层：在 step 内只收集事件（不读写模拟），step 返回后由会话调用 {@link #render} 一次，
- * 把姿态、动作、预警、投射物、受击和状态同步到 {@link Stage}，并把带 fx 的事件交给 {@link FxRouter}。
- * 角色实体只在首次出现时创建；预警与投射物只用粒子，不建实体。
- */
 public final class Presenter implements CombatListener {
-    /** 接管信息：名牌上显示接管者；pose 接管时隐藏身体（玩家本人就是这个角色）。 */
     public interface Controllers {
         String controllerName(String actorId);
 
@@ -64,7 +58,6 @@ public final class Presenter implements CombatListener {
         pending.add(e);
     }
 
-    /** 上一次 render 处理的事件（供会话把拒绝/打断等反馈给接管玩家）。 */
     public List<CombatEvent> lastEvents() { return last; }
 
     public void render(Simulation sim, int tick) {
@@ -94,7 +87,6 @@ public final class Presenter implements CombatListener {
         projectiles(sim, tick);
     }
 
-    // ------------------------------------------------------------------ actors
 
     private void actors(Simulation sim, int tick) {
         Set<String> present = new HashSet<>();
@@ -187,7 +179,6 @@ public final class Presenter implements CombatListener {
         return color + "|".repeat(k) + "§8" + "|".repeat(n - k);
     }
 
-    // ------------------------------------------------------------------ events
 
     private void event(Simulation sim, CombatEvent e, int tick) {
         ActorView a = e.actor() == null ? null : sim.actor(e.actor());
@@ -298,7 +289,6 @@ public final class Presenter implements CombatListener {
                 d.get("angleDeg") == null ? 360 : num(d.get("angleDeg")), num(d.get("width")), num(d.get("length")));
     }
 
-    // ------------------------------------------------------------------ telegraphs & projectiles
 
     private void telegraphs(Simulation sim, int tick) {
         boolean drawTick = cfg.drawEveryTicks() <= 1 || tick % cfg.drawEveryTicks() == 0;
@@ -341,7 +331,6 @@ public final class Presenter implements CombatListener {
         }
     }
 
-    // ------------------------------------------------------------------ helpers
 
     private List<double[]> world(List<Vec3> pts) {
         List<double[]> out = new ArrayList<>(pts.size());
@@ -368,7 +357,6 @@ public final class Presenter implements CombatListener {
         stage.particles(Stage.Fx.DUST, pts, rgb, 1.2f, false);
     }
 
-    /** 结束/停止时：清掉进行中的投射物与预警绘制，角色实体保持最终帧。 */
     public void freeze() {
         projectiles.clear();
         pending.clear();

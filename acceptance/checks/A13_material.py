@@ -1,4 +1,3 @@
-"""Compare authored material channels with the actual bone UUIDs in Ember blueprints."""
 import json
 from collections import defaultdict
 
@@ -7,7 +6,6 @@ CHANNELS.update({v: v for v in CHANNELS.values()})
 
 
 def bones(doc):
-    """Blockbench 4 stores groups inline, 5 can keep their fields in a separate table."""
     groups = {g["uuid"]: g for g in doc.get("groups", [])}
     names = {}
     pending = list(doc["outliner"])
@@ -41,7 +39,7 @@ def material_tracks(doc, *, exported=False):
                 continue
             uid = key if key in names else ids.get(animator.get("name"))
             if not exported and uid is None:
-                continue  # An unsupported source animator may have been explicitly omitted.
+                continue
             for channel, value in frames(animation["name"], uid, animator.get("keyframes") or [], exported=exported):
                 if exported and (key != uid or names.get(uid) != animator.get("name")):
                     raise ValueError(f"{animation['name']}/{key} 材质动画器与骨骼 UUID 不符")
@@ -59,7 +57,7 @@ def check_materials(source, sidecar, blueprint):
         for bone, keys in targets.items():
             for channel, value in frames(animation, ids[bone], keys):
                 overlay[channel].append(value)
-    expected.update(overlay)  # A sidecar replaces one whole channel at a time.
+    expected.update(overlay)
     actual = material_tracks(blueprint, exported=True)
     for track in sorted(expected.keys() | actual.keys()):
         clip, uid, channel = track

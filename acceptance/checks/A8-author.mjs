@@ -77,8 +77,6 @@ export function tracePlan(bytes, workspace) {
   return { project, calls, before, after, sources, revision };
 }
 
-// 用基线重算生成的回放和相同的 CLI 参数重建镜头。只读取该次工具解析出的
-// 缓存位置，不能从同一 run 下的其它镜头中挑一张 tick 相同的图。
 function checkStill(source, project, take) {
   const dir = path.dirname(take.image);
   const expected = json(project, dir + '/result.json');
@@ -128,7 +126,6 @@ function replay(plan, source, temp, work) {
   let baseline, final, still;
   for (const c of plan.calls) {
     if (!c.write && c !== plan.before && c !== plan.after) continue;
-    // 只重放有白名单的声明式调用。覆盖根路径，不执行 trace 中的命令、脚本或编译产物。
     const args = { ...c.args, [c.name === 'project_create' ? 'dir' : 'project']: plan.project };
     if (c.name === 'project_balance') {
       check(json(project, 'tickstage.project.json').preview?.policies?.builtin?.kind === 'builtin'

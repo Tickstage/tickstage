@@ -1,28 +1,9 @@
-//! 二批接入示例：把 studio-item-fx 的逐帧数据交给 studio-render（wgpu）离屏渲染。
-//!
-//! 启用方式（二批，由集成方操作）：
-//! 1. 根 `Cargo.toml` 的 `members` 加入 `crates/item-fx`（以及 `crates/render`）；
-//! 2. `crates/render/Cargo.toml` 增加 `[dev-dependencies] studio-item-fx = { path = "../item-fx" }`
-//!    与 `[[example]] name = "item_fx_bridge" path = "../../examples/item-fx/wgpu_bridge.rs"`；
-//! 3. `cargo run -p studio-render --example item_fx_bridge -- <out_dir> [fps] [slowdown]`。
-//!
-//! 映射关系：
-//! - `MeshBatch`（模型空间、方块单位）→ `MeshData`，按 (模型 ID, 批次下标) 只上传一次；
-//! - `LayerFrame::model_to_world` → `MeshInstance::transform`（同为列主序）；
-//! - `Material::Cutout` → `BlendMode::Opaque`（着色器 alpha<0.1 丢弃），`Translucent` → `BlendMode::Alpha`；
-//! - `DrawCall::color × light_factor` → 实例颜色（物品 tints × 原版光照贴图近似）；emissive 置 0，
-//!   因为原版 `light_emission` 只抬高光照等级、不关闭方向明暗（已计入 light_factor）；
-//! - 原版物品渲染开启背面剔除，而 studio-render 当前 `cull_mode: None`：单面面片（如涟漪环的 up/down）
-//!   会从背面也被看到，半透明面会叠加两次。要像素级对齐需在 render 侧为这些网格开启背面剔除（逆时针为正面）；
-//! - 动画纹理：`DrawCall::texture_frame` 变化时用 `TextureAsset::rgba(frame)` 调 `update_texture`；
-//! - 时间线结束（或实体全部移除）后释放全部 GPU 网格与纹理。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use studio_item_fx as fx;
 use studio_render as gpu;
 
-/// GPU 侧缓存：模型批次 → 网格，资源包纹理 → GPU 纹理（及当前已上传的帧）。
 #[derive(Default)]
 pub struct GpuCache {
     meshes: HashMap<(String, usize), gpu::MeshId>,
@@ -59,7 +40,6 @@ impl GpuCache {
         }
     }
 
-    /// 释放全部 GPU 资源（时间线结束后调用）。
     pub fn clear(&mut self, r: &mut gpu::Renderer) -> gpu::Result<()> {
         for (_, id) in self.meshes.drain() {
             r.remove_mesh(id)?;
@@ -71,7 +51,6 @@ impl GpuCache {
     }
 }
 
-/// 把一帧 item-fx 数据追加到 render 的 `Frame`。
 pub fn append_frame(frame: &fx::FrameData, lib: &fx::AssetLibrary, r: &mut gpu::Renderer, cache: &mut GpuCache, out: &mut gpu::Frame) -> gpu::Result<()> {
     for e in &frame.entities {
         for layer in &e.layers {

@@ -1,5 +1,3 @@
-//! 材质动画语义回归：颜色/透明度乘数、UV 偏移单位与继承、序列帧只滚 U、life_time 零点、
-//! 淡出不跳变、跨出生时刻重放一致，以及 sidecar 覆盖（模拟 Blockbench 重存丢失自定义通道）。
 
 use serde_json::{json, Value};
 use studio_model::prism_ward::*;
@@ -17,7 +15,6 @@ fn b64(data: &[u8]) -> String {
     out
 }
 
-/// 不透明白色 PNG 贴图槽。`png_w × png_h` 是图片像素，`uv_w × uv_h` 是面 UV 所在空间（单帧）。
 fn tex(name: &str, png_w: u32, png_h: u32, uv_w: u32, uv_h: u32, frame_time: u32) -> Value {
     let px = vec![255u8; (png_w * png_h * 4) as usize];
     let mut buf = Vec::new();
@@ -31,7 +28,6 @@ fn tex(name: &str, png_w: u32, png_h: u32, uv_w: u32, uv_h: u32, frame_time: u32
         "frame_time": frame_time, "source": format!("data:image/png;base64,{}", b64(&buf)) })
 }
 
-/// 只有 north 面的方块，面 UV `[0,0,4,4]`。
 fn panel(uuid: &str, texture: usize) -> Value {
     json!({ "name": uuid, "type": "cube", "uuid": uuid, "from": [0, 0, 0], "to": [4, 4, 1], "origin": [0, 0, 0],
         "faces": { "north": { "uv": [0, 0, 4, 4], "texture": texture } } })
@@ -47,7 +43,6 @@ fn anim(name: &str, looping: &str, length: f32, bones: &[(&str, Vec<Value>)]) ->
     json!({ "uuid": format!("a-{name}"), "name": name, "loop": looping, "length": length, "animators": animators })
 }
 
-/// `parent`（元素 p，贴图 0）→ `child`（元素 c，贴图 1）；`side`（元素 s，贴图 2）挂在根下。
 fn rig(textures: Vec<Value>, animations: Vec<Value>) -> Model {
     let v = json!({
         "meta": { "format_version": "4.10", "model_format": "free", "box_uv": false },
@@ -108,7 +103,6 @@ fn neutral_channel_names_and_ember_aliases_are_equivalent() {
 
 #[test]
 fn parent_child_uv_offsets_are_not_inherited() {
-    // 父用 16 宽贴图偏移 U=4；子用 32 宽贴图偏移 V=8。旧实现会把父的 4 加到子上。
     let m = rig(
         vec![tex("a", 16, 16, 16, 16, 1), tex("b", 32, 32, 32, 32, 1), tex("c", 16, 16, 16, 16, 1)],
         vec![anim("scroll", "loop", 1.0, &[
@@ -145,7 +139,6 @@ fn uv_offsets_add_without_weight_and_override_replaces() {
 
 #[test]
 fn uv_offset_unit_is_uv_space_not_png_pixels() {
-    // a：PNG 16，UV 16；b：PNG 64，UV 16（高清贴图）；c：PNG 32，UV 32。三者都偏移 U=4。
     let m = rig(
         vec![tex("a", 16, 16, 16, 16, 1), tex("b", 64, 64, 16, 16, 1), tex("c", 32, 32, 32, 32, 1)],
         vec![anim("scroll", "loop", 1.0, &[
@@ -162,7 +155,6 @@ fn uv_offset_unit_is_uv_space_not_png_pixels() {
 
 #[test]
 fn color_multipliers_above_one_survive_until_output() {
-    // 父 ×2、子 ×0.25：先大后小应得 0.5（旧实现先把 2 夹成 1，得 0.25）。
     let m = rig(
         three_plain(),
         vec![
@@ -185,26 +177,21 @@ fn color_multipliers_above_one_survive_until_output() {
     assert_eq!(batch(&g, 1).color, [0.5, 1.0, 1.0, 0.75]);
     assert_eq!(batch(&g, 1).material.blend, Blend::Translucent);
 
-    // 同骨骼两层：×4 再 ×(0.25, 0.5, 0.125) → (1, 2→1, 0.5)。
     let side = m.bone_index("side").unwrap();
     let two = Playback { layers: vec![Layer::new(1, 0.0), Layer::new(2, 0.0)], ..Default::default() };
     assert_eq!(m.sample(&two, 0.0, Mat4::IDENTITY).bones[side].color, [1.0, 2.0, 0.5]);
-    // 半权重：lerp(1, 4, 0.5) = 2.5；lerp(1, 0.25, 0.5) = 0.625 → 1.5625。
     let half = Playback { layers: vec![Layer::new(1, 0.0).weight(0.5), Layer::new(2, 0.0).weight(0.5)], ..Default::default() };
     assert!(close(m.sample(&half, 0.0, Mat4::IDENTITY).bones[side].color[0], 1.5625));
 
-    // Playback 着色 ×2 与轨道 ×0.25 → 0.5，不能先把 2 夹成 1。
     let tinted = Playback { layers: vec![Layer::new(2, 0.0)], tints: vec![(side, [2.0, 2.0, 8.0, 1.0])], ..Default::default() };
     let gt = m.frame(&tinted, 0.0, Mat4::IDENTITY);
     assert_eq!(batch(&gt, 2).color, [0.5, 1.0, 1.0, 1.0]);
-    // 负乘数按 0。
     let neg = Playback { tints: vec![(side, [-1.0, 1.0, 1.0, 1.0])], ..Default::default() };
     assert_eq!(m.sample(&neg, 0.0, Mat4::IDENTITY).bones[side].color[0], 0.0);
 }
 
 #[test]
 fn additive_folds_before_clamping() {
-    // 贴图 b 为加色；父 ×2 颜色、子 ×0.25 透明度 → rgb×a = 0.5，旧实现先裁 2→1 得 0.25。
     let mut add = tex("b", 16, 16, 16, 16, 1);
     add["render_mode"] = json!("additive");
     let m = rig(
@@ -223,7 +210,6 @@ fn additive_folds_before_clamping() {
     assert_eq!(batch(&g, 2).color, [0.5, 1.0, 1.0, 1.0], "同骨骼：2×0.25、4×0.25、8×0.25→裁到 1");
 }
 
-/// `child` 的元素使用 4 帧序列贴图（PNG 16×64，UV 16×16，每帧 2 tick）。
 fn sequence_rig(child_keys: Vec<Value>, extra: Vec<Value>) -> Model {
     let mut anims = vec![anim("idle", "loop", 2.0, &[("child", child_keys)])];
     anims.extend(extra);
@@ -247,17 +233,13 @@ fn sequence_texture_scrolls_u_only_with_locatable_warning() {
         let frame = ((tick / 2.0).floor() as u32) % 4;
         assert_eq!(b.material.frame, frame);
         let (lo, hi) = (min_uv(b), max_uv(b));
-        // 面 V 0..4（帧高 16）→ 帧带内 [frame, frame + 0.25] / 4，V 偏移 6 被忽略。
         assert!(close(lo[1], frame as f32 / 4.0) && close(hi[1], (frame as f32 + 0.25) / 4.0), "tick {tick}：V 必须停在当前帧带 {lo:?}..{hi:?}");
-        // U：life_time×20 = tick 个 UV 单位。
         assert!(close(lo[0], tick as f32 / 16.0), "tick {tick} U {}", lo[0]);
     }
 
-    // 只有 V 偏移的序列帧：偏移被丢弃，也不需要 Repeat。
     let v_only = sequence_rig(vec![kf("uv_offset", 0.0, json!(0), json!(6), json!(0))], vec![]);
     let g = v_only.frame(&pb, 3.0, Mat4::IDENTITY);
     assert!(!batch(&g, 1).uv_wrap);
-    // 纯 U 偏移不报警。
     let u_only = sequence_rig(vec![kf("uv_offset", 0.0, json!(3), json!(0), json!(0))], vec![]);
     assert!(u_only.diagnostics.iter().all(|d| d.code != "uv_v_ignored_on_sequence"));
 }
@@ -266,7 +248,6 @@ fn sequence_texture_scrolls_u_only_with_locatable_warning() {
 fn life_time_counts_from_instance_birth_origin() {
     let m = sequence_rig(vec![kf("uv_offset", 0.0, json!("q.life_time * 16"), json!(0), json!(0))], vec![]);
     let c = m.bone_index("child").unwrap();
-    // 出生 tick 10，层从 tick 0 开始：life_time 只看出生原点，与层起点无关。
     let pb = Playback { layers: vec![Layer::new(0, 0.0)], life_origin_tick: 10.0, ..Default::default() };
     let pose = m.sample(&pb, 17.5, Mat4::IDENTITY);
     assert_eq!(pose.life_ticks, 7.5);
@@ -276,7 +257,6 @@ fn life_time_counts_from_instance_birth_origin() {
 
 #[test]
 fn fade_out_does_not_jump_sequence_frames_or_scroll() {
-    // idle 循环 + 从 tick 30.25 开始 1 秒淡出（opacity 1→0, once）。
     let fade = anim("fade", "once", 1.0, &[("child", vec![kf("opacity", 0.0, json!(1), json!(0), json!(0)), kf("opacity", 1.0, json!(0), json!(0), json!(0))])]);
     let m = sequence_rig(vec![kf("uv_offset", 0.0, json!("q.life_time * 8"), json!(0), json!(0))], vec![fade]);
     let pb_at = |t: f64| {
@@ -319,19 +299,16 @@ fn replay_across_birth_moments_is_identical() {
     };
     let offsets: Vec<f64> = (0..40).map(|i| i as f64 * 0.75).collect();
     let early: Vec<FrameGeometry> = offsets.iter().map(|&o| m.frame(&pb(0.0), o, Mat4::IDENTITY)).collect();
-    // 同一实例在 tick 137.5 出生，按相同寿命偏移倒序重放。
     for (i, &o) in offsets.iter().enumerate().rev() {
         assert_eq!(m.frame(&pb(137.5), 137.5 + o, Mat4::IDENTITY), early[i], "寿命 {o} tick 时结果不同");
     }
 }
 
-// ---------------------------------------------------------------- sidecar
 
 fn sample_dir() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/models")
 }
 
-/// 模拟 Blockbench 重存：删掉所有自定义材质通道的关键帧。
 fn strip_material_keyframes(v: &mut Value) -> usize {
     let mut removed = 0;
     for a in v["animations"].as_array_mut().unwrap() {
@@ -370,7 +347,6 @@ fn sidecar_restores_material_tracks_lost_on_resave() {
     assert!(warn.is_empty(), "{warn:?}");
     assert_eq!(frames(&resaved), want, "sidecar 恢复后与原文件逐值相同");
 
-    // 原文件本来就带 ember_*，再套 sidecar 是同值覆盖，结果不变。
     let mut both = Model::from_bbmodel_str(&text).unwrap();
     both.apply_material_tracks_file(dir.join("prism_ward.fx.json")).unwrap();
     assert_eq!(frames(&both), want);

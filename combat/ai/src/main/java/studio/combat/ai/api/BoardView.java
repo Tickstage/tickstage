@@ -6,10 +6,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import studio.combat.ai.json.J;
 
-/**
- * 团队黑板的只读快照：认领（避免重复支援）、职责分工（duty -> 持有者）、队友共享的目击情报。
- * 只包含本队成员写入的内容，不含任何世界真值。
- */
 public record BoardView(Map<String, Claim> claims, Map<String, String> duties,
                         Map<String, PerceivedActor> sightings, String focusTarget) {
 
@@ -27,7 +23,6 @@ public record BoardView(Map<String, Claim> claims, Map<String, String> duties,
         sightings = Map.copyOf(new TreeMap<>(sightings));
     }
 
-    /** 被别人（非 self）认领时返回认领者，否则 null。 */
     public String claimedByOther(String key, String self) {
         Claim c = claims.get(key);
         return c != null && !c.owner().equals(self) ? c.owner() : null;

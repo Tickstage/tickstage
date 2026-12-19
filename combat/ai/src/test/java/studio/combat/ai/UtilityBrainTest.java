@@ -61,7 +61,7 @@ class UtilityBrainTest {
     void rejectionReasonsCooldownRangeAndLineOfSight() {
         PerceivedActor me = Fixtures.actor("me", "party", "astromancer", 9.5, 3.4, 0, 100);
         PerceivedActor far = Fixtures.actor("far", "foe", "boss", 2.5, 8.5, 0, 100);
-        PerceivedActor behindPillar = Fixtures.actor("hid", "foe", "add", 9.5, 5.6, 0, 100); // 听得到但被柱子挡住
+        PerceivedActor behindPillar = Fixtures.actor("hid", "foe", "add", 9.5, 5.6, 0, 100);
         SelfState self = Fixtures.self(me, List.of(Fixtures.skill("bolt", "damage", "enemy", 5, 0, true),
                 Fixtures.skill("nuke", "damage", "enemy", 30, 40, false)));
         Observation o = observe(me, List.of(far, behindPillar), self, BoardView.EMPTY, List.of(), 10);
@@ -133,7 +133,6 @@ class UtilityBrainTest {
         Intent.MoveTo mv = assertInstanceOf(Intent.MoveTo.class, d.intent());
         assertFalse(h.contains(mv.destination(), 0.3), "destination must be outside the hazard");
         assertTrue(Json.write(d.trace().perception()).contains("hz1"));
-        // 没有预警时不会规避
         Observation calm = observe(me, List.of(boss), self, BoardView.EMPTY, List.of(), 20);
         assertEquals("poke", decide(b, calm, 1).trace().chosen().optionId());
     }

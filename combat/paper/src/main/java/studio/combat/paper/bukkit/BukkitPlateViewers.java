@@ -9,10 +9,6 @@ import studio.combat.paper.engine.PlateVisibility;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/**
- * 用 Paper 的 {@link Player#hideEntity}/{@link Player#showEntity} 只对单个玩家隐藏本插件自己的名牌实体。
- * 不碰其他实体、不改全局显示；任何异常都吞掉并告警一次，保证回收路径继续移除实体。
- */
 final class BukkitPlateViewers implements PlateVisibility.Viewers<TextDisplay> {
     private final Plugin plugin;
     private final Consumer<String> warn;

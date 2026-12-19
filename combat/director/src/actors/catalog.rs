@@ -1,18 +1,7 @@
-//! 本仓库原创的示例角色（全部由代码绘制，逐字节可复现，不引用任何外部或商业素材）：
-//!
-//! - [`knell_reliquary`]「钟冢圣骸」：悬浮的青铜古钟 Boss。铜绿斑驳的钟身、骨白面具与三只眼、
-//!   钟口下悬着被肋笼锁住的心核、两只脱离身体的巨型护手、两盏摇晃的提灯；第二阶段钟裙裂开外翻、
-//!   浮现灼光裂纹与背后光轮，心核由青色转为品红-琥珀。
-//! - [`kiln_tender`]「窑守者」：背着小熔炉的矮壮锻工小队成员，烟囱、护目镜、炉门盾与热锤。
-//! - [`lumen_moth`]「灯蛾」：提灯形小型召唤物，多实例共享资产。
-//!
-//! 动画名沿用导演内建片段词表（idle/walk/swing/slam/channel/cast_up/cast_forward/transform/
-//! stagger/block/taunt/dead/spawn），现有 `anims`/`actions` 映射不改就能驱动；材质脉动在 sidecar。
 
 use super::forge::*;
 
 pub struct Generated {
-    /// 文件名主干（`<stem>.bbmodel` / `<stem>.fx.json`）。
     pub stem: &'static str,
     pub bbmodel: String,
     pub sidecar: String,
@@ -22,7 +11,6 @@ pub fn all() -> Vec<Generated> {
     vec![knell_reliquary(), kiln_tender(), lumen_moth()]
 }
 
-// ------------------------------------------------------------------ 画笔
 
 type Pal = [u32; 5];
 
@@ -32,7 +20,6 @@ fn dith(t: &Texel) -> f32 {
     (BAYER[(t.y & 3) as usize][(t.x & 3) as usize] + 0.5) / 16.0 - 0.5
 }
 
-/// 有序抖动地在 5 阶色板上取色（0 = 最暗）。
 fn pick(p: &Pal, v: f32, t: &Texel) -> Rgb {
     let i = (v * 4.0 + dith(t) * 0.85).round().clamp(0.0, 4.0) as usize;
     hex(p[i])
@@ -48,7 +35,6 @@ fn vnoise(x: f32, y: f32, seed: u32) -> f32 {
     top + (bot - top) * s(fy)
 }
 
-/// 侧面上连续的水平坐标（同一高度的花纹绕一圈不断开）。
 fn around(t: &Texel) -> f32 {
     match t.face {
         Face::South => t.p[0],
@@ -59,7 +45,6 @@ fn around(t: &Texel) -> f32 {
     }
 }
 
-/// 像素风倒角：上/左缘提亮，下/右缘压暗。
 fn bevel(t: &Texel) -> f32 {
     if t.edge != 0 {
         return 0.0;
@@ -86,7 +71,6 @@ const SKIN: Pal = [0x5a3220, 0x8a5134, 0xb87650, 0xd99a6c, 0xf2c39a];
 const BRASS: Pal = [0x4a3410, 0x86621e, 0xc79a3c, 0xe8c466, 0xfbe8a4];
 const WOOD: Pal = [0x2b1a10, 0x4e321d, 0x74502e, 0x9a7044, 0xc49a66];
 
-/// 铜绿青铜：每面自上而下的金属渐变 + 一道高光带，大块铜绿只在斑块与饰带下方的流痕里出现。
 fn bronze(patina: f32) -> Paint {
     paint(move |t| {
         let h = around(t);
@@ -98,7 +82,6 @@ fn bronze(patina: f32) -> Paint {
         let drip_top = (y / 4.0).ceil() * 4.0;
         let drip = noise(col, (y / 4.0).ceil() as i32, 11) > 0.9 && drip_top - y < drip_len;
         let blob = vnoise(h / 8.0 + 17.0, y / 6.0, 7) * 0.9 + patina;
-        // 金属感：一道硬高光 + 一道暗反射带 + 背光边。
         let spec = if !t.face.is_side() {
             0.0
         } else if (t.u - 0.24).abs() < 0.04 {
@@ -121,7 +104,6 @@ fn bronze(patina: f32) -> Paint {
     })
 }
 
-/// 镀金饰带：竖向刻线 + 倒角。
 fn gold() -> Paint {
     paint(|t| {
         let h = around(t);
@@ -131,7 +113,6 @@ fn gold() -> Paint {
     })
 }
 
-/// 钟内壁：暗铜 + 越往下越被心核照亮。
 fn interior() -> Paint {
     paint(|t| {
         let v = 0.15 + (noise(t.x, t.y, t.seed) - 0.5) * 0.12 + ((80.0 - t.p[1]) / 18.0).clamp(0.0, 1.0) * 0.2;
@@ -139,24 +120,20 @@ fn interior() -> Paint {
     })
 }
 
-/// 骨白面具：裂纹、眼窝阴影。
 fn bone_plate() -> Paint {
     paint(|t| {
         let mut v = 0.68 + (vnoise(t.p[0] / 3.0, t.p[1] / 3.0, 21) - 0.5) * 0.3 + bevel(t);
         if t.face == Face::South {
             let (x, y) = (t.p[0], t.p[1]);
-            // 眼窝：两侧椭圆暗区。
             for ex in [-4.0f32, 4.0] {
                 let d = ((x - ex) / 3.2).powi(2) + ((y - 97.0) / 1.9).powi(2);
                 if d < 1.0 {
                     v = if d < 0.55 { 0.02 } else { 0.25 };
                 }
             }
-            // 裂纹。
             if (x - 5.5 + (y - 100.0) * 0.4).abs() < 0.45 && y > 98.5 && y < 104.0 {
                 v = 0.22;
             }
-            // 颊纹。
             if ((x.abs() - 6.0).abs() < 0.5) && y < 95.0 && y > 91.0 {
                 v -= 0.25;
             }
@@ -175,7 +152,6 @@ fn jaw_paint() -> Paint {
     })
 }
 
-/// 全亮发光面（贴图接近白色，由材质轨道着色）；`core` 越大中心越亮。
 fn glow(tint: u32, core: f32) -> Paint {
     paint(move |t| {
         let d = ((t.u - 0.5).abs().max((t.v - 0.5).abs()) * 2.0).clamp(0.0, 1.0);
@@ -185,7 +161,6 @@ fn glow(tint: u32, core: f32) -> Paint {
     })
 }
 
-/// 镂空符文（全亮，非符文像素透明）。每 7 列一个 5×5 原创几何字形。
 fn runes(tint: u32, band_lo: f32, band_hi: f32) -> Paint {
     const GLYPHS: [[u8; 5]; 6] = [
         [0b00100, 0b01110, 0b10101, 0b00100, 0b00100],
@@ -214,7 +189,6 @@ fn runes(tint: u32, band_lo: f32, band_hi: f32) -> Paint {
     })
 }
 
-/// 加色光晕：中心亮、四周 0，量化成 4 阶保持像素感。
 fn halo(tint: u32, k: f32) -> Paint {
     paint(move |t| {
         let d = (((t.u - 0.5) * 2.0).powi(2) + ((t.v - 0.5) * 2.0).powi(2)).sqrt();
@@ -235,7 +209,6 @@ fn riveted(p: Pal, v: f32, every: i32) -> Paint {
     })
 }
 
-// ------------------------------------------------------------------ 钟冢圣骸
 
 const Z3: [f32; 3] = [0.0; 3];
 
@@ -271,7 +244,6 @@ pub fn knell_reliquary() -> Generated {
         .bone("crown_flame", "crown", [0.0, 120.0, 0.0], Z3)
         .hidden("crown_flame");
 
-    // 钟身：自上而下逐级放大的阶梯轮廓 + 金色饰带。
     b.cube("bell", "cap", [-8.0, 112.0, -8.0], [8.0, 120.0, 8.0], body, &br_old)
         .cube("bell", "cap_ring", [-9.5, 111.0, -9.5], [9.5, 113.0, 9.5], body, &gd)
         .cube("bell", "shoulder", [-13.0, 102.0, -13.0], [13.0, 111.0, 13.0], body, &br)
@@ -279,12 +251,9 @@ pub fn knell_reliquary() -> Generated {
         .cube("bell", "waist_hi", [-16.0, 90.0, -16.0], [16.0, 101.0, 16.0], body, &br)
         .cube("bell", "band_lo", [-18.5, 88.0, -18.5], [18.5, 91.0, 18.5], body, &gd)
         .cube("bell", "waist_lo", [-19.0, 80.0, -19.0], [19.0, 88.5, 19.0], body, &br_old);
-    // 符文带（第一阶段幽暗青光，第二阶段品红）。
     b.cube_full("runes", "rune_band", [-19.0, 81.0, -19.0], [19.0, 87.5, 19.0], Z3, Z3, 0.25, glo, 1.0, &runes(0xeef4f4, 81.6, 86.9), &[Face::North, Face::East, Face::South, Face::West]);
-    // 钟内壁的天花板（从下方仰视可见心核照亮的内腔）。
     b.cube_full("maw", "maw_ceiling", [-17.0, 79.0, -17.0], [17.0, 80.0, 17.0], Z3, Z3, 0.0, glo, 0.5, &glow(0xd8dcdc, 0.6), &[Face::Down]);
 
-    // 四片钟裙：静态外倾形成钟形，第二阶段继续外翻。
     for (name, from, to, lip_from, lip_to) in [
         ("petal_s", [-21.0, 61.0, 18.0], [21.0, 81.0, 21.5], [-22.5, 58.5, 17.0], [22.5, 61.5, 23.0]),
         ("petal_n", [-21.0, 61.0, -21.5], [21.0, 81.0, -18.0], [-22.5, 58.5, -23.0], [22.5, 61.5, -17.0]),
@@ -319,7 +288,6 @@ pub fn knell_reliquary() -> Generated {
         b.cube(name, &format!("{name}_lip"), lip_from, lip_to, body, &gd);
     }
 
-    // 面具、下颌、三只眼、獠牙。
     b.cube("mask", "mask_plate", [-8.0, 90.0, 17.0], [8.0, 104.0, 20.0], body, &bonep)
         .cube("mask", "brow", [-9.0, 101.5, 18.5], [9.0, 104.5, 21.0], body, &flat(BONE, 0.55))
         .cube_rot("mask", "tusk_r", [-10.0, 86.0, 18.0], [-8.0, 93.0, 20.0], [-9.0, 93.0, 19.0], [0.0, 0.0, -18.0], body, &flat(BONE, 0.82))
@@ -331,7 +299,6 @@ pub fn knell_reliquary() -> Generated {
         .locator("mask", "head", [0.0, 97.0, 20.5])
         .locator("eyes", "eye", [0.0, 97.0, 21.0]);
 
-    // 王冠：六根外倾金刺，尖端发光；第二阶段尖端燃起光焰。
     for k in 0..6 {
         let a = 30.0 + 60.0 * k as f32;
         let name = format!("spike_{k}");
@@ -345,7 +312,6 @@ pub fn knell_reliquary() -> Generated {
     }
     b.locator("crown", "overhead", [0.0, 140.0, 0.0]);
 
-    // 第二阶段的灼光裂纹（钟身正面与两侧的锯齿线）。
     let crack = glow(0xffd8a0, 0.9);
     let segs: [([f32; 3], [f32; 3], f32); 13] = [
         ([-6.0, 105.0, 13.0], [-5.0, 110.0, 13.6], 22.0),
@@ -367,7 +333,6 @@ pub fn knell_reliquary() -> Generated {
         b.cube_rot("cracks", &format!("crack_{i}"), *f, *t, o, [0.0, 0.0, *rz], glo, &crack);
     }
 
-    // 心核：链条吊着的肋笼与旋转晶心。
     for (i, (y0, y1, w, d)) in [(73.0, 79.0, 2.0, 1.0), (67.0, 73.5, 1.0, 2.0), (61.0, 67.5, 2.0, 1.0), (56.0, 61.5, 1.0, 2.0)].iter().enumerate() {
         b.cube("core", &format!("link_{i}"), [-w, *y0, -d], [*w, *y1, *d], body, &gd);
     }
@@ -384,7 +349,6 @@ pub fn knell_reliquary() -> Generated {
         .cube_full("heart", "heart_bloom", [-18.0, 28.0, -18.0], [18.0, 64.0, 18.0], Z3, Z3, 0.0, hal, 0.25, &halo(0xc8c8c8, 0.45), &FACES)
         .locator("heart", "chest", [0.0, 46.0, 0.0]);
 
-    // 光轮（第二阶段）：竖直大圆环，框住整口钟——16 枚金片 + 内圈光点 + 背光。
     let ring = glow(0xffe6b0, 0.6);
     let (ny, nz) = (104.0f32, -27.0f32);
     for k in 0..24 {
@@ -398,7 +362,6 @@ pub fn knell_reliquary() -> Generated {
     }
     b.cube_full("nimbus", "nimbus_glow", [-50.0, ny - 50.0, nz - 1.0], [50.0, ny + 50.0, nz + 1.0], Z3, Z3, 0.0, hal, 0.16, &halo(0xffd0e0, 0.55), &[Face::South, Face::North]);
 
-    // 两只浮游护手（挂在 root 下，死亡时独立坠地）。以腕心为原点按 1.3 倍放大，剪影更醒目。
     for (side, sx) in [("r", -1.0f32), ("l", 1.0f32)] {
         let hand = format!("hand_{side}");
         let cx = sx * 50.0;
@@ -427,7 +390,6 @@ pub fn knell_reliquary() -> Generated {
         b.locator(&hand, &hand, at([cx, 61.0, 11.0]));
     }
 
-    // 两盏提灯：挂在钟裙后角，随动作晃荡。
     for (side, sx) in [("r", -1.0f32), ("l", 1.0f32)] {
         let ch = format!("chain_{side}");
         let lan = format!("lantern_{side}");
@@ -582,7 +544,6 @@ fn knell_anims(b: &mut Builder) {
         .opacity("hand_l_rune", vec![(0.0, K::N(1.0)), (1.1, K::N(0.0))])
         .opacity("maw", vec![(0.0, K::N(1.0)), (1.4, K::N(0.1))]);
 
-    // 第一阶段常驻：青色脉动。
     let a = b.anim("aura_calm", "loop", 3.0);
     a.color("heart", vec![(0.0, CYAN), (1.5, [0.7, 1.0, 1.0]), (3.0, CYAN)])
         .color("runes", vec![(0.0, DEEP), (3.0, DEEP)])
@@ -592,7 +553,6 @@ fn knell_anims(b: &mut Builder) {
         .color("hand_r_rune", vec![(0.0, DEEP), (3.0, DEEP)])
         .color("hand_l_rune", vec![(0.0, DEEP), (3.0, DEEP)]);
 
-    // 第二阶段：钟裙外翻、光轮展开（停在末帧）+ 品红琥珀脉动（循环）。
     let a = b.anim("bloom_open", "hold", 1.6);
     a.rot("petal_s", vec![k(0.0, z3()), k(0.9, v3(-34.0, 0.0, 0.0)), k(1.2, v3(-27.0, 0.0, 0.0)), k(1.6, v3(-30.0, 0.0, 0.0))])
         .rot("petal_n", vec![k(0.0, z3()), k(0.9, v3(34.0, 0.0, 0.0)), k(1.2, v3(27.0, 0.0, 0.0)), k(1.6, v3(30.0, 0.0, 0.0))])
@@ -616,7 +576,6 @@ fn knell_anims(b: &mut Builder) {
         .color("hand_l_rune", vec![(0.0, MAG), (2.0, MAG)]);
 }
 
-// ------------------------------------------------------------------ 窑守者
 
 pub fn kiln_tender() -> Generated {
     let mut b = Builder::new("kiln_tender", 0x4b49_4c4e);
@@ -633,7 +592,6 @@ pub fn kiln_tender() -> Generated {
         let mut v = 0.55 + bevel(t) + (vnoise(t.p[0] / 2.0, t.p[1] / 2.0, 9) - 0.5) * 0.18;
         if t.face == Face::South {
             let (x, y) = (t.p[0], t.p[1]);
-            // 口袋与烧痕。
             if (x.abs() < 2.5 && (y - 14.5).abs() < 2.0) && !(x.abs() < 2.0 && (y - 14.6).abs() < 1.5) {
                 v = 0.25;
             }
@@ -650,7 +608,6 @@ pub fn kiln_tender() -> Generated {
         }
         let mut v = 0.55 + bevel(t) + (noise(t.x, t.y, 5) - 0.5) * 0.1;
         if t.face == Face::South && t.p[1] < 24.6 {
-            // 下巴一圈红褐胡茬。
             return solid(pick(&[0x3a1a10, 0x6a2e18, 0x9a4a24, 0xc06a34, 0xe09050], 0.5 + (noise(t.x, t.y, 8) - 0.5) * 0.5, t));
         }
         if t.face == Face::South && (t.p[1] - 25.0).abs() < 0.6 {
@@ -867,7 +824,6 @@ fn kiln_anims(b: &mut Builder) {
     a.scale("all", vec![k(0.0, s3(0.2)), k(0.3, s3(1.15)), k(0.45, s3(0.95)), k(0.6, s3(1.0))]);
 }
 
-// ------------------------------------------------------------------ 灯蛾
 
 pub fn lumen_moth() -> Generated {
     let mut b = Builder::new("lumen_moth", 0x4c55_4d4e);
@@ -879,7 +835,6 @@ pub fn lumen_moth() -> Generated {
             return [0, 0, 0, 0];
         }
         let (x, z) = (t.p[0].abs(), t.p[2]);
-        // 前翼：椭圆，后翼：较小的椭圆；翼根收窄。
         let (cx, cz, rx, rz) = if z > -0.2 { (5.2, 2.8, 4.0, 2.9) } else { (4.3, -2.4, 2.9, 2.2) };
         let d = ((x - cx) / rx).powi(2) + ((z - cz) / rz).powi(2);
         let root = x < 2.4 && (z - cz).abs() > 1.2;

@@ -1,23 +1,7 @@
-//! 接线参考：studio-spatial-fx（贴地预警、Ribbon 拖尾、观察者镜头效果）→ studio-render 扩展绘制。
-//!
-//! 本文件不在 Cargo 自动发现范围内（`examples/` 子目录且不叫 `main.rs`），不会参与 studio-render 自身构建。
-//! 使用方把它作为模块引入（`#[path = ".../fx_wiring/spatial.rs"] mod spatial;`），依赖 `studio-render`、
-//! `studio-spatial-fx`。用法与映射规则见 `studio/docs/render-fx.md`。
-//!
-//! 每帧流程（每位观察者各一次）：
-//! ```ignore
-//! let fx = timeline.evaluate(t, &ViewContext { observer_id, eye: Some(eye) }, &ground);
-//! let camera = spatial::camera(&observer.pose(), &fx.camera, &base_camera);
-//! frame.camera = camera;
-//! bridge.append(&mut renderer, &fx, [0.0; 3], &mut ext)?;   // 网格写入复用的动态网格池 + 叠层
-//! renderer.render_ext_into(&frame, &ext, &mut image)?;
-//! // 场景结束或切换：bridge.clear(&mut renderer)?;
-//! ```
 
 use studio_render as gpu;
 use studio_spatial_fx as sfx;
 
-/// 把 spatial-fx 的网格逐帧写进一组复用的动态扩展网格。池只增不减，`trim`/`clear` 释放。
 #[derive(Default)]
 pub struct SpatialFxBridge {
     pool: Vec<gpu::ExtMeshId>,
@@ -29,10 +13,6 @@ impl SpatialFxBridge {
         Self::default()
     }
 
-    /// 追加一帧 spatial-fx 输出：每个 `FxMesh` 写入池中一个动态网格并生成一次绘制，叠层写入 `ext.overlay`。
-    ///
-    /// `render_origin`：相机相对渲染的原点（f64 世界坐标）。网格平移取 `origin - render_origin`，
-    /// 相机位置也要同样减去它；世界坐标不大时传 `[0.0; 3]`。
     pub fn append(
         &mut self,
         r: &mut gpu::Renderer,
@@ -65,7 +45,6 @@ impl SpatialFxBridge {
         Ok(())
     }
 
-    /// 只保留前 `keep` 个池网格，释放其余（例如场景高峰过后回收显存）。
     pub fn trim(&mut self, r: &mut gpu::Renderer, keep: usize) -> gpu::Result<()> {
         while self.pool.len() > keep {
             let id = self.pool.pop().expect("非空");
@@ -74,7 +53,6 @@ impl SpatialFxBridge {
         Ok(())
     }
 
-    /// 释放全部 GPU 网格（场景结束、切换或渲染器即将复用到别处时调用）。
     pub fn clear(&mut self, r: &mut gpu::Renderer) -> gpu::Result<()> {
         self.trim(r, 0)
     }
@@ -84,7 +62,6 @@ impl SpatialFxBridge {
     }
 }
 
-/// `RenderHints` → 扩展材质：不受光照；`double_sided=false` 时剔除背面；偏置与排序原样传递。
 pub fn material(h: &sfx::RenderHints) -> gpu::ExtMaterial {
     let base = match h.blend {
         sfx::BlendMode::Alpha => gpu::ExtMaterial::alpha(),
@@ -116,9 +93,6 @@ pub fn overlay(o: &sfx::OverlaySample) -> gpu::ScreenOverlay {
     }
 }
 
-/// 观察者姿态 + 镜头采样 → 渲染相机。采样为恒等时直接返回 `base`（保证效果结束后与无效果逐字节一致）；
-/// 否则用 spatial-fx 的 `apply_camera` 合成平移/旋转/FOV，`near/far` 取自 `base`。
-/// `base` 应由 `pose` 构造：`Camera::look_at(eye, target, fov)`。
 pub fn camera(pose: &sfx::CameraPose, s: &sfx::CameraSample, base: &gpu::Camera) -> gpu::Camera {
     if s.is_identity() {
         return *base;
@@ -134,14 +108,11 @@ pub fn camera(pose: &sfx::CameraPose, s: &sfx::CameraSample, base: &gpu::Camera)
     }
 }
 
-/// 观察者的基础相机（无镜头效果）。
 pub fn base_camera(pose: &sfx::CameraPose) -> gpu::Camera {
     let f = |v: [f64; 3]| v.map(|x| x as f32);
     gpu::Camera::look_at(f(pose.eye), f(pose.target), pose.fov_deg as f32)
 }
 
-/// 样例场景的 `ground` → 旧帧不透明几何（方块列 / 平面），让贴花与真实不透明物体做深度测试。
-/// 仅用于样例与预览；正式接入时地面来自真实世界。`half` 为方块列的铺设半径（格）。
 pub fn ground_geometry(
     r: &mut gpu::Renderer,
     cfg: &sfx::GroundConfig,

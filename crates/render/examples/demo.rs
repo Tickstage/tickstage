@@ -1,7 +1,3 @@
-//! 原创示范场景：黄昏中的浮空岛祭坛，旋转水晶、环绕方块、半透明玻璃拱、螺旋粒子、火花与地面符文。
-//! 贴图全部在代码中程序化生成，不依赖任何外部资源。
-//!
-//! cargo run --release --example demo -- [输出目录] [帧数] [宽x高] [auto|videotoolbox|libx264|mpeg4]
 
 use std::f32::consts::TAU;
 use std::time::Instant;
@@ -141,7 +137,6 @@ fn build_atlas() -> Image {
     });
     put(Tile::Orb, &|x, y| {
         let d = ((x as f32 - 7.5).powi(2) + (y as f32 - 7.5).powi(2)).sqrt() / 7.5;
-        // 量化成三层同心环，保持像素风。
         let a = if d < 0.45 {
             255
         } else if d < 0.75 {
@@ -195,7 +190,6 @@ fn build_island(atlas: TextureId) -> Vec<Cube> {
             cubes.push(block([x, 1, z]).with_uv_all(tile_uv(Tile::Planks)));
         }
     }
-    // 石柱
     for (i, &(x, z)) in [(-4, -2), (4, 2), (-2, 4), (2, -4)].iter().enumerate() {
         for y in 1..=(2 + i as i32 % 2) {
             cubes.push(block([x, y, z]).with_uv_all(tile_uv(Tile::Stone)));
@@ -235,7 +229,6 @@ fn build_frame(scene: &Scene, i: u32, fps: u32, f: &mut Frame) {
     f.cubes.extend_from_slice(&scene.island);
     let atlas = scene.atlas;
 
-    // 旋转水晶：外层不透明 + 内层加色光晕
     let bob = (t * 2.0).sin() * 0.15;
     let crystal_c = [center[0], center[1] + bob, center[2]];
     let spin = Mat4::rotation_euler_zyx([35.0, t * 70.0, 45.0]);
@@ -255,7 +248,6 @@ fn build_frame(scene: &Scene, i: u32, fps: u32, f: &mut Frame) {
             .with_transform(Mat4::translation(crystal_c) * Mat4::rotation_y(-t * 40.0) * spin),
     );
 
-    // 环绕的灯笼方块
     for k in 0..4 {
         let a = t * 1.3 + k as f32 * TAU / 4.0;
         let p = [
@@ -276,7 +268,6 @@ fn build_frame(scene: &Scene, i: u32, fps: u32, f: &mut Frame) {
         );
     }
 
-    // 半透明玻璃拱门
     for s in 0..9 {
         let a = s as f32 / 8.0 * std::f32::consts::PI;
         let pos = [
@@ -293,7 +284,6 @@ fn build_frame(scene: &Scene, i: u32, fps: u32, f: &mut Frame) {
         );
     }
 
-    // 粒子：双螺旋
     let orb = tile_uv(Tile::Orb);
     for strand in 0..2 {
         for n in 0..900 {
@@ -316,7 +306,6 @@ fn build_frame(scene: &Scene, i: u32, fps: u32, f: &mut Frame) {
         }
     }
 
-    // 粒子：周期性火花爆发（加色、受重力）
     let spark = tile_uv(Tile::Spark);
     let period = 1.6;
     let age = t % period;
@@ -346,7 +335,6 @@ fn build_frame(scene: &Scene, i: u32, fps: u32, f: &mut Frame) {
         });
     }
 
-    // 粒子：漂浮尘光
     for n in 0..700u32 {
         let x = (hash(n, 5, 15) - 0.5) * 18.0;
         let z = (hash(n, 6, 16) - 0.5) * 18.0;
@@ -362,7 +350,6 @@ fn build_frame(scene: &Scene, i: u32, fps: u32, f: &mut Frame) {
         });
     }
 
-    // 粒子：地面旋转符文环
     let rune = tile_uv(Tile::Rune);
     for n in 0..24 {
         let a = n as f32 / 24.0 * TAU + t * 0.6;

@@ -1,5 +1,3 @@
-//! Counter-based randomness: every stream is derived from a hash of its key, so
-//! results never depend on iteration order, frame rate or seek path.
 
 const GOLDEN: u64 = 0x9E37_79B9_7F4A_7C15;
 
@@ -24,7 +22,6 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
     h
 }
 
-/// SplitMix64 stream.
 #[derive(Clone, Debug)]
 pub struct Rng(u64);
 
@@ -36,7 +33,6 @@ impl Rng {
         self.0 = self.0.wrapping_add(GOLDEN);
         mix64(self.0)
     }
-    /// Uniform in `[0, 1)` with 53 bits of precision.
     pub fn next_f64(&mut self) -> f64 {
         (self.next_u64() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
     }

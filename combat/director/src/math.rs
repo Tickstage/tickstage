@@ -1,4 +1,3 @@
-//! 导演层的小型向量工具（f32 渲染空间 / f64 回放空间）。
 
 pub type V3 = [f32; 3];
 
@@ -58,7 +57,6 @@ pub fn smooth(x: f32) -> f32 {
     let x = clamp01(x);
     x * x * (3.0 - 2.0 * x)
 }
-/// 0..1 内的进度：`(t-a)/(b-a)`。
 pub fn prog(t: f32, a: f32, b: f32) -> f32 {
     if b <= a {
         if t >= a {
@@ -74,16 +72,13 @@ pub fn f3(a: [f64; 3]) -> V3 {
     [a[0] as f32, a[1] as f32, a[2] as f32]
 }
 
-/// 回放 yaw 契约（见 docs/director.md §2）：度，绕 +Y 右手旋转，0 = 面朝 +Z，90 = 面朝 +X。
 pub fn yaw_forward(yaw_deg: f32) -> V3 {
     let r = yaw_deg.to_radians();
     [r.sin(), 0.0, r.cos()]
 }
-/// `yaw_forward` 的逆：水平方向 → yaw 度。
 pub fn yaw_of(dir: V3) -> f32 {
     dir[0].atan2(dir[2]).to_degrees()
 }
-/// 把角度差折到 (-180, 180]。
 pub fn wrap_deg(d: f32) -> f32 {
     let mut d = d % 360.0;
     if d > 180.0 {
@@ -98,7 +93,6 @@ pub fn lerp_yaw(a: f32, b: f32, t: f32) -> f32 {
     a + wrap_deg(b - a) * t
 }
 
-/// 确定性哈希噪声，0..1。
 pub fn hash01(mut x: u64) -> f32 {
     x ^= x >> 33;
     x = x.wrapping_mul(0xff51afd7ed558ccd);
@@ -115,7 +109,6 @@ pub fn hash_str(s: &str) -> u64 {
     }
     h
 }
-/// 平滑一维值噪声（确定性），用于镜头抖动和悬浮。
 pub fn vnoise(seed: u64, t: f32) -> f32 {
     let i = t.floor();
     let f = t - i;

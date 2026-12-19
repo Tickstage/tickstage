@@ -1,4 +1,3 @@
-/** Read-only measurements of validated v1 data. Never invoke author code or a backend. */
 import { constants, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { MANIFEST, requireStage } from './revisions.ts';
@@ -7,7 +6,6 @@ import { EXIT, ToolError } from './util.ts';
 type Doc = Record<string, any>;
 export type BudgetReport = ReturnType<typeof authorBudget> | ReturnType<typeof deliveryBudget>;
 
-// Only open named inputs. A lexical containment test alone would follow directory links.
 function reader(dir: string) {
   const root = path.resolve(dir);
   requireStage(lstatSync(root).isDirectory(), 'unsafe_entry', root);
@@ -46,7 +44,6 @@ function reader(dir: string) {
 }
 
 function texture(t: Doc) {
-  // UV resolution and declared width need not match the embedded image.
   const data = typeof t?.source === 'string' && /^data:image\/png[^,]*;base64,/i.test(t.source)
     ? Buffer.from(t.source.slice(t.source.indexOf(',') + 1), 'base64') : null;
   if (!data || data.length < 24 || data.toString('hex', 0, 16) !== '89504e470d0a1a0a0000000d49484452') return null;
@@ -57,7 +54,6 @@ function texture(t: Doc) {
 function modelStats(file: string, doc: Doc) {
   const elements: Doc[] = doc.elements ?? [];
   const groups = new Set((doc.groups ?? []).map((g: Doc) => g.uuid));
-  // 4.x uses inline groups. 5.x can reference a leaf group by UUID.
   const pending = [...(doc.outliner ?? [])];
   let bones = 0;
   while (pending.length) {
@@ -106,7 +102,6 @@ function effectStats(spec: Doc, json: (file: string) => Doc) {
       if (layer.kind !== 'model' || (source && (layer.status ?? 'export') !== 'export')) continue;
       const ref = layer.model;
       requireStage(typeof ref === 'string' && !path.posix.isAbsolute(ref), 'unsafe_entry', file);
-      // Nested paths are relative to the fragment. reader rejects any surviving traversal.
       modelFiles.push(path.posix.join(path.posix.dirname(file), ref));
     }
   }
@@ -162,7 +157,6 @@ function targetBudget(input: ReturnType<typeof reader>, projectId: string, targe
   } else {
     for (const [id, effectId] of Object.entries<string>(report.output.effects)) names.set(effectId, id);
   }
-  // Bindings can repeat or be absent. Count each playback in the verified file index exactly once.
   const fx = Object.keys(report.files).filter(f => f.endsWith('.fxp.json')).sort().map(file => {
     const playback = json(file);
     requireStage(playback.format === 'studio-fx-playback' && playback.formatVersion === 1

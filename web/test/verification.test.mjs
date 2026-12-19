@@ -1,4 +1,3 @@
-// 实机验证证据的正例与反例。每个用例从一个完整正例出发，只改一处，断言不再显示“实机验证通过”并给出对应原因。
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -26,7 +25,6 @@ function zipOf(dir, files) {
   return out;
 }
 
-// 完整正例：场景 + 安装包 + 清单 + 一份日志记录。mutate 在写盘前修改证据，after 在写盘后改动文件。
 function makeWork({ pkg = true, mutate, after: post, manifestMutate } = {}) {
   const root = path.join(tmp, `lib${++n}`);
   const dir = path.join(root, 'work');

@@ -1,4 +1,3 @@
-//! 交付中立层的粒子事件。仿真和自有贴图与目标预览共用，GPU 句柄只归本层所有。
 use super::vparticles::{self, ParticleSim, SimOptions};
 use super::{report_base, Common, Ctx, Fields};
 use crate::adapter::FrameLayer;

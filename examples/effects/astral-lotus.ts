@@ -1,10 +1,3 @@
-/**
- * 星莲机关 Astral Lotus —— 零粒子、层级驱动的机关法阵
- * 地面八枚阵石错峰升起、整组缓转；上方花冠从合拢的花苞升起，外八瓣、内六瓣分层错峰绽开，
- * 每瓣由瓣身与瓣尖两节铰接（绕各自根部 pivot 开合与卷曲），内外两层反向多圈旋转；
- * 倾斜的星环一边进动一边自转，六颗星珠各自翻滚；守灯人绕阵行走，提灯只跟随手的位置与朝向（yaw），
- * 头顶的灵火只跟随位置。全部运动用 rig 层级表达，构建时自适应烘焙成 displays，可直接交付 Paper。
- */
 import { curve, defineEffect, hex, mix, param, progress, spinDeg, stagger } from '../../sdk/src/index.ts';
 import type { RGB } from '../../sdk/src/index.ts';
 
@@ -40,21 +33,18 @@ export default defineEffect({
     s.phase('合拢', 190, 240);
 
     const rig = s.rig('lotus');
-    // 法阵：八枚阵石错峰升起、整组缓转，合拢时逆序沉回
     const ring = rig.node('ring', { pose: (t) => ({ translation: [0, 0, 0], rotation: [0, spinDeg(t, -10), 0] }) });
     for (let i = 0; i < 8; i++) {
       const arm = rig.node(`stone-arm${i}`, { parent: ring, pose: { rotation: [0, i * 45, 0] } });
       rig.part(`stone${i}`, {
         parent: arm, color: mix(c.stone, c.tip, (i % 2) * 0.25), size: [1.1, 0.18, 0.6],
         pose: (t) => {
-          // 窗口 21 tick、相邻错开 3 tick：起点落在整 tick，带初速的缓动也不会在 tick 中间产生拐点
           const up = stagger(t, i, 8, 0, 42, 0.5, 'outCubic') * (1 - stagger(t, 7 - i, 8, 196, 238, 0.5, 'inOutSine'));
           return { translation: [0, 0.1 + 0.25 * up, 3.6], rotation: [90 * (1 - up), 0, 0], scale: up };
         },
       });
     }
 
-    // 花冠：升起、轻浮、整体偏航；合拢后沉下
     const rise = curve([[0, 0.4], [50, 2.6, 'outCubic'], [195, 2.6], [240, 0.9, 'inOutSine']]);
     const crown = rig.node('crown', { pose: (t) => ({ translation: [0, rise(t) + 0.08 * Math.sin(t / 9), 0], rotation: [0, spinDeg(t, 12), 0] }) });
     const bloom = (t: number, i: number, n: number, outer: boolean) =>
@@ -80,7 +70,6 @@ export default defineEffect({
       pose: (t) => ({ translation: [0, 0.35, 0], spin: { axis: [0.35, 1, 0], deg: spinDeg(t, 90) }, scale: progress(t, 20, 60, 'outBack') * (1 + 0.12 * Math.sin(t / 5)) * (1 - progress(t, 215, 238)) }),
     });
 
-    // 星环：倾斜并绕世界 Y 进动，环自身自转，六颗星珠各自翻滚
     const tilt = rig.node('halo-tilt', { parent: crown, pose: (t) => ({ translation: [0, 0.6, 0], rotation: [24 * progress(t, 60, 110, 'inOutSine'), spinDeg(t, -30), 0] }) });
     const halo = rig.node('halo', { parent: tilt, pose: (t) => ({ spin: { axis: [0, 1, 0], deg: spinDeg(t, 50) }, scale: progress(t, 55, 100, 'outCubic') * (1 - progress(t, 185, 215, 'inOutSine')) }) });
     for (let i = 0; i < 6; i++) {
@@ -89,7 +78,6 @@ export default defineEffect({
     }
 
     if (!p.keeper) return;
-    // 守灯人：沿半径 5.2 的圆行走，朝向切线；提灯挂在右手，只继承朝向的 yaw；灵火只跟随头部位置
     const walk = (t: number) => -60 + spinDeg(t, 22);
     const keeper = rig.node('keeper', { pose: (t) => {
       const a = (walk(t) * Math.PI) / 180;

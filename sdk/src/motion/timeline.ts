@@ -1,9 +1,5 @@
 import { finite, invalid } from './check.ts';
 
-/**
- * 共用的命名整刻。marks 直接写入粒子或技能，range 可传 clip.sample 或展开给 progress。
- * events 按时间列出 [start,end) 内的标记，同刻按对象键顺序，省略边界时返回全部。
- */
 export function timeline<K extends string>(input: Record<K, number>) {
   const marks = Object.freeze({ ...input });
   const ordered = (Object.keys(marks) as K[]).map(name => {

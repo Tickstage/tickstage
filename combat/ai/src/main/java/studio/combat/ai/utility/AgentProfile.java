@@ -8,17 +8,12 @@ import studio.combat.ai.json.J;
 import studio.combat.ai.json.JsonException;
 import studio.combat.ai.perception.PerceptionConfig;
 
-/**
- * 智能体档案（纯数据，可由创作智能体编写）：熟练度、感知、导航、偏好、选项。
- * skillLevel 预设（novice/veteran/master）提供默认值，显式字段覆盖预设。
- */
 public record AgentProfile(String id, String role, String skillLevel, double proficiency, double noiseScale,
                            double blunderRate, double inertia, int thinkIntervalTicks, PerceptionConfig perception,
                            Nav nav, Map<String, Double> castPreferences, Map<String, Double> targetPreferences,
                            double focusBonus, boolean castSafetyCheck, List<OptionSpec> options,
                            Map<String, Object> source) {
 
-    /** 导航：危险格附加代价、预警前瞻 tick、安全边距、紧迫窗口。 */
     public record Nav(double hazardPenalty, int hazardLookaheadTicks, double dangerMargin, int urgencyWindowTicks) {
         public static Nav fromJson(Map<String, Object> m) {
             return new Nav(J.num(m, "hazardPenalty", 30), J.integer(m, "hazardLookaheadTicks", 80),

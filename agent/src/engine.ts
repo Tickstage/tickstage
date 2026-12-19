@@ -1,17 +1,3 @@
-/**
- * 流水线与分阶段缓存。每个阶段只哈希它真正依赖的输入：
- *
- *   content  ← 内容源文件（data 片段 / ts 脚本+依赖）、变体定义、[ts: SDK 源码哈希 + Node 主版本]、工具层版本
- *   scene    ← content + 机位相机（纯合成，按 sceneSha 内容寻址）
- *   validate ← sceneSha + studio 二进制哈希（含 x-layers 时每次都跑：外部依赖由后端重新哈希）
- *   stats    ← contentSha（不含相机）+ studio 二进制哈希
- *   render   ← sceneSha + 后端报告的 inputsSha256（x-layers 依赖）+ 输出设置 + studio 二进制 + ffmpeg 版本
- *   frames   ← 同 render，但不含编码设置（codec/bitrate/cover/strip）；逐 tick 缓存
- *   export   ← 导出视图（内容 + 规范机位）+ accept（含原因）+ namespace + studio-fx 二进制哈希 + 分层能力模式
- *              + from-scene 报告的逐层结论与 inputSha256（层 JSON + 引用资源内容）
- *
- * 所有产物写在 <project>/out/（版本目录按键命名，永不覆盖）与 <project>/.studio-agent/（中间件），不改源文件。
- */
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import * as be from './backend.ts';
@@ -51,7 +37,6 @@ export class Run {
   diag(stage: string, extra: Partial<DiagContext> = {}): DiagContext {
     return { project: this.project, projectArg: this.projectArg, stage, ...extra };
   }
-  /** 项目内相对路径（输出给调用方）。 */
   rel(abs: string): string {
     return rel(this.project.root, abs);
   }
@@ -59,7 +44,6 @@ export class Run {
 
 const short = (k: string) => k.slice(0, 10);
 
-// ---------------- content ----------------
 
 export interface ContentResult {
   ok: boolean;
@@ -96,7 +80,6 @@ export function content(run: Run, variant: string): ContentResult {
   return contentTs(run, variant, t0);
 }
 
-/** 只读重建导出视图。缺少对应的 TS 缓存时不运行脚本，也不重导出。 */
 export function currentExportView(run: Run, variant: string) {
   const p = run.project;
   const c = p.manifest.source.kind === 'data' ? compileData(p, variant) : contentTs(run, variant, Date.now(), true);
@@ -151,7 +134,6 @@ function contentTs(run: Run, variant: string, t0: number, cacheOnly = false): Co
       try {
         errs = line ? JSON.parse(line).errors ?? [] : [];
       } catch {
-        /* ignore */
       }
       if (!errs.length) errs = [{ code: 'script_error', message: r.stderr.slice(-1500) || `SDK 退出码 ${r.exitCode}` }];
       for (const e of errs) diags.push(enrich(e, run.diag('sdk', { variant })));
@@ -160,14 +142,12 @@ function contentTs(run: Run, variant: string, t0: number, cacheOnly = false): Co
     }
     const scene = JSON.parse(readFileSync(tmp, 'utf8'));
     rmSync(tmp, { force: true });
-    // SDK 把诊断写到 stderr 的一行 JSON（stdout 的 warnings 只是条数）
     let sdkWarnings: any[] = [];
     const diagLine = r.stderr.trim().split('\n').reverse().find((l) => l.startsWith('{'));
     try {
       const w = diagLine ? JSON.parse(diagLine).warnings : [];
       if (Array.isArray(w)) sdkWarnings = w;
     } catch {
-      /* 没有诊断行 */
     }
     built = { scene, sdkWarnings };
     writeJson(stored, built);
@@ -202,7 +182,6 @@ function dirHash(d: string, rejectLinks = false): string {
   return sha256(parts.join('\n'));
 }
 
-// ---------------- scene ----------------
 
 export interface SceneResult {
   ok: boolean;
@@ -233,7 +212,6 @@ export function composeScene(run: Run, c: ContentResult, shot: string): SceneRes
   return { ok: true, variant: c.variant, shot, label: `${c.variant}.${shot}`, sceneSha, sceneFile: file, scene, map, hasLayers: Array.isArray(scene['x-layers']) && scene['x-layers'].length > 0, diagnostics: diags };
 }
 
-// ---------------- validate ----------------
 
 export interface ValidateResult {
   ok: boolean;
@@ -278,7 +256,6 @@ export function validate(run: Run, s: SceneResult): ValidateResult {
   };
 }
 
-// ---------------- stats（仿真洞察，不用 GPU） ----------------
 
 export function stats(run: Run, c: ContentResult, s: SceneResult, inputsSha256?: string): { key: string; samples?: any; diagnostics: Diagnostic[]; peak?: { visible: number; tick: number }; stateHash?: string } {
   const p = run.project;
@@ -286,7 +263,6 @@ export function stats(run: Run, c: ContentResult, s: SceneResult, inputsSha256?:
   const studioFp = be.requireBackend('studio');
   const dur = Number(s.scene?.durationTicks) || 1;
   const every = Math.max(1, Math.round(dur / 240));
-  // 实测 stats 只统计粒子、不随分层依赖变化；仍并入依赖哈希，后端将来计入分层时不会读到陈旧结果
   const key = keyOf({ stage: 'stats', content: c.contentSha, studio: studioFp.sha256, every, layers: s.hasLayers ? [s.sceneSha, inputsSha256] : undefined });
   const stored = p.stateDir('stages', 'stats', `${key}.json`);
   let j = tryReadJson<any>(stored);
@@ -336,7 +312,6 @@ export function stats(run: Run, c: ContentResult, s: SceneResult, inputsSha256?:
   return { key, samples: { every, count: samples.length, firstActive, lastActive }, peak: { visible: j.peakVisible, tick: j.peakTick }, stateHash: j.stateHash, diagnostics: diags };
 }
 
-// ---------------- render ----------------
 
 export interface Settings {
   width: number;
@@ -374,7 +349,6 @@ export interface VersionRecord {
   settings: Settings;
   workDir: string;
   artifacts: Record<string, string>;
-  /** 产物哈希（相对项目根的路径 → sha256），缓存命中时据此核对产物未被改动 */
   artifactSha256?: Record<string, string>;
   portable?: { entry: string; manifest: string; assets?: number; manifestSha256?: string };
   report: string;
@@ -426,7 +400,6 @@ export function renderFull(run: Run, c: ContentResult, s: SceneResult, v: Valida
   const artifacts: Record<string, string> = {};
   for (const [k, f] of Object.entries(j.artifacts ?? {})) artifacts[k] = run.rel(path.join(workDir, String(f)));
   const artifactSha256: Record<string, string> = {};
-  // 含 x-layers 时后端另写可脱离本机重放的便携包（scene.json + assets/ + portable.json）
   const portable = j.portable?.ok ? { entry: run.rel(String(j.portable.entry)), manifest: run.rel(String(j.portable.manifest)), assets: j.portable.assets, manifestSha256: j.portable.manifestSha256 } : undefined;
   for (const f of [...Object.values(artifacts), run.rel(path.join(workDir, 'report.json')), ...(portable ? [portable.manifest] : [])]) {
     const abs = path.join(p.root, f);
@@ -445,7 +418,6 @@ export function renderFull(run: Run, c: ContentResult, s: SceneResult, v: Valida
   return { record, cache: 'miss', diagnostics: [...notes, ...warnings] };
 }
 
-/** 返回缺失或哈希不符的产物（hash 为空串时只检查存在）。 */
 function damaged(root: string, files: Record<string, string>): string[] {
   return Object.entries(files).filter(([f, h]) => {
     const abs = path.join(root, f);
@@ -453,14 +425,12 @@ function damaged(root: string, files: Record<string, string>): string[] {
   }).map(([f]) => f);
 }
 
-/** 缓存目录里的产物被改动或删除：整个目录移到旁边保留（不删除），然后按未命中重做。 */
 function quarantine(p: Project, dir: string, bad: string[], stage: string): Diagnostic {
   const moved = `${dir}.damaged-${Date.now()}`;
   renameSync(dir, moved);
   return { code: 'cache_damaged', severity: 'warning', stage, message: `缓存产物被改动或缺失（${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ' …' : ''}），已移到 ${rel(p.root, moved)} 并重新生成` };
 }
 
-// ---------------- frames / range ----------------
 
 export function resolveTick(spec: string | number, duration: number): number {
   if (typeof spec === 'number') return check(spec);
@@ -566,9 +536,7 @@ export function clip(run: Run, s: SceneResult, v: ValidateResult, output: string
   return { ok: true, file: run.rel(file), frames: fr, ticks, diagnostics: [], cache: 'miss' };
 }
 
-// ---------------- export ----------------
 
-/** 导出视图使用的规范机位：机位只影响预览（camera.control 需 Mod，静态相机为 preview_only），不进入导出内容。 */
 export const CANONICAL_CAMERA = { eye: [0, 6, 14], target: [0, 1, 0], fov: 60 };
 
 export interface ExportResult {
@@ -577,7 +545,6 @@ export interface ExportResult {
   key: string;
   packageDir?: string;
   delivery?: Record<string, unknown>;
-  /** 可机读交付摘要（逐层结论、实际实体/模型、降级、文件指针）。 */
   contents?: Record<string, unknown>;
   blocked?: { feature: string; action: string }[];
   diagnostics: Diagnostic[];
@@ -601,7 +568,6 @@ export function exportPackage(run: Run, c: ContentResult): ExportResult {
   const body = serializeScene(scene, CANONICAL_CAMERA);
   const viewSha = sha256(body);
   const accept = (ex.accept ?? []).map((a) => ({ feature: a.feature, action: a.action, reason: a.reason }));
-  // 分层能力只认后端自报：capabilities.layers（新版）/ 没有该字段（旧版，按约定回退）/ 不可用（阻断）
   const plan = planLayers(scene, accept, layerSupport(deliveryCaps()));
   const keyParts = exportKeyParts({ view: viewSha, accept, namespace: ex.namespace, target: ex.target, studioFx: fx.sha256, layerMode: plan.support.mode });
   const label = c.variant;
@@ -633,14 +599,12 @@ export function exportPackage(run: Run, c: ContentResult): ExportResult {
   const tmp = mkdtempSync(path.join(ensureTmp(p), 'export-'));
   const srcDir = path.join(tmp, 'source');
   const args = ['from-scene', viewFile, '--out', srcDir, '--namespace', ex.namespace];
-  // 合成场景里分层引用是相对 .studio-agent/scenes 改写的：显式给出基准目录，不依赖 export-views 与它同深度
   if (plan.support.mode === 'reported' && plan.items.length) {
     ensureDir(p.stateDir('scenes'));
     args.push('--layer-base', p.stateDir('scenes'));
   }
   if (plan.forward.length) args.push('--accept', plan.forward.join(','));
   const r1 = be.studioFx(args, { cwd: p.root });
-  // 读取阶段就失败（stage=layers，例如资源缺失）时后端不给逐层结论，只报它自己的错误
   const rec = r1.ok || Array.isArray(r1.json?.layers) ? reconcileReport(scene, plan, r1.json) : { records: [], problems: [] };
   const layerEntities = Object.fromEntries(rec.records.filter((r) => r.entities.length).map((r) => [r.id, r.entities.length]));
   const ctx = run.diag('export', { map: c.map, scene, variant: c.variant, layerEntities });
@@ -661,14 +625,12 @@ export function exportPackage(run: Run, c: ContentResult): ExportResult {
     const invalid = rec.problems.some((q) => q.kind === 'invalid') || planBlockers.some((q) => q.kind === 'invalid');
     return fail(preKey, invalid ? 'invalid' : 'blocked', [...planBlockers.map(layerDiag), ...rec.problems.map(layerDiag), ...planWarnings], invalid ? [] : layerBlocked, invalid ? 'invalid (layer report)' : 'blocked (layers)', tmp);
   }
-  // 键含各层后端报告的输入哈希（层 JSON + 引用资源内容）与结论：改依赖不会命中旧包
   const key = exportKey(keyParts, rec.records);
   const pkgRoot = p.outDir('packages', `${label}@${short(key)}`);
   const deliveryFile = path.join(pkgRoot, 'delivery.json');
   const prev = tryReadJson<any>(deliveryFile);
   const notes: Diagnostic[] = [...planWarnings];
   if (prev?.status === 'exported' && prev.formatVersion >= 2) {
-    // 命中前复核：文件哈希之外，delivery.json 的视图/意图/逐层结论须与本次一致，包须通过独立复核（delivery.json 本身不在 files 里）
     const filesBad = damaged(pkgRoot, Object.fromEntries((prev.files ?? []).map((f: any) => [f.path, f.sha256])));
     const bad = filesBad.length ? filesBad : recheckHit(run, pkgRoot, prev, { view: viewSha, accept, namespace: ex.namespace, target: ex.target, variant: label, records: rec.records });
     if (!bad.length) {
@@ -687,7 +649,6 @@ export function exportPackage(run: Run, c: ContentResult): ExportResult {
   if (!r2.ok) return fail(key, 'invalid', be.backendErrors(r2, 'export').map((e) => enrich(e, ctx)), [], 'build failed', tmp);
   const r3 = be.studioFx(['verify', pkgDir], { cwd: p.root });
   if (!r3.ok) return fail(key, 'invalid', be.backendErrors(r3, 'export').map((e) => enrich(e, ctx)), [], 'verify failed', tmp);
-  // 实际产物核对：包内实体 = 展示体 + 已导出分层实例；省略的分层不得进包
   const facts = packageFacts(tmp);
   const nDisplays = Array.isArray(scene.displays) ? scene.displays.length : 0;
   const pkgProblems = facts ? checkPackage(facts, rec.records, nDisplays, plan.support.mode) : [{ code: 'layer_export_mismatch', severity: 'error' as const, kind: 'invalid' as const, message: '读不到包内播放文件（package/effects/*.fxp.json 应恰好 1 个）', hint: '后端产物结构与约定不符' }];
@@ -742,24 +703,20 @@ export function exportPackage(run: Run, c: ContentResult): ExportResult {
   };
   writeJson(deliveryFile, delivery);
   run.record({ stage: 'export', target: label, key, cache: 'miss', ok: true, ms: Date.now() - t0 });
-  // 后端的 degrade_unused 由 accept_unused 统一给出（来自交付记录，缓存命中时同样出现）
   const backendWarnings = (r1.json.warnings ?? []).filter((w: any) => w.code !== 'degrade_unused').map((w: any) => enrich({ ...w, severity: 'warning' }, ctx));
   return { ok: true, status: 'exported', key, packageDir: run.rel(pkgRoot), delivery, contents: packageContents(run.rel(pkgRoot), delivery, packageFacts(pkgRoot)), diagnostics: [exportReport(delivery), ...(unused ? [layerDiag(unused)] : []), ...notes, ...backendWarnings], cache: 'miss', layerSupport: delivery.layerSupport };
 }
 
-/** 导出键的固定部分；目录名 <variant>@<键前 10 位>。report 用同一组字段核对包目录与它的 delivery.json 是否自洽。 */
 export function exportKeyParts(o: { view: string; accept: AcceptEntry[]; namespace: string; target: string; studioFx?: string; layerMode?: string }): Record<string, unknown> {
   return { stage: 'export', keyVersion: 3, view: o.view, accept: o.accept.map((a) => ({ feature: a.feature, action: a.action, reason: a.reason })), namespace: o.namespace, target: o.target, studioFx: o.studioFx, layerMode: o.layerMode };
 }
 
-/** 键含各层后端报告的输入哈希（层 JSON + 引用资源内容）与结论：改依赖不会命中旧包。 */
 export function exportKey(parts: Record<string, unknown>, layers: Pick<LayerRecord, 'scenePointer' | 'id' | 'kind' | 'decision' | 'inputSha256'>[]): string {
   return keyOf({ ...parts, layers: layers.map((r) => [r.scenePointer, r.id, r.kind, r.decision, r.inputSha256 ?? null]) });
 }
 
 const layerFacts = (r: any) => [r.scenePointer, r.id, r.kind, r.requested, r.decision, r.inputSha256 ?? null, [...(r.entities ?? [])].sort()];
 
-/** 缓存命中时的复核；返回不一致项（空 = 可以命中）。 */
 function recheckHit(run: Run, pkgRoot: string, prev: any, expect: { view: string; accept: AcceptEntry[]; namespace: string; target: string; variant: string; records: LayerRecord[] }): string[] {
   const out: string[] = [];
   if (prev.exportViewSha256 !== expect.view || prev.variant !== expect.variant) out.push('delivery.json（导出视图/变体与本次不符）');
@@ -773,7 +730,6 @@ function recheckHit(run: Run, pkgRoot: string, prev: any, expect: { view: string
   return out;
 }
 
-/** 交付事实摘要（info 诊断）：工具返回值里能直接看到包内实体、模型与各层结论，与 delivery.json 同源。 */
 function exportReport(d: any): Diagnostic {
   const layers: LayerRecord[] = Array.isArray(d.layers) ? d.layers : [];
   const text = layers.map((l) => `${l.id}=${l.decision}${l.entities.length ? `（${l.entities.length} 个实体）` : ''}`).join('，');
@@ -812,7 +768,6 @@ export function verifyPackage(run: Run, pkgRel: string): { ok: boolean; checks: 
   return { ok: i.ok, checks: i.checks, diagnostics: i.diagnostics, contents: packageContents(run.rel(pkgRoot), delivery, i.facts) };
 }
 
-/** 包的独立复核（只读）：登记文件哈希、多余文件、studio-fx verify、交付说明与包内实际内容逐项核对。 */
 export function inspectPackage(run: Run, pkgRoot: string, delivery: any): { ok: boolean; checks: Record<string, unknown>; diagnostics: Diagnostic[]; facts?: PackageFacts } {
   const p = run.project;
   const mismatches: unknown[] = [];
@@ -834,7 +789,6 @@ export function inspectPackage(run: Run, pkgRoot: string, delivery: any): { ok: 
   return { ok, facts: packageFacts(pkgRoot), checks: { delivery: { files: (delivery.files ?? []).length, mismatches: mismatches.length, extra: extra.length }, layers: claims.checks, studioFxVerify: { ok: r.ok, exitCode: r.exitCode, summary: r.json?.summary }, inGameVerified: false }, diagnostics: diags };
 }
 
-/** 交付说明（分层结论、实体、模型、「已省略」）与包内实际内容（播放文件 + 源草稿）逐项核对。 */
 function deliveryClaims(pkgRoot: string, delivery: any): { checks: Record<string, unknown>; problems: { code: string; message: string; hint: string }[] } {
   const facts = packageFacts(pkgRoot);
   const problems: { code: string; message: string; hint: string }[] = [];
@@ -860,7 +814,6 @@ function deliveryClaims(pkgRoot: string, delivery: any): { checks: Record<string
     }
     return { checks: { checked: true, format: 2, entities: facts.entities.length, models: facts.models.length, layers: recs.map((x) => ({ id: x.id, decision: x.decision, entities: x.entities.length })) }, problems };
   }
-  // formatVersion 1：没有逐层记录。核对 notExported 里「x-layers … 已省略」是否属实
   const claimed = (Array.isArray(delivery.notExported) ? delivery.notExported : []).filter((x: any) => /^x-layers /.test(String(x?.what)));
   const ids = new Set(claimed.flatMap((x: any) => (/（(.*)）/.exec(String(x.what))?.[1] ?? '').split(/,\s*/)));
   const draftDisplays = facts.draftEntities?.length;
@@ -875,14 +828,12 @@ function deliveryClaims(pkgRoot: string, delivery: any): { checks: Record<string
   return { checks: { checked: true, format: delivery.formatVersion ?? 1, entities: facts.entities.length, draftDisplays, claimedOmitted: [...ids].filter(Boolean) }, problems };
 }
 
-// ---------------- 版本 ↔ 交付包绑定（report 用，只读） ----------------
 
 export type BindingStatus = 'verified' | 'not_exported' | 'rejected' | 'ambiguous' | 'unverifiable';
 
 export interface BindingProblem { code: string; message: string }
 
 export interface PackageBinding {
-  /** verified：恰好一个包逐项对上且独立复核通过；其他取值都不算已导出。 */
   status: BindingStatus;
   package?: string;
   reason: string;
@@ -899,7 +850,6 @@ const short12 = (s: unknown) => (typeof s === 'string' ? s.slice(0, 12) : String
 const EXPORTED_DECISIONS = new Set(['exported', 'approximated']);
 const BUILD_HINT_FX = be.BUILD_HINTS.studioFx;
 
-/** 版本渲染时的分层依赖：便携包清单（哈希须与版本记录一致）里的 references。 */
 function versionDependencies(p: Project, rec: Pick<VersionRecord, 'portable' | 'artifactSha256'>): Dep[] | undefined {
   const m = rec.portable?.manifest;
   if (!m) return undefined;
@@ -911,18 +861,10 @@ function versionDependencies(p: Project, rec: Pick<VersionRecord, 'portable' | '
   return refs.filter((r: any) => r?.layer !== undefined && r?.role && typeof r?.sha256 === 'string').map((r: any) => ({ layer: String(r.layer), role: String(r.role), sha256: String(r.sha256) }));
 }
 
-/**
- * 找出与某个渲染版本对应的交付包。只有逐项核对都通过的包才算：
- *   导出视图（版本内容 + 规范机位；纯改机位的版本共用）、变体、当前 export 配置（target/namespace/accept 含原因与 omit 意图）、
- *   逐层记录覆盖版本场景的每条 x-layers、依赖哈希（导出层的资源 = 版本渲染时的依赖；依赖未变时由 studio-fx 重新计算各层 inputSha256 与结论）、
- *   目录名 = 由它自己的 delivery.json 复算的导出键、包内实际实体数 = 版本展示体 + 导出层实例，以及独立复核（文件哈希 + studio-fx verify + 说明与包内容）。
- * 不按目录顺序、时间或单个 contentSha 选择；多个都通过时报 ambiguous。只读：不导出、不建包，临时草稿用完即删。
- */
 export function bindPackage(run: Run, rec: VersionRecord): PackageBinding {
   return bindScene(run, rec);
 }
 
-/** 未出片也可独立复核当前导出。只取调用方检查过的包目录，不借用历史版本依赖。 */
 export function bindCurrentExport(run: Run, variant: string, view: string, candidates: string[]): PackageBinding {
   return bindScene(run, { variant, versionId: 'current', keys: { scene: view, inputs: '' } }, candidates);
 }
@@ -953,7 +895,6 @@ function bindScene(run: Run, rec: BindingScene, current?: string[]): PackageBind
   basis.exportViewSha256 = view;
   basis.intent = ex ? { target: ex.target, namespace: ex.namespace, accept: (ex.accept ?? []).length, layerOmit: [...omittedLayerFeatures(ex.accept)] } : null;
 
-  // 依赖：版本渲染时（便携包清单）与现在（studio validate 重新哈希）
   let vDeps: Dep[] | undefined;
   let depState: 'none' | 'same' | 'changed' | 'unknown' = 'none';
   let depSource = '场景没有 x-layers';
@@ -985,7 +926,6 @@ function bindScene(run: Run, rec: BindingScene, current?: string[]): PackageBind
   if (!curFx) return binding('unverifiable', `studio-fx 不可用（${fxNow.hint ?? BUILD_HINT_FX}）：无法独立复核任何包，不标为已导出`, basis, cands.map((c) => ({ package: c.rel, ok: false, problems: [{ code: 'unavailable', message: 'studio-fx 不可用，未核对' }] })));
   const keyAgent = (d: any) => exportKey(exportKeyParts({ view: d.exportViewSha256, accept: normAccept(d.accepted), namespace: d.namespace, target: d.target, studioFx: d.toolchain?.studioFx, layerMode: d.layerSupport?.mode }), Array.isArray(d.layers) ? d.layers : []);
 
-  // 第一轮：只读 delivery.json 与版本场景即可判定的项
   const results = cands.map((c) => {
     const problems: BindingProblem[] = [];
     const d = c.d;
@@ -1004,7 +944,6 @@ function bindScene(run: Run, rec: BindingScene, current?: string[]): PackageBind
         if (diff.onlyRecorded.length || diff.onlyCurrent.length) add('intent_mismatch', `targets.vanillaFx.accept 与当前不一致：包多 [${diff.onlyRecorded.join('; ')}]，当前多 [${diff.onlyCurrent.join('; ')}]`);
         else if (stableStringify(normAccept(d.accepted)) !== stableStringify(normAccept(ex.accept))) add('intent_mismatch', 'targets.vanillaFx.accept 条目相同但顺序不同：导出键区分顺序，按当前顺序 export 会得到另一个包（尚未导出）');
       }
-      // 当前 export 会用的构建与分层模式：不同则现在导出得到的是另一个包
       if (curFx && d.toolchain?.studioFx !== curFx) add('toolchain_mismatch', `包由另一份 studio-fx 构建（${short12(d.toolchain?.studioFx)} ≠ 当前 ${short12(curFx)}）：重新 export 后再核对`);
       if (d.layerSupport?.mode !== curMode) add('toolchain_mismatch', `包的分层能力模式 ${d.layerSupport?.mode} ≠ 当前 studio-fx 的 ${curMode}`);
       const recs: LayerRecord[] = d.layers;
@@ -1037,7 +976,6 @@ function bindScene(run: Run, rec: BindingScene, current?: string[]): PackageBind
     return { c, problems };
   });
 
-  // 第二轮：依赖未变时由 studio-fx 按当前意图重新计算各层结论与 inputSha256（与 export 同一调用形状，草稿写临时目录用完即删）
   const needRecompute = results.some((x) => !x.problems.length && x.c.d.layerSupport?.mode !== 'legacy' && x.c.d.layers.length) && depState === 'same';
   if (needRecompute) {
     const re = recomputeLayers(run, sceneFile, scene, ex!);
@@ -1052,7 +990,6 @@ function bindScene(run: Run, rec: BindingScene, current?: string[]): PackageBind
     }
   }
 
-  // 第三轮：前两轮都通过的包做独立复核，并按版本场景核对包内实际实体
   const checked = results.map(({ c, problems }) => {
     let contents: Record<string, unknown> | undefined;
     if (!problems.length) {
@@ -1094,7 +1031,6 @@ function recomputeLayers(run: Run, sceneFile: string, scene: Record<string, any>
   }
 }
 
-// ---------------- versions ----------------
 
 export function listVersions(p: Project): VersionRecord[] {
   const d = p.outDir('versions');

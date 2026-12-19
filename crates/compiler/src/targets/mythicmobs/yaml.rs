@@ -1,6 +1,3 @@
-//! Deliberately small YAML dialect for MM configuration. No implicit typing,
-//! YAML tags, aliases or object construction. Keep source lines even on lists
-//! whose dash is at the same indentation as the parent key.
 use crate::{CompileError, Result};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -171,8 +168,6 @@ pub(crate) fn parse(file: &str, src: &str) -> Result<Vec<Node>> {
     block(&mut lines.into_iter().peekable(), 0)
 }
 
-// JSON strings are a YAML double-quoted scalar subset. Always quote strings,
-// including numeric-looking names, embedded '#' and MiniMessage markup.
 pub(crate) fn encode(doc: &Value) -> String {
     fn emit(doc: &Value, depth: usize, out: &mut String) {
         let indent = "  ".repeat(depth);

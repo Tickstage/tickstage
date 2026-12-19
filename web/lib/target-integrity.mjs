@@ -1,7 +1,3 @@
-// 目标预览发布：作品库直接展示的预览视频、封面、胶片条，必须就是 scene.json（目标预览来源记录）登记的产物。
-// 与 studio-release verify 的 preview_modified / cover_modified / filmstrip_modified 同口径，但由扫描主动核对，
-// 不依赖有人运行 release refresh。只降级、不抬升：不符时视觉结论作废、整体不通过，其余分项原样保留。
-// 逐帧列表（outputs.frames）没有对应的实物文件，不在核对范围内。
 
 const TARGET_SCHEMA = 'mcmodels.target-preview-scene/1';
 const OUTPUTS = [
@@ -19,11 +15,6 @@ const size = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
 const short = (h) => (h ? `${h.slice(0, 12)}…` : '无');
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/**
- * io：{ resolve(name, rel) → resolveFile 结果, hash(file) → sha256, readJson(abs) }，由 scan.mjs 注入。
- * release.json、acceptance.json、scene.json 一律按约定路径读取，不走 report.artifacts 的重定向。
- * 返回 { applicable:false } 或 { applicable:true, ok, items, problems }。
- */
 export async function inspectTargetOutputs({ report, files, sceneShaActual }, io) {
   const load = async (name, rel) => {
     const f = await io.resolve(name, rel);
@@ -35,7 +26,6 @@ export async function inspectTargetOutputs({ report, files, sceneShaActual }, io
   const acc = await load('acceptance', 'acceptance.json');
   const scene = await load('scene', 'scene.json');
 
-  // 以磁盘事实判定是否为目标预览：任何一处声明都进入强制核验，单改 report 绕不过去。
   const claims = [
     str(scene.doc?.schema) === TARGET_SCHEMA && 'scene.json',
     str(rel.doc?.presentation?.mode) === 'target-preview' && 'release.json',
@@ -47,7 +37,6 @@ export async function inspectTargetOutputs({ report, files, sceneShaActual }, io
   const problems = [];
   const items = [];
 
-  // 来源记录本身必须可信：约定路径的 scene.json 是目标预览记录，且实算哈希与发布绑定、report、验收记录一致。
   let outputs = null;
   if (!scene.file.ok) problems.push(scene.file.problem === 'unsafe' ? 'scene.json 指向作品目录之外，已拒绝。' : '缺少 scene.json（目标预览来源记录），无法核对预览产物。');
   else if (!scene.doc || str(scene.doc.schema) !== TARGET_SCHEMA) problems.push(`scene.json 不是目标预览来源记录（应为 ${TARGET_SCHEMA}），无法核对预览产物。`);
@@ -113,7 +102,6 @@ export async function inspectTargetOutputs({ report, files, sceneShaActual }, io
       fail('modified', `${label} ${f.rel} 的内容与 scene.json 登记的不同（登记 ${short(item.expected.sha256)}，实际 ${short(item.actual.sha256)}），已被替换或改动。`);
       continue;
     }
-    // 作品库实际展示的是 files[key]（可被 report.artifacts 重定向），它必须就是核对过的这份文件。
     const shown = files[key];
     if (!shown?.ok) fail('not_shown', `作品库没有展示${label} ${f.rel}（report.json 的声明指向 ${JSON.stringify(shown?.rel ?? null)}）。`);
     else if (shown.abs !== f.abs) fail('display_mismatch', `作品库展示的${label}是 ${shown.rel}，不是 scene.json 登记的 ${f.rel}。`);
@@ -127,7 +115,6 @@ function summary(ti) {
   return bad.length ? `目标预览产物（${bad.join('、')}）与来源记录不符` : '目标预览来源记录不可信';
 }
 
-/** 视觉分项作废、按 readAcceptance 的同一规则重算整体；其余分项（安装、播放等）原样保留。 */
 export function degradeAcceptance(acc, ti) {
   if (!ti?.applicable || ti.ok || !acc?.recognized) return;
   const why = `${summary(ti)}，视觉结论作废：${ti.problems.join('')}`;
@@ -160,7 +147,6 @@ export function degradeAcceptance(acc, ti) {
   };
 }
 
-/** 有实机验证证据时追加一条不通过的核对项，证据再完整也不能显示通过（没有 acceptance.json 时同样生效）。 */
 export function degradeVerification(v, ti) {
   if (!ti?.applicable || ti.ok || !v?.present) return;
   const checks = Array.isArray(v.checks) ? v.checks : (v.checks = []);

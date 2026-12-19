@@ -1,19 +1,19 @@
 struct Globals {
     view_proj: mat4x4f,
-    cam_pos: vec4f,      // w = tan(fov_y / 2)
-    cam_right: vec4f,    // w = aspect
+    cam_pos: vec4f,
+    cam_right: vec4f,
     cam_up: vec4f,
     cam_fwd: vec4f,
     light_dir: vec4f,
     light_color: vec4f,
     ambient: vec4f,
-    fog_color: vec4f,    // w = 1 启用雾
-    fog_params: vec4f,   // x = start, y = end
+    fog_color: vec4f,
+    fog_params: vec4f,
     sky_zenith: vec4f,
     sky_horizon: vec4f,
     sky_ground: vec4f,
 
-    sun_color: vec4f,    // w = 太阳半角的 tan，0 表示不画
+    sun_color: vec4f,
     atmosphere: vec4f,
 };
 
@@ -31,9 +31,7 @@ fn fog_factor(world: vec3f) -> f32 {
     return clamp((d - g.fog_params.x) / span, 0.0, 1.0);
 }
 
-// ---------- 天空 ----------
 
-// 整数格散列不使用屏幕坐标，相机移动时星点、云层和石纹保持在场景内。
 fn noise2(p: vec2i) -> f32 {
     var h = bitcast<u32>(p.x) * 0x7feb352du + bitcast<u32>(p.y) * 0x846ca68bu + 123u;
     h = (h ^ (h >> 16u)) * 0x45d9f3bu;
@@ -69,7 +67,6 @@ fn sky_world(dir: vec3f) -> vec3f {
     } else if (disc < 0.046) {
         sky=vec3f(0.72,0.78,0.88)*(0.83+0.17*noise2(vec2i(floor(rot.yz*86.))));
     }
-    // 与高度固定的薄云层求交。上下两个交点沿视线检查云底和边缘。
     let h = g.atmosphere.z-g.cam_pos.y;
     let t = h / max(0.0001,dir.y);
     if (g.atmosphere.x < 1.5 && t>0. && t<1550.) {
@@ -135,7 +132,6 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4f {
     return vec4f(min(col, vec3f(1.0)), 1.0);
 }
 
-// ---------- 网格（方块与自定义网格，实例化） ----------
 
 struct MeshIn {
     @location(0) pos: vec3f,
@@ -152,8 +148,6 @@ struct MeshIn {
     @location(11) r3: vec4f,
     @location(12) r4: vec4f,
     @location(13) r5: vec4f,
-    // x: 位 0..5 面可见，位 8+2i 面 i 的 uv 旋转（×90° 顺时针）；y: emissive 的 f32 位
-    // z: 0 双面，1 剔除背面，2 剔除正面（镜像变换下的扁平实例）
     @location(14) params: vec4u,
 };
 
@@ -202,7 +196,6 @@ fn vs_mesh(v: MeshIn) -> MeshOut {
     return o;
 }
 
-// 每格 16×16，错缝、斜切边和两种粒度的石纹。远处按像素足迹衰减花纹，避免摩尔纹。
 fn rock(uv: vec2f, brick: bool, footprint: f32) -> f32 {
     let p = vec2i(floor(fract(uv)*16.));
     let n = noise2(p)-0.5;
@@ -220,7 +213,6 @@ fn rock(uv: vec2f, brick: bool, footprint: f32) -> f32 {
     return mix(k,1.,smoothstep(0.7,3.2,footprint));
 }
 
-// 平面法线由屏幕导数得到，并朝向相机，因此缩放、镜像和零厚度平面都正确。
 fn shade_mesh(in: MeshOut) -> vec4f {
     let tile=select(in.uv,fract(in.tile),in.surface==3u);
     let gradient = select(in.uv, in.tile, in.surface==3u);
@@ -281,14 +273,13 @@ fn fs_mesh_additive(in: MeshOut, @builtin(front_facing) front: bool) -> @locatio
     return vec4f(c.rgb * (1.0 - fog_factor(in.world)), c.a);
 }
 
-// ---------- 粒子（相机朝向 billboard，实例化） ----------
 
 struct PartIn {
     @builtin(vertex_index) vi: u32,
     @location(0) pos_size: vec4f,
     @location(1) color: vec4f,
     @location(2) uv: vec4f,
-    @location(3) params: vec4f, // x = 滚转弧度
+    @location(3) params: vec4f,
 };
 
 struct PartOut {

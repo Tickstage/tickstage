@@ -23,7 +23,6 @@ import studio.combat.ai.utility.EvalContext;
 import studio.combat.ai.utility.Navigator;
 import studio.combat.ai.utility.Registry;
 
-/** 宿主可选提供的公开信息（体型、主人、状态）与时间事实：缺省时与旧行为一致，提供时按 core 语义。 */
 class HostFactsTest {
     static final Registry REG = Registry.withBuiltins();
 
@@ -59,14 +58,12 @@ class HostFactsTest {
     void rangeUsesTheTargetsBodyOnlyWhenTheHostProvidesIt() {
         PerceivedActor sprite = new PerceivedActor("me.sprite.1", "party", "summon", "s", new Vec3(9, 0, 10), 0, 10, 10, "idle",
                 null, true, true, 0, "sight", 0.3, "me", List.of());
-        // 中心距离 3.5 > 射程 2.6；体型 1.4 时体表距离 2.1，core 会接受
         Observation legacy = obs(100, boss(0, null), sprite, Map.of()), body = obs(100, boss(1.4, List.of()), sprite, Map.of());
         Condition inRange = Condition.fromJson(Map.of("inRange", true), REG);
         assertFalse(inRange.test(ctx(legacy, "hit", legacy.actor("boss"))).pass());
         assertTrue(inRange.test(ctx(body, "hit", body.actor("boss"))).pass());
         assertEquals(2.1, ctx(body, "hit", body.actor("boss")).fact("target.edgeDistance"), 1e-9);
         assertEquals(3.5, ctx(body, "hit", body.actor("boss")).fact("target.distance"), 1e-9, "target.distance stays centre-to-centre");
-        // 对地点施放量到中心（core 的 point 语义），体型不参与
         assertFalse(inRange.test(ctx(body, "drop", body.actor("boss"))).pass());
     }
 

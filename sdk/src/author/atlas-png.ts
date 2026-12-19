@@ -9,7 +9,6 @@ function chunk(type: string, data: Buffer): Buffer {
   return out;
 }
 
-/** 单帧 RGBA8，保留透明像素的 RGB。无时间戳、调色板或平台元数据。 */
 export function pngSource(size: number, scanlines: Buffer): string {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(size, 0);

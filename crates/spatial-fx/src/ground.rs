@@ -1,22 +1,15 @@
-//! 地表高度采样。贴花只依赖这个 trait，渲染端可用真实方块世界实现它。
 
 use crate::error::{Check, FxError, FxErrorCode, FxResult};
 use serde::{Deserialize, Serialize};
 
-/// 地表高度场。
 pub trait Ground {
-    /// `(x, z)` 处可站立表面的顶面高度；`None` 表示没有地面（虚空/洞），贴花在此处被裁掉。
     fn height_at(&self, x: f64, z: f64) -> Option<f64>;
 
-    /// 高度不连续线的网格间距（方块世界为 1.0：每列顶面平整，列与列之间可能是台阶）。
-    /// 贴花会沿这些网格线切开三角形，保证每块三角形只落在一列上，从而不会跨高差悬空。
-    /// 返回 `None` 表示连续地形（只按 `max_edge` 和高度误差细分）。
     fn column_size(&self) -> Option<f64> {
         Some(1.0)
     }
 }
 
-/// 平地。
 #[derive(Clone, Copy, Debug)]
 pub struct FlatGround {
     pub y: f64,
@@ -31,7 +24,6 @@ impl Ground for FlatGround {
     }
 }
 
-/// 连续平面斜坡 `y = y0 + slope_x * x + slope_z * z`。
 #[derive(Clone, Copy, Debug)]
 pub struct PlaneGround {
     pub y0: f64,
@@ -48,7 +40,6 @@ impl Ground for PlaneGround {
     }
 }
 
-/// 闭包高度场（测试或渲染端快速接入用）。
 pub struct FnGround<F: Fn(f64, f64) -> Option<f64>> {
     pub f: F,
     pub column: Option<f64>,
@@ -63,7 +54,6 @@ impl<F: Fn(f64, f64) -> Option<f64>> Ground for FnGround<F> {
     }
 }
 
-/// 方块列地形：每个整数列 `(floor(x), floor(z))` 一个顶面高度。
 #[derive(Clone, Debug)]
 pub struct ColumnGround {
     pub base: Option<f64>,
@@ -75,7 +65,6 @@ impl Ground for ColumnGround {
         let cx = x.floor() + 0.5;
         let cz = z.floor() + 0.5;
         let mut h = self.base;
-        // 后写覆盖先写。
         for r in &self.regions {
             if cx >= r.min[0] && cx < r.max[0] && cz >= r.min[1] && cz < r.max[1] {
                 h = r.top;
@@ -85,7 +74,6 @@ impl Ground for ColumnGround {
     }
 }
 
-/// 场景文件里的地面描述（仅用于样例/预览/测试；接入时由渲染端提供真实世界的 [`Ground`]）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum GroundConfig {
@@ -98,7 +86,6 @@ pub enum GroundConfig {
         slope_x: f64,
         slope_z: f64,
     },
-    /// 方块列：`base` 为默认顶面（`null` = 虚空），`regions` 按顺序覆盖矩形范围内列的顶面。
     Blocks {
         base: Option<f64>,
         #[serde(default)]
@@ -109,11 +96,8 @@ pub enum GroundConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GroundRegion {
-    /// `[x, z]` 最小角（含）。
     pub min: [f64; 2],
-    /// `[x, z]` 最大角（不含）。
     pub max: [f64; 2],
-    /// 列顶面高度；`null` 表示挖空。
     pub top: Option<f64>,
 }
 

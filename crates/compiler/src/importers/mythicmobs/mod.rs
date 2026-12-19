@@ -1,5 +1,3 @@
-//! MM 5.13 data importer. Interpret only recognized data, never execute
-//! mechanics, scripts, commands or placeholders from the source pack.
 mod drops;
 mod mechanics;
 mod mobs;
@@ -144,8 +142,6 @@ impl Importer {
         for (key, n) in self.mobs.clone() {
             mobs.push(self.mob(&key, &n, key == boss)?);
         }
-        // Unused definitions are still part of the import. Do not silently lose
-        // a plugin action simply because no mob invokes it in this pack.
         for (key, n) in self.skills.clone() {
             if !self.visited.contains(&key) {
                 self.fields(&n, &["Skills", "Cooldown"]);
@@ -196,8 +192,6 @@ impl Importer {
                 .fields
                 .insert("x-mm-unmapped".into(), json!(self.unsupported));
         }
-        // A placed mob inherits its faction exactly as a summoned template
-        // does. The synthetic opponents must not share any imported faction.
         let mut party = "party".to_owned();
         while mobs.iter().any(|m| m["defaultTeam"] == party) {
             party.push('_');

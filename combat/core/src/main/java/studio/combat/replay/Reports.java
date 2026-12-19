@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** JSON shapes shared by the CLI and replays. */
 public final class Reports {
     private Reports() {}
 

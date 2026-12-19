@@ -117,7 +117,6 @@ impl TargetAnalysis {
     }
 }
 
-// The list comes from the project frontend, independently of backend traversal.
 pub fn check_coverage(tracks: &[Track], dispositions: &[TrackDisposition]) -> Result<()> {
     let mut pending: BTreeSet<_> = tracks.iter().collect();
     if pending.len() != tracks.len() {
@@ -234,8 +233,6 @@ impl CapabilityRegistry {
                 });
                 decisions.push(decision);
             }
-            // Individual omitted features stay in occurrences. A layer with a
-            // baked pose and omitted cues is still present in the playback.
             d.decision = [
                 Decision::Blocked,
                 Decision::Approximated,

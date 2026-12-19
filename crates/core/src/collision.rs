@@ -1,13 +1,9 @@
-//! Static collision world: an infinite ground half-space plus block AABBs in a
-//! uniform grid. Particles are points moved one axis at a time with swept
-//! clipping, so nothing tunnels regardless of speed.
 
 use crate::math::Vec3;
 use crate::scene::Scene;
 use std::collections::HashMap;
 
 const CELL: f64 = 4.0;
-/// Blocks spanning more cells than this live in `large` and are always tested.
 const MAX_CELLS_PER_BLOCK: i64 = 64;
 
 #[derive(Clone, Copy, Debug)]
@@ -23,7 +19,6 @@ pub struct World {
     large: Vec<u32>,
 }
 
-/// Result of moving a point.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hit {
     pub axes: [bool; 3],
@@ -68,8 +63,6 @@ impl World {
         w
     }
 
-    /// Upper bound on boxes tested per axis query: always-scanned large boxes
-    /// plus the most crowded grid cell.
     pub fn query_density(&self) -> usize {
         self.large.len() + self.grid.values().map(Vec::len).max().unwrap_or(0)
     }
@@ -78,7 +71,6 @@ impl World {
         self.ground_y
     }
 
-    /// Clip a displacement `d` along `axis` starting at `p` against one box.
     fn clip(bb: &Aabb, p: Vec3, axis: usize, d: f64) -> f64 {
         let (a1, a2) = ((axis + 1) % 3, (axis + 2) % 3);
         let inside_other = p.get(a1) > bb.min.get(a1)
@@ -133,7 +125,6 @@ impl World {
         d
     }
 
-    /// Moves `pos` by `vel` (Y, then X, then Z) and reports blocked axes.
     pub fn move_point(&self, pos: &mut Vec3, vel: Vec3) -> Hit {
         let mut hit = Hit::default();
         for axis in [1usize, 0, 2] {

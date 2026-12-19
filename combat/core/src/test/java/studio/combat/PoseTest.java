@@ -22,9 +22,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Externally authoritative positions (player / director takeover) via submitPose and kind=pose inputs. */
 class PoseTest {
-    /** Collects events and one actor's post-tick pose. */
     static final class Watch implements CombatListener {
         final String actor;
         final List<CombatEvent> events = new ArrayList<>();
@@ -105,7 +103,6 @@ class PoseTest {
             assertEquals(90, w.yaw.get(t), "no turning toward the cast target on posed ticks");
         }
 
-        // Body separation: the posed hero overlaps the brute and stays put; the brute takes the whole overlap.
         s.submitPose(40, "hero", new Vec3(0, 64, 4.4), 0);
         Vec3 bruteBefore = s.actor("brute").pos();
         stepThrough(s, 40);
@@ -114,7 +111,6 @@ class PoseTest {
         assertEquals(1.0, w.pos.get(40).distXZ(b.pos.get(40)), 1e-9);
         assertEquals(bruteBefore.z() + 0.4, b.pos.get(40).z(), 1e-9);
 
-        // Walking: a move issued in the posed tick waits; the stale destination is kept and walking resumes next tick.
         s.submitPose(50, "hero", new Vec3(0, 64, 0), 0);
         s.submit(Input.actor(50, "hero", new Decision.Move(new Vec3(5, 64, -5), null, "walk off")));
         stepThrough(s, 51);
@@ -152,7 +148,6 @@ class PoseTest {
         }
         s.close();
         Simulation done = new Simulation(e);
-        // Same pattern through a finished run: a same-code streak is listed once, but every refusal is counted.
         for (int t = 6; t <= 10; t++) done.submitPose(t, "hero", new Vec3(30, 64, 0), 0);
         done.submitPose(3, "ghost", new Vec3(0, 64, 0), 0);
         done.submitPose(4, "hero", new Vec3(Double.NaN, 64, 0), 0);

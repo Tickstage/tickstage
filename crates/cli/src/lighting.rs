@@ -1,4 +1,3 @@
-//! 草稿的静态采光索引。按水平柱分区，避免每粒子扫描整个作品。
 use std::collections::HashMap;
 use studio_core::Scene;
 use studio_item_fx::Brightness;
@@ -66,7 +65,6 @@ impl Columns {
         for b in self.nearby(p) {
             let edge = |k: usize| (b.min[k] - p[k]).max(p[k] - b.max[k]);
             if b.min[1] > p[1] && edge(0) < 0. && edge(2) < 0. {
-                // 露天侧边每深入一格降低一级，遮顶与环境光独立。
                 let depth = (-edge(0).max(edge(2))).ceil() as u8;
                 sample.sky = sample.sky.min(15u8.saturating_sub(depth));
             }

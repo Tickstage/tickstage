@@ -15,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Builds a {@code studio.replay} v1 document from a running {@link Simulation}. */
 public final class ReplayRecorder implements CombatListener {
     private final Simulation sim;
     private final int checkpointEvery;
@@ -92,17 +91,12 @@ public final class ReplayRecorder implements CombatListener {
         }
     }
 
-    /** A close inside a step discards that uncommitted tick; drop the events it already delivered so frames and events agree. */
     @Override
     public void onClose(CloseReport r) {
         if (!r.midTick()) return;
         events.removeIf(o -> ((Number) ((Map<?, ?>) o).get("tick")).intValue() >= r.tick());
     }
 
-    /**
-     * Equivalent terrain description: every declared obstacle (also those off the layer, flagged {@code active:false}) so a
-     * renderer or host can rebuild the same walls; collision and sight only ever use the active ones.
-     */
     private static Map<String, Object> terrain(Encounter enc) {
         double floor = enc.arena().center().y();
         Map<String, Object> t = new LinkedHashMap<>();
@@ -129,7 +123,6 @@ public final class ReplayRecorder implements CombatListener {
         return t;
     }
 
-    /** Assemble the document; call after the run finished (or was closed). */
     public Map<String, Object> toJson() {
         Encounter enc = sim.encounter();
         Outcome o = sim.outcome();

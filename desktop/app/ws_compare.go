@@ -1,8 +1,5 @@
 package main
 
-// 候选评审工作区：选两份真实作品（当前作品的磁盘版本 / 含未保存修改的版本 / 项目变体 / 最近与样例 / 任意文件），
-// 各用一个独立的 viewd 渲染，同一 tick、同一相机并排看；右侧比较参数、实体数与逐对象字段差异。
-// 只读：不写回任何文件；「在编辑器中打开」受未保存修改保护。
 
 import (
 	"fmt"
@@ -19,7 +16,7 @@ type cmpCand struct {
 	Doc   Doc
 	Title string
 	Note  string
-	Local bool // 当前作品含未保存修改的版本
+	Local bool
 }
 
 func (cd cmpCand) id() string {
@@ -49,7 +46,7 @@ type cmpSide struct {
 }
 
 type compareState struct {
-	panels  bool // 候选列表与差异侧栏；默认收起，先看画面
+	panels  bool
 	sides   [2]*cmpSide
 	tick    float64
 	playing bool
@@ -71,7 +68,6 @@ type compareState struct {
 
 var sideNames = [2]string{"A", "B"}
 
-// ---- 候选 ----
 
 func (a *App) compareCands() []cmpCand {
 	var out []cmpCand
@@ -119,7 +115,7 @@ func variantNote(d Doc) string {
 
 func (a *App) compareEnter() {
 	if a.doc != nil && a.model != nil {
-		a.cb2.tick = a.tick // 从作品进入时对照同一时刻
+		a.cb2.tick = a.tick
 	}
 	if a.cb2.sides[0] != nil || a.cb2.sides[1] != nil {
 		a.compareFrames()
@@ -135,7 +131,6 @@ func (a *App) compareEnter() {
 	}
 }
 
-// SetCompareSide 把一份候选放到 A 或 B，后台读取（项目会合成、脚本会运行）后交给该侧的 viewd。
 func (a *App) SetCompareSide(i int, cd cmpCand) {
 	s := a.cb2.sides[i]
 	if s == nil {
@@ -240,7 +235,6 @@ func (a *App) onCompareFrame(s *cmpSide, r FrameResult) {
 	}
 }
 
-// compareFrames 两侧按同一 tick、同一相机请求帧（作品机位时各用 A 的机位，保证构图一致）。
 func (a *App) compareFrames() {
 	w, h := a.cb2.vpW, a.cb2.vpH
 	if w < 16 || h < 16 {
@@ -251,7 +245,7 @@ func (a *App) compareFrames() {
 		p := a.cb2.orbit.Pose()
 		cam = &p
 	} else if s := a.cb2.sides[0]; s != nil && s.sceneCam != nil && !a.cb2.camFree {
-		cam = nil // 各自作品机位
+		cam = nil
 	}
 	for _, s := range a.cb2.sides {
 		if s == nil || !s.loaded {
@@ -304,7 +298,6 @@ func (a *App) closeCompare() {
 	}
 }
 
-// ---- 差异 ----
 
 func (a *App) compareDiff() *ChangeSet {
 	A, B := a.cb2.sides[0], a.cb2.sides[1]
@@ -318,7 +311,6 @@ func (a *App) compareDiff() *ChangeSet {
 	return a.cb2.diff
 }
 
-// ---- 界面 ----
 
 func (a *App) compareView(c *ui.Context) {
 	a.compareAdvance(c.Now())
@@ -428,7 +420,6 @@ func (a *App) comparePane(c *ui.Context, i int) {
 			if s != nil {
 				title = s.cand.Title
 			}
-			// 标题即选择器：不打开侧栏也能换候选。
 			pick := ui.ButtonBase(c.Key(fmt.Sprint("cmp-pick", i))).Gap(6).Grow(1).MinWidth(0).Label("选择 " + sideNames[i]).FocusRing(false)
 			pick.Children(func() {
 				ui.Text(c, title).FontSize(12).TextColor(cText).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
@@ -536,7 +527,6 @@ func (a *App) compareInput(ev ui.InputEvent) bool {
 	}
 	switch ev.Kind {
 	case ui.InputPointerDown:
-		// 直接拖任一侧：两侧切到同一自由相机一起环绕。
 		a.cb2.drag, a.cb2.lx, a.cb2.ly = true, ev.X, ev.Y
 		return true
 	case ui.InputPointerMove:
@@ -604,7 +594,6 @@ func (a *App) compareTransport(c *ui.Context) {
 			if dur <= 0 {
 				return
 			}
-			// 两侧各自的阶段边界（A 上、B 下）。
 			for i, s := range a.cb2.sides {
 				if s == nil || s.model == nil {
 					continue

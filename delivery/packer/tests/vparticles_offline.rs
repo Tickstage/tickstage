@@ -1,4 +1,3 @@
-//! 独立离线测试。粒子形态取自自有程序，检查生命周期和运动性质，不依赖游戏文件。
 #![cfg(feature = "preview")]
 
 use serde_json::json;
@@ -87,7 +86,6 @@ fn flash_halo_contracts_as_alpha_falls_and_is_symmetric() {
         previous = cover(image);
         let px = image.data.chunks_exact(4);
         assert!(px.clone().eq(px.rev()));
-        // 一帧的边缘允许离散到相邻一档，不能留下几乎全透明的外圈。
         assert!(image
             .data
             .chunks_exact(4)

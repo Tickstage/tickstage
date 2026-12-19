@@ -4,9 +4,6 @@ import java.util.List;
 import java.util.Map;
 import studio.combat.ai.json.J;
 
-/**
- * 考量：从事实读取原始输入，按 range 归一化，再过曲线。缺失的事实（NaN）按 missing 值处理。
- */
 public record Consideration(String name, String input, double min, double max, Curve curve, double missing) {
 
     public static Consideration fromJson(Map<String, Object> m) {

@@ -26,7 +26,6 @@ class SchemaAndCliTest {
         for (Path f : files) assertEquals(List.of(), Main.validateFile(f), f.toString());
     }
 
-    /** examples/ai/runtime 下的运行时配置与队伍协调器由 bridge-core 的 RuntimeConfig 校验，不是 combat-ai 的文件格式。 */
     static boolean runtimeHostFile(Path p) {
         try {
             Object fmt = J.obj(Json.read(p), "file").get("format");
@@ -68,7 +67,6 @@ class SchemaAndCliTest {
         assertEquals(List.of("id", "team", "role", "name", "pos", "yaw", "hp", "maxHp", "action", "alive"),
                 List.copyOf(actor0.keySet()), "generic replay base actor fields");
         assertEquals(0, Main.run(new String[]{"explain", out.resolve("decisions.json").toString(), "--actor", "healer", "--limit", "2"}));
-        // whatif 不改参数时必须复现记录中的选择（退出码 0），改参数后仍能运行
         assertEquals(0, Main.run(new String[]{"whatif", sc, out.resolve("decisions.json").toString(), "--actor", "healer",
                 "--tick", "200"}));
         assertEquals(0, Main.run(new String[]{"whatif", sc, out.resolve("decisions.json").toString(), "--actor", "astromancer",
@@ -87,7 +85,6 @@ class SchemaAndCliTest {
 
     @Test
     void whatIfReproducesEveryRecordedDecisionFromItsObservation(@TempDir Path tmp) throws Exception {
-        // 观察 JSON 往返后重算，必须与模拟中实际做出的选择一致（证明决定只依赖观察 + 种子）
         var scenario = studio.combat.ai.sim.Scenario.load(Fixtures.scenarioPath());
         var r = new studio.combat.ai.sim.ArenaSim(scenario, studio.combat.ai.sim.ArenaSim.Options.of(9).withMaxTicks(400)
                 .withObservations()).run();

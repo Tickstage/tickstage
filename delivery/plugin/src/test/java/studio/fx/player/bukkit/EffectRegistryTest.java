@@ -11,7 +11,6 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** 加载器：版本匹配、资源包哈希匹配、服务器能力检查、重复 id、坏文件隔离。不依赖服务器运行时。 */
 class EffectRegistryTest {
     static final Path FIXTURES = Path.of(System.getProperty("studiofx.delivery", "..")).resolve("fixtures/playback");
 

@@ -353,7 +353,6 @@ fn model_sound_half_open_windows_are_reported_per_keyframe() {
         ))
         .unwrap();
         let cue = |time: f64| json!({"channel":"sound","time":time,"data_points":[{"effect":"minecraft:block.note_block.bell"}]});
-        // Unsorted source frames ensure the report preserves original pointers.
         doc["animations"][0]["animators"]["effects"] =
             json!({"type":"effect","keyframes":[cue(0.7),cue(0.65),cue(0.75)]});
         let mut scene: Value = serde_json::from_str(include_str!(

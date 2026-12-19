@@ -1,13 +1,3 @@
-/**
- * studio-ai 运行时适配（policy kind "studio-ai"）：combat-ai 档案挂在 combat/core 的 Simulation 上，core 是唯一结算源。
- * 与 Paper 插件 `ai:<名>` 用同一种 studio.combat.ai.runtime v1 配置；后端是含 StudioAi 的 classpath（身份见 combat-backend.ts aiRuntime）。
- *
- * - 配置与档案、协调器只从项目内读，按字节复制进内容寻址的暂存目录（.studio-agent/encounter/runtime/<键>/，
- *   保持项目内相对布局），后端只读这份副本，所以缓存键里的哈希就是后端实际读到的字节。
- * - 配置引用选中的 combat.encounters 文件，暂存时一律替换为物化结果（指纹随之变化并如实报告）。
- * - 单局 run --record full 写出 studio.replay（导演与查询共用）与 studio.combat.ai.ledger 账本；批测走原生 sweep；
- *   解释走 explain --ledger（读该局账本，核对指纹），差异走 whatif（core 逐 tick 同步结算，不用 ArenaSim）。
- */
 import { readFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { STUDIO_ROOT } from './backend.ts';
@@ -22,7 +12,6 @@ import type { RunRecord } from './combat-tools.ts';
 import { joinPointer, locate } from './jsonpos.ts';
 import { ToolError, ensureDir, isFile, keyOf, rel, sha256, writeAtomic, writeJson } from './util.ts';
 
-/** 进入 studio-ai 相关缓存键；改适配逻辑时递增。 */
 export const RUNTIME_ADAPTER_VERSION = 'studio-ai-adapter-1';
 export const LEDGER_FORMAT = 'studio.combat.ai.ledger';
 
@@ -43,7 +32,6 @@ export interface Bundle {
   dir: string;
   configRel: string;
   configAbs: string;
-  /** 项目内相对路径 → 暂存字节的 sha256。 */
   files: Record<string, string>;
   encounterRel: string;
   substituted: boolean;
@@ -65,7 +53,6 @@ function configAt(p: CombatProject, configRel: string, ptr: string): Diag['sourc
   }
 }
 
-/** 后端输出里的本机绝对路径换成项目内/仓库内相对路径（暂存目录 → 项目内原路径）。 */
 export function scrub<T>(v: T, p: CombatProject, stageDir?: string): T {
   const pairs: [string, string][] = [];
   if (stageDir) pairs.push([`${stageDir}/`, ''], [stageDir, '.']);
@@ -82,7 +69,6 @@ function runtimeUnavailable(p: CombatProject, name: string): Diag {
   return { code: 'runtime_unavailable', severity: 'error', stage: 'policy', message: `studio-ai 后端不可用：${probe.reason}`, hint: String(probe.hint ?? ''), detail: probe, source: manifestAt(p, joinPointer(['preview', 'policies', name, 'kind'])) };
 }
 
-// ---------------- 静态检查（不调后端） ----------------
 
 export function checkRuntimeStatic(p: CombatProject, name: string, pol: SaiPolicy): RuntimeCheck {
   const ds: Diag[] = [];
@@ -143,7 +129,6 @@ export function checkRuntimeStatic(p: CombatProject, name: string, pol: SaiPolic
   return { status: ds.some((d) => d.severity === 'error') ? 'invalid' : 'ok', diagnostics: ds, config: configRel, value, refs };
 }
 
-// ---------------- 暂存（内容寻址，后端只读这份） ----------------
 
 export function stageBundle(p: CombatProject, chk: RuntimeCheck, mat: Materialized): Bundle {
   const configRel = chk.config!;
@@ -179,7 +164,6 @@ export function stageBundle(p: CombatProject, chk: RuntimeCheck, mat: Materializ
   return { key, dir, configRel, configAbs: path.join(dir, configRel), files, encounterRel: enc, substituted };
 }
 
-/** 暂存副本是否仍与记录一致（解释/whatif 复用它之前核对）。 */
 function stagedIntact(p: CombatProject, rec: RunRecord): string | undefined {
   const r = rec.runtime;
   if (!r?.staged) return undefined;
@@ -194,7 +178,6 @@ function stagedIntact(p: CombatProject, rec: RunRecord): string | undefined {
   return dir;
 }
 
-// ---------------- 后端诊断 ----------------
 
 function backendDiag(p: CombatProject, configRel: string, stageDir: string, e: any, stage: string): Diag {
   const pth = typeof e.path === 'string' ? e.path : undefined;
@@ -206,7 +189,6 @@ function backendDiag(p: CombatProject, configRel: string, stageDir: string, e: a
       source = undefined;
     }
   }
-  // 档案/协调器内部的错误：消息形如 "warden-first/mender.json: $.options[0]: …"，定位到那个文件
   const inner = /^([^\s:]+\.json): (\$[^:\s]*):/.exec(String(e.message ?? ''));
   if (inner) {
     const r = resolveRuntimeRef(configRel, inner[1]);
@@ -215,7 +197,6 @@ function backendDiag(p: CombatProject, configRel: string, stageDir: string, e: a
         const via = source ? `${configRel}#${source.pointer}` : undefined;
         source = { ...configAt(p, r.rel, corePathToPointer(inner[2])), via };
       } catch {
-        /* 保留配置里的位置 */
       }
     }
   }
@@ -239,7 +220,6 @@ function checkSet(set: string[] | undefined): Diag[] {
   }));
 }
 
-/** StudioAi validate（按暂存内容 + set + 后端哈希缓存），并核对后端指纹里的依赖都在枚举范围内。 */
 function backendValidate(p: CombatProject, b: Bundle, set: string[] | undefined, fp: cb.AiRuntimeFp, refs: RuntimeRef[]): { ok: boolean; diagnostics: Diag[]; fingerprint?: any; bindings?: any; cache: 'hit' | 'miss' } {
   const java = cb.combatToolchain().java;
   const key = keyOf({ stage: 'runtime-validate', runtime: RUNTIME_ADAPTER_VERSION, bundle: b.key, set: set ?? [], backend: fp.sha256, java: java.sha256 });
@@ -261,10 +241,6 @@ function backendValidate(p: CombatProject, b: Bundle, set: string[] | undefined,
   return { ...res, cache: 'miss' };
 }
 
-/**
- * 策略检查（encounter_validate 与 sweep 共用）：静态检查 + 后端可用时的 StudioAi validate。
- * 后端不可用时降级为警告（与外部档案缺 bridge jar 时一致）；省略 config 的占位写法仍是 policy_unavailable 错误。
- */
 export function checkRuntimePolicy(p: CombatProject, name: string, pol: SaiPolicy, mat: Materialized, o: { backend?: boolean; set?: string[] } = {}): RuntimeCheck & { bundle?: Bundle; fingerprint?: any; bindings?: any; fp?: cb.AiRuntimeFp } {
   const chk = checkRuntimeStatic(p, name, pol);
   const setDs = checkSet(o.set);
@@ -281,7 +257,6 @@ export function checkRuntimePolicy(p: CombatProject, name: string, pol: SaiPolic
   return { ...chk, status: diagnostics.some((d) => d.severity === 'error') ? 'invalid' : 'ok', diagnostics, bundle, fingerprint: v.fingerprint, bindings: v.bindings, fp };
 }
 
-/** 缓存键 / sweep 键里的策略描述：配置与全部依赖的内容哈希。 */
 export function policyDescriptor(p: CombatProject, pol: SaiPolicy): Record<string, unknown> {
   if (!pol.config) return { kind: 'studio-ai', config: null };
   const files = p.runtimeFiles(pol.config);
@@ -294,7 +269,6 @@ export function policyDescriptor(p: CombatProject, pol: SaiPolicy): Record<strin
   })) };
 }
 
-// ---------------- 账本索引 ----------------
 
 export interface LedgerIndex {
   format: 'studio-agent.ledger-index';
@@ -306,7 +280,6 @@ export interface LedgerIndex {
   level?: string;
   fingerprint?: unknown;
   count: number;
-  /** 记录按 seq 排序；tick 不减时可按 tick 分桶跳读，否则整段扫描。 */
   monotonic: boolean;
   array: ArrayIndex;
   byActor: Record<string, number>;
@@ -373,19 +346,16 @@ export function ledgerIndex(dir: string): LedgerIndex {
     try {
       if (sha256(readFileSync(path.join(dir, li.file))) === li.sha256) return li;
     } catch {
-      /* 重建 */
     }
   }
   return indexLedger(dir);
 }
 
-/** reason 过滤：core 的拒绝码、结局、诊断、打断原因、宿主改写、计划选项/标签/技能。 */
 export function ledgerMatches(x: any, reason: string): boolean {
   const vals = [x.verdict?.code, x.verdict?.status, x.outcome, x.diagnosis?.kind, x.diagnosis?.targetGone, x.execution?.interrupt?.reason, x.constraint?.kind, x.constraint?.applied, x.plan?.option, x.plan?.label, x.submitted?.ability, x.claimsReleased?.reason, x.forcedFocus ? 'forced_focus' : undefined];
   return vals.some((v) => typeof v === 'string' && (v === reason || v.split(':').includes(reason)));
 }
 
-/** 紧凑形状：计划与执行分开，结局取后端原值（不把计划当成功）。full:true 返回原记录。 */
 export function compactLedger(x: any): Record<string, unknown> {
   const r = (n: unknown) => (typeof n === 'number' ? Math.round(n * 1000) / 1000 : n);
   const e = x.effects;
@@ -403,7 +373,6 @@ export function ledgerAvailable(li: LedgerIndex): Record<string, unknown> {
   return { outcomes: li.outcomes, rejectReasons: li.rejectReasons, interrupts: li.interrupts, diagnoses: li.diagnoses, constraints: li.constraints, ledger: li.ledgerFormat, level: li.level };
 }
 
-/** explain --ledger：后端读该局账本原文（给出 config 时核对指纹），只保留与本页结果同 id 的记录。 */
 export function explainLedger(p: CombatProject, rec: RunRecord, dir: string, items: any[], maxItems: number): Record<string, unknown> {
   const n = Math.min(items.length, maxItems);
   if (!n) return { records: [], note: '本页没有决策' };
@@ -428,7 +397,6 @@ export function explainLedger(p: CombatProject, rec: RunRecord, dir: string, ite
   }, p, staged);
 }
 
-// ---------------- 单局 ----------------
 
 function verify(dir: string, rec: RunRecord): boolean {
   for (const a of Object.values<any>(rec.artifacts)) {
@@ -557,7 +525,6 @@ function compactBindings(b: any): Record<string, unknown> | undefined {
   };
 }
 
-/** run 结果里的 runtime 段（encounter_simulate / encounter_replay 共用）。 */
 export function runtimeView(rec: RunRecord): Record<string, unknown> | undefined {
   const r = rec.runtime;
   if (!r) return undefined;
@@ -571,7 +538,6 @@ export function runtimeView(rec: RunRecord): Record<string, unknown> | undefined
   };
 }
 
-// ---------------- 批测 ----------------
 
 export function sweepStudioAi(
   p: CombatProject, variant: string, policyName: string, pol: SaiPolicy, seeds: number[],
@@ -627,15 +593,9 @@ export function sweepStudioAi(
   return { rec, cache: 'miss' };
 }
 
-// ---------------- whatif（差异的 AI 层解释） ----------------
 
 export interface WhatifOpts { mode?: 'rerun' | 'observation'; actor?: string; tick?: number; max?: number }
 
-/**
- * 两局都是 studio-ai、同种子时，用 StudioAi whatif 回答「从哪开始不一样、为什么」：a 为基线，
- * b 与 a 同策略同变体时用 b 的 set（--set），否则用 b 的暂存配置（--against）。两边都由 core 逐 tick 结算。
- * 结果里的分歧、原因与 notes 原样保留；rerun 模式另核对两边 digest 与这两局一致。
- */
 export function whatifFor(p: CombatProject, A: RunRecord, B: RunRecord, o: WhatifOpts = {}): Record<string, unknown> {
   const skip = (reason: string) => ({ ran: false, reason });
   if (A.policyKind !== 'studio-ai' || B.policyKind !== 'studio-ai') return skip('whatif 只用于两边都是 studio-ai 策略的局');
@@ -681,7 +641,6 @@ export function whatifFor(p: CombatProject, A: RunRecord, B: RunRecord, o: Whati
   };
 }
 
-// ---------------- 自描述 ----------------
 
 export const RUNTIME_UNSUPPORTED = [
   { feature: 'studio-ai 策略的 checkpointEvery / noExplain', reason: 'StudioAi run 没有这两个选项（检查点与决策账本由它自己决定）' },

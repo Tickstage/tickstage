@@ -1,5 +1,3 @@
-//! 最小 PNG 编解码：编码 RGBA8（示例贴图、生成的方块贴图）；解析头部做资源包校验；
-//! 对 8 位 RGB/RGBA 非隔行图解码像素，用于计算预览平均色。
 
 use crate::hash::crc32;
 use flate2::read::ZlibDecoder;
@@ -17,7 +15,6 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&crc32(&c).to_be_bytes());
 }
 
-/// `rgba` 为行优先、每像素 4 字节。
 pub fn encode_rgba(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     assert_eq!(rgba.len(), (width * height * 4) as usize);
     let mut out = SIG.to_vec();
@@ -45,7 +42,6 @@ pub struct PngInfo {
     pub bit_depth: u8,
     pub color_type: u8,
     pub interlace: u8,
-    /// 不透明像素的平均 sRGB 颜色（0..1），无法解码时为 None。
     pub average_color: Option<[f64; 3]>,
 }
 
@@ -164,7 +160,7 @@ mod tests {
             if i % 2 == 0 {
                 px.extend_from_slice(&[255, 0, 0, 255]);
             } else {
-                px.extend_from_slice(&[0, 0, 255, 0]); // 完全透明，不计入
+                px.extend_from_slice(&[0, 0, 255, 0]);
             }
         }
         let png = encode_rgba(4, 4, &px);

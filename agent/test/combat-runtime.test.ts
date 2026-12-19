@@ -1,10 +1,3 @@
-/**
- * studio-ai 运行时接入（policy kind "studio-ai"）：复用 Paper 策略与拆分遭遇，经 StudioAi 由 core 结算。
- * 后端只从环境变量 STUDIO_COMBAT_AI_RUNTIME 取（含 StudioAi 的 jar 或 classes 目录）；未配置时相关用例带原因跳过。
- * 「旧 bridge jar 不被当成 runtime」「范例自包含」两组不依赖后端，无条件运行。
- * RUNTIME_QA_DIR：设置时工作区建在它下面（不删除），并把关键工具输出写进 <工作区>/evidence/ 作为证据。
- * STUDIO_PAPER_AI_EVIDENCE：Paper 导出的 <局>.ai 目录（只读），设置时核对策略档案与它逐字节相同。
- */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -110,7 +103,6 @@ describe('后端身份（按内容判定，不看文件名）', () => {
       const explicit = withRuntimeEnv(bridge, () => aiRuntime());
       assert.equal(explicit.available, false, '显式指定旧 bridge jar 也拒绝');
     }
-    // 工具层：旧 jar 时 simulate 报 unavailable（不回退、不伪造）
     if (canCore) {
       const P = create('identity');
       const s = withRuntimeEnv(fake, () => P('encounter_simulate', { seed: 11 }));
@@ -150,7 +142,6 @@ describe('范例自包含（创建即得可运行档案，不依赖父目录）'
     }
     assert.equal(m.encounter, undefined);
     assert.equal(refs.find((r) => r.role === 'encounter')!.rel, 'combat/encounters/prism-choir.json');
-    // 导演配置与资产逐字节来自 prism-choir
     for (const f of ['director/visuals.json', 'director/stage.json', 'director/shots/auto.json', 'models/prism_ward.bbmodel', 'choreography/star_rite.json']) {
       assert.equal(sha(path.join(EXAMPLE, f)), sha(path.join(STUDIO, 'examples/projects/prism-choir', f)), f);
     }
@@ -187,15 +178,12 @@ describe('静态检查（调后端之前拒绝，定位到 配置文件:行:列�
     assert.equal(v.data.policies.legacy, 'unavailable');
     assert.equal(v.data.policies.abs, 'invalid');
     assert.equal(P('encounter_simulate', { policy: 'escape' }).data.status, 'invalid');
-    // 统一工程每次物化前都检查全部依赖，先移除故意损坏的引用。
     P('encounter_write', { path: 'tickstage.project.json', ops: ['abs', 'escape', 'missing', 'otherenc'].map((k) => ({ op: 'remove', pointer: '/preview/policies/' + k })) });
-    // 旧占位写法：simulate 仍报 unavailable + policy_unavailable（与旧行为一致）
     const s = P('encounter_simulate', { policy: 'legacy' });
     assert.equal(s.exitCode, 3);
     assert.equal(s.data.diagnostics[0].code, 'policy_unavailable');
     assert.ok(s.data.diagnostics[0].detail.adapterPoint);
     assert.equal(P('encounter_simulate', { policy: 'escape' }).data.status, 'usage');
-    // set 只用于 studio-ai
     assert.equal(P('encounter_simulate', { policy: 'builtin', set: ['mender.options.mend.weight=1'] }).data.errors[0].code, 'unsupported');
     assert.equal(P('encounter_simulate', { set: ['nonsense'] }).data.diagnostics[0].code, 'bad_set');
   });
@@ -234,11 +222,9 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     run11 = s.data;
     const again = P('encounter_simulate', { seed: ACCEPT.seed });
     assert.equal(again.data.cache, 'hit');
-    // replay 是标准 studio.replay，摘要 digest 与 StudioAi 报告一致
     const rep = JSON.parse(readFileSync(path.join(ws, 'accept', s.data.replay.file), 'utf8'));
     assert.equal(rep.format, 'studio.replay');
     assert.equal(rep.durationTicks, ACCEPT.durationTicks);
-    // 同遭遇全 core 对照的 digest 不同：AI 真的在驱动角色
     const core = P('encounter_simulate', { policy: 'builtin', seed: ACCEPT.seed });
     assert.notEqual(core.data.outcome.digest, ACCEPT.digest);
   });
@@ -306,7 +292,6 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     evidence('diff-whatif-observation', o.data);
     assert.equal(o.data.whatif.ok, true, JSON.stringify(o.data.whatif));
     assert.equal(o.data.whatif.baseline.reproducesRecorded, true);
-    // a 带 set：如实不跑
     const n = P('encounter_diff', { a: { seed: 11, set: ['mender.options.mend.weight=1.0'] }, b: { seed: 11 } });
     assert.equal(n.data.whatif.ran, false);
     assert.equal(P('encounter_diff', { a: { seed: 11 }, b: { seed: 11, set: ['mender.options.mend.weight=1.0'] }, whatif: false }).data.whatif, undefined);
@@ -330,7 +315,6 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
       assert.ok(pd, JSON.stringify(inv.data.diagnostics));
       assert.equal(pd.source.file, f, '定位到档案文件本身');
       assert.match(pd.source.via, /#\/actors\/mender\/profile$/);
-      // 改文件与 --set 等价：同一处权重改成 1.0，digest 与 set 版一致
       const prof = JSON.parse(before);
       prof.options.find((o: any) => o.id === 'mend').weight = 1.0;
       P('encounter_write', { path: f, content: JSON.stringify(prof, null, 2) + '\n' });
@@ -375,7 +359,6 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     assert.equal(first.data.simulation.policyKind, 'studio-ai');
     assert.equal(first.data.simulation.backend, 'StudioAi run');
 
-    // 另一个区间：先只计划，按修复前的键公式（没有 work 字段）算出旧键，种一个完整、产物哈希自洽、但说明写成内置策略的旧 take
     const params = { run, mode: 'render', range: { fromTick: 440, toTick: 480 }, output: small };
     const dry = P('encounter_direct', { ...params, dryRun: true });
     assert.equal(dry.exitCode, 0, JSON.stringify(dry.data));
@@ -422,7 +405,6 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     assert.match(rep.source.replayKindNote, /绑为 core 的仍由 core 内置策略驱动/);
     assert.doesNotMatch(rep.source.replayKindNote, /combat\/core simulate|内置数据驱动|BridgeMain/);
     assert.equal(rep.source.runtime.config, CONFIG);
-    // 逐项绑定：小队由档案驱动，Boss 交给 core（说明里不能笼统说全由 AI 驱动）
     assert.deepEqual(rep.source.runtime.bindings, run11.runtime.bindings);
     assert.equal(rep.source.runtime.bindings.actors.colossus, 'core');
     for (const a of ['warden', 'mender', 'starcaller', 'binder']) assert.match(rep.source.runtime.bindings.actors[a], /\.json$/, `${a} 由档案驱动`);
@@ -447,7 +429,6 @@ describe('验收：复用 Paper 的角色策略，core 结算', () => {
     assert.equal(lib.entries.length, 1);
     assert.deepEqual(publicEntry(lib.entries[0]).notes, [], JSON.stringify(publicEntry(lib.entries[0]).notes));
 
-    // 同项目 builtin 局对照：仍标 combat/core simulate，复现目录是 studio/
     const core = P('encounter_simulate', { policy: 'builtin', seed: ACCEPT.seed });
     const cr = P('encounter_direct', { run: core.data.runId, mode: 'render', range: { fromTick: 400, toTick: 440 }, output: small, outDir: 'gallery-core' });
     assert.equal(cr.exitCode, 0, JSON.stringify(cr.data).slice(0, 2000));

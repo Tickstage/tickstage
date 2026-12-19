@@ -20,10 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
-/**
- * 一局在某一刻的只读快照。由 {@link CombatSession#snapshot()} 在主线程拍下（只复制引用与小表，不序列化、不复演），
- * 之后的整局复演、JSON 序列化和写文件全部只读它，可以放到后台线程，不再碰 Simulation、Stage 或任何 Bukkit 对象。
- */
 public final class SessionExport {
     final String id;
     final ScenarioSource source;
@@ -81,14 +77,12 @@ public final class SessionExport {
         this.createdAtMillis = createdAtMillis;
         this.irreproducible = irreproducible;
         this.ai = ai;
-        // 统计表里有活的计数 Map：主线程上深拷贝一份
         @SuppressWarnings("unchecked") Map<String, Object> st = ai == null ? null : (Map<String, Object>) Rerun.sorted(ai.stats());
         this.aiStats = st;
         this.aiFinished = ai != null && ai.finished();
         this.verifyMemo = verifyMemo;
     }
 
-    // ================================================================== facts
 
     public String sessionId() { return id; }
     public int ticks() { return ticks; }
@@ -108,29 +102,19 @@ public final class SessionExport {
         return "java -cp studio-combat-paper-0.1.0.jar " + Rerun.class.getName() + " " + base() + ".outcome.json";
     }
 
-    /** 只有自然结束、且没有 AI 运行时的局才能交给核心 CLI：CLI simulate 没有截断模式，也不挂 AI。 */
     public String cliCommand() {
         if (!naturalEnd() || outcome == null || ai != null) return null;
         return "java -jar studio-combat-core-1.0.0.jar simulate " + base() + ".encounter.json --seed " + seed
                 + (pureAuto() ? "" : " --inputs " + base() + ".inputs.json") + " --out cli.replay.json";
     }
 
-    /**
-     * 纯自动、自然结束的 AI 局：studio-ai run 同配置同种子应得到同一 digest（studio-ai 没有外部输入与截断模式）。
-     * 用插件 jar 里同一份运行时跑，不触发 bridge-core 的 studio-ai 脚本去重建共享 target。
-     */
     public String studioAiCommand() {
         if (ai == null || !naturalEnd() || outcome == null || !pureAuto()) return null;
         return "java -cp studio-combat-paper-0.1.0.jar studio.combat.ai.bridge.runtime.StudioAi run " + aiBundleDir() + "/" + ai.bundle().entry()
                 + " --seed " + seed + " --record none";
     }
 
-    // ================================================================== verify
 
-    /**
-     * 按真实输入复演并逐项比对。AI 局把开局时的配置快照字节落到 scratch 下的新目录，重新加载并要求指纹一致后再挂到复演的 Simulation 上，
-     * 用完删除该目录。纯 CPU（AI 局另有少量临时文件 IO）：插件里在后台线程调用。
-     */
     public Map<String, Object> verify(Path scratch) throws IOException {
         if (done && verifyMemo.get() != null) return verifyMemo.get();
         if (ai == null) return memo(verifyWith(null));
@@ -188,12 +172,10 @@ public final class SessionExport {
         c.put("director", director);
         c.put("actor", inputs.size() - poses - director);
         c.put("skipped", inputsSkipped);
-        // 已提交但本局在处理它之前就结束了：核心从未处理，重演里也不该有
         c.put("unprocessedAtStop", Math.max(0, externalInputs + poseSubmits - inputs.size() - inputsSkipped));
         return c;
     }
 
-    // ================================================================== documents
 
     private void requireDone() {
         if (!done) throw new IllegalStateException("本局仍在运行，先 stop 再导出");
@@ -201,7 +183,6 @@ public final class SessionExport {
 
     private boolean hasReplay() { return replay != null && ticks > 0; }
 
-    /** 文件名 → 内容（内存里，测试与小局用）。AI 局另含 {@code <base>.ai/} 下的配置快照与（summary 账本时）决策账本。 */
     public Map<String, String> documents(Path scratch) throws IOException {
         requireDone();
         Map<String, String> docs = new LinkedHashMap<>();
@@ -232,10 +213,6 @@ public final class SessionExport {
 
     public record Written(List<String> files, long bytes, Map<String, Object> verify, double ms) {}
 
-    /**
-     * 写出到 dir（后台线程）：先写场景、输入、回放、AI 配置快照和账本，再从<b>刚写出的</b>配置快照复演校验，最后写 outcome.json。
-     * 每个文件先写临时文件再改名，中途失败不会留下半个文件。
-     */
     public Written writeTo(Path dir) throws IOException {
         requireDone();
         long t0 = System.nanoTime();
@@ -300,11 +277,9 @@ public final class SessionExport {
                 @Override public FileVisitResult postVisitDirectory(Path d, IOException e) throws IOException { Files.deleteIfExists(d); return FileVisitResult.CONTINUE; }
             });
         } catch (IOException ignored) {
-            // 临时目录删不掉只是占点磁盘，不影响结果
         }
     }
 
-    // ================================================================== sidecar
 
     private Map<String, Object> sidecar(Map<String, Object> v) {
         String base = base();
@@ -314,7 +289,6 @@ public final class SessionExport {
         m.put("session", id);
         Map<String, Object> sc = new LinkedHashMap<>();
         sc.put("name", source.name());
-        // 用户场景的来源是服务器上的文件路径，不导出路径，只留文件名
         sc.put("origin", source.origin().startsWith("builtin:") || source.origin().startsWith("ai:") ? source.origin()
                 : "file:" + Path.of(source.origin()).getFileName());
         sc.put("sha256", source.sha256());

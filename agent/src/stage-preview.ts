@@ -36,7 +36,6 @@ export async function preview(source: Revision, request: ReviewOptions, dir: str
       const hit = readJson<{ result: ReviewResult; hashes: string[] }>(file);
       if (digest(mediaHashes(hit.result, root)) === digest(hit.hashes)) return { ...hit.result, cached: true };
     } catch {
-      // An evicted render or broken manifest is a cache miss.
     }
   }
   const { review } = await import('./review/frames.ts');
@@ -46,8 +45,6 @@ export async function preview(source: Revision, request: ReviewOptions, dir: str
   return { ...result, cached: false };
 }
 
-// Pair by view and event-relative tick. Do not present different cameras as
-// comparable image measurements, even if the subjects have the same ID.
 export function compareFrames(before: ReviewResult, after: ReviewResult, folder: string) {
   const t0 = (r: ReviewResult) => typeof r.eventTick === 'number' ? r.eventTick : 0;
   type Frame = ReviewResult['frames'][number];

@@ -1,4 +1,3 @@
-"""Version selection is a single commit after all requested objects verify."""
 from .assets import REGISTRY, closure, key, visual_zip
 from .official import (DATA, META, OBJECTS, VERSION, digest, download,
                        json_object, metadata, request, require, sha256, sound_object)
@@ -47,7 +46,6 @@ class Cache:
             return dict(ready=False, missing="assetIndex", remainingBytes=None)
         objects = json_object(raw).get("objects")
         require(isinstance(objects, dict), "索引缺少 objects")
-        # VanillaIndex later uses hashes as path components, including unrequested entries.
         for entry in objects.values():
             require(isinstance(entry, dict), "索引对象错误")
             digest(entry.get("hash"))
@@ -69,7 +67,6 @@ class Cache:
                     objectBytes=sum(o["size"] for o in unique.values()))
 
     def _bindings(self, active, keys):
-        """Purely offline. Never return an uncommitted or damaged dependency."""
         result = dict(visualReady=False, audioReady=False, localOnly=True, audioEnv={})
         if active is None:
             return result
@@ -125,8 +122,6 @@ class Cache:
     def _plan(self, keys, online, prepare, expect_visual=None):
         active = self.store.load(ACTIVE)
         meta = self.store.load(CATALOG) or (active and active["metadata"])
-        # Desktop consent covers the exact visual download just displayed, even
-        # if another process refreshed the catalog or removed a cached object.
         if expect_visual is not None:
             require(prepare and not keys and meta, "请重新确认下载大小", "changed")
         if online and (not prepare or meta is None):
@@ -135,7 +130,6 @@ class Cache:
                 self.store.save(CATALOG, meta)
         if not meta:
             return dict(state="metadata_missing", ready=False, remainingBytes=None, receivedBytes=0)
-        # Preserve already selected events when adding more sounds to the same index.
         previous, events = [], []
         if active and active["metadata"]["assetIndex"] == meta["assetIndex"]:
             previous, events = active["sounds"], active["events"]

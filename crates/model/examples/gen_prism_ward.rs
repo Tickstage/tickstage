@@ -1,8 +1,3 @@
-//! 生成原创样例「棱光守护」五片晶体护盾：`studio/examples/models/prism_ward.bbmodel`，
-//! 以及同一批材质轨道的中立 sidecar `prism_ward.fx.json`（Blockbench 重存后可用它找回材质动画）。
-//!
-//! 确定性：同一份代码总是生成逐字节相同的文件（uuid 由计数器派生，贴图由公式绘制）。
-//! 用法：`cargo run -p studio-model --example gen_prism_ward [bbmodel 输出路径] [sidecar 输出路径]`
 
 use serde_json::{json, Map, Value};
 use std::f32::consts::TAU;
@@ -12,7 +7,6 @@ const RING_R: f32 = 22.0;
 const CENTER_Y: f32 = 22.0;
 const SIGIL_Y: f32 = 11.0;
 
-// ------------------------------------------------------------ 小工具
 
 struct Ids(u64);
 impl Ids {
@@ -90,9 +84,7 @@ fn hash2(x: u32, y: u32) -> f32 {
     ((h ^ (h >> 16)) & 0xFFFF) as f32 / 65535.0
 }
 
-// ------------------------------------------------------------ 贴图
 
-/// 晶体：左半 16 列为 6 个晶面的竖向渐变（0..8 顶尖，8..22 柱身，22..32 底尖）；右半为碎片。
 fn crystal_texture() -> Vec<u8> {
     let (w, h) = (32u32, 32u32);
     let mut img = vec![0u8; (w * h * 4) as usize];
@@ -110,7 +102,6 @@ fn crystal_texture() -> Vec<u8> {
                     c = mix(c, hex(0xffffff), 0.35);
                     a = 0.86;
                 }
-                // 顶尖与柱身交界的一圈淡金色。
                 if y == 8 || y == 9 {
                     c = mix(c, hex(0xf6d98a), if y == 8 { 0.85 } else { 0.4 });
                     a = 0.95;
@@ -121,7 +112,6 @@ fn crystal_texture() -> Vec<u8> {
                 }
                 put(&mut img, w, x, y, c, a);
             } else {
-                // 碎片：更亮更实的冰晶，带斜向裂纹。
                 let t = ((y % 16) as f32 + 0.5) / 16.0;
                 let mut c = gradient(&stops, 0.15 + t * 0.6);
                 let mut a = 0.78;
@@ -139,7 +129,6 @@ fn crystal_texture() -> Vec<u8> {
     img
 }
 
-/// 能量流：16×16 无缝平铺，加色（alpha 全 255，亮度即强度）。
 fn flow_texture() -> Vec<u8> {
     let (w, h) = (16u32, 16u32);
     let mut img = vec![0u8; (w * h * 4) as usize];
@@ -156,11 +145,9 @@ fn flow_texture() -> Vec<u8> {
     img
 }
 
-/// 法印：32×32 = 4 帧 32×8，全亮、镂空（alpha 只有 0/255）。每帧高亮一个符文。
 fn sigil_texture() -> Vec<u8> {
     let (w, h) = (32u32, 32u32);
     let mut img = vec![0u8; (w * h * 4) as usize];
-    // 4 个 5×4 的原创几何符文（1 = 点亮）。
     let glyphs: [[u8; 4]; 4] = [
         [0b10001, 0b01010, 0b00100, 0b01010],
         [0b00100, 0b01110, 0b10101, 0b00100],
@@ -192,7 +179,6 @@ fn sigil_texture() -> Vec<u8> {
     img
 }
 
-// ------------------------------------------------------------ 几何
 
 struct MeshBuild {
     verts: Vec<[f32; 3]>,
@@ -207,7 +193,6 @@ impl MeshBuild {
         self.verts.push(p);
         self.verts.len() - 1
     }
-    /// 添加面，并保证从中心向外看是逆时针（法线朝外）。
     fn face(&mut self, mut idx: Vec<usize>, mut uv: Vec<[f32; 2]>, tex: usize, center: [f32; 3]) {
         let p = |i: usize| self.verts[idx[i]];
         let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -245,7 +230,6 @@ impl MeshBuild {
     }
 }
 
-/// 压扁的六棱双锥晶体（相对原点），`lean` 让尖端略微偏移，显得自然。
 fn crystal_mesh(rx: f32, rz: f32, y_lo: f32, y_hi: f32, top: f32, bottom: f32, lean: f32) -> MeshBuild {
     let mut m = MeshBuild::new();
     let mut lo = Vec::new();
@@ -269,7 +253,6 @@ fn crystal_mesh(rx: f32, rz: f32, y_lo: f32, y_hi: f32, top: f32, bottom: f32, l
     m
 }
 
-/// 碎片：三角双锥小晶片，`s` 为尺寸，`seed` 决定形变。
 fn fragment_mesh(s: f32, seed: u32) -> MeshBuild {
     let mut m = MeshBuild::new();
     let j = |k: u32| (hash2(seed, k) - 0.5) * 0.5;
@@ -303,7 +286,6 @@ fn face(uv: [f32; 4], tex: usize) -> Value {
     json!({ "uv": [r3(uv[0]), r3(uv[1]), r3(uv[2]), r3(uv[3])], "texture": tex })
 }
 
-// ------------------------------------------------------------ 动画
 
 #[derive(Clone)]
 enum V {
@@ -378,7 +360,6 @@ fn o1(a: f32) -> [V; 3] {
     n3(a, 0.0, 0.0)
 }
 
-// ------------------------------------------------------------ 组装
 
 struct Group {
     name: String,
@@ -416,7 +397,6 @@ fn main() {
 
     let mut ward = Group::new(&mut ids, "ward", c, [0.0; 3]);
 
-    // 法印：五条全亮镂空的符文带拼成五边形，位于护盾下方。
     let mut sigil = Group::new(&mut ids, "sigil", [0.0, SIGIL_Y, 0.0], [0.0; 3]);
     let apothem = RING_R * 36f32.to_radians().cos();
     let half = RING_R * 36f32.to_radians().sin();
@@ -465,7 +445,6 @@ fn main() {
         body.add_el(&mut elements, e);
         let body_json = body.finish(&mut bones);
 
-        // 内核：加色能量流，竖向滚动。
         let mut core = Group::new(&mut ids, format!("shard_{k}_core"), shard_pos, [0.0; 3]);
         let fl = |uv: [f32; 4]| face(uv, 1);
         let e = cube(
@@ -484,7 +463,6 @@ fn main() {
         core.add_el(&mut elements, e);
         let core_json = core.finish(&mut bones);
 
-        // 碎片：默认隐藏，碎裂时由导演显示。
         let mut frags = Group::new(&mut ids, format!("shard_{k}_frags"), shard_pos, [0.0; 3]);
         frags.visible = false;
         let frag_offsets = [[-1.6, 3.6, 0.2], [1.7, 4.2, 0.0], [-1.5, -3.2, 0.1], [1.6, -3.9, 0.0]];
@@ -510,7 +488,6 @@ fn main() {
         shard.children.push(frags_json);
         let shard_json = shard.finish(&mut bones);
 
-        // 光幕：连接本片与下一片的加色能量面（零厚度）。
         let mut veil = Group::new(&mut ids, format!("veil_{k}"), c, [0.0; 3]);
         let vf = |uv: [f32; 4]| face(uv, 1);
         let e = cube(
@@ -537,10 +514,8 @@ fn main() {
     elements.push(core_loc);
     let outliner = vec![ward.finish(&mut bones)];
 
-    // ---------------- 动画
     let mut anims: Vec<Anim> = Vec::new();
 
-    // 展开：1.0s。各片从中心依次飞出，整体由小放大、转正。
     let mut a = Anim::new("deploy", "once", 1.0);
     a.keys(&mut ids, "ward", "scale", "catmullrom", &[(0.0, u3(0.25)), (0.45, u3(1.08)), (0.7, u3(0.97)), (1.0, u3(1.0))]);
     a.keys(&mut ids, "ward", "rotation", "catmullrom", &[(0.0, n3(0.0, -120.0, 0.0)), (0.7, n3(0.0, 6.0, 0.0)), (1.0, n3(0.0, 0.0, 0.0))]);
@@ -558,7 +533,6 @@ fn main() {
     a.effect(&mut ids, "sound", 0.0, "prism_chime", "core");
     anims.push(a);
 
-    // 待机：4s 循环。整体以寿命时间匀速旋转，上下漂浮；各片相位错开摆动；内核与光幕脉动并滚动 UV。
     let mut a = Anim::new("idle", "loop", 4.0);
     a.keys(&mut ids, "ward", "rotation", "linear", &[(0.0, [V::N(0.0), V::E("q.life_time * 15"), V::N(0.0)])]);
     a.keys(&mut ids, "ward", "position", "catmullrom", &[(0.0, n3(0.0, 0.0, 0.0)), (1.0, n3(0.0, 1.2, 0.0)), (2.0, n3(0.0, 0.0, 0.0)), (3.0, n3(0.0, -1.2, 0.0)), (4.0, n3(0.0, 0.0, 0.0))]);
@@ -579,7 +553,6 @@ fn main() {
     }
     anims.push(a);
 
-    // 受击：碎裂（0.8s）与熄灭（0.7s），每片一套。
     let dirs = [[-1.0, 0.7, 0.5], [1.0, 0.8, 0.4], [-0.9, -0.5, 0.6], [0.8, -0.6, 0.5]];
     let spins = [[140.0, 60.0, -120.0], [-110.0, -80.0, 150.0], [90.0, 140.0, 100.0], [-150.0, 40.0, -90.0]];
     for k in 0..SHARDS {
@@ -628,7 +601,6 @@ fn main() {
         anims.push(a);
     }
 
-    // 消散：1.4s。整体上升、旋转、先胀后缩并淡出；各片向外散开。
     let mut a = Anim::new("dissipate", "once", 1.4);
     a.keys(&mut ids, "ward", "position", "catmullrom", &[(0.0, n3(0.0, 0.0, 0.0)), (0.4, n3(0.0, 1.5, 0.0)), (1.4, n3(0.0, 14.0, 0.0))]);
     a.keys(&mut ids, "ward", "rotation", "catmullrom", &[(0.0, n3(0.0, 0.0, 0.0)), (1.4, n3(0.0, 160.0, 0.0))]);
@@ -677,7 +649,6 @@ fn main() {
     eprintln!("已写入 {side_out}");
 }
 
-/// 便于手改的排版：每个关键帧一行。
 fn sidecar_text(v: &Value) -> String {
     let mut s = format!("{{\n  \"format\": {},\n  \"version\": {},\n  \"animations\": {{", v["format"], v["version"]);
     for (ai, (anim, bones)) in v["animations"].as_object().unwrap().iter().enumerate() {
@@ -694,7 +665,6 @@ fn sidecar_text(v: &Value) -> String {
     s + "\n  }\n}\n"
 }
 
-/// 把 bbmodel 里 `ember_*` 材质关键帧转成中立通道名的 sidecar（不消耗 uuid，bbmodel 字节不变）。
 fn material_sidecar(anims: &[Anim]) -> Value {
     let mut out = Map::new();
     for a in anims {

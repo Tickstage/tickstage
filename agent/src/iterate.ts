@@ -1,11 +1,3 @@
-/**
- * 自主迭代：目标 + 受约束参数表 → 出真实帧 → 量化评价 → 定向修改 → 复评 → 保留最佳、可回退 → 交给 render/select/export。
- *
- * - 候选只在内存里覆盖参数后合成场景，不改源文件；只有 apply 才把选中候选写回参数所在的源文件（最小文本替换），回退基线时逐字节还原。
- * - 运行目录 out/iterations/<runId>/：events.jsonl（追加，权威）、run.json（快照）、control.json（暂停/取消请求）、lock、c<NNN>/（联系表与明细）。
- * - 事件与快照只写项目内相对路径；不记录模型推理（只收调用方给出的简短公开理由）、凭据或本机绝对路径。
- * - handler 是同步的：一次调用内不会响应别的请求。auto 每步之间读 control.json，暂停/取消由另一个进程（或下一次调用）写入。
- */
 import { appendFileSync, closeSync, copyFileSync, existsSync, openSync, readFileSync, readdirSync, renameSync, rmSync, truncateSync, unlinkSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import * as be from './backend.ts';
@@ -28,7 +20,6 @@ export interface ParamDef { name: string; pointer: string; min: number; max: num
 export interface GoalInput {
   description?: string;
   variant?: string;
-  /** 多变体采样：每个候选在这些变体 × ticks 上都出帧度量（第一个或 variant 为主变体：写回与仿真摘要以它为准） */
   variants?: string[];
   shot?: string;
   output?: string;
@@ -49,7 +40,6 @@ export interface ParamInfo extends Required<Pick<ParamDef, 'name' | 'pointer' | 
 export interface Goal {
   description: string;
   variant: string;
-  /** 采样变体（含主变体 variant，排第一）；旧运行没有此字段，等同 [variant] */
   variants?: string[];
   shot: string;
   output: string;
@@ -70,7 +60,6 @@ export interface Candidate {
   actor: Actor;
   kind: 'baseline' | 'probe' | 'move' | 'manual' | 'rebase' | 'resample';
   params: Record<string, number>;
-  /** 得分所属的采样集 id：不同采样集的得分不可比较 */
   sampling?: string;
   status: 'evaluated' | 'failed';
   decision: 'baseline' | 'accepted' | 'rejected' | 'rebased';
@@ -107,12 +96,9 @@ export interface RunState {
   opt: { step: Record<string, number>; sens: Record<string, Record<string, number>>; tried: string[]; noImprove: number };
   inFlight?: { step: number; candidate: string };
   candidates: Candidate[];
-  /** 当前采样集（候选得分只在同一采样集内比较）；history 是之前用过的采样集 */
   sampling?: Sampling;
   samplingHistory?: (Sampling & { until: number })[];
-  /** 逐 tick 复核记录摘要（明细在 reviews/<id>/review.json） */
   reviews?: ReviewSummary[];
-  /** 已结束的运行被暂停：resume 回到 finished（不是 ready） */
   pausedFrom?: 'finished';
 }
 
@@ -128,9 +114,7 @@ export interface ReviewSummary {
   range: { from: number; to: number | 'end'; every: number };
   frames: { done: number; total: number };
   seq: number;
-  /** 复核绑定的场景指纹（见 candidateSceneKey）；之后影响画面的内容变了，结论失效 */
   sources?: { key: string; variants: string[] };
-  /** 每个变体的结论：failed（任一目标在该变体失败）/ passed（整段每个整数 tick 全部满足）/ incomplete */
   variantVerdicts?: Record<string, 'passed' | 'failed' | 'incomplete'>;
 }
 
@@ -139,11 +123,9 @@ export interface Ctx { p: Project; run: eng.Run; dir: string; state: RunState }
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
 const now = () => new Date().toISOString();
 
-// ---------------- 脱敏 ----------------
 
 const ABS = /(?:[A-Za-z]:\\|\/)(?:Users|private|home|tmp|var|opt|Volumes|root|mnt|srv|usr|Applications|Library|System|etc|nix|Network)[\\/][^\s"'`，。；：）)\]]*/g;
 
-/** 去掉本机路径：项目根换成相对路径，其余绝对路径换成 <abs>；字符串限长。 */
 export function scrub<T>(v: T, roots: string[], max = 2000): T {
   const fix = (s: string) => {
     let out = s;
@@ -164,7 +146,6 @@ function scrubRoots(p: Project): string[] {
   return [p.root, be.STUDIO_ROOT].sort((a, b) => b.length - a.length);
 }
 
-// ---------------- 运行目录、锁、事件 ----------------
 
 export function runsDir(p: Project): string {
   return p.outDir('iterations');
@@ -183,19 +164,16 @@ export function loadState(p: Project, runId: string): { dir: string; state: RunS
   const dir = runDir(p, runId);
   const state = tryReadJson<RunState>(path.join(dir, 'run.json'));
   if (!state) throw new ToolError('unknown_run', `没有迭代运行 "${runId}"（iterate_status 不带 runId 列出全部）`, EXIT.USAGE, { runs: listRuns(p).map((r) => r.runId) });
-  // 旧运行没有采样集记录：它们从未换过采样集，全部候选属于同一个
   if (!state.sampling) state.sampling = samplingOf(state.goal, 0);
   for (const c of state.candidates) c.sampling ??= state.sampling.id;
   return { dir, state };
 }
 
-// ---------------- 采样集 ----------------
 
 export function goalVariants(g: Goal): string[] {
   return g.variants?.length ? g.variants : [g.variant];
 }
 
-/** 采样集 = 变体 × 采样时刻。得分、违反项、改善判断只在同一采样集内有意义。 */
 export function samplingOf(g: Goal, epoch: number): Sampling {
   const variants = goalVariants(g);
   return { id: sha256(stableStringify({ variants, ticks: g.ticks })).slice(0, 12), variants, ticks: [...g.ticks], epoch };
@@ -205,7 +183,6 @@ export function currentSampling(st: RunState): Sampling {
   return st.sampling ?? samplingOf(st.goal, 0);
 }
 
-/** 普通结果的覆盖范围声明：得分只覆盖采样帧，没有逐 tick 复核时不说整段通过。 */
 export function samplingScope(st: RunState, c?: Candidate) {
   const cur = currentSampling(st);
   const sameSampling = !c || (c.sampling ?? cur.id) === cur.id;
@@ -242,10 +219,6 @@ export function latestReview(state: RunState, candidate: string): ReviewSummary 
   return [...(state.reviews ?? [])].reverse().find((r) => r.candidate === candidate);
 }
 
-/**
- * 复核绑定的指纹：各变体合成内容覆盖候选参数值后、带机位序列化的场景哈希，加评估输出设置。
- * 写回同一组值不改变它；运行之外改了别的内容（含复核变体的 set）就会变，复核结论随之失效。
- */
 export function candidateSceneKey(p: Project, g: Goal, params: Record<string, number>, variants: string[]): string {
   const parts = variants.map((v) => {
     const c = compileData(p, v);
@@ -260,10 +233,6 @@ export function candidateSceneKey(p: Project, g: Goal, params: Record<string, nu
   return sha256(stableStringify({ parts, output: p.manifest.outputs[g.output] })).slice(0, 16);
 }
 
-/**
- * 代表这个候选的复核结论：只看仍有效（复核后影响画面的内容没变）的复核；有失败就取失败（后来范围更窄的复核不能盖掉它），
- * 否则取通过，再否则取最近一条。variants 汇总各变体在有效复核里的最差结论。
- */
 export function currentReview(p: Project | undefined, state: RunState, candidate: string): (ReviewSummary & { stale: boolean; byVariant: Record<string, string> }) | undefined {
   const list = (state.reviews ?? []).filter((r) => r.candidate === candidate);
   if (!list.length) return undefined;
@@ -293,7 +262,6 @@ export function currentReview(p: Project | undefined, state: RunState, candidate
   return { ...pick, byVariant };
 }
 
-/** 有效复核已整段通过，且目标的每个变体都在其中通过（只复核了部分变体不算）。 */
 export function reviewPassedAll(r: ReturnType<typeof currentReview>): boolean {
   return !!r && !r.stale && r.verdict === 'passed' && Object.values(r.byVariant).every((x) => x === 'passed');
 }
@@ -313,7 +281,6 @@ export function lockInfo(dir: string): { pid: number; tool: string; since: strin
   return { ...l, alive: l.pid !== process.pid && pidAlive(l.pid) };
 }
 
-/** 互斥推进同一个运行；锁的持有者已退出时接管，并把中断的那一步记为失败。 */
 export function withLock<T>(p: Project, runId: string, tool: string, fn: (ctx: Ctx) => T, projectArg = '.'): T {
   const dir = loadState(p, runId).dir;
   const lock = path.join(dir, 'lock');
@@ -343,7 +310,6 @@ export function withLock<T>(p: Project, runId: string, tool: string, fn: (ctx: C
     try {
       unlinkSync(lock);
     } catch {
-      /* 已被接管 */
     }
   }
 }
@@ -357,7 +323,6 @@ function eventLines(dir: string): any[] {
     try {
       out.push(JSON.parse(line));
     } catch {
-      /* 写到一半的尾行 */
     }
   }
   return out;
@@ -367,8 +332,6 @@ export function readEvents(dir: string, since = 0, limit = 500): any[] {
   return eventLines(dir).filter((e) => e.seq > since).slice(0, limit);
 }
 
-/** 快照落后于事件流（进程在两次写之间退出），或有开始了没结束的一步：以事件流为准补齐。 */
-/** 事件流里开始了却没有完成/失败事件的步骤。 */
 export function unclosedSteps(dir: string): { step: number; candidate: string }[] {
   const open = new Map<string, any>();
   for (const e of eventLines(dir)) {
@@ -383,7 +346,6 @@ function reconcile(ctx: Ctx): void {
   const file = path.join(ctx.dir, 'events.jsonl');
   if (isFile(file)) {
     const raw = readFileSync(file, 'utf8');
-    // 尾行残缺（写到一半进程退出）：截掉这半行，它没有完整的 seq，不丢任何事件
     if (raw.length && !raw.endsWith('\n')) truncateSync(file, Buffer.byteLength(raw.slice(0, raw.lastIndexOf('\n') + 1)));
   }
   const evs = eventLines(ctx.dir);
@@ -397,7 +359,6 @@ function reconcile(ctx: Ctx): void {
   if (st.inFlight && !open.has(st.inFlight.candidate) && !evs.some((e) => (e.type === 'step_completed' || e.type === 'step_failed') && e.candidate === st.inFlight!.candidate)) {
     open.set(st.inFlight.candidate, { step: st.inFlight.step, candidate: st.inFlight.candidate });
   }
-  // 快照落后：事件里已完成的候选在快照里仍是未完成，按事件补回
   for (const e of evs) {
     if (e.type !== 'step_completed') continue;
     const c = cand(st, e.candidate);
@@ -421,7 +382,6 @@ function reconcile(ctx: Ctx): void {
     st.step = Math.max(st.step, ev.step + 1);
     emit(ctx, 'step_failed', { step: ev.step, candidate: ev.candidate, error: c.error, decision: 'rejected', decisionReason: `中断后接管：候选 ${ev.candidate} 作废，最佳仍为 ${st.best}`, best: st.best });
   }
-  // 复核中途退出：复核不产生候选、不动最佳，只把它闭合为未完成；已扫的帧在 reviews/<id>/review.json，可续扫
   const openReviews = new Map<string, any>();
   for (const e of evs) {
     if (e.type === 'review_started') openReviews.set(e.review, e);
@@ -455,12 +415,7 @@ export function writeControl(dir: string, c: { request?: 'pause' | 'cancel'; by?
   writeJson(path.join(dir, 'control.json'), c);
 }
 
-// ---------------- 目标与参数表 ----------------
 
-/**
- * 影响本次评估画面的源：参与合成的文件、机位文件，以及清单里与画面有关的部分（id、source、所用变体/机位/输出）。
- * 清单的 targets、title、description 等改动不算冲突（例如人补写 targets.vanillaFx.accept）。
- */
 export function sourceShas(p: Project, variants: string | string[], shot: string, output: string): Record<string, string> {
   const m = p.manifest;
   const vs = Array.isArray(variants) ? variants : [variants];
@@ -477,10 +432,6 @@ export function sourceShas(p: Project, variants: string | string[], shot: string
   return out;
 }
 
-/**
- * 参数在另一个变体里的来源必须与主变体相同：写回只改一处，若某变体用 set 覆盖了这个字段，
- * 改动到不了它，那个变体上的评估/复核就不代表写回后的结果。返回不一致的参数（空 = 一致）。
- */
 export function variantParamIssues(run: eng.Run, variant: string, params: ParamInfo[]): { param: string; variant: string; problem: string }[] {
   const c = eng.content(run, variant);
   if (!c.ok || !c.scene || !c.map) return [{ param: '*', variant, problem: `变体 ${variant} 当前合成失败` }];
@@ -585,7 +536,6 @@ export function checkSamplingSize(variants: string[], ticks: (string | number)[]
   if (variants.length * n > MAX_SAMPLE_FRAMES) throw new ToolError('usage', `采样集 ${variants.length} 个变体 × ${n} 个时刻 = ${variants.length * n} 帧，超过每个候选 ${MAX_SAMPLE_FRAMES} 帧：减少时刻，逐 tick 检查请用 iterate_control {"action":"review"}`);
 }
 
-/** 参数表缺失或写错时给出可粘贴的候选：每个发射器的常用数值字段，上下限为当前值的 0.25..2 倍。 */
 export function suggestParams(scene: Record<string, any>): ParamDef[] {
   const out: ParamDef[] = [];
   for (const [i, e] of (scene.emitters ?? []).entries()) {
@@ -615,7 +565,6 @@ export function checkValues(goal: Goal, values: Record<string, number>): void {
   }
 }
 
-// ---------------- 评估一个候选 ----------------
 
 export interface EvalResult {
   ok: boolean;
@@ -634,7 +583,6 @@ export interface EvalResult {
   simulation?: Record<string, unknown>;
 }
 
-/** 参考帧（去掉发射器 / 只剩环境）：直接用 studio png，按参考场景内容寻址缓存在 .studio-agent/iterate/ref。 */
 function refFrames(ctx: Ctx, scene: Record<string, any>, ticks: number[], st: eng.Settings): string[] {
   const { p, run } = ctx;
   const body = JSON.stringify(scene);
@@ -663,7 +611,6 @@ function refFrames(ctx: Ctx, scene: Record<string, any>, ticks: number[], st: en
 
 export interface Prepared { variant: string; s: eng.SceneResult; v: eng.ValidateResult; cc: eng.ContentResult; dur: number }
 
-/** 在某个变体的合成内容上覆盖参数值 → 合成机位 → core 校验。失败可归咎于候选。 */
 export function prepareCandidate(ctx: Ctx, values: Record<string, number>, variant: string): { ok: true; prep: Prepared } | { ok: false; error: { code: string; message: string }; diagnostics: Diagnostic[]; sceneSha?: string } {
   const { run, state } = ctx;
   const g = state.goal;
@@ -689,7 +636,6 @@ export function prepareCandidate(ctx: Ctx, values: Record<string, number>, varia
 
 type Img = ReturnType<typeof readPng>;
 
-/** 对已通过校验的候选出帧（成片 + 去粒子 + 纯环境）并逐帧度量。ticks 需已去重排序。出帧失败是基础设施问题，直接抛。 */
 export function measureTicks(ctx: Ctx, prep: Prepared, ticks: number[], keepImages: boolean): { per: TickMetrics[]; frames: string[]; refs: { bg: string[]; env: string[] }; cols?: { full: Img; mask: Img }[] } {
   const { p, run, state } = ctx;
   const output = state.goal.output;
@@ -716,7 +662,6 @@ export function resolveTicks(specs: (string | number)[], dur: number): number[] 
   return [...new Set(specs.map((t) => eng.resolveTick(t, dur)))].sort((a, b) => a - b);
 }
 
-/** 在当前采样集（变体 × 采样时刻）上评估一组参数值。 */
 export function evaluateValues(ctx: Ctx, values: Record<string, number>, cid: string): EvalResult {
   const { run, state } = ctx;
   const g = state.goal;
@@ -762,7 +707,6 @@ export function evaluateValues(ctx: Ctx, values: Record<string, number>, cid: st
   };
 }
 
-// ---------------- 一步：评估、比较、接受或回退 ----------------
 
 function paramDiff(goal: Goal, from: Record<string, number>, to: Record<string, number>) {
   return goal.params.filter((x) => from[x.name] !== to[x.name]).map((x) => ({ param: x.name, pointer: x.pointer, from: from[x.name], to: to[x.name] }));
@@ -786,7 +730,6 @@ export function nextCandidateId(state: RunState): string {
   return `c${String(state.candidates.length).padStart(3, '0')}`;
 }
 
-/** 当前源文件与运行记录的不一致：有人在运行之外改了源文件。 */
 export function conflictFiles(ctx: Ctx): { file: string; expected?: string; actual?: string }[] {
   const fresh = ctx.p.reopen();
   const cur = sourceShas(fresh, goalVariants(ctx.state.goal), ctx.state.goal.shot, ctx.state.goal.output);
@@ -807,7 +750,6 @@ export function guardConflict(ctx: Ctx): void {
   throw new ToolError('source_conflict', `源文件在本次迭代之外被修改（${files.map((f) => f.file).join(', ')}）：不会覆盖。用 iterate_control {"action":"adopt_sources"} 以当前内容为新基线继续，或 cancel`, EXIT.USAGE, { files });
 }
 
-/** 基础设施失败（后端缺失、出帧失败、内部错误）：不是候选的错，不计入评估、耐心与敏感度，直接上抛。 */
 export function infraError(e: unknown): { code: string; message: string } {
   if (e instanceof be.BackendUnavailable) return { code: 'unavailable', message: (e as Error).message };
   if (e instanceof ToolError) return { code: e.code, message: e.message };
@@ -833,7 +775,6 @@ export function runStep(ctx: Ctx, input: StepInput): { candidate: Candidate; res
   const parent = cand(st, input.parent ?? st.best)!;
   const best = cand(st, st.best)!;
   const sampling = currentSampling(st).id;
-  // 只在同一采样集内比较得分；父候选可以来自旧采样集（只取它的参数值）
   if ((best.sampling ?? sampling) !== sampling) throw new ToolError('sampling_mismatch', `最佳 ${best.id} 的得分属于另一个采样集（${best.sampling}），不能与当前采样集（${sampling}）的得分比较`, EXIT.RUNTIME);
   const cid = nextCandidateId(st);
   const step = st.step;
@@ -892,9 +833,7 @@ export function runStep(ctx: Ctx, input: StepInput): { candidate: Candidate; res
   return { candidate: c, result: r, improved };
 }
 
-// ---------------- 有界优化器（确定性；不是语言模型） ----------------
 
-/** 单参数变化时更新实测敏感度（每个度量对该参数的斜率）。 */
 function learn(st: RunState, from: Candidate, to: Candidate): void {
   if (!from.metrics || !to.metrics) return;
   const diff = st.goal.params.filter((x) => from.params[x.name] !== to.params[x.name]);
@@ -920,7 +859,6 @@ function predict(st: RunState, best: Candidate, prm: ParamInfo, to: number): num
   return r6(delta);
 }
 
-/** 选下一步：已知敏感度且预测能降惩罚的走法优先；否则按参数表顺序探测（先减后增）；都试过就缩小步长；步长到底即收敛。 */
 export function chooseMove(st: RunState): Move | { converged: true; why: string } {
   const best = cand(st, st.best)!;
   const g = st.goal;
@@ -990,7 +928,6 @@ export function terminate(ctx: Ctx, reason: string, detail: string): void {
   });
 }
 
-/** 优化器走一步后记账（接受则放大该参数步长并清空已试列表）。 */
 export function afterOptimizerStep(st: RunState, mv: Move, improved: boolean): void {
   if (improved) {
     const prm = st.goal.params.find((x) => x.name === mv.param)!;
@@ -1004,7 +941,6 @@ export function afterOptimizerStep(st: RunState, mv: Move, improved: boolean): v
   }
 }
 
-// ---------------- 写回源文件（apply）与回退 ----------------
 
 const NUM = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/;
 
@@ -1014,7 +950,6 @@ export function fmtNum(v: number): string {
   return /e/i.test(s) ? v.toFixed(8).replace(/0+$/, '') : s;
 }
 
-/** 在原文本里只替换数字本身，保留格式；找不到位置时退回整文件重写。 */
 export function editNumbers(text: string, edits: { pointer: string; value: number }[]): string {
   const parsed = parseWithPositions(text);
   const lineStarts = [0];
@@ -1095,7 +1030,6 @@ export function writeCandidate(ctx: Ctx, c: Candidate): ApplyResult {
     st.written[file] = after;
     files.push({ file, before: before.slice(0, 12), after: after.slice(0, 12), mode });
   }
-  // 写回后核对：重新合成，参数值必须与候选一致
   const check = new eng.Run(ctx.p.reopen(), '.');
   const c2 = eng.content(check, g.variant);
   const verified = !!c2.ok && g.params.every((prm) => {
@@ -1106,7 +1040,6 @@ export function writeCandidate(ctx: Ctx, c: Candidate): ApplyResult {
   return { files, diff, verified };
 }
 
-/** 新运行：解析目标 → 建目录 → 评估基线。 */
 export function createRun(p: Project, goal: Goal, runId: string): string {
   const dir = runDir(p, runId);
   if (existsSync(dir)) throw new ToolError('run_exists', `运行 ${runId} 已存在：换一个 runId，或用 iterate_status / iterate_auto 继续它`, EXIT.USAGE);
@@ -1189,7 +1122,6 @@ export function adoptSources(ctx: Ctx, by: string): { candidate: Candidate; resu
   const fresh = ctx.p.reopen();
   st.sources = sourceShas(fresh, goalVariants(st.goal), st.goal.shot, st.goal.output);
   st.epoch += 1;
-  // 新基线就是人改过的当前文件：回退以它为准，不再还原首次写回前的字节
   st.originals = {};
   st.written = {};
   st.applied = undefined;
@@ -1218,7 +1150,6 @@ export function adoptSources(ctx: Ctx, by: string): { candidate: Candidate; resu
   return out;
 }
 
-/** 消费待处理的控制请求（step/auto 进锁后先调）：cancel → 终止；pause → 暂停。返回生效的请求。 */
 export function consumeControl(ctx: Ctx): 'pause' | 'cancel' | undefined {
   const st = ctx.state;
   const ctl = readControl(ctx.dir);
@@ -1229,7 +1160,6 @@ export function consumeControl(ctx: Ctx): 'pause' | 'cancel' | undefined {
     return 'cancel';
   }
   if (ctl.request === 'pause' && (st.status === 'ready' || st.status === 'finished')) {
-    // 已结束的运行也能暂停（挡住之后的复核/换采样集）；resume 回到 finished
     if (st.status === 'finished') st.pausedFrom = 'finished';
     st.status = 'paused';
     emit(ctx, 'paused', { by: ctl.by ?? 'client', requestedAt: ctl.at, best: st.best, from: st.pausedFrom });

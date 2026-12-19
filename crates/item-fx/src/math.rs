@@ -1,4 +1,3 @@
-//! 最小 3D 数学：右手系、Y 向上、列主序 4×4（与 `studio-render` 的 `Mat4::from_cols` 布局一致）。
 
 use serde::Serialize;
 use std::ops::Mul;
@@ -35,7 +34,6 @@ pub fn lerp3(a: Vec3, b: Vec3, t: f32) -> Vec3 {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
-/// 单位四元数 `[x, y, z, w]`（与 Minecraft/JOML 的 NBT 顺序一致）。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Quat(pub [f32; 4]);
 
@@ -54,7 +52,6 @@ impl Quat {
         Quat([a[0] * s, a[1] * s, a[2] * s, c])
     }
 
-    /// JOML `rotationXYZ(x, y, z)`：矩阵为 `Rx · Ry · Rz`（作用于顶点时先 Z 后 Y 再 X）。
     pub fn rotation_xyz_deg(deg: Vec3) -> Self {
         let r = |v: f32| v.to_radians();
         Self::from_axis_angle([1.0, 0.0, 0.0], r(deg[0]))
@@ -62,7 +59,6 @@ impl Quat {
             * Self::from_axis_angle([0.0, 0.0, 1.0], r(deg[2]))
     }
 
-    /// JOML `rotationYXZ(y, x, z)`：矩阵为 `Ry · Rx · Rz`。
     pub fn rotation_yxz(y: f32, x: f32, z: f32) -> Self {
         Self::from_axis_angle([0.0, 1.0, 0.0], y) * Self::from_axis_angle([1.0, 0.0, 0.0], x) * Self::from_axis_angle([0.0, 0.0, 1.0], z)
     }
@@ -77,7 +73,6 @@ impl Quat {
         }
     }
 
-    /// 球面插值（取短弧），与 JOML `slerp` 行为一致。
     pub fn slerp(self, other: Quat, t: f32) -> Quat {
         let a = self.0;
         let mut b = other.0;
@@ -124,7 +119,6 @@ impl Mul for Quat {
     }
 }
 
-/// 4×4 列主序矩阵 `cols[c][r]`，作用于列向量 `p' = M · p`。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Mat4 {
     pub cols: [[f32; 4]; 4],
@@ -145,7 +139,6 @@ impl Mat4 {
         Self { cols }
     }
 
-    /// 由行主序 16 个数构造（Minecraft 展示实体 `transformation` 的矩阵写法）。
     pub fn from_row_major(m: [f32; 16]) -> Self {
         let mut cols = [[0.0; 4]; 4];
         for r in 0..4 {
@@ -192,7 +185,6 @@ impl Mat4 {
         self.cols.iter().flatten().all(|v| v.is_finite())
     }
 
-    /// 列主序展平的 16 个数（可直接 `bytemuck` 上传到 WGSL `mat4x4f`）。
     pub fn to_cols_array(&self) -> [f32; 16] {
         let mut out = [0.0; 16];
         for c in 0..4 {

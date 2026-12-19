@@ -83,11 +83,10 @@ class RewardMailboxTest {
             @Override public String receipts() { return receipt; }
             @Override public void deposit(int amount, byte[] stacks) { xp += amount; }
             @Override public void saveReceipts(String value) {
-                receipt = value; // Bukkit updates the in-memory PDC before saveData().
+                receipt = value;
                 if (failing) throw new IllegalStateException("disk full");
             }
         }
-        // Same session: a receipt in memory alone does not prove the save succeeded.
         var player = new Player();
         box.enqueue(id, 12, new byte[]{42});
         assertThrows(IllegalStateException.class, () -> box.claim(id, player));
@@ -98,7 +97,6 @@ class RewardMailboxTest {
         try (var files = Files.list(root.resolve(id.toString()))) {
             assertEquals(0, files.count());
         }
-        // Restart before save: both the deposit and receipt were lost from memory.
         box.enqueue(id, 7, new byte[]{42});
         assertThrows(IllegalStateException.class, () -> box.claim(id, new Player()));
         var restored = new Player();
@@ -141,7 +139,7 @@ class RewardMailboxTest {
     @Test void failedSyncNeverPublishesReward() throws Exception {
         UUID id = UUID.randomUUID();
         var box = new RewardMailbox(root, msg -> fail(msg));
-        Files.createDirectory(root.resolve(id.toString())); // Only mock the data file write.
+        Files.createDirectory(root.resolve(id.toString()));
         var channel = mock(FileChannel.class);
         when(channel.write(any(ByteBuffer.class))).thenAnswer(call -> {
             ByteBuffer data = call.getArgument(0);

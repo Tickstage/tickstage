@@ -12,10 +12,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import studio.combat.ai.json.J;
 
-/**
- * 批量实验：种子 × 变体，并行运行。每次运行从场景 JSON 深拷贝构建，独立的随机源、感知器与黑板，
- * 没有静态可变状态，所以并行与串行结果逐字节一致。墙钟超时只作为保护，超时的运行记为 timeout_wallclock。
- */
 public final class Experiment {
     public static final int MAX_RUNS = 2000;
 
@@ -67,7 +63,6 @@ public final class Experiment {
         }
     }
 
-    /** 按变体聚合：胜率、平均时长、各角色指标均值。 */
     @SuppressWarnings("unchecked")
     public static Map<String, Object> aggregate(List<RunSummary> runs) {
         Map<String, List<RunSummary>> byVariant = new LinkedHashMap<>();

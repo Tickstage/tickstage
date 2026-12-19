@@ -1,7 +1,3 @@
-"""视频强校验、逐帧听者轨迹空间化、关键音截断告警。在 studio/ 下运行：
-
-    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s combat/sound/tests -v
-"""
 
 import base64
 import hashlib
@@ -30,7 +26,6 @@ CFG = load_map().mix["spatial"]
 
 
 def track_doc(cams, segments=None):
-    """按导演层 listener_track 的格式编码（eye, target, fov）。"""
     raw = b"".join(struct.pack("<7f", *e, *t, fov) for e, t, fov in cams)
     n = len(cams)
     return {"format": track.FORMAT, "version": 1, "source": "rendered-camera", "frames": n, "fps": 30, "encoding": "base64-f32le",
@@ -55,7 +50,6 @@ class TrackDecodeTest(unittest.TestCase):
         self.assertEqual(cm.exception.diags[0].code, "listener_track_invalid")
 
     def test_camera_file_returns_exact_frame_in_studio_audio(self):
-        """切镜处相邻两帧机位截然不同：studio-audio 在 cue 的 tick（frame/fps×20）上必须恰好取回第 frame 帧，不混入邻帧。"""
         from studio_audio import mix
         for fps in (24, 30, 60):
             cams = [([float(k % 2) * 40 - 20, 70.0 + k, 5.0], [0.0, 65.0, float(k)], 60.0) for k in range(90)]
@@ -72,7 +66,7 @@ class TrackDecodeTest(unittest.TestCase):
     def test_cut_detection(self):
         cams = [([0.0, 70.0, 10.0], [0.0, 65.0, 0.0], 60.0)] * 10
         segs = [{"fromFrame": 0, "toFrame": 4, "cut": False, "firstPerson": False},
-                {"fromFrame": 4, "toFrame": 7, "cut": False, "firstPerson": False},  # 平滑推移：不算切
+                {"fromFrame": 4, "toFrame": 7, "cut": False, "firstPerson": False},
                 {"fromFrame": 7, "toFrame": 10, "cut": True, "firstPerson": False}]
         t = track.decode({"listenerTrack": track_doc(cams, segs)}, 10)
         self.assertFalse(t.crosses_cut(0, 6))
@@ -92,10 +86,8 @@ class PlaceTest(unittest.TestCase):
             a, da = track.place(east, tgt, p, key=False, att_distance=48.0, cfg=CFG)
             b, db = track.place(west, tgt, p, key=False, att_distance=48.0, cfg=CFG)
             self.assertLess(da["pan"] * db["pan"], 0, "镜像机位声像必须反号")
-            # studio-audio 对重新摆放的位置算出的声像/距离就是计划值
             self.assertAlmostEqual(dsp.pan_of(east, tgt, a), da["pan"], places=5)
             self.assertAlmostEqual(dsp.norm(dsp.sub(a, east)), da["distance"], places=3)
-        # 绝对方向：从 +X 往 −X 看，右手是 −Z
         _, d = track.place(east, tgt, left, key=False, att_distance=48.0, cfg=CFG)
         self.assertGreater(d["panGeometric"], 0)
 
@@ -108,7 +100,6 @@ class PlaceTest(unittest.TestCase):
         self.assertEqual(dn["farScale"], 1.0)
         self.assertLess(df["farScale"], 0.25)
         self.assertGreater(df["expectedAttenuation"], 0.6, "远景下主体附近的声音不应变哑")
-        # 很远的次要声音有下限、关键声音下限更高且更靠中
         lost = [0.0, 65.0, -400.0]
         _, dl = track.place(near, tgt, lost, key=False, att_distance=48.0, cfg=CFG)
         _, dk = track.place(near, tgt, [40.0, 65.0, 0.0], key=True, att_distance=48.0, cfg=CFG)
@@ -138,13 +129,11 @@ class KeyTailTest(unittest.TestCase):
         return Planner(inp, smap, {"mode": "centered"}).run(), inp, smap
 
     def test_end_frame_double_death_is_located_and_fix_verified(self):
-        # toTick 50：按 step 规则最后一帧落在 50 之前，两个死亡都"晚于最后一帧"
         plan, inp, smap = self._plan(50)
         diags, rows = tail.key_tail(plan, inp, smap, lambda c: 1.5)
         self.assertEqual(len(rows), 2, rows)
         self.assertEqual({d.code for d in diags}, {"key_cue_truncated"})
         self.assertTrue(all(r["cue"] is None and r["suggestExtraTicks"] for r in rows))
-        # toTick 51：死亡落在末帧（与父验收 wipe342 同形），只剩一帧
         plan, inp, smap = self._plan(51)
         diags, rows = tail.key_tail(plan, inp, smap, lambda c: 1.5)
         self.assertEqual(len(rows), 2, rows)
@@ -152,11 +141,9 @@ class KeyTailTest(unittest.TestCase):
         self.assertEqual(r["tick"], 50)
         self.assertLess(r["keptSeconds"], 0.2)
         self.assertIn(f"帧 {r['frame']}", diags[0].message)
-        # 按建议延长 toTick 后重新计划：不再告警
         plan2, inp2, _ = self._plan(51 + r["suggestExtraTicks"])
         _, rows2 = tail.key_tail(plan2, inp2, smap, lambda c: 1.5)
         self.assertEqual(rows2, [])
-        # 少一个 tick 就还不够放完（建议是最小值）
         plan3, inp3, _ = self._plan(51 + r["suggestExtraTicks"] - 1)
         end = inp3.timemap.frames / inp3.timemap.fps
         self.assertLess(end - plan3["cues"][-1]["t"], 1.5)
@@ -179,12 +166,11 @@ def _sha(path):
 
 @unittest.skipUnless(HAVE_FF, "需要 ffmpeg/ffprobe")
 class SyncCliTest(unittest.TestCase):
-    """合成小样：新报告（video.sha256 + listenerTrack）的强校验与按机位空间化，旧报告的弱校验警告。"""
 
     def _setup(self, tmp, eye):
         ev = [{"tick": 10, "type": "hit", "actor": "boss", "target": "hero", "ability": "a", "amount": 80},
               {"tick": 30, "type": "death", "actor": "boss"}]
-        rep_ = mini_replay(ev, ticks=60)  # hero 在 x=0，boss 在 x=2，都在 z=0
+        rep_ = mini_replay(ev, ticks=60)
         rp = os.path.join(tmp, "r.replay.json")
         with open(rp, "w") as f:
             json.dump(rep_, f)
@@ -226,13 +212,11 @@ class SyncCliTest(unittest.TestCase):
                 with open(os.path.join(out_dir, "mini.report.json"), encoding="utf-8") as f:
                     mix = json.load(f)
                 self.assertAlmostEqual(next(e for e in mix["events"] if e["id"] == hit["id"])["spatial"]["pan"], pans[side], places=5)
-            # 从 +Z 往 −Z 看，右手是 +X：hero(x=0) 在 target(x=1) 左边 → pan < 0；反向机位反号
             self.assertLess(pans["south"], 0)
             self.assertGreater(pans["north"], 0)
 
             os.makedirs(os.path.join(tmp, "swap"))
             rp, rpp, report, tm = self._setup(os.path.join(tmp, "swap"), [1.0, 68.0, 12.0])
-            # 同规格（同帧数、帧率、分辨率）的另一份视频 → 明确失败，不写任何成品
             other = os.path.join(tmp, "swap", "other.mp4")
             _mini_video(other, tm.frames, "smptebars")
             out_dir = os.path.join(tmp, "swap", "out")
@@ -242,7 +226,6 @@ class SyncCliTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertEqual(out["errors"][0]["code"], "video_hash_mismatch")
             self.assertFalse(os.path.exists(out_dir), "错配时连输出目录都不应创建")
-            # 旧报告（无 video.sha256、无 listenerTrack）：照常通过但醒目警告并居中；强校验开关下失败
             del report["video"]["sha256"]
             del report["listenerTrack"]
             with open(rpp, "w") as f:

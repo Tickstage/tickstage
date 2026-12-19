@@ -1,4 +1,3 @@
-//! Renderer-neutral per-frame output and frame-time arithmetic.
 
 use crate::error::SimError;
 use crate::scene::{CameraPose, Environment};
@@ -13,12 +12,9 @@ pub struct DisplayInstance {
     pub color: [f32; 3],
     pub size: [f32; 3],
     pub translation: [f32; 3],
-    /// Euler degrees as interpolated (`R = Rz·Ry·Rx`).
     pub rotation: [f32; 3],
-    /// `[x, y, z, w]`.
     pub quaternion: [f32; 4],
     pub scale: [f32; 3],
-    /// Column-major; maps the unit cube `[-0.5, 0.5]³` to world space (size included).
     pub model: [f32; 16],
 }
 
@@ -27,21 +23,16 @@ pub struct ParticleInstance {
     pub position: [f32; 3],
     pub color: [f32; 3],
     pub alpha: f32,
-    /// Suggested world-space diameter in blocks.
     pub size: f32,
-    /// Index into `Scene::emitters`.
     pub emitter: u16,
-    /// Age in ticks at this frame time.
     pub age: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Frame {
-    /// Frame time in ticks.
     pub tick: f64,
     pub seconds: f64,
-    /// Integer simulation state the frame was sampled from.
     pub state_tick: u32,
     pub camera: CameraPose,
     pub environment: Environment,
@@ -49,14 +40,12 @@ pub struct Frame {
     pub particles: Vec<ParticleInstance>,
 }
 
-/// Exact frame times for a fixed output frame rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameClock {
     pub fps: u32,
     pub duration_ticks: u32,
 }
 
-/// A frame time split into an integer tick and a rational remainder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameTime {
     pub tick: u32,
@@ -84,7 +73,6 @@ impl FrameClock {
         })
     }
 
-    /// Frames including the final one at exactly `duration_ticks`.
     pub fn frame_count(&self) -> u32 {
         (u64::from(self.duration_ticks) * u64::from(self.fps) / u64::from(TICKS_PER_SECOND)) as u32
             + 1

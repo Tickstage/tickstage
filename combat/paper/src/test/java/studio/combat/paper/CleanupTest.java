@@ -15,7 +15,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 结束/超时/停止/强停/禁用时的回收，以及多局互不影响、实体预算和最终帧保留。 */
 class CleanupTest {
     static final String MAP = """
             { "format": "studio.combat.fxmap", "version": 1, "defaults": { "cooldownTicks": 0 },
@@ -54,7 +53,6 @@ class CleanupTest {
         assertEquals(40, r.s.simulation().tick());
         assertTrue(r.sink.plays.size() > 0, "映射到的 fx 交给了交付特效");
 
-        // 保留最终帧：实体还在，帧停在最后一个 tick
         assertEquals(r.s.simulation().actors().size(), r.stage.actors.size());
         assertTrue(r.stage.actors.size() >= 5);
         for (ActorFrame f : r.stage.actors.values()) assertEquals(39, f.tick());
@@ -64,12 +62,10 @@ class CleanupTest {
         r.s.tick();
         assertReclaimed(r);
 
-        // 回收后再调用 tick() 不再推进
         for (int k = 0; k < 10; k++) r.s.tick();
         assertEquals(40, r.s.simulation().tick());
         assertEquals(1, r.closed[0]);
 
-        // 最终帧真实保留在回放里
         @SuppressWarnings("unchecked")
         Map<String, Object> replay = (Map<String, Object>) Json.parse(r.s.exportDocuments().get("t1.prism-choir.s7.replay.json"));
         List<?> frames = (List<?>) replay.get("frames");
@@ -104,7 +100,6 @@ class CleanupTest {
         assertReclaimed(b);
         assertEquals("forced", b.s.result());
 
-        // 截断的回放是真实的 60 帧，没有伪造 summary
         @SuppressWarnings("unchecked")
         Map<String, Object> replay = (Map<String, Object>) Json.parse(b.s.exportDocuments().get("s2.prism-choir.s7.replay.json"));
         assertEquals(60, ((List<?>) replay.get("frames")).size());

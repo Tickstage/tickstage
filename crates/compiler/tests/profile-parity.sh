@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run from any directory. Compare full deliveries, including the compiler report and all pack hashes.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 tmp=$(mktemp -d)

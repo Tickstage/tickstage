@@ -1,4 +1,3 @@
-//! Ember input data only. The optional, operator-supplied compiler owns the binary format.
 mod blueprint;
 mod bundle;
 mod rig;
@@ -57,8 +56,6 @@ fn assets<'a>(ctx: &'a CompileContext) -> Vec<Asset<'a>> {
     let mut shared = BTreeMap::new();
     for (id, model) in &ctx.frontend.models {
         let spec = &fields["models"][id];
-        // The frontend cache key includes the sidecar. A deliberate -Z override
-        // is a different transform from the default +Z model FX.
         if spec["forward"] != "-z" {
             shared.entry(Arc::as_ptr(model)).or_insert(id.as_str());
         }

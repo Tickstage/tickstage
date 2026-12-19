@@ -1,29 +1,18 @@
 use std::fmt;
 
-/// 渲染与编码的统一错误。所有公开 API 只返回该类型，不 panic。
 #[derive(Debug)]
 pub enum RenderError {
-    /// 没有可用 GPU 适配器（无 GPU、驱动缺失或被沙箱屏蔽）。
     NoAdapter,
-    /// 申请 GPU 设备失败。
     RequestDevice(String),
-    /// 参数不合法（尺寸、相机、网格、纹理数据长度等）。
     InvalidInput(String),
-    /// 帧引用了不存在或已释放的纹理。
     UnknownTexture(u32),
-    /// 帧引用了不存在或已释放的网格。
     UnknownMesh(u32),
-    /// wgpu 校验错误或设备错误。
     Gpu(String),
-    /// 读回像素失败。
     Readback(String),
     Io(std::io::Error),
     Png(String),
-    /// 找不到 ffmpeg 可执行文件。
     FfmpegNotFound(String),
-    /// 所请求的编码器不可用（未编译进 ffmpeg 或探测失败）。
     EncoderUnavailable(String),
-    /// ffmpeg 运行失败，附 stderr 尾部。
     Ffmpeg {
         message: String,
         stderr: String,

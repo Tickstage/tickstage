@@ -1,12 +1,3 @@
-//! bbmodel → 原版物品模型部件 + 烘焙骨骼矩阵。
-//!
-//! 部件 = 一根有变换动画的骨骼（或根）加上它下面所有静止子骨骼的 cube，合成一个 item model，
-//! 由一个 ItemDisplay 承载。cube 相对部件坐标系的旋转若不是「单轴、±22.5°/±45°」（与已上线的
-//! rune_crystal 同一写法），就拆成单独的部件，把旋转交给实体变换，保证只用已验证的原版子集。
-//!
-//! 实体矩阵：`E = F · T(c) · S(16/fit) · Ry(180°)`。F 是部件坐标系（像素偏移 → 角色本地方块）在
-//! 该 tick 的矩阵，由 studio-model 采样得到；c、fit 把部件塞进原版 `[-16, 32]` 的坐标范围；
-//! 末尾的 Ry(180°) 抵消原版 ItemDisplay 渲染时额外的 Y 轴翻转（见 studio-item-fx `ITEM_DISPLAY_Y_FLIP`）。
 
 use std::collections::BTreeMap;
 
@@ -16,9 +7,7 @@ use studio_model::{ChannelKind, Layer, LoopMode, Mat4, Model, Playback, RenderMo
 
 pub const RIG_FORMAT: &str = "studio.actor.rig";
 pub const RIG_VERSION: u32 = 1;
-/// Paper 端 `ActorFrame.action` 的取值（`dead` 由 `alive=false` 推出）。
 pub const ACTIONS: [&str; 9] = ["idle", "move", "cast", "charge", "release", "recover", "stunned", "transition", "dead"];
-/// 原版元素坐标范围 [-16, 32]，以 8 为中心的半径。
 const HALF_RANGE: f32 = 23.99;
 const ROT_EPS: f32 = 2e-4;
 const AXES: [&str; 3] = ["x", "y", "z"];
@@ -28,7 +17,6 @@ pub enum ClipMode {
     Loop,
     Once,
     Hold,
-    /// 按施法进度（0..1）取帧；没有进度时按时间 hold。
     Progress,
 }
 
@@ -82,7 +70,6 @@ impl std::fmt::Display for Diag {
     }
 }
 
-/// 动作 → 动画片段。`anim` 为 bbmodel 动画名，`mode` 缺省取 bbmodel 的 loop 设置（cast 缺省 progress）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionSpec {
     pub action: String,
@@ -94,11 +81,9 @@ pub struct ActionSpec {
 pub struct CompileOptions {
     pub id: String,
     pub namespace: String,
-    /// 模型正面朝 -Z 时为 true（编译时绕 Y 转 180°，使正面对齐 Minecraft yaw 0 的 +Z）。
     pub forward_neg_z: bool,
     pub scale: f32,
     pub max_parts: usize,
-    /// 显式映射；未列出的标准动作按同名动画（move 还认 walk，dead 还认 death）自动补齐。
     pub actions: Vec<ActionSpec>,
     pub source_name: String,
     pub source_sha256: String,
@@ -106,7 +91,6 @@ pub struct CompileOptions {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct JFace {
-    /// 原版 0..16 UV。
     pub uv: [f32; 4],
     pub rotation: u32,
     pub texture: usize,
@@ -115,10 +99,8 @@ pub struct JFace {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PElem {
     pub name: String,
-    /// 部件坐标系内的像素坐标（未做 fit）。
     pub from: Vec3,
     pub to: Vec3,
-    /// (轴, 角度, 原点)，仅单轴 ±22.5/±45。
     pub rotation: Option<(usize, f32, Vec3)>,
     pub faces: [Option<JFace>; 6],
     pub light: u8,
@@ -128,7 +110,6 @@ pub struct PElem {
 pub enum Anchor {
     Root,
     Bone(usize),
-    /// 部件坐标系 = 骨骼（或根）· R(rot)。用于原版子集表达不了的 cube 旋转。
     Rotated { bone: Option<usize>, rot: Vec3 },
 }
 
@@ -141,7 +122,6 @@ pub struct Part {
     pub fit: f32,
     pub elements: Vec<PElem>,
     pub bones: Vec<String>,
-    // 导演反解烘焙轨道时用源下标，避免骨骼重名或合批后按部件名猜测。
     source_bones: Vec<Option<usize>>,
 }
 
@@ -149,7 +129,6 @@ impl Part {
     pub fn emissive(&self) -> bool {
         self.elements.iter().any(|e| e.light > 0)
     }
-    /// 全部 cube 都自发光：Paper 端给整个实体设亮度 15（只有部分发光时靠元素 light_emission）。
     pub fn fullbright(&self) -> bool {
         !self.elements.is_empty() && self.elements.iter().all(|e| e.light > 0)
     }
@@ -163,20 +142,17 @@ pub struct Clip {
     pub frames: usize,
 }
 
-/// 编译结果中可复用的骨架：模型 + 部件 + 根矩阵，用于烘焙、参考对照和测试。
 pub struct RigPlan {
     pub model: Model,
     pub parts: Vec<Part>,
     pub root: Mat4,
     pub clips: Vec<Clip>,
-    /// 动作 → clip key。
     pub actions: BTreeMap<String, String>,
 }
 
 pub struct Compiled {
     pub id: String,
     pub plan: RigPlan,
-    /// 资源包内路径 → 内容（不含 pack.mcmeta）。
     pub files: BTreeMap<String, Vec<u8>>,
     pub rig: Value,
     pub diagnostics: Vec<Diag>,
@@ -213,7 +189,6 @@ fn mat3_eq(a: &[[f32; 3]; 3], b: &[[f32; 3]; 3]) -> bool {
     (0..3).all(|c| (0..3).all(|r| (a[c][r] - b[c][r]).abs() < ROT_EPS))
 }
 
-/// 旋转是否可用原版已验证写法表达：`Some(None)` 恒等，`Some(Some((轴, 角)))` 单轴 ±22.5/±45，`None` 不可表达。
 pub fn classify_rotation(m: &Mat4) -> Option<Option<(usize, f32)>> {
     let r = rot3(m);
     if mat3_eq(&r, &rot3(&Mat4::IDENTITY)) {
@@ -249,7 +224,6 @@ fn transpose_apply(m: &Mat4, v: Vec3) -> Vec3 {
     ]
 }
 
-/// 静止骨骼链：从 `anchor`（不含）到 `bone`（含）的局部矩阵乘积，像素单位。
 fn static_chain(model: &Model, anchor: Option<usize>, bone: Option<usize>) -> Mat4 {
     let mut chain = Vec::new();
     let mut cur = bone;
@@ -278,13 +252,11 @@ fn bone_hidden(model: &Model, b: Option<usize>) -> bool {
     false
 }
 
-/// 骨骼路径（用于诊断）。
 fn bone_name(model: &Model, b: Option<usize>) -> String {
     b.map(|i| model.bones[i].name.clone()).unwrap_or_else(|| "<root>".into())
 }
 
 impl RigPlan {
-    /// 部件坐标系在该姿态下的矩阵（像素偏移 → 角色本地方块）。
     pub fn frame(&self, pose: &studio_model::Pose, part: &Part) -> Mat4 {
         let bone_world = |b: Option<usize>| match b {
             Some(i) => pose.bones[i].world,
@@ -297,13 +269,10 @@ impl RigPlan {
         }
     }
 
-    /// 部件的 ItemDisplay `transformation` 矩阵（角色本地，脚底原点，+Z 为前）。
     pub fn entity_matrix(&self, pose: &studio_model::Pose, part: &Part) -> Mat4 {
         self.frame(pose, part) * Mat4::translation(part.center) * Mat4::scale([16.0 / part.fit; 3]) * Mat4::rotation_y(180.0)
     }
 
-    /// 交接专用的反变换。E 为实际发送的 ItemDisplay 矩阵，E · offset 恢复
-    /// 对应 bbmodel 骨骼的像素→方块变换。静态子骨骼可能合批，旋转 cube 也可能拆件。
     pub(crate) fn preview_parts(&self) -> Value {
         let mut parts = Vec::new();
         for p in &self.parts {
@@ -333,7 +302,6 @@ impl RigPlan {
         self.parts.iter().map(|p| self.entity_matrix(&pose, p)).collect()
     }
 
-    /// 片段在本地 tick 的播放设置（与 Paper 端查表语义一致）。
     pub fn clip_playback(&self, clip: &Clip) -> Playback {
         let mode = if clip.mode == ClipMode::Loop { LoopMode::Loop } else { LoopMode::Hold };
         Playback { layers: vec![Layer::new(clip.anim, 0.0).mode(mode)], ..Default::default() }
@@ -344,7 +312,6 @@ impl RigPlan {
     }
 }
 
-/// 3×4 行主序（Minecraft `transformation` 矩阵写法的前三行），保留 5 位小数。
 pub fn row_major12(m: &Mat4) -> [f64; 12] {
     let mut out = [0.0; 12];
     for r in 0..3 {
@@ -377,7 +344,6 @@ fn vec_json(v: Vec3) -> Value {
     Value::Array(v.iter().map(|x| num(round4(*x))).collect())
 }
 
-/// 编译一个角色。诊断里有 error 时 `Compiled::ok()` 为 false，调用方不应发布。
 pub fn compile(src: &str, opts: &CompileOptions) -> Compiled {
     let mut diags = Vec::new();
     let model = match Model::from_bbmodel_str(src) {
@@ -393,7 +359,6 @@ pub fn compile(src: &str, opts: &CompileOptions) -> Compiled {
         let sev = match d.severity {
             Severity::Info => "info",
             Severity::Warning => "warning",
-            // studio-model 的 error 表示数据被丢弃：原版里同样缺失，按不可表达处理。
             Severity::Error => "error",
         };
         diags.push(Diag::new(sev, &format!("model.{}", d.code), d.path.clone(), d.message.clone()));
@@ -406,7 +371,6 @@ pub fn compile(src: &str, opts: &CompileOptions) -> Compiled {
         root = root * Mat4::rotation_y(180.0);
     }
 
-    // ---- 动作映射
     let mut specs: Vec<ActionSpec> = opts.actions.clone();
     for a in ACTIONS {
         if specs.iter().any(|s| s.action == a) {
@@ -451,7 +415,6 @@ pub fn compile(src: &str, opts: &CompileOptions) -> Compiled {
         diags.push(Diag::new("warning", "no_idle", "actions.idle", "没有 idle 片段：未映射的动作回到静止姿态"));
     }
 
-    // ---- 不可表达的动画数据
     let used: Vec<usize> = clips.iter().map(|c| c.anim).collect();
     let mut animated = vec![false; model.bones.len()];
     for (ai, anim) in model.animations.iter().enumerate() {
@@ -479,7 +442,6 @@ pub fn compile(src: &str, opts: &CompileOptions) -> Compiled {
         diags.push(Diag::new("info", "locators_ignored", "locators", format!("{} 个挂点未导出（Paper 端不使用）", model.locators.len())));
     }
 
-    // ---- 贴图
     let mut tex_paths: Vec<Option<String>> = vec![None; model.textures.len()];
     let mut files = BTreeMap::new();
     let mut used_names = Vec::<String>::new();
@@ -512,7 +474,6 @@ pub fn compile(src: &str, opts: &CompileOptions) -> Compiled {
         _ => 0,
     };
 
-    // ---- 部件划分
     let anchor_of = |b: Option<usize>| -> Option<usize> {
         let mut cur = b;
         while let Some(i) = cur {
@@ -523,7 +484,6 @@ pub fn compile(src: &str, opts: &CompileOptions) -> Compiled {
         }
         None
     };
-    // key: (anchor 描述) → 部件下标
     let mut parts: Vec<Part> = Vec::new();
     let mut part_keys: Vec<(Option<usize>, Option<[u32; 3]>, Option<usize>)> = Vec::new();
     let mut hidden_reported = Vec::new();
@@ -563,7 +523,6 @@ pub fn compile(src: &str, opts: &CompileOptions) -> Compiled {
                 ((anchor, None, None), from, to, r.map(|(axis, angle)| (axis, angle, o_e)))
             }
             None => {
-                // 部件坐标系 = W_b · R(e.rot)；元素在其中只平移。
                 let rot_m = Mat4::rotation_euler_zyx(e.rotation);
                 let o1 = sub(e.origin, borigin);
                 let d = sub(transpose_apply(&rot_m, o1), e.origin);
@@ -574,7 +533,6 @@ pub fn compile(src: &str, opts: &CompileOptions) -> Compiled {
                     path.clone(),
                     "cube 旋转不是单轴 ±22.5°/±45°，拆为独立部件，由实体变换承担旋转",
                 ));
-                // 骨骼自身带非法静态旋转时 rel 已不是恒等：直接锚到该骨骼。
                 ((e.bone, Some(bits), Some(usize::MAX)), add(lo, d), add(hi, d), None)
             }
         };
@@ -646,7 +604,6 @@ pub fn compile(src: &str, opts: &CompileOptions) -> Compiled {
         ));
     }
 
-    // ---- fit + 模型文件
     for p in &mut parts {
         let mut lo = [f32::MAX; 3];
         let mut hi = [f32::MIN; 3];
@@ -710,7 +667,6 @@ pub fn compile(src: &str, opts: &CompileOptions) -> Compiled {
     }
 
     let plan = RigPlan { model, parts, root, clips, actions };
-    // 循环片段首尾矩阵必须一致：客户端在回绕的那次更新里按最短路径插值，不接缝就会倒转/跳位。
     for c in plan.clips.iter().filter(|c| c.mode == ClipMode::Loop) {
         let anim = &plan.model.animations[c.anim];
         let hold = Playback { layers: vec![Layer::new(c.anim, 0.0).mode(LoopMode::Hold)], ..Default::default() };

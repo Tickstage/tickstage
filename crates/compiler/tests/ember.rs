@@ -1,4 +1,3 @@
-//! Public assets only. A13 exercises the optional external tools and game client.
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -396,8 +395,6 @@ fn target_cue_cannot_be_redirected_to_the_caster() {
     }
 }
 
-// Derive UUIDs before corrupting the display names. Both source tracks already
-// have opacity keys; change the sidecar values so retaining the old keys fails too.
 fn ward_material_case(mutation: &str) {
     let x = Example::new();
     let source =

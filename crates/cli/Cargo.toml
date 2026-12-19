@@ -14,7 +14,6 @@ name = "studio_cli"
 name = "studio"
 path = "src/main.rs"
 
-# 主命令；与 `studio` 同一份入口，后者保留向后兼容。
 [[bin]]
 name = "tickstage"
 path = "src/bin/tickstage.rs"

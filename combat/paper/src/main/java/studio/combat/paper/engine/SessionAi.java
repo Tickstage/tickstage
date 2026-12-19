@@ -13,17 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
-/**
- * 一局里的 AI：经 bridge-core 的宿主入口 {@link StudioAiHost} 把 AiRuntime 挂到本局那一个 {@link Simulation} 上
- * （同一次 step 里决策，不起别的 JVM，不另跑模拟）。
- * 外部玩家接管仍走核心的 control 输入：scripted 时核心不问策略，mixed 时 AI 继续而玩家输入优先，交还 auto 后 AI 接着决策。
- * 只在主线程使用；结束时 {@link #finish} 冻结统计与逐角色的策略表，之后只读快照。
- */
 public final class SessionAi {
-    /**
-     * summary：保留最近 {@link #MAX_KEPT} 条决策原文（可导出 decisions.json，超出丢最早的）；
-     * none：轻量模式，只累计计数。两者都清理已消失召唤物的运行时状态，内存有界；账本级别不影响任何决策。
-     */
     public enum Ledger { SUMMARY, NONE }
 
     public static final int MAX_KEPT = 20_000;
@@ -42,7 +32,6 @@ public final class SessionAi {
         this.rt = attach(bundle.cfg(), sim, ledger);
     }
 
-    /** 本局与复演共用的挂载点（同一宿主入口、同一 compact 设置）。必须在第一次 step 之前调用。 */
     static StudioAiHost.Session attach(RuntimeConfig cfg, Simulation sim, Ledger ledger) {
         return StudioAiHost.attach(cfg, sim, ledger == Ledger.NONE ? StudioAiHost.Settings.LIGHT : StudioAiHost.Settings.debug(MAX_KEPT));
     }
@@ -51,7 +40,6 @@ public final class SessionAi {
     public Ledger ledger() { return ledger; }
     public boolean finished() { return finalStats != null; }
 
-    /** 结束：把未落定的决策关账，冻结统计和策略表（必须在 Simulation.close 之前）。幂等。 */
     void finish(Simulation sim) {
         if (finalStats != null) return;
         finalRows = rows(sim);
@@ -61,10 +49,8 @@ public final class SessionAi {
 
     public Map<String, Object> stats() { return finalStats != null ? finalStats : rt.stats(); }
 
-    /** 写出决策账本（studio.combat.ai.ledger v1）。只在结束后调用（之后账本不再变化，可在后台线程写）。 */
     void writeLedger(Path file, long seed) throws IOException { rt.writeLedger(file, seed); }
 
-    /** 公开状态：配置名、指纹、每个角色此刻实际使用的策略（考虑阶段与玩家接管）及档案版本哈希。 */
     public Map<String, Object> status(Simulation sim) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("config", bundle.name());
@@ -97,7 +83,6 @@ public final class SessionAi {
             if (v.phase() != null) a.put("phase", v.phase());
             a.put("control", control);
             boolean player = controlled.test(v.id());
-            // scripted 且无人接管 = 场景脚本驱动；有接管者时才是玩家
             a.put("policy", "scripted".equals(control) ? (player ? "player" : "scripted") : "mixed".equals(control) && player ? policy + "+player" : policy);
             if (r != null) {
                 a.put("profile", r.path());
@@ -109,7 +94,6 @@ public final class SessionAi {
         return out;
     }
 
-    /** 导出 sidecar 里的 ai 块（files 由导出方补充）。 */
     Map<String, Object> sidecar() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("config", bundle.name());

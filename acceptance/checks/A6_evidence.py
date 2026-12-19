@@ -1,10 +1,8 @@
-"""Match MM debug execution against the actual generated metaskills."""
 import json
 import re
 
 
 def mm_errors(text):
-    # Paper sometimes prefixes just the exception header with a timestamp.
     messages = re.split(r'(?m)(?=^\[\d\d:\d\d:\d\d\] \[)', text)
     return [m.splitlines()[0] for m in messages
             if re.match(r'^\[[^]]+\] \[[^]]+/(?:WARN|ERROR|SEVERE)\]', m)
@@ -12,7 +10,6 @@ def mm_errors(text):
 
 
 def read_skills(folder):
-    # The emitter writes a single definition per file and JSON-quoted scalars.
     definitions = {}
     for path in folder.glob('*.yml'):
         body = path.read_text().split('\n  Skills:\n', 1)[1]
@@ -33,8 +30,6 @@ CALL = re.compile(r'skill\{s=([^;}]+)')
 
 
 def executed(text, definitions, casts, expected=None):
-    """A cast counts only after following its own Run, any windup Release,
-    and the logged dispatch of a matching concrete mechanic on that thread."""
     reachable, active, pending, done = {}, {}, {}, {}
     for index, line in enumerate(text.splitlines(), 1):
         event = LOG.match(line)
@@ -57,7 +52,6 @@ def executed(text, definitions, casts, expected=None):
                 child = CALL.match(action)
                 if child and child[1] in definitions:
                     reachable[child[1]] = trace
-            # Busy/GCD/cast effects before the release are not evidence.
             if len(trace) > 1 and not any(x.startswith('delay ') for x in body):
                 active[thread] = trace
             continue

@@ -1,5 +1,3 @@
-//! 渲染溯源（report.render.provenance）与「新渲染程序改画面后不得无声覆盖旧版本」的测试。
-//! 解析与漂移判定不需要 GPU；出片部分无 GPU / ffmpeg 时打印 SKIP。
 #![allow(clippy::result_large_err)]
 
 use std::path::{Path, PathBuf};
@@ -119,13 +117,10 @@ fn rep(digest: &str, cover: &str, program: Option<&str>, adapter: &str) -> Value
 #[test]
 fn drift_compares_pixels_and_explains_cause() {
     let new = rep("d174", "c", Some("bbb"), "GPU");
-    // 画面一致：程序变了也允许（只是重编译）。
     assert!(drift(&rep("d174", "c", Some("aaa"), "GPU"), &new).is_none());
     assert!(drift(&rep("d174", "c", None, "GPU"), &new).is_none());
-    // 只有封面 / 条带不同（--cover、--strip 等选项变化）：既有行为，允许覆盖。
     assert!(drift(&rep("d174", "other-cover", Some("bbb"), "GPU"), &new).is_none());
 
-    // 旧报告（无指纹）画面不同：明确说明无法确认程序。
     let f = drift(&rep("e719", "c", None, "GPU"), &new).unwrap();
     assert_eq!(f.first_code(), "render_drift");
     let e = &f.errors[0];
@@ -138,18 +133,15 @@ fn drift_compares_pixels_and_explains_cause() {
     assert_eq!(e["changed"], json!(["frameDigest"]));
     assert!(e["hint"].as_str().unwrap().contains("--replace"));
 
-    // 程序不同且画面不同。
     let f = drift(&rep("e719", "x", Some("aaa"), "GPU"), &new).unwrap();
     let msg = f.errors[0]["message"].as_str().unwrap();
     assert!(msg.contains("渲染程序已变"), "{msg}");
     assert_eq!(f.errors[0]["changed"], json!(["frameDigest", "cover"]));
 
-    // 程序相同、画面不同：指向适配器 / 不确定性。
     let f = drift(&rep("e719", "c", Some("bbb"), "Other GPU"), &new).unwrap();
     let msg = f.errors[0]["message"].as_str().unwrap();
     assert!(msg.contains("适配器") && msg.contains("Other GPU"), "{msg}");
 
-    // 旧报告没有任何画面摘要：无法确认，按不同处理。
     let bare = json!({ "status": "preview", "stats": {}, "render": {} });
     let f = drift(&bare, &new).unwrap();
     assert!(f.errors[0]["message"]
@@ -182,10 +174,8 @@ fn reports_record_provenance_and_block_silent_pixel_overwrite() {
     assert_eq!(pv["encoder"]["requested"], "auto");
     assert!(pv["encoder"]["ffmpeg"].is_string());
     assert_eq!(res["provenance"], *pv, "stdout 结果（batch 汇总）带同一份溯源");
-    // 既有字段语义不变。
     assert_eq!(report["render"]["adapter"], pv["adapter"]["name"]);
     assert_eq!(report["render"]["tool"], "studio-cli 0.1.0");
-    // 溯源字段不含本机路径或用户目录（适配器名在 GL 后端可能带 `/`，只查程序与编码器段）。
     let mut ss = Vec::new();
     strings(&pv["program"], &mut ss);
     strings(&pv["encoder"], &mut ss);
@@ -199,12 +189,10 @@ fn reports_record_provenance_and_block_silent_pixel_overwrite() {
         assert!(home.len() < 2 || !s.contains(&home), "含用户目录: {s}");
     }
 
-    // 同一二进制同输入：另起会话重渲，报告逐字节一致（允许覆盖）。
     let (res, f) = Session::new(small_cfg(), Env::from_env()).render_work(prep(&scene), &out);
     assert!(f.is_none(), "{res}");
     assert_eq!(std::fs::read(&report_path).unwrap(), first);
 
-    // 模拟旧程序产物：旧报告无溯源字段、画面摘要不同 → 拒绝换入，旧版本逐字节不动、不留临时目录。
     let mut legacy = report.clone();
     legacy["render"].as_object_mut().unwrap().remove("provenance");
     legacy["stats"]["frameDigest"] = json!("e719cdb1d4e5cb4751e06ee58fbe0bdb2e6987477950b5ecf6dd53118b45ca8a");
@@ -229,7 +217,6 @@ fn reports_record_provenance_and_block_silent_pixel_overwrite() {
         .collect();
     assert!(leftovers.is_empty(), "残留临时目录 {leftovers:?}");
 
-    // 同样的旧产物，指纹存在但不同：诊断指出程序已变。
     let mut older = report.clone();
     older["render"]["provenance"]["program"]["sha256"] = json!("0".repeat(64));
     older["stats"]["frameDigest"] = json!("e719");
@@ -239,7 +226,6 @@ fn reports_record_provenance_and_block_silent_pixel_overwrite() {
     assert_eq!(f.first_code(), "render_drift");
     assert!(f.errors[0]["message"].as_str().unwrap().contains("渲染程序已变"));
 
-    // 旧报告无溯源字段但画面一致（同一画面的旧作品）：照常允许重渲。
     let mut same = report.clone();
     same["render"].as_object_mut().unwrap().remove("provenance");
     std::fs::write(&report_path, serde_json::to_vec_pretty(&same).unwrap()).unwrap();
@@ -247,7 +233,6 @@ fn reports_record_provenance_and_block_silent_pixel_overwrite() {
     assert!(f.is_none(), "{res}");
     assert_eq!(std::fs::read(&report_path).unwrap(), first);
 
-    // 同一程序只改封面选项：逐帧摘要不变，按既有行为直接覆盖。
     let mut cfg = small_cfg();
     cfg.cover = CoverSpec::At(TimeSpec::parse("50%").unwrap());
     let (res, f) = Session::new(cfg, Env::from_env()).render_work(prep(&scene), &out);
@@ -256,7 +241,6 @@ fn reports_record_provenance_and_block_silent_pixel_overwrite() {
     assert_eq!(recovered["stats"]["cover"]["selection"], "explicit");
     assert_eq!(recovered["stats"]["frameDigest"], report["stats"]["frameDigest"]);
 
-    // --replace 显式覆盖。
     std::fs::write(&report_path, &legacy_bytes).unwrap();
     let mut cfg = small_cfg();
     cfg.replace = true;

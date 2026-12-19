@@ -1,9 +1,3 @@
-//! studio-fx-preview：以**最终交付目录**为准的目标预览。
-//!
-//! 交付目录（manifest + resourcepack.zip + effects/*.fxp.json）→ `bundle::verify` → 资源包解压 →
-//! 播放文件转 item-fx 时间线 + 原版粒子事件（中立层文件）→ studio-item-fx 解析真实物品模型
-//! （命名空间、父链、PNG/UV、镂空/半透明、元素旋转、display）→ studio-render 离屏出图 / MP4。
-//! 退出码：0 成功；1 校验失败或有 Error 级资源诊断（仅几何近似仍成功）；2 用法错误；3 IO/GPU 错误。
 
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -48,7 +42,6 @@ struct Opts {
     layers_only: bool,
     size: (u32, u32),
     fps: u32,
-    /// None = 按时间线包围盒自动取景
     eye: Option<[f32; 3]>,
     target: Option<[f32; 3]>,
     fov: f32,
@@ -183,11 +176,9 @@ fn write_json(path: &Path, v: &Value) -> Result<(), String> {
     std::fs::write(path, s).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// 默认使用 Tickstage 自有 RGBA 帧。显式提供外部资源时，仅在内存中覆盖对应类型。
 #[derive(Default)]
 struct ParticleSprites {
     by_kind: HashMap<String, Vec<gpu::Image>>,
-    /// 资源可能来自包内、自有贴图或显式提供的本机 ZIP。仅保留逻辑键。
     external: Vec<String>,
     packaged: Vec<String>,
     builtin: Vec<String>,
@@ -195,7 +186,6 @@ struct ParticleSprites {
 }
 
 impl ParticleSprites {
-    // 供复用本渲染器的桌面端单独加载粒子。
     #[allow(dead_code)]
     fn load(jar: Option<&Path>, kinds: &[String]) -> Result<Self, String> {
         let overlay = fidelity::Overlay::new(&fidelity::OverlayOptions { client_jar: jar, geometry_fallback: false })?;
@@ -238,23 +228,18 @@ impl ParticleSprites {
     }
 }
 
-/// GPU 资源缓存。物品网格走 studio-render 扩展绘制（逐顶点颜色 + 背面剔除），
-/// 光照（方向明暗 × 光照贴图）逐帧算进顶点色。
 #[derive(Default)]
 struct GpuCache {
     floor: Option<gpu::TextureId>,
-    // 一帧内每个连续绘制批次独占一个槽。按峰值复用，不能按模型 ID 覆写仍待提交的顶点色。
     meshes: Vec<gpu::ExtMeshId>,
     scratch: gpu::ExtMeshData,
     textures: HashMap<fx::TextureId, (gpu::TextureId, fx::TextureFrame)>,
     sprites: HashMap<(String, u32), gpu::TextureId>,
 }
 
-/// 3×3 部分的逆转置（原版 `PoseStack.Pose.computeNormalMatrix`）作用到法线上并归一化。
 fn normal_to_world(m: &fx::Mat4, n: [f32; 3]) -> [f32; 3] {
     let c = m.cols;
     let a = [[c[0][0], c[1][0], c[2][0]], [c[0][1], c[1][1], c[2][1]], [c[0][2], c[1][2], c[2][2]]];
-    // 余子式矩阵 = det · M^{-T}
     let cof = |r0: usize, c0: usize| {
         let (r1, r2) = ((r0 + 1) % 3, (r0 + 2) % 3);
         let (c1, c2) = ((c0 + 1) % 3, (c0 + 2) % 3);
@@ -274,7 +259,6 @@ fn normal_to_world(m: &fx::Mat4, n: [f32; 3]) -> [f32; 3] {
     }
 }
 
-/// 只排四边形引用，排序时不搬动顶点。每个实例保留自己的变换、颜色和亮度。
 struct ItemQuad<'a> {
     transform: &'a fx::Mat4,
     batch: &'a fx::MeshBatch,
@@ -321,7 +305,6 @@ impl GpuCache {
                 }
             }
         }
-        // 透视视图按四边形中心到相机的距离稳定排序。跨模型、跨纹理保持顺序，只合并连续同材质段。
         translucent.sort_by(|a, b| b.distance_squared.total_cmp(&a.distance_squared));
         for quads in [&opaque, &translucent] {
             for run in quads.chunk_by(|a, b| a.texture == b.texture) {
@@ -387,8 +370,6 @@ impl GpuCache {
     }
 }
 
-/// 原版物品渲染类型 `item_entity_translucent_cull`：剔除背面、写深度；镂空批次按不透明 cutout 画。
-/// 光照已在顶点色里，材质一律不再受渲染器自带的方向光影响。
 fn item_material(m: fx::Material, cull: bool) -> gpu::ExtMaterial {
     let cull = if cull { gpu::CullMode::Back } else { gpu::CullMode::None };
     match m {
@@ -417,13 +398,11 @@ struct FrameStats {
     states: Vec<Value>,
 }
 
-/// `t = None`：只画环境与地面（同机位背景，供对照脚本做背景相减）。
 fn render_at(r: &mut gpu::Renderer, cache: &mut GpuCache, s: &Scene, t: Option<f64>) -> gpu::Result<(gpu::Image, FrameStats)> {
     let mut frame = gpu::Frame::new(s.camera);
     if let Some(stage) = s.backdrop {
         stage.draw(r, cache, &mut frame, &s.light)?;
     } else {
-        // 独立材质测试的无环境底色。
         frame.environment = gpu::Environment { sky_zenith: [0.; 3], sky_horizon: [0.; 3], sky_ground: [0.; 3], ..Default::default() };
     }
     let mut ext = gpu::ExtFrame::new();
@@ -463,7 +442,6 @@ fn render_at(r: &mut gpu::Renderer, cache: &mut GpuCache, s: &Scene, t: Option<f
     Ok((r.render_ext(&frame, &ext)?, st))
 }
 
-/// 场地随交付物载入一次。纹理只保留在内存和当前 GPU 缓存里。
 struct Backdrop {
     atmosphere: gpu::Atmosphere,
     ground: bool,
@@ -532,7 +510,6 @@ impl Backdrop {
     }
 }
 
-/// 3×5 点阵数字与少量字母，用于条带上的 tick 标签。
 fn glyph(c: char) -> [u8; 5] {
     match c {
         '0' => [7, 5, 5, 5, 7],
@@ -575,7 +552,6 @@ fn draw_text(img: &mut gpu::Image, x0: u32, y0: u32, s: &str, scale: u32) {
     }
 }
 
-/// 2 列条带，每格缩小一半（2×2 平均）。
 fn contact_sheet(frames: &[(f64, gpu::Image)]) -> gpu::Image {
     let (w, h) = (frames[0].1.width / 2, frames[0].1.height / 2);
     let cols = 2u32;
@@ -615,7 +591,6 @@ fn diag_json(d: &fx::Diagnostic) -> Value {
     serde_json::to_value(d).unwrap_or(Value::Null)
 }
 
-/// 已解析模型的摘要：证明预览用的是真实几何（批次、三角形、纹理、镂空），而不是包围盒色块。
 fn model_summary(lib: &mut fx::AssetLibrary, ids: &[String]) -> Value {
     let mut out = serde_json::Map::new();
     for id in ids {
@@ -653,7 +628,6 @@ fn fidelity_num(x: f64) -> Value {
     studio_delivery::jsonv::num(x)
 }
 
-/// 全时段（每 2 tick 采样）模型包围盒 → 机位：从 +Z（锚点前方）方向、仰角 22° 看向中心，距离让包围球占画面约 70%。
 fn auto_camera(tl: &fx::Timeline, lib: &fx::AssetLibrary, fov: f32, size: (u32, u32)) -> ([f32; 3], [f32; 3]) {
     let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
     let mut t = 0;
@@ -704,7 +678,6 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, resources: &fidelity::O
     });
     write_json(&edir.join("particles.json"), &particles_doc)?;
 
-    // 每个效果单独记录实际读取的资源，避免整包的引用污染单效果报告。
     let resources = resources.for_effect();
     let mut lib = fx::AssetLibrary::open_with_fallback(&ob.pack_dir, resources.clone()).map_err(|d| d.to_string())?;
     let spec = serde_json::from_value(timeline.clone()).map_err(|e| e.to_string())?;
@@ -712,7 +685,6 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, resources: &fidelity::O
     let light_env = LightEnv::overworld(o.time_of_day, o.gamma);
     let light = light_env.table();
     let backdrop = Backdrop::load(&ob.pack_dir, &resources, light_env, o.ground && !o.layers_only, o.flat)?;
-    // 当前 CLI 按 timeOfDay 使用彩色光照贴图，另保留旧查看器兼容的标量。
     tl.daylight = cli_daylight(&light);
     let models: Vec<String> = eff.fxp["models"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
     let model_info = model_summary(&mut lib, &models);
@@ -939,7 +911,6 @@ fn process_effect(o: &Opts, ob: &fidelity::OpenedBundle, resources: &fidelity::O
     Ok(EffectResult { report, valid })
 }
 
-/// item-fx 标量亮度 `light_factor(0, 15, d)` 等于露天光照贴图三通道平均时的 d（二分）。
 fn cli_daylight(light: &LightTable) -> f32 {
     let c = light.get(0, 15);
     let goal = (c[0] + c[1] + c[2]) / 3.0;
@@ -955,7 +926,6 @@ fn cli_daylight(light: &LightTable) -> f32 {
     (lo + hi) * 0.5
 }
 
-/// CLI 场景共享光照和粒子事件；回退项写入 meta.warnings。
 #[allow(clippy::too_many_arguments)]
 fn cli_scene(eff: &fidelity::Effect, layers: &fidelity::Layers, tl: &fx::Timeline, o: &Opts, eye: [f32; 3], target: [f32; 3], jar_mode: &str, notes: &[Note], backdrop: &Backdrop, sprites:&ParticleSprites) -> Value {
     let sun = LightEnv::overworld(o.time_of_day, o.gamma);
@@ -1030,7 +1000,6 @@ fn run(o: &Opts) -> Result<bool, (u8, String)> {
             return Ok(false);
         }
     };
-    // 不让失败或被中断的重渲染沿用上一次的成功状态。
     write_json(&o.out.join("report.json"), &json!({"ok":false,"stage":"preview","incomplete":true})).map_err(|e| (3, e))?;
     let resources = fidelity::Overlay::new(&fidelity::OverlayOptions { client_jar: o.client_jar.as_deref(), geometry_fallback: true })
         .map_err(|e| (3, e))?;
@@ -1107,8 +1076,6 @@ fn test_dir(tag: &str) -> PathBuf {
     target.join("layer-tests").join(format!("{tag}-{}-{stamp}", std::process::id()))
 }
 
-/// 剔除不变量（需要 GPU）：封闭体剔除前后一致；单面片背面不可见；零厚度双面（正反两套三角形）与
-/// item/generated 两侧可见；镂空（alpha < 0.1）透出背景。无 GPU 时设 `STUDIO_SKIP_GPU_TESTS=1` 跳过。
 #[cfg(test)]
 mod cull_tests {
     use super::*;
@@ -1123,7 +1090,6 @@ mod cull_tests {
         Some(gpu::Renderer::new(gpu::RendererConfig { width: S, height: S, ..Default::default() }).expect("GPU 不可用（可设 STUDIO_SKIP_GPU_TESTS=1 跳过）"))
     }
 
-    /// 逆时针（从正面看）四边形 a b c d。
     fn quad(m: &mut gpu::ExtMeshData, q: [[f32; 3]; 4]) {
         let uv = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
         let i: Vec<u32> = (0..4).map(|k| m.push_vertex(q[k], uv[k], [1.0, 0.1, 0.1, 1.0])).collect();
@@ -1188,8 +1154,6 @@ mod cull_tests {
         assert!((n[0] / n[1] + 1.5).abs() < 1e-6);
     }
 
-    /// 两个同模型实例，位置与光照不同。另一个模型的一片绿玻璃插在红蓝两面之间。
-    /// 交换提交次序不应让末实例的灯光覆盖前者，也不能丢掉深处的颜色。
     #[test]
     fn independent_instances_and_interleaved_glass() {
         let Some(mut r) = renderer() else { return };
@@ -1246,7 +1210,6 @@ mod cull_tests {
         let Some(mut r) = renderer() else { return };
         let mut m = gpu::ExtMeshData::new();
         let h = 0.5;
-        // 立方体六面，均从外侧看为逆时针
         quad(&mut m, [[-h, -h, h], [h, -h, h], [h, h, h], [-h, h, h]]);
         quad(&mut m, [[h, -h, -h], [-h, -h, -h], [-h, h, -h], [h, h, -h]]);
         quad(&mut m, [[h, -h, h], [h, -h, -h], [h, h, -h], [h, h, h]]);
@@ -1277,11 +1240,9 @@ mod cull_tests {
     #[test]
     fn double_sided_zero_thickness_and_generated_items_stay_visible() {
         let Some(mut r) = renderer() else { return };
-        // 零厚度双面（Blockbench 双面 / item/generated 正反两层）：两套绕序相反的三角形共面
         let mut m = gpu::ExtMeshData::new();
         quad(&mut m, front_quad());
         quad(&mut m, reversed(front_quad()));
-        // item/generated 的挤出：正反面相距 1/16
         let mut g = gpu::ExtMeshData::new();
         quad(&mut g, front_quad().map(|p| [p[0], p[1], 1.0 / 32.0]));
         quad(&mut g, reversed(front_quad()).map(|p| [p[0], p[1], -1.0 / 32.0]));
@@ -1298,7 +1259,6 @@ mod cull_tests {
     #[test]
     fn cutout_holes_show_the_background() {
         let Some(mut r) = renderer() else { return };
-        // 4×4 白色纹理，中间 2×2 alpha = 0（原版 alpha < 0.1 丢弃）
         let mut rgba = vec![255u8; 4 * 4 * 4];
         for y in 1..3 {
             for x in 1..3 {
@@ -1316,14 +1276,12 @@ mod cull_tests {
                 let c = px(&img, S / 2, S / 2);
                 let bg = px(&empty, S / 2, S / 2);
                 assert!((0..3).all(|k| c[k].abs_diff(bg[k]) <= 6), "{mat:?} {eye:?}：镂空处 {c:?} ≠ 背景 {bg:?}");
-                // 四边一圈不透明（四边形在画面中约占 ±13 像素）
                 assert!(is_red(px(&img, S / 2 - 11, S / 2)), "{mat:?} {eye:?}：镂空边框不可见");
             }
         }
     }
 }
 
-/// 诊断开关 `--layer` / `--entity-states`：解析、默认值，以及对交付样例的分层出图（需要 GPU）。
 #[cfg(test)]
 mod layer_tests {
     use super::*;
@@ -1398,7 +1356,6 @@ mod layer_tests {
             return;
         };
         let f = |r: &Value, i: usize, k: &str| r["render"]["frames"][i][k].as_u64().unwrap();
-        // 默认输出不带诊断字段（与修改前逐字节一致由 crystal-calibration.sh 对 QA 参考帧比对）
         assert!(all["render"].get("layer").is_none());
         assert!(all["render"]["frames"][0].get("entityStates").is_none());
         assert_eq!(ent["render"]["layer"], "entities");
@@ -1409,7 +1366,6 @@ mod layer_tests {
             assert_eq!(f(&ent, i, "triangles"), f(&all, i, "triangles"));
             assert_eq!(f(&par, i, "particles"), f(&all, i, "particles"));
         }
-        // tick 30：法阵缩放 4；tick 94.5：t92 起 4 tick 从 2.988889 插值到 1.111111，进度 2.5/4
         let disc = |i: usize| ent["render"]["frames"][i]["entityStates"].as_array().unwrap().iter().find(|e| e["id"] == "disc").unwrap()["scale"][0].as_f64().unwrap();
         assert!((disc(0) - 4.0).abs() < 1e-6);
         assert!((disc(1) - (2.988889 + (1.111111 - 2.988889) * 2.5 / 4.0)).abs() < 1e-4, "{}", disc(1));

@@ -1,5 +1,3 @@
-// 有声作品（./studio render --audio）接入作品库：便携包的音效配置与音源核对、来源标记交叉核对、
-// 本机原版声音不进分享包、预览被换只作废视觉。真实样例只读，先拷到 web/ 下点前缀的临时目录再改。
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -41,14 +39,11 @@ function copyWork(src, name, mutate) {
   mutate?.(dst);
   return dst;
 }
-// 改清单后同步 report.portable.manifestSha256，只留下想测的那一类错误。
 function rebindManifest(dir) {
   const m = fs.readFileSync(path.join(dir, 'portable/portable.json'));
   editJson(path.join(dir, 'report.json'), (r) => { r.portable.manifestSha256 = sha(m); });
 }
 
-// 本机原版作品：只取 minimal-ring 的报告、配置、场景、便携包（不含任何原版声音），
-// 成品视频与 WAV 用原创的 star-rite 文件顶替，并把 report.audio.outputs 指向它们。
 function makeLocalOnly(name, mutate) {
   const dst = path.join(lib, name);
   fs.mkdirSync(dst, { recursive: true });
@@ -101,14 +96,12 @@ describe('有声作品（真实样例副本）', { skip: !HAS && '缺少 out/acc
     fs.mkdirSync(lib, { recursive: true });
     copyWork(STAR, 'star');
     copyWork(ENSEMBLE, 'ensemble');
-    // 便携包里的坏件与未声明项
     copyWork(STAR, 'cfg-tamper', (d) => fs.appendFileSync(path.join(d, 'portable/audio.json'), ' '));
     copyWork(STAR, 'origin-cfg-tamper', (d) => fs.appendFileSync(path.join(d, 'portable/origin.audio.json'), ' '));
     copyWork(STAR, 'pack-tamper', (d) => fs.appendFileSync(path.join(d, 'portable/assets/0539c3ce306d-demo_pack/assets/studiodemo/sounds.json'), ' '));
     copyWork(STAR, 'pack-extra', (d) => fs.writeFileSync(path.join(d, 'portable/assets/0539c3ce306d-demo_pack/assets/studiodemo/extra.ogg'), 'x'));
     copyWork(STAR, 'cfg-missing', (d) => fs.unlinkSync(path.join(d, 'portable/origin.audio.json')));
     copyWork(STAR, 'cfg-rewritten', (d) => {
-      // 改包内配置并同步清单摘要：配置不再等于“原始配置 + 登记改写”。
       const p = path.join(d, 'portable/audio.json');
       const b = Buffer.from(fs.readFileSync(p, 'utf8').replace('"seed": 0', '"seed": 4'));
       assert.notEqual(sha(b), sha(fs.readFileSync(p)), '样例配置里应有 seed');
@@ -129,11 +122,9 @@ describe('有声作品（真实样例副本）', { skip: !HAS && '缺少 out/acc
     copyWork(STAR, 'no-pkg', (d) => {
       fs.rmSync(path.join(d, 'portable'), { recursive: true });
       editJson(path.join(d, 'report.json'), (r) => { delete r.portable; r.dependencies = []; });
-      // 场景里仍有 x-layers 引用时本来就算缺包；这里只验证“仅有音效”也算外部依赖
       editJson(path.join(d, 'scene.json'), (s) => { delete s['x-layers']; });
       editJson(path.join(d, 'report.json'), (r) => { r.sceneSha256 = sha(fs.readFileSync(path.join(d, 'scene.json'))); });
     });
-    // 成品与记录
     copyWork(STAR, 'wav-swapped', (d) => fs.copyFileSync(path.join(ENSEMBLE, 'preview.wav'), path.join(d, 'preview.wav')));
     copyWork(STAR, 'mp4-swapped', (d) => fs.copyFileSync(path.join(ENSEMBLE, 'preview.mp4'), path.join(d, 'preview.mp4')));
     copyWork(STAR, 'work-cfg-edited', (d) => fs.appendFileSync(path.join(d, 'audio.json'), ' '));
@@ -141,12 +132,10 @@ describe('有声作品（真实样例副本）', { skip: !HAS && '缺少 out/acc
       fs.copyFileSync(path.join(ENSEMBLE, 'preview.wav'), path.join(d, 'take2.wav'));
       editJson(path.join(d, 'report.json'), (r) => { r.artifacts.take2 = 'take2.wav'; });
     });
-    // 来源标记
     copyWork(STAR, 'claims-local', (d) => editJson(path.join(d, 'report.json'), (r) => { r.audio.distribution = 'local-only'; }));
     copyWork(STAR, 'mix-says-vanilla', (d) => editJson(path.join(d, 'preview.report.json'), (r) => { r.resources.push({ layer: 'vanilla-index:29', origin: 'vanilla' }); }));
     copyWork(STAR, 'unknown-dist', (d) => editJson(path.join(d, 'report.json'), (r) => { r.audio.distribution = 'cc-by'; }));
     copyWork(STAR, 'audio-stripped', (d) => editJson(path.join(d, 'report.json'), (r) => { delete r.audio; }));
-    // 本机原版
     makeLocalOnly('ring');
     makeLocalOnly('ring-claims-original', (d) => editJson(path.join(d, 'report.json'), (r) => { r.audio.distribution = 'original'; r.audio.vanilla = false; }));
 

@@ -1,4 +1,3 @@
-"""Data-only visual subset and sound event closure. Never extract a JAR to disk."""
 import io
 import json
 import re

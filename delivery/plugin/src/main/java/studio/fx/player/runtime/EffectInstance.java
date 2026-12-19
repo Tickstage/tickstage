@@ -12,20 +12,6 @@ import studio.fx.player.format.Op;
 import studio.fx.player.format.Playback;
 import studio.fx.player.format.Transform;
 
-/**
- * 一次播放。每个实例拥有独立的实体句柄与状态，只读共享 {@link Playback}，因此重复播放互不污染。
- *
- * <p>每个服务器 tick 调用一次 {@link #tick()}，顺序固定为：
- * <ol>
- *   <li>超时检查（age &gt; timeout → TIMEOUT）</li>
- *   <li>锚点检查（失效 → CASTER_GONE；换世界 → WORLD_CHANGED）</li>
- *   <li>实体存活检查（任一被外部移除 → ENTITY_LOST）</li>
- *   <li>跟随：锚点移动/转向时移动已有实体</li>
- *   <li>执行本 tick 指令：spawn → model → transform → particle → sound → despawn</li>
- *   <li>推进；执行完 durationTicks 那一 tick 后 COMPLETED（untilStopped 则进入保持）</li>
- * </ol>
- * 任何一步抛出异常都会以 ERROR 结束并清理全部实体。
- */
 public final class EffectInstance {
     public enum Phase { PLAYING, HOLDING, ENDED }
 
@@ -42,7 +28,6 @@ public final class EffectInstance {
             this.to = t;
         }
 
-        /** 服务器侧估算的当前平移（与客户端线性插值一致），用于挂在实体上的粒子/声音。 */
         double[] translationAt(int tick) {
             if (duration <= 0 || tick >= start + duration) {
                 return to.translation();
@@ -51,7 +36,6 @@ public final class EffectInstance {
             return Transform.lerpTranslation(from, to, u);
         }
 
-        /** 新插值从当前估算值开始（与客户端“从当前显示值过渡”一致）。 */
         void retarget(int tick, Transform target, int d) {
             double[] cur = translationAt(tick);
             this.from = new Transform(cur, to.rotation(), to.scale());
@@ -101,12 +85,10 @@ public final class EffectInstance {
     public boolean running() { return phase != Phase.ENDED; }
     public EndReason endReason() { return endReason; }
     public String endDetail() { return endDetail; }
-    /** 下一次 {@link #tick()} 将执行的播放 tick。 */
     public int playbackTick() { return tick; }
     public int age() { return age; }
     public int liveEntityCount() { return live.size(); }
 
-    /** 推进一个服务器 tick。已结束的实例调用无副作用。 */
     public void tick() {
         if (phase == Phase.ENDED) {
             return;
@@ -201,7 +183,6 @@ public final class EffectInstance {
     private EntityState state(String entity) {
         EntityState s = live.get(entity);
         if (s == null) {
-            // 播放文件已校验生命周期，这里出现说明实体在本实例外被替换/移除
             throw new IllegalStateException("实体 " + entity + " 不存在于实例 " + id);
         }
         return s;
@@ -216,7 +197,6 @@ public final class EffectInstance {
         throw new IllegalStateException("未声明的实体 " + entity);
     }
 
-    /** 结束并清理。幂等：重复调用只有第一次生效。 */
     public boolean end(EndReason reason, String detail) {
         if (phase == Phase.ENDED) {
             return false;

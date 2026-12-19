@@ -5,11 +5,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Minimal strict JSON reader. Objects become {@link LinkedHashMap} (key order preserved),
- * arrays {@link ArrayList}, integers without fraction/exponent {@link Long}, other numbers {@link Double}.
- * Duplicate keys are rejected so that a document has exactly one meaning.
- */
 public final class Json {
     private final String s;
     private int i;

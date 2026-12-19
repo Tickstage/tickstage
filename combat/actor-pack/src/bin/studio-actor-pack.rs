@@ -1,9 +1,3 @@
-//! studio-actor-pack 命令行：
-//!   build <manifest.json> --out <dir> [--merge <resourcepack.zip>] [--no-preview]
-//!   inspect <file.bbmodel> [--forward -z] [--max-parts N]
-//!   gen-samples <dir> [--handoff]
-//!   handoff <manifest.json> --out <new dir> [--base-visuals V] [--stage S] [--replay R] [--merge <resourcepack.zip>]
-//!           [--fx-playback <x.fxp.json>]... [--shot <shot.json>]... [--no-preview]
 
 use std::path::PathBuf;
 use std::process::ExitCode;

@@ -1,4 +1,3 @@
-"""All bytes are synthetic. Network and the production cache are replaced before use."""
 import contextlib
 import hashlib
 import io

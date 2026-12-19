@@ -1,6 +1,3 @@
-//! 便携重放包：带依赖的合奏样例复制到全新位置、删掉源资源后仍能校验与重放（帧摘要一致），
-//! 篡改 / 缺件 / 越界 / 符号链接有机器可读诊断，普通单文件场景、批量与版本冲突不退化。
-//! 没有 GPU 或 ffmpeg 时跳过出图部分（校验与打包部分不需要 GPU）。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -36,7 +33,6 @@ fn gpu_and_ffmpeg() -> bool {
     gpu && ff
 }
 
-/// 以 `root` 为 STUDIO_ROOT、`cwd` 为工作目录运行二进制。
 fn studio_in(root: &Path, cwd: &Path, args: &[&str]) -> (Value, i32) {
     let o = Command::new(env!("CARGO_BIN_EXE_studio"))
         .args(args)
@@ -75,7 +71,6 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// 把合奏样例需要的四个目录复制成一个独立“源仓库”。
 fn source_copy(dir: &Path) -> PathBuf {
     let repo = Env::from_env().root;
     let src = dir.join("src");
@@ -101,7 +96,6 @@ fn codes(v: &Value) -> Vec<String> {
         .collect()
 }
 
-/// (layer, role) → sha256；用来比较“依赖内容”而与路径无关。
 fn dep_digests(v: &Value) -> BTreeMap<String, String> {
     v["dependencies"]
         .as_array()
@@ -201,7 +195,6 @@ fn ensemble_package_replays_from_a_fresh_location() {
     let gpu = gpu_and_ffmpeg();
     let before = gpu.then(|| png_digests(&src, &scene, &dir.join("png-a")));
 
-    // 换到全新位置，删掉源资源副本与原包，仓库根指向空目录。
     let far = dir.join("elsewhere/deep/archive");
     copy_dir(&pkg, &far);
     std::fs::remove_dir_all(&src).unwrap();
@@ -222,7 +215,6 @@ fn ensemble_package_replays_from_a_fresh_location() {
     let (v, code) = studio(&empty, &["validate", s(&far.join("scene.json"))]);
     assert_eq!((code, &v["input"]["kind"]), (0, &json!("portable")), "{v}");
 
-    // 包内不含机器路径。
     let mut files = Vec::new();
     all_files(&far, &mut files);
     let needle = dir.to_string_lossy().into_owned();
@@ -322,7 +314,6 @@ fn tamper_missing_and_reference_policy_diagnostics() {
         }),
         "portable_scene_tampered",
     );
-    // 同时改场景并重算清单哈希：仍不等于“原始场景 + 登记改写”，拒绝。
     expect(
         variant("scene-consistent", &|d| {
             let p = d.join("scene.json");
@@ -356,7 +347,6 @@ fn tamper_missing_and_reference_policy_diagnostics() {
         "portable_symlink",
     );
 
-    // 越出受控目录的引用：场景放在单独目录，引用其外的模型。
     let alone = dir.join("alone");
     let (lone, mut raw) = outside_scene(&src, &alone);
     let (v, code) = studio(&alone.join("scene"), &["validate", s(&lone)]);
@@ -380,7 +370,6 @@ fn tamper_missing_and_reference_policy_diagnostics() {
         ],
     );
     assert_eq!(code, 0, "{v}");
-    // 调用者工作目录（项目根）也是受控根：agent 在项目根调用、场景在 .studio-agent/scenes 下即是此情形。
     let (v, code) = studio_in(
         &alone.join("scene"),
         &alone,
@@ -388,7 +377,6 @@ fn tamper_missing_and_reference_policy_diagnostics() {
     );
     assert_eq!(code, 0, "{v}");
 
-    // 隐藏目录里的资源不打包。
     std::fs::create_dir_all(alone.join("scene/.private")).unwrap();
     std::fs::copy(
         alone.join("outside/ward.bbmodel"),
@@ -407,7 +395,6 @@ fn tamper_missing_and_reference_policy_diagnostics() {
         "{v}"
     );
 
-    // 资源包内的符号链接、输出落进依赖目录（循环）。
     #[cfg(unix)]
     {
         let packdir = src.join("examples/item-fx/crystal_ripple_pack");
@@ -431,7 +418,6 @@ fn tamper_missing_and_reference_policy_diagnostics() {
         std::fs::remove_file(packdir.join("zz-link.json")).unwrap();
     }
 
-    // 已存在的输出：非便携包目录拒绝；便携包需 --replace。
     let (v, code) = studio(&src, &["portable", s(&scene), "--out", s(&alone)]);
     assert_eq!(
         (code, codes(&v)),
@@ -450,7 +436,6 @@ fn tamper_missing_and_reference_policy_diagnostics() {
         m,
         "同一来源重打包结果相同"
     );
-    // 对包再打包是不动点。
     let (v, code) = studio(&src, &["portable", s(&pkg), "--out", s(&dir.join("pkg2"))]);
     assert_eq!(code, 0, "{v}");
     assert_eq!(
@@ -460,7 +445,6 @@ fn tamper_missing_and_reference_policy_diagnostics() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 单独目录里的场景 `<dir>/scene/s.json`，模型引用场景目录之外的 `../outside/ward.bbmodel`。
 fn outside_scene(src: &Path, dir: &Path) -> (PathBuf, Value) {
     std::fs::create_dir_all(dir.join("scene")).unwrap();
     std::fs::create_dir_all(dir.join("outside")).unwrap();
@@ -482,7 +466,6 @@ fn outside_scene(src: &Path, dir: &Path) -> (PathBuf, Value) {
     (lone, raw)
 }
 
-/// 模拟旧作品目录（没有 portable/）：只有原始 scene.json 与 report.json。
 fn fake_old_work(src: &Path, work: &Path) -> Value {
     let scene = src.join("examples/layers/ensemble.json");
     let (v, code) = studio(src, &["validate", s(&scene)]);
@@ -508,14 +491,12 @@ fn old_work_dirs_are_located_bound_and_never_fall_back() {
     let work = dir.join("lib/layers-ensemble");
     fake_old_work(&src, &work);
 
-    // 没有便携包：作品目录输入明确报错，不回退到原始路径。
     let (v, code) = studio(&src, &["validate", s(&work)]);
     assert_eq!(
         (code, codes(&v)),
         (1, vec!["portable_missing".to_string()]),
         "{v}"
     );
-    // 显式给旧作品里的原 scene.json 也一样：不按作品目录解析 ../ 引用。
     let (v, code) = studio(&src, &["validate", s(&work.join("scene.json")), "--strict"]);
     assert_eq!(
         (code, codes(&v)),
@@ -545,7 +526,6 @@ fn old_work_dirs_are_located_bound_and_never_fall_back() {
     );
     assert!(m["origin"]["inputsSha256"].is_string());
 
-    // 依赖在渲染后被改：与 report 登记的摘要不符。
     let ev = src.join("examples/models/prism_ward.events.json");
     let keep = std::fs::read(&ev).unwrap();
     let mut changed = keep.clone();
@@ -560,7 +540,6 @@ fn old_work_dirs_are_located_bound_and_never_fall_back() {
     assert_eq!(v["errors"][0]["path"], "/x-layers/1/director/events");
     std::fs::write(&ev, &keep).unwrap();
 
-    // 作品 scene.json 被改：拒绝。
     let w2 = dir.join("lib2/layers-ensemble");
     copy_dir(&work, &w2);
     std::fs::write(w2.join("scene.json"), b"{}").unwrap();
@@ -571,7 +550,6 @@ fn old_work_dirs_are_located_bound_and_never_fall_back() {
         "{v}"
     );
 
-    // 源位置变了：按 report.source 找不到时用 --base 指定。
     let moved = dir.join("moved");
     std::fs::rename(&src, &moved).unwrap();
     let (v, code) = studio(&moved, &["portable", s(&work), "--out", s(&dir.join("b0"))]);
@@ -646,14 +624,12 @@ fn render_attaches_package_and_plain_batch_conflict_unchanged() {
     );
     let frame_digest = report["stats"]["frameDigest"].clone();
 
-    // 作品目录与其中的原 scene.json 都优先走便携包。
     let (v, code) = studio(&src, &["validate", s(&work), "--strict"]);
     assert_eq!((code, &v["input"]["kind"]), (0, &json!("portable")), "{v}");
     let (v, code) = studio(&src, &["validate", s(&work.join("scene.json")), "--strict"]);
     assert_eq!(code, 0, "{v}");
     assert_eq!(v["input"]["requested"], json!(work.join("scene.json")));
 
-    // 整个作品目录换到别处，删掉源，空仓库根下重渲：帧摘要一致。
     let far = dir.join("far/layers-ensemble");
     copy_dir(&work, &far);
     std::fs::remove_dir_all(&src).unwrap();
@@ -679,7 +655,6 @@ fn render_attaches_package_and_plain_batch_conflict_unchanged() {
         "重放作品的便携包与原包场景相同（不动点）"
     );
 
-    // 版本冲突：把重放（场景哈希不同）渲到原作品库，拒绝且不动旧版本与旧包。
     let before = (
         std::fs::read(work.join("report.json")).unwrap(),
         std::fs::read(work.join("portable/portable.json")).unwrap(),
@@ -698,7 +673,6 @@ fn render_attaches_package_and_plain_batch_conflict_unchanged() {
         )
     );
 
-    // 普通单文件场景 + 批量：无依赖不建 portable/，report 不变；同批的合奏照常带包。
     let plain = dir.join("plain.json");
     let mut raw = read_json(&far.join("portable/scene.json"));
     raw.as_object_mut().unwrap().remove("x-layers");
@@ -729,7 +703,6 @@ fn render_attaches_package_and_plain_batch_conflict_unchanged() {
         "{v}"
     );
 
-    // 同一会话重复渲染同一版本：允许且 report 逐字节一致（含 portable 字段）。
     let first = std::fs::read(out.join("layers-ensemble/report.json")).unwrap();
     let (v, code) = studio(&empty, &args);
     assert_eq!(code, 0, "{v}");
@@ -738,7 +711,6 @@ fn render_attaches_package_and_plain_batch_conflict_unchanged() {
         std::fs::read(out.join("layers-ensemble/report.json")).unwrap()
     );
 
-    // 便携包生成失败（引用越出受控目录）：产物保留，但作品记为失败，之后不会回退。
     let src2 = source_copy(&dir.join("s2"));
     let (lone, _) = outside_scene(&src2, &dir.join("alone"));
     let scene_dir = dir.join("alone/scene");
@@ -777,7 +749,6 @@ fn render_attaches_package_and_plain_batch_conflict_unchanged() {
     );
     assert_eq!(v["jobs"][1]["portable"]["stage"], "portable");
 
-    // --no-portable：不生成，旧语义。
     let np = dir.join("np");
     let mut args = vec!["render", s(&far), "--out", s(&np), "--no-portable"];
     args.extend_from_slice(SMALL);

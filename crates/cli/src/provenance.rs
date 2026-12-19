@@ -1,8 +1,3 @@
-//! 渲染溯源：报告 `render.provenance` 记录实际执行渲染的程序指纹、GPU 适配器 / 后端与编码器信息，
-//! 并在换入作品目录前拦住「同内容同设置、但渲染程序（或适配器）变了导致画面不同」的无声覆盖。
-//!
-//! 字段只写可公开的信息：程序取自身可执行文件字节的 sha256，不写路径、主机名、用户名、时间。
-//! 同一二进制、同一适配器、同一输入，字段逐字节相同。见 docs/render-reproducibility.md。
 
 use std::path::Path;
 use std::process::Command;
@@ -15,18 +10,14 @@ use super::{codec_name, RenderConfig, REPORT};
 use crate::diag::{exit, Failure};
 use crate::imaging::sha256_hex;
 
-/// 报告中溯源字段的格式版本（`render.provenance.format`）。
 pub const FORMAT: u32 = 1;
 
-/// 诊断中列出的画面摘要（报告内 JSON 指针）。拦截只看第一项 frameDigest：
-/// 封面 / 条带随 --cover、--strip 等选项变化，既有行为是允许直接覆盖。
 const PIXEL_KEYS: &[(&str, &str)] = &[
     ("frameDigest", "/stats/frameDigest"),
     ("cover", "/stats/cover/sha256"),
     ("filmstrip", "/stats/filmstrip/sha256"),
 ];
 
-/// 当前进程可执行文件的指纹（进程内只算一次）。读不到时 `sha256` 为 null 并给出原因（不含路径）。
 pub fn program() -> &'static Value {
     static P: OnceLock<Value> = OnceLock::new();
     P.get_or_init(|| {
@@ -61,8 +52,6 @@ fn adapter(info: Option<&AdapterInfo>) -> Value {
     })
 }
 
-/// ffmpeg 与 libavcodec 版本号（与 studio-render 相同的解析顺序：`STUDIO_FFMPEG`，否则 PATH 中的 ffmpeg）。
-/// 只取版本号，不取 `configuration:` 行（含本机安装前缀）与可执行路径。
 fn ffmpeg_versions() -> &'static (Option<String>, Option<String>) {
     static V: OnceLock<(Option<String>, Option<String>)> = OnceLock::new();
     V.get_or_init(|| {
@@ -77,7 +66,6 @@ fn ffmpeg_versions() -> &'static (Option<String>, Option<String>) {
     })
 }
 
-/// 解析 `ffmpeg -version` 输出：首行版本号与 libavcodec 版本。含路径分隔符的片段一律丢弃。
 pub fn parse_ffmpeg_version(text: &str) -> (Option<String>, Option<String>) {
     let clean = |s: &str| (!s.is_empty() && !s.contains(['/', '\\'])).then(|| s.to_string());
     let ffmpeg = text
@@ -95,7 +83,6 @@ pub fn parse_ffmpeg_version(text: &str) -> (Option<String>, Option<String>) {
     (ffmpeg, avcodec)
 }
 
-/// `render.provenance`。`codec` 为实际使用的编码器（报告写出时由 stats.video.codec 补上）。
 pub fn describe(cfg: &RenderConfig, info: Option<&AdapterInfo>) -> Value {
     let (ffmpeg, avcodec) = ffmpeg_versions();
     json!({
@@ -116,8 +103,6 @@ fn at<'a>(r: &'a Value, ptr: &str) -> Option<&'a str> {
     r.pointer(ptr).and_then(Value::as_str)
 }
 
-/// 新旧两份成功报告（内容与设置已一致）的逐帧摘要 `stats.frameDigest` 不同则返回诊断；相同返回 `None`。
-/// 旧报告没有 frameDigest 时无法确认画面未变，同样视为不同。
 pub fn drift(old: &Value, new: &Value) -> Option<Failure> {
     let old_digest = at(old, "/stats/frameDigest");
     if old_digest.is_some() && old_digest == at(new, "/stats/frameDigest") {
@@ -182,8 +167,6 @@ fn short(h: &str) -> String {
     h.chars().take(12).collect::<String>() + "…"
 }
 
-/// 换入前的守卫：目标目录已有成功版本、且没有 `--replace` 时，画面变了就拒绝换入。
-/// 调用前 `check_conflict` 已保证内容（场景 + 依赖 + 音效）与像素相关设置一致。
 pub fn guard(final_dir: &Path, new: &Value, replace: bool) -> Result<(), Failure> {
     if replace {
         return Ok(());

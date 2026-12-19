@@ -9,10 +9,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeSet;
 
-/**
- * Locates the first tick at which two replays diverge and reports which actors/fields and which events differ there.
- * Works on replay JSON trees, so it compares saved files and fresh runs the same way.
- */
 public final class ReplayDiff {
     private ReplayDiff() {}
 

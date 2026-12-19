@@ -12,10 +12,6 @@ import java.util.function.LongSupplier;
 import java.util.logging.Logger;
 import studio.fx.player.format.Playback;
 
-/**
- * 管理全部运行中的实例。按开始顺序逐个推进；在回调中再次 play()/stop() 是安全的
- * （遍历的是快照，新实例立即执行第 0 tick，从下一个服务器 tick 起参与推进）。
- */
 public final class InstanceManager {
     public static final class LimitException extends Exception {
         public LimitException(String msg) {
@@ -27,7 +23,6 @@ public final class InstanceManager {
     private final Logger log;
     private final Map<UUID, EffectInstance> running = new LinkedHashMap<>();
     private final Consumer<EffectInstance> onEnd;
-    /** 服务器 tick 时钟：同一服务器 tick 内创建的实例不会被 tickAll 再推进一次。 */
     private final LongSupplier clock;
     private final Map<UUID, Long> createdAt = new LinkedHashMap<>();
     private int maxInstances;
@@ -47,10 +42,6 @@ public final class InstanceManager {
         this.maxPerCaster = Math.max(1, maxPerCaster);
     }
 
-    /**
-     * 开始播放：立即执行第 0 tick。锚点当前无效时抛出 IllegalArgumentException。
-     * 第 0 tick 若出错，返回的实例已处于 ENDED(ERROR)。
-     */
     public EffectInstance play(Playback playback, Anchor anchor, PlayOptions options) throws LimitException {
         Objects.requireNonNull(playback);
         AnchorPose pose = anchor.pose();
@@ -76,7 +67,6 @@ public final class InstanceManager {
         onEnd.accept(inst);
     }
 
-    /** 每个服务器 tick 调用一次。 */
     public void tickAll() {
         long now = clock.getAsLong();
         for (EffectInstance inst : new ArrayList<>(running.values())) {
@@ -103,7 +93,6 @@ public final class InstanceManager {
         return n;
     }
 
-    /** 仅停止设置了 stopOnCasterDeath 的实例。 */
     public int stopOnDeath(String key) {
         int n = 0;
         for (EffectInstance inst : new ArrayList<>(running.values())) {

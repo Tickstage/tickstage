@@ -64,7 +64,6 @@ function verifyEvidence(id, work, evidence, input) {
       image(evidence['live/skill']);
     }
   } else {
-    // A6 的导入回归仍使用 MM 范例。用于实机的导出报告和施法者才必须绑定作者工程。
     const mm = doc(id === 'A6' ? 'compile' : 'mythicmobs');
     compileEvidence(mm, 'mythicmobs', input);
     const boss = mm.output.mobs[c.mob];
@@ -92,13 +91,11 @@ export function checkResult(id, code, work, input) {
   verifyEvidence(id, work, res.evidence, input);
 }
 
-// 子检查沿用外层进程组和超时清理。只运行本 checkout 的正式检查入口，不调用汇总器。
 function execute(id, work, project) {
   const scripts = readdirSync(import.meta.dirname).filter(f => f.split('.')[0] === id);
   check(scripts.length === 1, `${id} 检查入口缺失或不唯一`);
   const env = { ...process.env, ACCEPT_PROJECT: project, ACCEPT_ID: id, ACCEPT_WORK: work,
     ACCEPT_RESULT: path.join(work, resultName) };
-  // 创作构建的 env.sh 会设置 COMBAT_SKIP_BUILD 等变量，不能让子验收沿用旧构建。
   for (const k of Object.keys(env)) {
     if (k.startsWith('ACCEPT_A8_') || k.startsWith('STUDIO_') && k !== 'STUDIO_LOCAL_M2'
       || ['COMBAT_SKIP_BUILD', 'TICKSTAGE_PROJECT_BIN', 'TICKSTAGE_COMPILE_BIN', 'TICKSTAGE_BIN', 'TICKSTAGE_SDK'].includes(k)) delete env[k];
@@ -158,7 +155,6 @@ async function main() {
     report.status = 'pass';
     report.reason = '主控已确认来源，创作重放与五项独立检查通过';
   } catch (e) {
-    // 解析失败不打印原始 JSON，系统错误不回显外部路径。
     const why = e instanceof CheckFailure ? e.message : e.code ? `文件或依赖错误 ${e.code}`
       : e instanceof SyntaxError || e instanceof TypeError ? '证据格式错误或字段缺失' : '无法读取工程或调用本机工具，请检查构建与输入';
     const failed = report.steps.at(-1);

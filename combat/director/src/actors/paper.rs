@@ -1,5 +1,3 @@
-//! Paper 同步预览。只读交接包的快照，不需要 JVM、游戏目录或在线服务。
-//! 一次构建实例时间线，乱序采样也能保留动作起点和上一次下发的姿态。
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 use std::sync::Arc;
@@ -17,9 +15,7 @@ use crate::visual::{Look, VisualsDoc};
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sampling {
-    /// RigActor.pose 每 tick 目标姿态。
     Pose,
-    /// initial + update 保持最近下发的矩阵，不推测客户端插值。
     Sent,
 }
 
@@ -138,7 +134,6 @@ impl Clip {
             Mode::Once if local >= self.frames => -1,
             Mode::Progress if progress >= 0.0 => {
                 let p = progress.min(1.0) * last as f64;
-                // Math.round 取最近整数，正好半帧向上。
                 p.round() as i32
             }
             _ => local.clamp(0, last),
@@ -221,7 +216,6 @@ impl Pack {
             entries.push(Arc::new(Bound { entry, binding, rig, sampling: cfg.sampling, step }));
         }
         let pack = Self { entries };
-        // 同一份 visuals 可以换回放。Paper 先生成再删除，溢出时方块回退不能宣称模型同步。
         let max = index.limits.max_entities_per_session.unwrap_or(240).clamp(8, 2048) as usize;
         let need: Vec<_> = ix.actors().iter().map(|a| pack.resolve(a).map_or(0, |b| b.rig.parts.len() + 1)).collect();
         let mut last = vec![None; need.len()];
@@ -267,7 +261,6 @@ impl Bound {
     }
 }
 
-/// 一条可见或被接管的实例记录。frame=-1 是静止姿态，sample_tick 为选中该帧的 tick。
 #[derive(Debug)]
 pub struct Sample {
     pub tick: i32,
@@ -306,14 +299,12 @@ impl Track {
             return Err(format!("{} 的模型、比例、正面或骨骼与交付数据不符", rig.id));
         }
         let frames = &ix.replay.frames;
-        // 导演片尾可延长。末快照仍在场的演员保持最后姿态，避免整场同时闪消。
         let removed = ix.actors()[actor].extra.get("removedTick").and_then(|x| x.as_f64());
         let mut keys: Vec<Sample> = Vec::new();
         let sign = if ix.yaw_convention() == "minecraft" { -1.0 } else { 1.0 };
         for (i, f) in frames.iter().enumerate() {
             let Some(s) = f.actors.iter().find(|s| s.id == ix.actors()[actor].id) else { continue };
             let tick = f.tick as i32;
-            // Presenter 只以当前快照的在场名单为准。缺席后同 id 再出现时重新 initial。
             let prev = keys.last().filter(|p| p.until == f.tick);
             let action = if !s.alive {
                 "dead"
@@ -335,7 +326,6 @@ impl Track {
                     frame = p.frame;
                     sample_tick = p.sample_tick;
                 }
-                // ItemDisplayParts.move 的容差与矩阵更新步长无关。
                 if let Some(p) = prev {
                     let d2: f64 = pos.iter().zip(p.pos).map(|(x, y)| (x - y).powi(2)).sum();
                     if d2 < 1e-6 && (p.yaw - yaw).abs() < 0.05 {
@@ -345,7 +335,6 @@ impl Track {
                 }
             }
             let until = frames.get(i + 1).map_or_else(|| removed.map_or(f64::INFINITY, |r| r.max(f.tick) + 1.0), |next| next.tick);
-            // 新一次移动从上一次已显示的位置开始，原始下发值仍供同步探针核对。
             let (start_pos,start_yaw)=prev.filter(|p|!p.hidden)
                 .map_or((pos.map(|x|x as f32),yaw), |p|p.location(f.tick));
             keys.push(Sample { start_pos,start_yaw,tick, action: action.to_owned(), start, frame, sample_tick, hidden, until, pos, yaw });
@@ -433,11 +422,8 @@ impl Track {
         if fp {
             pb.visibility.extend(m.fp_hide.iter().map(|&b| (b, false)));
         }
-        // 只有挂点而没有实体的骨骼沿用同一烘焙时刻的源姿态。实体直接使用交付矩阵，
-        // 已含 forward 和 scale，外层只施加脚底平移及 Minecraft yaw。
         let root = Mat4 { cols: m.root(d, 1.0).cols };
         let mut pose = m.asset.model.sample(&pb, t, root);
-        // 交付编译器丢弃材质轨并只打包首张纹理，不让源模型的透明度等通道吞掉可见部件。
         for bone in &mut pose.bones {
             bone.color = [1.0; 3];
             bone.opacity = 1.0;
@@ -486,8 +472,6 @@ impl Sample {
     }
 }
 
-// 骨架交接中的刚体部件按最短弧插值，避免旋转时直接混合矩阵造成的缩短。
-// 退化或镜像变换保留端点和矩阵插值，避免分解引入 NaN。
 fn blend_part(from:Mat4,to:Mat4,t:f32)->Mat4 {
     use studio_item_fx::{Transformation,Quat};
     if t<=0. || from==to {return from;}
@@ -498,8 +482,6 @@ fn blend_part(from:Mat4,to:Mat4,t:f32)->Mat4 {
         let scale=axes.map(|v|math::dot(v,v).sqrt());
         let [x,y,z]=axes.map(math::norm);
         if math::dot(math::cross(x,y),z)<0.999 {return None;}
-        // 取四元数最大分量所在的列。180° 时反对称项同时为零，
-        // 仍须从对称项取出另外两轴的符号，避免左右肢体在中间帧翻面。
         let trace = x[0] + y[1] + z[2];
         let rotation = Quat(if trace > 0. {
             [y[2]-z[1],z[0]-x[2],x[1]-y[0],1.+trace]

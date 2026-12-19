@@ -1,29 +1,18 @@
-//! 几何：单位网格库、矩阵小工具、逐帧动态网格桶、绘制部件 `Part`。
 
 use studio_render::{ExtMeshData, Mat4};
 
 use crate::math::{self, V3};
 
-/// 内置单位网格。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Unit {
-    /// 单位立方体 [-0.5,0.5]³（走 studio-render 的 Cube 路径，支持贴图）。
     Cube,
-    /// 八面体，半径 1，Y 方向 ±1。
     Octa,
-    /// 六棱晶柱：底面 y=0 → 柱身到 0.72 → 尖顶 y=1，半径 1。
     Crystal,
-    /// 双锥晶体：y=-1..1，腰部半径 1（六边）。
     Bipyramid,
-    /// 20 面体细分一次，半径 1。
     Sphere,
-    /// 开口圆柱，半径 1，y=0..1。
     Cylinder,
-    /// 圆锥，底半径 1 于 y=0，尖顶 y=1。
     Cone,
-    /// XZ 平面圆盘，半径 1。
     Disc,
-    /// 环带：XZ 平面，内径 0.82 外径 1。
     Ring,
 }
 
@@ -157,13 +146,11 @@ fn flat_quad(m: &mut ExtMeshData, a: V3, b: V3, c: V3, d: V3) {
     flat_tri(m, a, c, d);
 }
 
-// ---- 矩阵 ----
 
 pub fn trs(t: V3, euler_deg: V3, s: V3) -> Mat4 {
     Mat4::translation(t) * Mat4::rotation_euler_zyx(euler_deg) * Mat4::scale(s)
 }
 
-/// 局部 +Y 轴对齐到 `dir`，再做缩放。
 pub fn align_y(origin: V3, dir: V3, s: V3) -> Mat4 {
     let y = math::norm(dir);
     let helper = if y[1].abs() > 0.95 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
@@ -182,7 +169,6 @@ pub fn yaw_m(yaw_deg: f32) -> Mat4 {
     Mat4::rotation_y(yaw_deg)
 }
 
-/// 绘制部件：单位网格 + 变换 + 材质。演员、Boss、基元都输出部件，渲染端统一转换。
 #[derive(Debug, Clone, Copy)]
 pub struct Part {
     pub unit: Unit,
@@ -190,7 +176,6 @@ pub struct Part {
     pub color: [f32; 4],
     pub emissive: f32,
     pub blend: Blend,
-    /// 第一人称时隐藏（属于被附身演员的头/躯干）。
     pub owner_hidden_fp: bool,
 }
 
@@ -228,7 +213,6 @@ impl Part {
     }
 }
 
-/// 逐帧动态网格（顶点色，世界坐标）。
 #[derive(Default)]
 pub struct Bucket {
     pub mesh: ExtMeshData,
@@ -245,11 +229,9 @@ impl Bucket {
         self.mesh.push_triangle(i, j, k);
     }
     pub fn quad(&mut self, a: V3, b: V3, c: V3, d: V3, ca: [f32; 4], cd: [f32; 4]) {
-        // a,b 一侧颜色 ca；c,d 一侧颜色 cd。
         self.tri(a, b, c, ca, ca, cd);
         self.tri(a, c, d, ca, cd, cd);
     }
-    /// 水平环带（内外径、高度、可选弧段）。
     pub fn annulus(&mut self, c: V3, r0: f32, r1: f32, y: f32, c_in: [f32; 4], c_out: [f32; 4], a0: f32, a1: f32, seg: usize) {
         for i in 0..seg {
             let t0 = a0 + (a1 - a0) * i as f32 / seg as f32;
@@ -258,7 +240,6 @@ impl Bucket {
             self.quad(p(r0, t0), p(r0, t1), p(r1, t1), p(r1, t0), c_in, c_out);
         }
     }
-    /// 竖直圆筒带（光柱/护盾环），颜色自下而上渐变。
     pub fn tube(&mut self, c: V3, r: f32, y0: f32, y1: f32, c0: [f32; 4], c1: [f32; 4], seg: usize) {
         for i in 0..seg {
             let t0 = i as f32 / seg as f32 * std::f32::consts::TAU;
@@ -267,7 +248,6 @@ impl Bucket {
             self.quad(p(t0, y0), p(t1, y0), p(t1, y1), p(t0, y1), c0, c1);
         }
     }
-    /// 面向相机的带状线段（光束、拖尾）。
     pub fn ribbon(&mut self, pts: &[V3], widths: &[f32], colors: &[[f32; 4]], eye: V3) {
         if pts.len() < 2 {
             return;
@@ -293,7 +273,6 @@ impl Bucket {
             self.tri(a, c, d, colors[i], colors[i + 1], colors[i + 1]);
         }
     }
-    /// 面向相机的方片。
     pub fn billboard(&mut self, c: V3, right: V3, up: V3, w: f32, h: f32, color: [f32; 4]) {
         let r = math::mul(right, w * 0.5);
         let u = math::mul(up, h * 0.5);
@@ -303,7 +282,6 @@ impl Bucket {
         let d = math::add(math::sub(c, r), u);
         self.quad(a, b, cc, d, color, color);
     }
-    /// 左对齐的方片（血条用）。
     pub fn bar(&mut self, left: V3, right: V3, up: V3, w: f32, h: f32, color: [f32; 4]) {
         let r = math::mul(right, w);
         let u = math::mul(up, h * 0.5);

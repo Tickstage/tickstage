@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# 复核一个 local 构建目录，stdout 一个 JSON；退出码 0 全部通过 / 1 有未通过项。
-#
-#   local/verify.sh <构建目录> [--no-mcp]
-#
-# 1. rehash     产物字节仍与 manifest.json 一致（没被替换、没被删）
-# 2. reconcile  按 env.sh 运行 agent：capabilities / encounter_capabilities 与 agent 自己的探测函数报告的
-#               后端路径都在构建目录内、sha256 与 manifest 一致；StudioAi 来自本构建的 Paper 插件 jar
-# 3. mcp        stdio MCP 子进程：initialize → tools/list → capabilities → 关闭（不监听端口）
-# 4. drift      源码快照与现在的源码比对；有差异只说明“产物对应快照时的源码”，不算失败
-#
-# 只写构建目录内部（root/agent/.cache、mcp-smoke/），不碰源码与共享目录。
 set -uo pipefail
 HERE="$(dirname -- "${BASH_SOURCE[0]}")"
 [[ "$HERE" == /* ]] || HERE="$PWD/$HERE"

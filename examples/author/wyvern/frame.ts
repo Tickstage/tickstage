@@ -7,7 +7,6 @@ export const links = 7
 export const tailRest = (i: number): Vec3 => [i === 0 ? -15 : 4, i < 3 ? -5 : 15, 0]
 export const folded = { shoulder: 62, elbow: -86, sweep: 19, rake: 35, vanes: 49 }
 
-// 一律在绑定姿态下装配。默认绕零件本身旋转，铰链另传轴心。
 function joint(m: ModelWriter, name: string, parent: string, origin: Vec3, rotation?: Vec3) {
   const group = m.bone(name, { parent, origin, rotation })
   return (id: string, center: Vec3, size: Vec3, paint: Paint, rotation?: Vec3,
@@ -72,12 +71,10 @@ function wing(m: ModelWriter, s: number) {
   outer('spur', [s*26,26,5], [2,7,2], bone, [0,0,-s*22.5])
   const fan = joint(m, p+'_vanes', p+'_spar', [s*26,21,5], [folded.vanes,0,0])
   const cloth = sail(s)
-  // 一片翼羽分为宽叶、窄叶和尖端，UV 保持连续。
   for (const [i, length] of [27,24,29,24,19,13].entries()) {
     const x = s*(28.75+5.5*i)
     const u = (s > 0 ? i : 5-i)*11
     for (const [j, [a,b,w]] of [[0,32,11],[32,42,8],[42,48,4]].entries()) {
-      // 主翼面按实长取 UV，徽记在羽片长短交错时仍能对齐。
       const v = (n: number) => n <= 32 ? n*length/30 : n
       const face = { tile:cloth, uv:[u,v(a),u+w,v(b)] as [number,number,number,number] }
       fan('vane_'+i+'_'+j, [x,21-(a+b)*length/96,5], [w/2,(b-a)*length/48,1.15],

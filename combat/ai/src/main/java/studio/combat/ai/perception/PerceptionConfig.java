@@ -3,13 +3,6 @@ package studio.combat.ai.perception;
 import java.util.Map;
 import studio.combat.ai.json.J;
 
-/**
- * 感知参数。
- * viewRange/fovDeg/requireLineOfSight：视觉；hearingRange：近身 360° 感知（不需视线）；
- * reactionDelayTicks：观察的是 tick − 延迟 时刻的世界；memoryTicks：看不见后记住最后位置多久；
- * hazardRange：能注意到多远的地面预警；shareSightings：把看到的敌人写到本队黑板；
- * alliesAlwaysKnown：队友位置/血量经由队伍界面总是已知。
- */
 public record PerceptionConfig(double viewRange, double fovDeg, double hearingRange, boolean requireLineOfSight,
                                int reactionDelayTicks, int memoryTicks, double hazardRange, boolean shareSightings,
                                boolean alliesAlwaysKnown) {

@@ -1,7 +1,5 @@
 package main
 
-// 渲染侧车客户端：一个后台 goroutine 串行地与 tickstage-viewd 通信。
-// 载入优先于出帧；出帧只保留最新的一次请求（拖动时旧请求直接丢弃）。
 
 import (
 	"bufio"
@@ -72,7 +70,6 @@ type viewdHead struct {
 	Samples     []ScanSample   `json:"samples"`
 }
 
-// LayerReport：viewd 载入时各 x-layers 轨道的报告摘要。
 type LayerReport struct {
 	Index     int     `json:"index"`
 	ID        string  `json:"id"`
@@ -86,7 +83,6 @@ type LayerReport struct {
 	Fidelity []string `json:"fidelity"`
 }
 
-// ScanSample：某 tick 的求值结果（不渲染）。D 每项为 [x, y, z, 可见]。
 type ScanSample struct {
 	T   float64      `json:"t"`
 	P   int          `json:"p"`
@@ -121,13 +117,12 @@ type ScanResult struct {
 }
 
 type LoadRequest struct {
-	// 内存快照不可变，和编辑器共享。仅在真正载入时落盘，重连也用同一份内容。
 	Scene    []byte
 	CacheDir string
 	Bundle   bool
 	Effect   string
 	Visuals  *localVisuals
-	Token    uint64 // 由文档分配的修订号，作为 viewd 的 load id
+	Token    uint64
 	Path     string
 	BaseDir  string
 }
@@ -149,7 +144,7 @@ type LoadResult struct {
 }
 
 type FrameRequest struct {
-	Source *LoadRequest // 界面已接受的版本；可能不同于侧车最近一次成功载入的版本
+	Source *LoadRequest
 	Key    string
 	Tick   float64
 	Cam    *CamPose
@@ -168,8 +163,8 @@ type FrameResult struct {
 	SceneCam CamPose
 	Cam      CamPose
 	Parts    int
-	Ms       float64 // 侧车内求值 + 渲染
-	RoundMs  float64 // 请求到收到完整帧
+	Ms       float64
+	RoundMs  float64
 }
 
 type Viewd struct {
@@ -181,7 +176,7 @@ type Viewd struct {
 	mu        sync.Mutex
 	cond      *sync.Cond
 	load      *LoadRequest
-	resident  uint64 // 只在 loop 中访问
+	resident  uint64
 	frame     *FrameRequest
 	scan      *scanReq
 	frameSeq  uint64
@@ -204,7 +199,6 @@ func NewViewd(bin string) *Viewd {
 	return v
 }
 
-// Load 排入一次载入；未发出的旧载入被替换。
 func (v *Viewd) Load(r LoadRequest) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -221,7 +215,6 @@ type scanReq struct {
 	step int
 }
 
-// Scan 载入场景后逐 tick 求值；未发出的旧扫描被替换。
 func (v *Viewd) Scan(r LoadRequest, step int) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -232,7 +225,6 @@ func (v *Viewd) Scan(r LoadRequest, step int) {
 	v.cond.Signal()
 }
 
-// RequestFrame 排入一次出帧，返回其序号；未发出的旧请求被丢弃。
 func (v *Viewd) RequestFrame(r FrameRequest) uint64 {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -256,7 +248,6 @@ func (v *Viewd) Close() {
 }
 
 func (v *Viewd) start() error {
-	// Private resource details must never reach application logs.
 	cmd := exec.CommandContext(v.ctx, v.bin)
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -298,8 +289,6 @@ func (v *Viewd) roundtrip(req map[string]any) (viewdHead, []byte, error) {
 	return h, body, nil
 }
 
-// 合并、取消或启动失败都不建文件。即使 UI 关闭、回执未消费或侧车崩溃，
-// 正在传送的文件也由创建它的 goroutine 在本次调用结束时回收。
 func (v *Viewd) loadScene(load *LoadRequest) (viewdHead, error) {
 	path := load.Path
 	if load.Scene != nil {
@@ -323,8 +312,6 @@ func (v *Viewd) loadScene(load *LoadRequest) (viewdHead, error) {
 	return v.loadFile(load, path, zip)
 }
 
-// Resolve once at load time. Never put ZIP paths into load requests, frame
-// keys, diagnostics, project files or environment variables.
 func (v *Viewd) loadFile(load *LoadRequest, path, zip string) (viewdHead, error) {
 	req := map[string]any{"op": "load", "id": load.Token, "path": path}
 	if load.BaseDir != "" {
@@ -344,7 +331,6 @@ func (v *Viewd) loadFile(load *LoadRequest, path, zip string) (viewdHead, error)
 	}
 	head, _, err := v.roundtrip(req)
 	if err == nil && !head.OK && zip != "" && len(head.Errors) > 0 && head.Errors[0].Code == "assets" {
-		// A file can disappear or become unreadable between resolve and load.
 		return v.loadFile(load, path, "")
 	}
 	return head, err
@@ -393,7 +379,6 @@ func (v *Viewd) loop() {
 		} else if frame.Source != nil {
 			token = frame.Source.Token
 		}
-		// 只对断开的管道重连一次。启动失败和场景校验失败都直接交还请求。
 		var err error
 		for attempt := 0; attempt < 2; attempt++ {
 			if v.cmd == nil {
@@ -442,8 +427,6 @@ func (v *Viewd) exchange(load *LoadRequest, scan *scanReq, frame *FrameRequest, 
 		return nil
 	}
 
-	// 崩溃重启或较新的候选校验失败时，恢复 UI 正在看的版本。不能重读
-	// 作者文件，它可能已经被下一次保存替换，或只写了一半。
 	if src := frame.Source; src != nil && v.resident != src.Token {
 		h, err := v.loadScene(src)
 		if err != nil {

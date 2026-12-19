@@ -1,54 +1,4 @@
 #!/usr/bin/env python3
-"""把 studio-fx-preview 的关键帧与同机位游戏内实拍逐 tick 对照（只读，仅用标准库 + ffmpeg）。
-
-用法：
-  python3 -I compare-real.py --real <实拍.mp4> (--anchor <tick>:<零基帧号> | --offset <tick0 所在秒>) --after <preview/<id>> \
-      [--before <旧预览/<id>>] [--before-bg <旧预览背景.png>] [--seeds <dir,dir,...>] \
-      --ticks 6,30,45 --out <dir> [--mode night|day] [--real-bg-seconds 0] [--search-frames 2] \
-      [--probe 名称:tick:x,y,z:半径] [--width 1280] [--frame-rule nearest|legacy] [--half-frame later|earlier]
-
-取帧口径（--frame-rule，写进 compare.json 的 frameRule）：
-- nearest（默认）：先用 ffprobe 读出逐帧 pts 表（解码输出顺序，第 n 项 = 顺序解码第 n 帧，零起），时间零点
-  取第一帧的 pts（非零起点的视频也按第一帧计）。tick T 的名义时刻 = offset + T/20（offset、T/20 按十进制
-  精确有理数计算），取 pts 与之最近的帧。两帧等距（距离差 ≤ max(1e-4 帧, 一个容器时间基单位)）为半帧
-  平局，按 --half-frame 取后一帧（默认，与 crystal-04 的名义帧 F40+⌈1.5(T−40)⌉ 一致）或前一帧。VFR 同样
-  按实际 pts 取最近帧；所取帧与名义时刻相差超过半个名义帧间隔时记入 warnings。整段视频只顺序解码一次
-  （-fps_mode passthrough，断言帧数与 pts 表一致），量化、拼图、实拍背景都用同一帧号的同一份像素；
-  拼图的实拍列直接读 <out>/real_frames/tick_T.png（即量化所用像素的无损存档）。
-- 时间基准（二选一）：
-  - --anchor T:F（只用于 nearest，正式结果用它）：原始视频顺序解码零基第 F 帧就是可见事件 tick T 的第一帧。
-    offset 取 pts 表里的精确值 times[F] − T/20（有理数），tick T 的名义时刻 = times[F] + (T'−T)/20。
-    记入 compare.json 的 timeAnchor；offsetSeconds 为由此导出的值（仅供阅读，计算不用这个浮点数）。
-  - --offset 秒：十进制 offset（旧小数 offset）。legacy 只能用它；nearest 下用它只作敏感性对照，不作正式结果。
-    非整帧的小数 offset 会把半帧平局的 tick 推到某一侧（例：冰灯 0.165 让 t85 落在 132.45 帧而取 132），
-    结果依赖舍入，见 docs/particle-validation.md §8.5 / §9。
-- legacy：旧口径，原样保留以复现旧结果：`-ss offset + T/20 + 0.001`（ffmpeg 取第一个 pts ≥ seek 的帧）。
-  offset 恰为整帧时刻时会越过名义帧、晚一帧（例：30 fps、offset 0.23333333、t94 取到第 149 帧而非 148）。
-- 两种口径都另报 ±search-frames 帧（按帧号）内的最佳帧，只作“录制时间差”诊断，判定一律用名义帧。
-  每行 realFrame 记录帧号、时刻、与名义时刻之差（tick）、是否半帧平局，以及原分辨率 rgb24 的 md5
-  （legacy 下帧号由 md5 在顺序解码表中反查）。
-- **背景相减**：实拍背景取同一视频起效前的一帧（--real-bg-seconds，默认 0 s，必须早于 offset），
-  预览背景取 `<preview>/frames/background.png`（同机位、无特效）。掩码 = 与背景的逐像素差（R+G+B 绝对差之和）
-  > --diff-threshold。白天也能用，不依赖“比夜空亮”的全图阈值。
-- **可重复的局部裁切**：评估区（ROI）= 所有对照 tick 中 before/after 预览掩码并集的外接框，四周各扩 3% 画面宽。
-  只由预览输出决定，不手写像素框；每个 tick 的指标只在 ROI 内统计。白天另报“地平线以下”分区（云会移动，
-  地平线以上的差分混有云的位移）。
-- 预览帧先经 yuv420p 往返（与实拍 h264 的 4:2:0 色度下采样一致），再与实拍一起按面积缩放到 --width。
-- 指标：掩码面积比（预览/实拍）、IoU、precision、recall、掩码内平均颜色（RGB 与蓝色占比），夜间另报
-  旧口径“亮区”（R+G+B > 180）面积比，便于与以前的结果对照。
-- --seeds：同一版本、不同 --particle-seed 的预览目录，报告指标的均值与标准差（粒子随机序列带来的离散度），
-  并在 seedSpread.perSeed 里逐种子列出（亮区面积比 / 地平线以下面积比等），供汇总分别报告单种子与固定种子池。
-- --probe：把世界坐标点按预览报告里的相机投影到画面，取半径（方块）对应的圆形区域，报告该区平均颜色
-  （用于“某个物体的颜色/亮度对不对”这类局部判断）。
-
-汇总：`compare-real.py --summarize <OUT> [--compare-subdir compare] [--name summary]` 读取
-<OUT>/{rune_crystal,lantern-night,lantern-noon}/<compare-subdir>/compare.json（以及可选的 <OUT>/explanations.json：
-判定 id → 说明），写 <OUT>/<name>.json 与 <name>.md。各组取帧口径不一致时拒绝汇总。判定 id、阈值与判定统计量
-不变；单种子（默认序列）与固定种子池（默认序列 + 给定种子，按给出顺序全用）在 measured 里分别报告，只报告、不改判定。
-
-输出 <out>/compare.png（每行：实拍 | 修改前 | 修改后；无 --before 时为 实拍 | 修改后）、<out>/masks.png
-（同排布的差分掩码）与 <out>/compare.json。
-"""
 import argparse
 import bisect
 import hashlib
@@ -80,10 +30,8 @@ def raw(src, w, h, seek=None, yuv=False):
     return ffmpeg(*pre, "-i", str(src), "-frames:v", "1", "-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
 
 
-# ---- 取帧：逐帧 pts 表 + 名义帧规则 ----
 
 def probe_timeline(src):
-    """视频流逐帧时刻表。times[n] = 顺序解码第 n 帧（零起）的 pts − 第一帧 pts，单位秒（精确有理数）。"""
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                         "stream=time_base,start_time,r_frame_rate,avg_frame_rate:format=start_time:frame=pts,best_effort_timestamp",
                         "-of", "json", str(src)], capture_output=True)
@@ -121,15 +69,12 @@ def probe_timeline(src):
             "medianIntervalSeconds": float(interval),
             "minIntervalSeconds": float(min(gaps)),
             "maxIntervalSeconds": float(max(gaps)),
-            # 容器时间戳量化（一个时间基单位）以内的抖动不算 VFR
             "vfr": any(abs(g - interval) > tb for g in gaps),
         },
     }
 
 
 def pick_frame(times, target, interval, time_base, tie="later"):
-    """pts 最近的帧号。两帧等距（距离差 ≤ max(1e-4 帧, 一个时间基单位)）为半帧平局，按 tie 取后/前一帧。
-    返回 (帧号, 是否平局)；名义时刻超出首末帧半个帧间隔以外时退出。"""
     if target < times[0] - interval / 2 or target > times[-1] + interval / 2:
         sys.exit(f"名义时刻 {float(target):.6f} s 超出视频范围 [{float(times[0])}, {float(times[-1])}] s")
     j = bisect.bisect_left(times, target)
@@ -144,12 +89,10 @@ def pick_frame(times, target, interval, time_base, tie="later"):
 
 
 def legacy_frame(times, seek):
-    """legacy 的 `-ss {seek:.4f}`（起点为 0 的视频）解出的帧：第一个 pts ≥ seek 的帧。仅作说明与测试，legacy 量化仍直接用 ffmpeg。"""
     return min(bisect.bisect_left(times, Fraction(f"{seek:.4f}")), len(times) - 1)
 
 
 def decode_frames(src, w, h, want, n_expected):
-    """顺序解码整段视频（与 raw() 相同的 scale=w:h:flags=area → rgb24），只保留 want 中的帧号。"""
     p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(src), "-fps_mode", "passthrough",
                           "-vf", f"scale={w}:{h}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -172,13 +115,11 @@ def decode_frames(src, w, h, want, n_expected):
 
 
 def full_res_md5s(src):
-    """顺序解码每帧（原分辨率、rgb24）的 md5，下标即帧号。"""
     out = ffmpeg("-i", str(src), "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-f", "framemd5", "-").decode()
     return [line.rsplit(",", 1)[1].strip() for line in out.splitlines() if line and not line.startswith("#")]
 
 
 def seek_md5(src, seek):
-    """legacy `-ss seek` 解出的那一帧（原分辨率、rgb24）的 md5。"""
     out = ffmpeg("-ss", f"{seek:.4f}", "-i", str(src), "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "md5", "-").decode()
     return out.strip().split("=", 1)[1]
 
@@ -258,7 +199,7 @@ def project(cam, p, w, h):
     f = [tgt[k] - eye[k] for k in range(3)]
     fl = math.sqrt(sum(v * v for v in f))
     f = [v / fl for v in f]
-    r = [f[1] * 0 - f[2] * 1, f[2] * 0 - f[0] * 0, f[0] * 1 - f[1] * 0]  # f × up(0,1,0)
+    r = [f[1] * 0 - f[2] * 1, f[2] * 0 - f[0] * 0, f[0] * 1 - f[1] * 0]
     rl = math.sqrt(sum(v * v for v in r))
     r = [v / rl for v in r]
     u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]]
@@ -293,7 +234,6 @@ def probe_stats(px, cam, spec, w, h):
 
 
 def write_ppm_mask(path, masks, w, h, roi):
-    """多张掩码横排：实拍白、预览各自白，ROI 外压暗。"""
     cols = len(masks)
     out = bytearray(w * cols * h * 3)
     for c, m in enumerate(masks):
@@ -372,7 +312,6 @@ def main():
         variants.insert(0, ("before", Path(a.before), bg))
     seeds = [Path(s) for s in a.seeds.split(",") if s]
 
-    # 实拍取帧：先定帧号（nearest）或沿用 seek（legacy），量化与拼图都用这里取到的同一份像素
     tl = probe_timeline(a.real)
     times, interval = tl["times"], tl["interval"]
     time_anchor = None
@@ -431,7 +370,6 @@ def main():
     for s in seeds:
         bgs[str(s)] = raw(s / "frames" / "background.png", w, h, yuv=True)
 
-    # ROI：before/after 预览掩码并集
     pv_px, pv_mask = {}, {}
     lo, hi = [w, h], [0, 0]
     for t in ticks:
@@ -568,7 +506,6 @@ def main():
         pairs.append((real_in, [frame(d, t) for _, d, _ in variants]))
         mask_rows.append([rm] + [pv_mask[(name, t)] for name, _, _ in variants])
 
-    # 并排图：每行 实拍 | (修改前) | 修改后
     cw = 640
     ch = cw * 9 // 16
     inputs, filters = [], []
@@ -588,7 +525,6 @@ def main():
     if len(pairs) == 1:
         chain = filters[0].replace("[row0]", "[v]")
     ffmpeg(*inputs, "-filter_complex", chain, "-map", "[v]", "-frames:v", "1", str(out / "compare.png"))
-    # 掩码图（缩小一半）
     mw, mh = w // 2, h // 2
     tmp = []
     for i, ms in enumerate(mask_rows):
@@ -648,12 +584,10 @@ def frame_rule_doc(rule, half):
                           + ("取后一帧" if half == "later" else "取前一帧") + "；量化、拼图、背景用同一帧号的同一份像素"}
 
 
-# ---- 汇总判定 ----
-# 判定阈值（写死在这里，结果文件里原样列出）：
-PROBE_BLUE_TOL = 0.03          # 探针蓝色占比 |预览-实拍|
-PROBE_LUMA = (0.8, 1.25)       # 探针亮度比 预览/实拍
-AREA = (0.67, 1.5)             # 掩码面积比 预览/实拍
-REGRESS_TOL = 0.03             # “不退化”：after IoU ≥ before IoU − max(0.03, 2×种子标准差)
+PROBE_BLUE_TOL = 0.03
+PROBE_LUMA = (0.8, 1.25)
+AREA = (0.67, 1.5)
+REGRESS_TOL = 0.03
 
 
 def _row(doc, tick):
@@ -668,7 +602,6 @@ def rule_name(doc):
 
 
 def seed_values(row, key, legacy_key=None):
-    """各种子的指标（按 --seeds 给出顺序）；旧 compare.json 没有 perSeed 时退回 seedSpread 里的同义列表。"""
     sp = row.get("seedSpread") or {}
     if sp.get("perSeed"):
         return [p.get(key) for p in sp["perSeed"]]
@@ -676,7 +609,6 @@ def seed_values(row, key, legacy_key=None):
 
 
 def seed_report(single, seed_vals, area=AREA):
-    """单种子（默认序列）与固定种子池（默认序列 + 各种子，按给出顺序全用）分别报告。只报告，不改判定。"""
     out = {"singleSeed": {"value": single, "inRange": single is not None and area[0] <= single <= area[1]}}
     if not seed_vals:
         out["seedPool"] = None
@@ -762,12 +694,10 @@ def summarize(root, sub="compare", name="summary"):
             if not r:
                 continue
             v = r["variants"]
-            # 白天地平线以上的差分混有云的漂移（实拍随时间增长），粒子残留只看地平线以下
             ar = {n: v[n]["belowHorizon"]["areaRatio"] for n in v}
             m = {"belowHorizonAreaRatio": ar, "belowHorizonPixels": {"real": v["after"]["belowHorizon"]["realPixels"], **{n: v[n]["belowHorizon"]["previewPixels"] for n in v}},
                  "aboveHorizonPixels": {"real": v["after"]["aboveHorizon"]["realPixels"], **{n: v[n]["aboveHorizon"]["previewPixels"] for n in v}},
                  "seedSpread": r.get("seedSpread"), "bestShiftTicks": r["bestShiftTicks"]}
-            # 此时只剩少量粒子，单一随机序列波动大：取修改后默认序列与各种子的均值判定
             samples = [ar["after"] or 0] + list((r.get("seedSpread") or {}).get("belowHorizonAreaRatio", []))
             mean = round(statistics.mean(samples), 3)
             m["afterSeedMean"] = mean

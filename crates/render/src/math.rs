@@ -1,4 +1,3 @@
-//! 不依赖外部数学库的最小 3D 数学：右手系、Y 向上、列主序矩阵、深度范围 0..1。
 
 use std::ops::Mul;
 
@@ -35,7 +34,6 @@ pub(crate) fn normalize(a: Vec3) -> Vec3 {
     }
 }
 
-/// 4×4 列主序矩阵，`cols[c][r]`。作用于列向量：`p' = M * p`。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mat4 {
     pub cols: [[f32; 4]; 4],
@@ -75,7 +73,6 @@ impl Mat4 {
         m
     }
 
-    /// 绕 X 轴旋转（度，右手定则）。
     pub fn rotation_x(deg: f32) -> Self {
         let (s, c) = deg.to_radians().sin_cos();
         Self::from_cols([
@@ -86,7 +83,6 @@ impl Mat4 {
         ])
     }
 
-    /// 绕 Y 轴旋转（度，右手定则）。
     pub fn rotation_y(deg: f32) -> Self {
         let (s, c) = deg.to_radians().sin_cos();
         Self::from_cols([
@@ -97,7 +93,6 @@ impl Mat4 {
         ])
     }
 
-    /// 绕 Z 轴旋转（度，右手定则）。
     pub fn rotation_z(deg: f32) -> Self {
         let (s, c) = deg.to_radians().sin_cos();
         Self::from_cols([
@@ -108,7 +103,6 @@ impl Mat4 {
         ])
     }
 
-    /// 绕任意轴旋转（度）。
     pub fn rotation_axis(axis: Vec3, deg: f32) -> Self {
         let [x, y, z] = normalize(axis);
         let (s, c) = deg.to_radians().sin_cos();
@@ -121,12 +115,10 @@ impl Mat4 {
         ])
     }
 
-    /// `Rz * Ry * Rx`（先绕 X，再 Y，最后 Z），单位度。按 Blockbench 欧拉顺序假定，待用真实 bbmodel 校准。
     pub fn rotation_euler_zyx(deg: Vec3) -> Self {
         Self::rotation_z(deg[2]) * Self::rotation_y(deg[1]) * Self::rotation_x(deg[0])
     }
 
-    /// 以 `pivot` 为中心应用 `m`：`T(pivot) * m * T(-pivot)`，用于 bbmodel 元素/骨骼的旋转原点。
     pub fn around_pivot(pivot: Vec3, m: Mat4) -> Self {
         Self::translation(pivot) * m * Self::translation(scale3(pivot, -1.0))
     }
@@ -144,7 +136,6 @@ impl Mat4 {
         self.cols.iter().flatten().all(|v| v.is_finite())
     }
 
-    /// 右手系透视投影，深度映射到 0..1（wgpu/Metal 约定）。
     pub(crate) fn perspective_rh(fov_y_rad: f32, aspect: f32, near: f32, far: f32) -> Self {
         let f = 1.0 / (fov_y_rad * 0.5).tan();
         let r = far / (near - far);

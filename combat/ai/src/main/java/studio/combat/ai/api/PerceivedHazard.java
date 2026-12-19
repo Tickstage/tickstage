@@ -4,11 +4,6 @@ import java.util.Map;
 import studio.combat.ai.geom.Vec3;
 import studio.combat.ai.json.J;
 
-/**
- * 已发布（地面预警已出现）的危险区。只有 publishTick 已过且被感知到的预警才会出现在观察里。
- * shape：circle（半径内）、ring（innerRadius..radius）、sector（以 yaw 为中线、angleDeg 张角、可有内半径）、
- * rect（从 center 沿 yaw 前向延伸 length，宽 width）。yaw 约定与 Vec3.forward 相同。
- */
 public record PerceivedHazard(String id, String ownerId, String skillId, String shape, Vec3 center,
                               double radius, double innerRadius, int publishTick, int detonateTick,
                               int firstSeenTick, double severity, double yaw, double angleDeg, double width,

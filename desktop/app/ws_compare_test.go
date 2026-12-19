@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// 候选评审：当前作品磁盘版本 vs 含未保存修改的版本 / 项目变体；同 tick、同相机；差异；不改动当前作品。
 func TestCompareWorkspace(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -35,7 +34,7 @@ func TestCompareWorkspace(t *testing.T) {
 		return true
 	}
 	h.pump(both, "A/B 首帧")
-	h.click("评审 详情") // 候选列表与差异侧栏默认收起
+	h.click("评审 详情")
 	A, B := a.cb2.sides[0], a.cb2.sides[1]
 	if A.cand.Local || !B.cand.Local {
 		t.Fatalf("默认 A=%s B=%s", A.cand.id(), B.cand.id())
@@ -49,7 +48,6 @@ func TestCompareWorkspace(t *testing.T) {
 		t.Fatal("实体差异列表缺 d:lantern")
 	}
 
-	// B 换成 storm 变体：参数（种子 / 发射器 count）出现差异。
 	h.click("设为 B " + a.doc.Title + " · storm")
 	h.pump(func() bool { return both() && B.cand.Doc.Variant == "storm" && B.root != nil }, "storm 载入")
 	cs = a.compareDiff()
@@ -58,7 +56,6 @@ func TestCompareWorkspace(t *testing.T) {
 	}
 	h.click("评审 参数差异")
 
-	// 同一 tick：拖动评审时间轴，两侧都出这一 tick。
 	bar, ok := h.w.Find("评审时间轴")
 	if !ok {
 		t.Fatal("找不到评审时间轴")
@@ -73,7 +70,6 @@ func TestCompareWorkspace(t *testing.T) {
 	}
 	h.pump(func() bool { return A.fTick == want && B.fTick == want }, "两侧同 tick")
 
-	// 同一自由相机：拖动 A，两侧都按新相机出帧。
 	h.click("同一自由相机")
 	vp, _ := h.w.Find("候选画面 A")
 	yaw0 := a.cb2.orbit.Yaw
@@ -88,7 +84,6 @@ func TestCompareWorkspace(t *testing.T) {
 		t.Fatalf("两侧请求的 tick/相机不同：%s vs %s", A.reqKey, B.reqKey)
 	}
 
-	// 在编辑器中打开 B：有未保存修改时只弹保护，不换作品。
 	path0 := a.doc.Variant
 	h.click("在编辑器中打开 B")
 	if a.confirm == nil || a.doc.Variant != path0 {
@@ -96,7 +91,6 @@ func TestCompareWorkspace(t *testing.T) {
 	}
 	h.click("取消")
 
-	// 评审全程不动当前作品与视图状态。
 	if len(a.edits) != 1 || a.tick != tick0 || a.sel != sel0 || a.orbit != orbit0 {
 		t.Fatalf("当前作品被改动：edits=%d tick=%v sel=%s", len(a.edits), a.tick, a.sel)
 	}

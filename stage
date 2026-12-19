@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Keep the caller's working directory. Only make executes an explicit author entry.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 if [[ -z "${STUDIO_LOCAL_BUILD:-}" && -f "$here/out/local/env.sh" ]]; then

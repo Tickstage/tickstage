@@ -1,12 +1,3 @@
-//! item-fx 分层 → 交付内容：展示实体（生成 / 换模型 / 插值段 / 移除）+ 资源包引用闭包。
-//!
-//! 时间线语义全部来自 studio-item-fx：`Timeline::sample` 给出任意场景时刻的实体状态，本模块只做三件事：
-//! 1. 按 `./studio` 的 x-layers 时间映射（startTick / timeScale / loopTicks / endTick）在整数场景 tick 与
-//!    子 tick 网格上采样，把每个实体换算成插件能播放的单一 transformation：
-//!    `M = 层矩阵 · entity_matrix · Ry(180°) · display[ctx] · Ry(180°)⁻¹`（插件恒用 `ItemDisplayTransform.NONE`）。
-//! 2. 按插件语义（每次 `interpolation_delay=0`，平移/缩放线性、旋转 slerp）贪心生成最少的 transform 段，
-//!    再在子 tick 网格上回放，与源采样逐点比较得出误差（写进能力报告的层统计）。
-//! 3. 从分层资源包复制被引用物品的闭包（items → models 父链 → textures + .mcmeta），字节不变。
 
 use crate::bake::{angle_deg, slerp, BakeResult, Pose, Segment};
 use crate::capability::Occurrence;
@@ -19,7 +10,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use studio_item_fx as fx;
 
-/// 每 tick 的子采样数（回放误差、贪心合并都在这个网格上比较）。
 pub const SUBSAMPLES: usize = 8;
 const EPS_T: f64 = 1e-4;
 const EPS_S: f64 = 1e-4;
@@ -28,7 +18,6 @@ const EPS_R_DEG: f64 = 0.01;
 pub(crate) type M4 = [[f64; 4]; 4];
 
 pub struct LayerExport {
-    /// 在 `Source::layers` 中的下标。
     pub layer: usize,
     pub files: Files,
     pub infos: Vec<ModelInfo>,
@@ -36,7 +25,6 @@ pub struct LayerExport {
     pub stats: Value,
 }
 
-// ---------------- 矩阵 ----------------
 
 pub(crate) fn ident() -> M4 {
     let mut m = [[0.0; 4]; 4];
@@ -71,7 +59,6 @@ pub(crate) fn ry(deg: f64) -> M4 {
     [[c, 0.0, s, 0.0], [0.0, 1.0, 0.0, 0.0], [-s, 0.0, c, 0.0], [0.0, 0.0, 0.0, 1.0]]
 }
 
-/// 层矩阵：`T(offset) · Ry(yawDeg) · S(scale)`，与 `./studio` 的 x-layers 摆放一致（studio-render `Mat4::rotation_y`）。
 fn layer_matrix(s: &ItemFxSpec) -> M4 {
     let mut t = ident();
     for i in 0..3 {
@@ -137,7 +124,6 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-/// 仿射矩阵 → 插件的 `T · Q · S`（右旋恒为单位）。返回位姿与剪切残差（单位立方体角点的最大偏差，方块）。
 pub(crate) fn decompose(m: &M4) -> (Pose, f64) {
     let col = |j: usize| [m[0][j], m[1][j], m[2][j]];
     let c = [col(0), col(1), col(2)];
@@ -148,7 +134,6 @@ pub(crate) fn decompose(m: &M4) -> (Pose, f64) {
         s[0] = -s[0];
     }
     let unit = |v: [f64; 3], k: f64| if k.abs() > 1e-12 { Some(v.map(|x| x / k)) } else { None };
-    // Gram-Schmidt：先取最长的非退化列，保证正交基稳定
     let u0 = unit(c[0], s[0]).unwrap_or([1.0, 0.0, 0.0]);
     let u1 = match unit(c[1], s[1]) {
         Some(v) => {
@@ -178,7 +163,6 @@ fn perpendicular(u: [f64; 3]) -> [f64; 3] {
     w.map(|x| x / n)
 }
 
-/// 两个仿射变换作用在以原点为中心的单位立方体角点上的最大距离（方块）。
 pub(crate) fn point_error(a: &M4, b: &M4) -> f64 {
     let mut e: f64 = 0.0;
     for corner in 0..8 {
@@ -225,7 +209,6 @@ impl Err3 {
     }
 }
 
-/// 插件端的插值器（与 `fidelity` 的转换、原版展示实体一致）：每次设置都从当前显示值出发。
 #[derive(Clone, Copy)]
 struct Sim {
     from: Pose,
@@ -246,7 +229,6 @@ impl Sim {
     }
 }
 
-// ---------------- 采样 ----------------
 
 #[derive(Clone)]
 struct State {
@@ -314,8 +296,6 @@ impl Sampler<'_> {
     }
 }
 
-/// 亮度覆盖的时间表（`Timeline` 的编译结果是私有的，按同样的规则从 spec 重建：
-/// 更新按 (tick, 序号) 排序，移除之后的更新忽略）。
 fn brightness_table(spec: &fx::TimelineSpec) -> BTreeMap<String, Vec<(u32, Option<fx::Brightness>)>> {
     let mut out = BTreeMap::new();
     for e in &spec.entities {
@@ -357,7 +337,6 @@ pub(crate) fn unique_id(base: &str, taken: &mut BTreeSet<String>) -> String {
     id
 }
 
-// ---------------- 资源闭包 ----------------
 
 struct Closure<'a> {
     root: &'a Path,
@@ -521,41 +500,29 @@ fn model_info(lib: &fx::AssetLibrary, item: &fx::ResolvedItem, key: &str) -> Mod
     ModelInfo { key: key.to_string(), size, center, color }
 }
 
-// ---------------- 变换段烘焙（item-fx 与 model 轨道共用） ----------------
 
-/// 一个实体实例的源位姿：子 tick 网格（`k / n` tick）与任意时刻的取值（用于左极限）。
-/// `None` 表示该时刻不显示（不约束插值、不计误差）。
 pub(crate) struct TrackSource<'a> {
     pub spawn: u32,
-    /// 移除 tick（不含）；`None` = 存活到实例结束。
     pub end: Option<u32>,
     pub duration: u32,
     pub n: usize,
     pub grid: &'a dyn Fn(usize) -> Option<(Pose, M4)>,
     pub at: &'a dyn Fn(f64) -> Option<(Pose, M4)>,
-    /// 源在整 tick 处跳变时，前一段插值以跳变前的左极限为目标、跳变处再瞬切（model 轨道）；
-    /// false 保持 item-fx 的原有烘焙（目标取整 tick 上的值）。
     pub left_limit: bool,
 }
 
 pub(crate) struct TrackBake {
     pub spawn_pose: Pose,
     pub segs: Vec<Segment>,
-    /// 显示区间 [spawn, end) 全部子采样上的回放误差。
     pub err: Err3,
-    /// 其中前 2 tick 的部分（生成当 tick 不能插值造成的滞后）。
     pub lag: Err3,
 }
 
-/// 按插件语义（每次 `interpolation_delay=0`，平移/缩放线性、旋转 slerp）贪心生成最少的 transform 段，
-/// 源本身跳变处瞬切；再在子 tick 网格上回放得出误差。
 pub(crate) fn bake_track(s: &TrackSource) -> TrackBake {
     let n = s.n;
     let last = s.end.map(|e| e - 1).unwrap_or(s.duration);
-    // 插值目标可以落在移除 tick 上（取左极限），否则最后一个 tick 内的运动会丢失
     let limit = s.end.unwrap_or(s.duration);
     let end_pose = s.end.and_then(|e| (s.at)(e as f64 - 1e-6).map(|x| x.0));
-    // 整 tick 上的取值；不显示的 tick 沿用最近一次已知值（只影响插值目标，不计误差）
     let mut held: Vec<(Pose, M4)> = Vec::with_capacity((last - s.spawn + 1) as usize);
     for t in s.spawn..=last {
         let cur = (s.grid)(t as usize * n).or_else(|| held.last().copied());
@@ -565,19 +532,15 @@ pub(crate) fn bake_track(s: &TrackSource) -> TrackBake {
     }
     let st = |t: u32| held[(t - s.spawn) as usize];
     let v = |t: u32| if t > last { end_pose.unwrap_or_else(|| st(last).0) } else { st(t).0 };
-    // 生成当 tick 不能插值：首 tick 内有运动时生成姿态取 V(s) 与 V(s+1) 的中点，最大滞后减半
     let spawn_pose = {
         let (a, b) = (v(s.spawn), v(s.spawn + 1));
-        // 只在 (s, s+1] 内连续运动时取中点；s+1 处的瞬时修改（左极限 ≠ V(s+1)）保持原样，不把精确变成近似
         let continuous = |m: &M4| (s.at)(s.spawn as f64 + 1.0 - 1e-6).is_some_and(|l| Err3::of(&l.0, &b, m).small());
         let moving = s.spawn < limit && (s.grid)((s.spawn as usize + 1) * n).is_some_and(|(_, m)| !Err3::of(&a, &b, &m).small() && continuous(&m));
         if moving { interp(&a, &b, 0.5) } else { a }
     };
-    // 变换段：贪心合并 + 跳变瞬切
     let mut segs: Vec<Segment> = Vec::new();
     let mut sim = Sim { from: spawn_pose, to: spawn_pose, start: s.spawn as f64, dur: 0.0 };
     let truth = |x: f64| -> Option<(Pose, M4)> { (s.grid)((x * n as f64).round() as usize) };
-    // 整 tick u 处的跳变：跳变前的左极限（仅 left_limit）
     let jump_from: Vec<Option<Pose>> = (s.spawn..=last + 1)
         .map(|u| {
             if !s.left_limit || u <= s.spawn || u > last {
@@ -599,10 +562,8 @@ pub(crate) fn bake_track(s: &TrackSource) -> TrackBake {
         let c = sim.at(t as f64);
         let target = v(t);
         if !Err3::of(&c, &target, &st(t).1).small() {
-            // 源本身在 t 处跳变（换 display 上下文、瞬时修改、重新显示）→ 瞬切；否则是生成当 tick 不能插值造成的滞后 → 用 1 tick 追上
             let jump = (s.at)(t as f64 - 1e-6).is_none_or(|l| !Err3::of(&l.0, &target, &st(t).1).small());
             if jump || t >= limit {
-                // 瞬切当 tick 同样不能开始插值：切到后若源继续运动，与生成一样取 V(t) 与 V(t+1) 的中点，滞后减半（仅 left_limit）
                 let to = if s.left_limit && t < limit && jumps(t + 1).is_none() && !Err3::of(&target, &v(t + 1), &st((t + 1).min(last)).1).small() {
                     interp(&target, &v(t + 1), 0.5)
                 } else {
@@ -656,7 +617,6 @@ pub(crate) fn bake_track(s: &TrackSource) -> TrackBake {
     TrackBake { spawn_pose, segs, err, lag }
 }
 
-/// 插件端回放：生成姿态 + 段序列在时刻 `x` 的显示值。
 pub(crate) fn replay_segments(spawn_pose: Pose, spawn: u32, segs: &[Segment], x: f64) -> Pose {
     let mut s = Sim { from: spawn_pose, to: spawn_pose, start: spawn as f64, dur: 0.0 };
     for g in segs {
@@ -669,13 +629,11 @@ pub(crate) fn replay_segments(spawn_pose: Pose, spawn: u32, segs: &[Segment], x:
     s.at(x)
 }
 
-// ---------------- 导出 ----------------
 
 struct Instance {
     entity: String,
     fxp_id: String,
     spawn: u32,
-    /// 移除 tick（不含）；`None` = 存活到实例结束。
     end: Option<u32>,
     bright: Option<fx::Brightness>,
 }
@@ -684,13 +642,10 @@ pub(crate) fn diag_code(d: &fx::Diagnostic) -> String {
     serde_json::to_value(d.code).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
 
-/// 导出一条 item-fx 分层。`taken`：本源已占用的实体 id。错误写进 `iss`（指针为 `/layers/<i>…`）。
 pub fn export(src: &Source, layer: &LayerSrc, spec: &ItemFxSpec, taken: &mut BTreeSet<String>, occs: &mut Vec<Occurrence>, iss: &mut Issues) -> Option<LayerExport> {
     let p = layer.pointer.clone();
     let pack_dir: PathBuf = src.dir.join(&spec.pack);
     let tl_path = src.dir.join(&spec.timeline);
-    // 允许以算法几何估计预览包围盒。真正导出的文件仍由 Closure 只读原包收集，
-    // 不访问本机 ZIP，也不把模板实体化到资源包。
     let overlay = crate::fidelity::Overlay::offline();
     let mut lib = match fx::AssetLibrary::open_with_fallback(&pack_dir, overlay.clone()) {
         Ok(l) => l,
@@ -734,7 +689,6 @@ pub fn export(src: &Source, layer: &LayerSrc, spec: &ItemFxSpec, taken: &mut BTr
     for d in lib.diagnostics().iter().chain(tl.diagnostics()) {
         let code = format!("item_fx.{}", diag_code(d));
         match d.severity {
-            // 缺失/损坏的资源在真客户端同样显示为紫黑方块：不能当作成功导出。
             fx::Severity::Error => iss.err(&code, p.clone(), format!("{}: {}", d.subject, d.message)),
             fx::Severity::Warning => {
                 iss.warn(&code, p.clone(), format!("{}: {}", d.subject, d.message));
@@ -754,7 +708,6 @@ pub fn export(src: &Source, layer: &LayerSrc, spec: &ItemFxSpec, taken: &mut BTr
     let grid: Vec<BTreeMap<String, State>> = (0..=(duration as usize) * n).map(|k| sampler.at(k as f64 / n as f64)).collect();
     let at_tick = |t: u32| &grid[t as usize * n];
 
-    // 实例划分：出现 / 消失、亮度变化、循环重开（age 回退）都在整数 tick 上切分。
     let lp = sanitize(&layer.id);
     let mut ids: BTreeSet<&String> = BTreeSet::new();
     for g in &grid {
@@ -796,7 +749,6 @@ pub fn export(src: &Source, layer: &LayerSrc, spec: &ItemFxSpec, taken: &mut BTr
                     cur = Some(instances.len() - 1);
                 }
             }
-            // 离散变化发生在 (t-1, t] 内的哪一刻：二分求精确场景时刻，记录取整误差
             if t > 0 {
                 let changed = |x: &BTreeMap<String, State>| match (prev, x.get(eid)) {
                     (None, None) => false,
@@ -833,7 +785,6 @@ pub fn export(src: &Source, layer: &LayerSrc, spec: &ItemFxSpec, taken: &mut BTr
     for inst in &instances {
         let last = inst.end.map(|e| e - 1).unwrap_or(duration);
         let st = |t: u32| at_tick(t).get(&inst.entity).expect("实例区间内实体存在");
-        // 模型（含 display 上下文）
         let s0 = st(inst.spawn);
         let mut swaps: Vec<(u32, String)> = Vec::new();
         let mut model = s0.item.clone();
@@ -903,7 +854,6 @@ pub fn export(src: &Source, layer: &LayerSrc, spec: &ItemFxSpec, taken: &mut BTr
         iss.err("out_of_range", p.clone(), format!("导出后的实体变换超出插件范围（平移 ±{MAX_LOCAL} 格、缩放 ±64）：{e}"));
     }
 
-    // 能力登记（指针都在本层下，便于逐层汇总）
     let mut add = |f: &str, sub: &str| occs.push(Occurrence::new(f, format!("{p}{sub}")));
     if !entities.is_empty() {
         add("entity.item_display", "");
@@ -938,7 +888,6 @@ pub fn export(src: &Source, layer: &LayerSrc, spec: &ItemFxSpec, taken: &mut BTr
         add("item_fx.display_layers", "/timeline");
     }
 
-    // 资源闭包 + 预览信息
     let mut closure = Closure { root: &pack_dir, files: Files::new(), models_seen: BTreeSet::new(), display_select: false };
     let mut infos = Vec::new();
     let mut animated = BTreeSet::new();
@@ -988,7 +937,6 @@ pub fn export(src: &Source, layer: &LayerSrc, spec: &ItemFxSpec, taken: &mut BTr
     Some(LayerExport { layer: layer.index, files: closure.files, infos, entities, stats })
 }
 
-/// 汇总本源全部分层的决定（在能力评估之后调用）。
 pub fn layer_reports(src: &Source, exports: &[LayerExport], report: &crate::capability::Report) -> Vec<Value> {
     use crate::source::LayerStatus;
     src.layers
@@ -1010,7 +958,6 @@ pub fn layer_reports(src: &Source, exports: &[LayerExport], report: &crate::capa
             }
             let (decision, reason) = match &l.status {
                 LayerStatus::Export(_) => (worst, None),
-                // 已导出的 model 层里显式省略的子能力（如 effects 提示）：层本身已交付，按近似计
                 LayerStatus::ExportModel(_) | LayerStatus::Sampled(_) => (if worst == "omitted" { "approximated" } else { worst }, None),
                 LayerStatus::Unexported(r) => (if worst == "omitted" { "omitted" } else { "blocked" }, Some(r.clone())),
                 LayerStatus::Empty(r) => ("empty", Some(r.clone())),

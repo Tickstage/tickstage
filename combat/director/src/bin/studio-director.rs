@@ -1,13 +1,3 @@
-//! studio-director 命令行。
-//!
-//! ```text
-//! studio-director fixture  --stage S --out R.json [--which colossus|duel]   # 生成导演夹具（非 AI 战斗）
-//! studio-director validate --replay R [--visuals V --stage S]                # 规范化 + 诊断
-//! studio-director plan     --replay R --visuals V --stage S --shot SHOT      # 只出分镜表 JSON（不渲染）
-//! studio-director render   --replay R --visuals V --stage S --shot SHOT... --out DIR [--name N] [--no-video] [--no-keyframes]
-//! studio-director still    --replay R --visuals V --stage S --shot SHOT --tick T --out PNG
-//! studio-director preview  --replay R --visuals V --stage S --shot SHOT      # 桌面预览，见 preview
-//! ```
 
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
@@ -71,9 +61,6 @@ fn main() -> ExitCode {
     }
 }
 
-// TSP1：先发版本标识，随后每读一个 u32 LE tick，就回显该 tick 和
-// 960×540 紧密排列的 RGBA8。固定尺寸，一问一答，暂停时阻塞在 stdin。
-// 诊断只走 stderr；EOF 正常退出，半个请求或输出断管则终止会话。
 fn preview(a: &Args) -> Result<(), String> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();

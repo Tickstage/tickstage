@@ -2,10 +2,6 @@ package studio.combat.sim;
 
 import java.nio.charset.StandardCharsets;
 
-/**
- * SplitMix64. Every consumer gets its own stream derived from (seed, stream name), so adding a consumer
- * or changing how often one draws never shifts the numbers another one sees.
- */
 public final class Rng {
     private long state;
 
@@ -18,7 +14,6 @@ public final class Rng {
         return mix(state);
     }
 
-    /** Uniform in [0, 1) with 53 bits. */
     public double nextDouble() { return (nextLong() >>> 11) * 0x1.0p-53; }
 
     public int nextInt(int bound) {

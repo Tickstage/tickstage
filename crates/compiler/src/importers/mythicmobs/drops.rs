@@ -7,8 +7,6 @@ fn range(s: &str) -> Option<Value> {
 impl Importer {
     pub(super) fn drop_table(&mut self, key: &str, n: &Node) -> Result<Option<String>> {
         let mut table = json!({"id":key,"attribution":"killer","delivery":"ground","entries":[]});
-        // Only rows from the table declaring the roll count participate in
-        // that lottery. Independent chance rows (even chance=1) stay outside.
         let mut lines = vec![];
         let own_rolls = self.rolls(n);
         let weighted = own_rolls.is_some();
@@ -21,7 +19,6 @@ impl Importer {
                 self.fields(&def, &["Drops", "MinItems", "MaxItems", "TotalItems"]);
                 let rolls = self.rolls(&def);
                 if weighted || (rolls.is_some() && table.get("rolls").is_some()) {
-                    // A DropTableDef has a single roll count and pool.
                     self.skip(line, "independent_weighted_pools");
                     continue;
                 }
@@ -67,7 +64,6 @@ impl Importer {
                 table["xp"] = amount;
                 continue;
             }
-            // Do not treat opaque plugin item ids as known vanilla materials.
             let base = mat.strip_prefix("minecraft:").unwrap_or(&mat);
             let vanilla = base.chars().all(|c| c.is_ascii_lowercase() || c == '_')
                 && (mat.starts_with("minecraft:")

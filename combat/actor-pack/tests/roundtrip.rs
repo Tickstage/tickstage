@@ -1,6 +1,3 @@
-//! 回环对照：bbmodel 经 studio-model 采样的三角形，必须与「编译出的资源包 → 原版物品模型解析
-//! （studio-item-fx）→ ItemDisplay 链（含 Ry180 与 T(-0.5)）→ 烘焙矩阵」得到的三角形逐顶点一致
-//! （位置、UV、法线朝向）。
 
 mod support;
 
@@ -40,7 +37,6 @@ fn write_pack(c: &[&Compiled], dir: &str) -> PathBuf {
     for x in c {
         files.extend(x.files.clone());
     }
-    // 内容哈希子目录：同名测试的旧文件不会混进来。
     let d = d.join(&pack::sha256_hex(&pack::zip(&files))[..12]);
     for (k, v) in &files {
         let p = d.join(k);
@@ -78,7 +74,6 @@ fn close(a: &Vtx, b: &Vtx) -> bool {
     (0..3).all(|k| (a.0[k] - b.0[k]).abs() < 2e-3) && (0..2).all(|k| (a.1[k] - b.1[k]).abs() < 2e-3) && (0..3).all(|k| (a.2[k] - b.2[k]).abs() < 2e-2)
 }
 
-/// 两侧顶点集合互相覆盖（三角剖分可以不同）。返回不匹配的样本。
 fn compare(a: &[Vtx], b: &[Vtx]) -> Result<(), String> {
     if a.is_empty() || b.is_empty() {
         return Err(format!("空几何：{} vs {}", a.len(), b.len()));
@@ -124,7 +119,6 @@ fn committed_samples_are_reproducible_and_director_loadable() {
     for (name, v) in samples::all() {
         let on_disk = std::fs::read(dir.join(&name)).unwrap_or_else(|e| panic!("{name}: {e}（先运行 gen-samples）"));
         assert_eq!(on_disk, samples::to_bytes(&v), "{name} 与生成器输出不一致");
-        // 导演/渲染上游用同一个 studio-model 读取：不允许任何 warning 以上的诊断。
         let m = Model::from_bbmodel_str(std::str::from_utf8(&on_disk).unwrap()).unwrap();
         let bad: Vec<_> = m.diagnostics_at_least(Severity::Warning).collect();
         assert!(bad.is_empty(), "{name}: {bad:?}");
@@ -140,7 +134,6 @@ fn manifest_builds_bundle_with_merge_and_hashes() {
     bundle_with_merge(support::prism_spec(), "bundle", 7);
 }
 
-/// 旧的五角色样例（examples/actor-pack/*.bbmodel）仍走同一条清单 → 打包 → 合并 → 服务端索引流程。
 #[test]
 fn legacy_five_actor_samples_build_bundle_with_merge() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/actor-pack").canonicalize().unwrap();
@@ -188,11 +181,9 @@ fn bundle_with_merge(manifest: PathBuf, dir: &str, actors: usize) {
     assert!(mf.keys().any(|k| k.starts_with("assets/studiofx/")) && mf.keys().any(|k| k.starts_with("assets/studioactor/")));
     assert_eq!(pack::format_range(&mf["pack.mcmeta"]).unwrap(), (75, 75));
     assert_eq!(r["merge"]["merged"]["hash"]["sha1"].as_str().unwrap(), studio_delivery::hash::hex(&studio_delivery::hash::sha1(&merged)));
-    // 确定性：同输入同字节。
     let again = bundle::build(&o).unwrap();
     assert_eq!(again.report["pack"]["hash"], r["pack"]["hash"]);
     assert_eq!(again.report["merge"]["merged"]["hash"], r["merge"]["merged"]["hash"]);
-    // 服务端索引指向的骨架都存在且 sha1 一致
     let idx: serde_json::Value = serde_json::from_slice(&std::fs::read(out.join("server/plugins/StudioCombat/actor-pack/actors.json")).unwrap()).unwrap();
     assert_eq!(idx["actors"].as_array().unwrap().len(), actors);
     for a in idx["actors"].as_array().unwrap() {
@@ -224,7 +215,6 @@ fn merge_rejects_conflicts_and_incompatible_formats() {
     assert!(m.is_none() && r.problems.iter().any(|p| p.contains("不含 1.21.11")), "{:?}", r.problems);
 }
 
-/// 非单轴/非 22.5° 倍数的 cube 旋转、带静态旋转的子骨骼：拆成独立部件后仍逐顶点一致。
 #[test]
 fn free_rotations_split_into_parts_and_stay_exact() {
     let mut b = Builder::new("tilted");
@@ -243,7 +233,6 @@ fn free_rotations_split_into_parts_and_stay_exact() {
     let c = compile::compile(&b.finish().to_string(), &opts("tilted"));
     let names: Vec<&str> = c.plan.parts.iter().map(|p| p.name.as_str()).collect();
     assert!(c.diagnostics.iter().any(|d| d.code == "element_split_part"), "{:?}", c.diagnostics);
-    // root（base+legal）、root_r（odd）、arm（upper + 静止子骨骼 tip 的旋转是 17° → 拆）
     assert!(names.contains(&"root") && names.contains(&"root_r") && names.contains(&"arm"), "{names:?}");
     check_all_clips(&c, "tilted");
 }
@@ -256,7 +245,6 @@ fn forward_and_scale_options_are_honoured() {
     o.scale = 1.5;
     let c = compile::compile(&v.to_string(), &o);
     check_all_clips(&c, "scaled");
-    // 前向翻转：剑尖（原 +Z）现在朝 -Z
     let g = c.plan.model.frame(&Playback::default(), 0.0, c.plan.root);
     let min_z = g.batches.iter().flat_map(|b| &b.vertices).map(|v| v.position[2]).fold(f32::MAX, f32::min);
     assert!(min_z < -1.3, "min_z={min_z}");
@@ -264,7 +252,6 @@ fn forward_and_scale_options_are_honoured() {
 
 #[test]
 fn unsupported_data_is_diagnosed_not_faked() {
-    // mesh 元素 → error；材质通道 → warning；未知动画 → error；超出部件上限 → error
     let mesh = r#"{"meta":{"format_version":"4.10","model_format":"free"},"resolution":{"width":16,"height":16},
       "elements":[{"type":"mesh","uuid":"m1","name":"m","origin":[0,0,0],"vertices":{"a":[0,0,0],"b":[1,0,0],"c":[0,1,0]},
       "faces":{"f":{"vertices":["a","b","c"],"uv":{"a":[0,0],"b":[1,0],"c":[0,1]}}}}],"outliner":["m1"],"textures":[]}"#;

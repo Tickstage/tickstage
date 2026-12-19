@@ -1,20 +1,13 @@
-"""关键音被片尾截断的定位告警。
-
-关键音 = priority ≥ mix.duck.minPriority 的一次性 cue（判据只看映射数据，不看预设名或技能名）。
-视频在它之后只剩 R 秒、而它自然长 L 秒时，R < tail.minFraction × L 就告警，并用复刻的 TimeMap
-算出"导演 range.toTick 至少再加多少 tick"才能放完——只建议延长停留帧，不改事件时间，也不补造声音。
-"""
 
 import math
 
 from .errors import Diag
 from .timemap import TimeMap
 
-MAX_EXTRA_TICKS = 20 * 60  # 只在 1 分钟（回放时间）内找；更长说明不是"补停留"能解决的问题
+MAX_EXTRA_TICKS = 20 * 60
 
 
 def _extra_ticks(tm, tick, need_seconds):
-    """最少把 toTick 延长多少 tick，事件帧之后才有 need_seconds 秒视频。同一套 segments、同一规则。"""
     def ok(n):
         t2 = TimeMap(tm.from_tick, tm.to_tick + n, tm.fps, tm.tick_rate, tm.segments, tm.rule)
         f = t2.frame_of(tick)
@@ -22,7 +15,7 @@ def _extra_ticks(tm, tick, need_seconds):
     if not ok(MAX_EXTRA_TICKS):
         return None
     lo, hi = 0, MAX_EXTRA_TICKS
-    while lo < hi:  # 视频时长随 toTick 单调不减
+    while lo < hi:
         mid = (lo + hi) // 2
         if ok(mid):
             hi = mid
@@ -32,7 +25,6 @@ def _extra_ticks(tm, tick, need_seconds):
 
 
 def key_tail(plan, inputs, smap, length_of):
-    """length_of(cue) → 该 cue 的自然时长（秒，已含音高）。返回 (diags, rows)。"""
     tm = inputs.timemap
     key_pri = smap.mix["duck"]["minPriority"]
     min_frac = smap.mix["tail"]["minFraction"]
@@ -60,7 +52,6 @@ def key_tail(plan, inputs, smap, length_of):
                "minExtraTicks": need_min}
         rows.append(row)
     for e_i, rec in sorted(plan["records"].items()):
-        # 区间内、但晚于最后一帧的关键事件：画面上根本没有它的帧
         if rec["status"] != "after_last_frame":
             continue
         ri = rec.get("rule")

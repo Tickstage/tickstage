@@ -1,6 +1,3 @@
-// 便携重放包（studio-portable/1）的只读核对，规则与 crates/cli/src/portable.rs 的 verify() 对齐：
-// 路径安全、无符号链接、逐文件摘要、无清单外文件、包内场景 = 原始场景 + 清单引用改写、无未登记引用。
-// 另外核对与作品 report.json 的绑定（report.portable、sceneSha256、dependencies），并扫描本机绝对路径。
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -14,7 +11,6 @@ const MAX_BYTES = 512 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
 const MAX_SCAN_BYTES = 64 * 1024 * 1024;
 
-// 与 portable.rs 的 REF_FIELDS 一致：各轨道里指向文件的字段（`.` 分隔嵌套）。
 const REF_FIELDS = {
   choreography: ['timeline', 'inputs'],
   model: ['model', 'director.events'],
@@ -23,7 +19,6 @@ const REF_FIELDS = {
 };
 const LAYERS_KEY = 'x-layers';
 
-// ---------- 保留数字字面量的 JSON：用来按 serde_json 的规则重新序列化 ----------
 
 class Num {
   constructor(lit) { this.lit = lit; }
@@ -90,8 +85,6 @@ function parseRaw(text) {
   return v;
 }
 
-// serde_json 的数字输出：整数按 u64/i64 原样，超范围或带小数/指数的按 f64 最短表示。
-// 格式已用 target/release/studio portable 实测对照（out/gallery-portable-qa/serde-probe）。
 function formatNum(lit) {
   if (/^-?\d+$/.test(lit)) {
     const b = BigInt(lit);
@@ -116,7 +109,6 @@ function formatF64(v) {
   else if (kk > 0 && kk <= 16) s = `${digits.slice(0, kk)}.${digits.slice(kk)}`;
   else if (kk > -5 && kk <= 0) s = `0.${'0'.repeat(-kk)}${digits}`;
   else {
-    // serde_json 1.0.157（zmij）给正指数带 +：1e+16、1.5e+300；负指数照常：1e-7。
     const e = kk - 1;
     const exp = e > 0 ? `+${e}` : String(e);
     s = n === 1 ? `${digits}e${exp}` : `${digits[0]}.${digits.slice(1)}e${exp}`;
@@ -126,7 +118,6 @@ function formatF64(v) {
 
 const byteOrder = (a, b) => Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 
-// serde_json::to_vec_pretty：两空格缩进、键按字节序（BTreeMap）、空容器写成 {} / []。
 function serialize(v, ind = '') {
   if (v === null) return 'null';
   if (v === true) return 'true';
@@ -143,7 +134,6 @@ function serialize(v, ind = '') {
   return `{\n${keys.map((k) => `${inner}${JSON.stringify(k)}: ${serialize(v.get(k), inner)}`).join(',\n')}\n${ind}}`;
 }
 
-// RFC 6901，与 serde_json::Value::pointer 相同：数组下标不接受前导 + 和前导 0。
 function pointerSlot(root, pointer) {
   if (pointer === '') return { get: () => root };
   if (!pointer.startsWith('/')) return null;
@@ -173,7 +163,6 @@ function pointerSlot(root, pointer) {
 }
 const pointerGet = (root, p) => pointerSlot(root, p)?.get();
 
-/** 包内场景 = 原始场景里的登记引用换成包内路径；没有引用时就是原始字节（portable.rs::rewrite）。 */
 export function rewriteScene(originBytes, pairs) {
   if (!pairs.length) return Buffer.from(originBytes);
   const raw = parseRaw(originBytes.toString('utf8'));
@@ -185,7 +174,6 @@ export function rewriteScene(originBytes, pairs) {
   return Buffer.from(`${serialize(raw)}\n`, 'utf8');
 }
 
-/** 场景里 x-layers 的有效文件引用（启用的已知轨道），与 portable.rs::scan_refs 的 active 部分一致。 */
 export function sceneRefs(raw) {
   const out = [];
   const arr = raw instanceof Map ? raw.get(LAYERS_KEY) : null;
@@ -204,9 +192,7 @@ export function sceneRefs(raw) {
   return out;
 }
 
-// ---------- 路径与文件 ----------
 
-/** 包内相对路径（portable.rs::safe_rel）：/ 分隔、无空段、无 . 开头的段、无反斜杠、冒号和控制字符。 */
 export function safePkgRel(s) {
   return typeof s === 'string' && s.length > 0 && s.length <= 1024 && !s.startsWith('/') && !s.includes('\\')
     // eslint-disable-next-line no-control-regex
@@ -221,7 +207,6 @@ function dirDigest(pairs) {
   return sha256(Buffer.from(pairs.map(([rel, sha]) => `${rel}\0${sha}\n`).join(''), 'utf8'));
 }
 
-// 递归列出非隐藏文件；符号链接单独记下，不跟随（与 portable.rs::list_files 同口径）。
 async function listFiles(root) {
   const files = [];
   const links = [];
@@ -244,7 +229,6 @@ async function listFiles(root) {
   return { files, links, others };
 }
 
-// ---------- 本机路径扫描 ----------
 
 const LOCAL_PATTERNS = [
   ['posix_home', /\/(?:Users|home)\/[^/\s"'\\]+/],
@@ -254,10 +238,8 @@ const LOCAL_PATTERNS = [
   ['file_url', /file:\/\/\//],
 ];
 
-/** 文本内容里的本机绝对路径。只返回类别和行号，不回显路径本身，避免再次泄露。 */
 export function findLocalPaths(buf, extraNeedles = []) {
   if (buf.subarray(0, 8192).includes(0)) return [];
-  // 太大的文本不扫，但也不当作干净：按含本机路径处理，默认不共享。
   if (buf.length > MAX_SCAN_BYTES) return [{ kind: 'unscanned', line: null }];
   const text = buf.toString('utf8');
   const hits = [];
@@ -292,7 +274,6 @@ export function machineNeedles(roots = []) {
   return [...out];
 }
 
-// ---------- 核对 ----------
 
 class Errs {
   constructor(prefix) { this.list = []; this.prefix = prefix; }
@@ -343,22 +324,17 @@ async function readInside(root, rootReal, rel, field, errs, files) {
 const s = (v) => (typeof v === 'string' ? v : '');
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** audio.rs::from_bytes 的 inputsSha256：配置摘要 + 是否用本机原版 + 各音源包（指针、摘要，按 packs 顺序）。 */
 export function audioInputsSha256(configSha256, vanilla, packs) {
   let d = `audio\0studio-scene-audio/1\0${configSha256}\nvanilla\0${vanilla}\n`;
   for (const [pointer, sha] of packs) d += `${pointer}\0${sha}\n`;
   return sha256(Buffer.from(d, 'utf8'));
 }
 
-/** 由 inputsSha256 反推是否用了本机原版：只有一种取值对得上时返回 true/false，否则 null（摘要与输入对不上）。 */
 export function vanillaFromInputs(inputsSha256, configSha256, packs) {
   const hit = [false, true].filter((v) => audioInputsSha256(configSha256, v, packs) === inputsSha256);
   return hit.length === 1 ? hit[0] : null;
 }
 
-// 清单的 audio 块（portable.rs::verify_audio）：两份配置的摘要、引用指向清单资源、
-// audio.json = 原始配置 + 登记的 /packs/i 改写、没有未登记的 packs。
-// 查看器另外核对：引用登记的摘要 = 资源摘要；inputsSha256 能由原始配置与音源摘要推导（顺带得出是否用了本机原版）。
 async function verifyAudio(root, rootReal, m, assetSha, listed, errs, files) {
   const a = m.audio;
   if (a == null) return null;
@@ -377,8 +353,8 @@ async function verifyAudio(root, rootReal, m, assetSha, listed, errs, files) {
   }
   let cfgRaw = null;
   let orgRaw = null;
-  try { if (cfg) cfgRaw = parseRaw(cfg.toString('utf8')); } catch { /* 下面报错 */ }
-  try { if (org) orgRaw = parseRaw(org.toString('utf8')); } catch { /* 推导时报错 */ }
+  try { if (cfg) cfgRaw = parseRaw(cfg.toString('utf8')); } catch {  }
+  try { if (org) orgRaw = parseRaw(org.toString('utf8')); } catch {  }
   const refs = Array.isArray(a.references) ? a.references : [];
   const pairs = [];
   const pointers = new Set();
@@ -403,7 +379,7 @@ async function verifyAudio(root, rootReal, m, assetSha, listed, errs, files) {
   }
   if (cfg && org) {
     let derived = null;
-    try { derived = rewriteScene(org, pairs); } catch { /* 视为不符 */ }
+    try { derived = rewriteScene(org, pairs); } catch {  }
     if (!derived || !derived.equals(cfg)) errs.push('portable_audio_mismatch', cfgRel, '包内音效配置不等于“原始配置 + 清单引用改写”的结果');
   }
   const vanilla = vanillaFromInputs(s(a.inputsSha256), s(a.origin?.sha256), refs.map((r) => [s(r?.pointer), s(r?.sha256)]));
@@ -420,10 +396,6 @@ async function verifyAudio(root, rootReal, m, assetSha, listed, errs, files) {
   };
 }
 
-/**
- * 核对一个便携包目录。prefix 用于错误位置（作品内为 "portable/"）。
- * 返回 { ok, errors, manifest, manifestBytes, files: Map<rel,{abs,size,sha256}>, order: [rel...] }。
- */
 export async function verifyPackage(root, { prefix = '' } = {}) {
   const errs = new Errs(prefix);
   const files = new Map();
@@ -539,8 +511,8 @@ export async function verifyPackage(root, { prefix = '' } = {}) {
 
   let sceneRaw = null;
   let originRaw = null;
-  try { if (scene) sceneRaw = parseRaw(scene.toString('utf8')); } catch { /* 下面报错 */ }
-  try { if (origin) originRaw = parseRaw(origin.toString('utf8')); } catch { /* 推导时报错 */ }
+  try { if (scene) sceneRaw = parseRaw(scene.toString('utf8')); } catch {  }
+  try { if (origin) originRaw = parseRaw(origin.toString('utf8')); } catch {  }
   const pairs = [];
   const pointers = new Set();
   const refs = Array.isArray(m.references) ? m.references : [];
@@ -563,7 +535,7 @@ export async function verifyPackage(root, { prefix = '' } = {}) {
   }
   if (!errs.list.length && scene && origin) {
     let derived = null;
-    try { derived = rewriteScene(origin, pairs); } catch { /* 视为不符 */ }
+    try { derived = rewriteScene(origin, pairs); } catch {  }
     if (!derived || !derived.equals(scene)) {
       errs.push('portable_scene_mismatch', sceneRel, '包内场景不等于“原始场景 + 清单引用改写”的结果（除登记引用外还有改动）');
     }
@@ -575,10 +547,8 @@ export async function verifyPackage(root, { prefix = '' } = {}) {
   return result;
 }
 
-// ---------- 与作品绑定 ----------
 
 const RECOVER_PACK = './tickstage portable <作品目录> --out <新目录>';
-// 拼进“可复制命令”的包内字符串只允许这些字符，防止自洽的恶意包借提示注入 shell。
 const SHELL_SAFE = /^[A-Za-z0-9._/@=+,-]+$/;
 const shellSafe = (...parts) => parts.every((x) => typeof x === 'string' && SHELL_SAFE.test(x));
 const depKey = (layer, role, sha) => `${layer}\u0000${role}\u0000${sha}`;
@@ -589,8 +559,6 @@ function relativeSource(src) {
   return ref;
 }
 
-// 便携包的音效块与作品 report 绑定：配置摘要（首次渲染 = 原始配置；由包重渲 = 包内配置）、inputsSha256、
-// 每个音源包的（指针、摘要）一一对应，以及 report.portable.audio 的摘要。
 function bindAudio(report, m, out, problem) {
   const ra = isObj(report.audio) ? report.audio : null;
   const ma = isObj(m.audio) ? m.audio : null;
@@ -634,10 +602,6 @@ function bindAudio(report, m, out, problem) {
   }
 }
 
-/**
- * 作品的独立重放状态。sceneInfo = { ok, sha256, bytes }（作品目录 scene.json）。
- * 返回的 files 带绝对路径，只在服务端使用；publicReplay() 去掉它们。
- */
 export async function inspectReplay(dir, report, sceneInfo, { roots = [] } = {}) {
   const pr = report.portable;
   const deps = Array.isArray(report.dependencies) ? report.dependencies : [];
@@ -647,7 +611,7 @@ export async function inspectReplay(dir, report, sceneInfo, { roots = [] } = {})
 
   let sceneRaw = null;
   if (sceneInfo?.ok) {
-    try { sceneRaw = parseRaw(sceneInfo.bytes.toString('utf8')); } catch { /* 下面判断 */ }
+    try { sceneRaw = parseRaw(sceneInfo.bytes.toString('utf8')); } catch {  }
   }
   const schema = sceneRaw instanceof Map && typeof sceneRaw.get('schema') === 'string' ? sceneRaw.get('schema') : null;
   const sceneHasRefs = sceneRaw ? sceneRefs(sceneRaw).length > 0 : false;
@@ -672,7 +636,6 @@ export async function inspectReplay(dir, report, sceneInfo, { roots = [] } = {})
   }
 
   if (!pr && !hasDir) {
-    // 与 portable.rs::work_has_deps 一致：有音效（report.audio）也算外部依赖（音效配置与音源包）。
     if (deps.length || sceneHasRefs || report.audio != null) {
       out.state = 'missing';
       out.label = '缺便携包，不能独立重放';
@@ -740,7 +703,6 @@ export async function inspectReplay(dir, report, sceneInfo, { roots = [] } = {})
       if (Number.isFinite(pr.references) && pr.references !== out.counts.references) problem('portable_tampered', 'portable/portable.json#/references', `report 记录 ${pr.references} 处引用，清单有 ${out.counts.references} 处`);
       if (Number.isFinite(pr.bytes) && pr.bytes !== v.bytes) problem('portable_tampered', 'portable/portable.json#/assets', `report 记录资源共 ${pr.bytes} 字节，清单为 ${v.bytes} 字节`);
     }
-    // 首次渲染：report.sceneSha256 = 原始场景；由包重渲（docs/portable.md §5）：= 包内改写后的 scene.json。
     out.bindsTo = !reportScene ? null : m.origin?.sceneSha256 === reportScene ? 'origin' : m.sceneSha256 === reportScene ? 'package' : null;
     if (reportScene && !out.bindsTo) problem('portable_origin_mismatch', 'portable/origin.scene.json', '便携包的原始场景和包内场景都不是这个作品渲染时的场景（与 report.sceneSha256 不符）', { expected: reportScene, actual: m.origin?.sceneSha256 ?? null });
     if (deps.length) {

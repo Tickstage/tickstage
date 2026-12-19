@@ -369,8 +369,6 @@ impl Generator<'_> {
         }
         let mut brain = vec!["setvariable{var=skill.acted;type=INTEGER;value=0} @self".to_string()];
         let mut casts = BTreeMap::new();
-        // Export declared abilities even if an external trigger is the only
-        // caller. Brain rules are a distinct ordered set of call sites.
         let mut known = BTreeSet::new();
         for value in
             array(&m["abilities"]).chain(phases.iter().flat_map(|p| array(&p["abilities"])))
@@ -493,7 +491,6 @@ impl Generator<'_> {
                 lines.push(format!("{} @self ~{k}", call(&name)));
             }
         }
-        // MM filters armor stands out of @Children by default.
         lines.push(
             if self.ctx.frontend.me_fx.is_empty() {
                 "remove @Children ~onDeath"

@@ -1,4 +1,3 @@
-// 测试夹具：在独立临时根里生成合成的作品目录、studio-fx 交付包和插件 JAR（不触碰仓库里的任何文件）。
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,9 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { writeZip } from '../lib/zip.mjs';
 import { sha1, sha256 } from '../lib/util.mjs';
 
-// 夹具会合成“整体通过”的版本目录。作品库默认扫描 studio/out，并跳过点目录，所以测试根绝不能落在 studio/out 下的可见位置。
-// STUDIO_RELEASE_TEST_ROOT：已存在目录的绝对路径，目录名以 . 开头；临时根建在它下面且测试后保留，供人工核验。
-// 未设置时用系统临时目录并在测试后删除。两种情况都先过 resolveTestBase 的守卫。
 const STUDIO_OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../out');
 const KEEP_ROOT = process.env.STUDIO_RELEASE_TEST_ROOT;
 const roots = [];
@@ -26,7 +22,6 @@ async function assertNotVisibleInGallery(p, label) {
   }
 }
 
-// 返回实际使用的基目录（realpath）。keep=true 时要求点前缀目录名，保证保留下来的夹具不会被任何作品库扫描当成作品。
 export async function resolveTestBase(value, { keep = true } = {}) {
   if (typeof value !== 'string' || !path.isAbsolute(value)) throw new Error('STUDIO_RELEASE_TEST_ROOT 必须是绝对路径');
   await assertNotVisibleInGallery(path.resolve(value), 'STUDIO_RELEASE_TEST_ROOT');
@@ -52,11 +47,10 @@ export async function cleanupRoots() {
 const json = (v) => Buffer.from(`${JSON.stringify(v, null, 2)}\n`);
 const fileEntry = (p, b) => ({ path: p, size: b.length, sha1: sha1(b), sha256: sha256(b) });
 
-export const PLUGIN_CONFIG = `# 测试用默认配置
+export const PLUGIN_CONFIG = `
 allow-version-mismatch: false
 
 resource-pack:
-  # 资源包 SHA-1
   sha1: ""
   enforce-match: true
   url: ""
@@ -74,7 +68,6 @@ export async function makePlugin(dir, { name = 'StudioFxPlayer', version = '0.1.
   return file;
 }
 
-// 生成一个交付包和与之配套的作品目录。opts.variant 改变场景内容（跨场景测试）。
 export async function makeBundle(root, { id = 'fx_a', ns = 'demo', version = '1.0.0', variant = 'base', description = `studio-fx: ${id}@${version}`, sounds = ['minecraft:block.note_block.chime'], duration = 40, playbackPatch } = {}) {
   const bdir = path.join(root, `bundle-${id}-${version}-${variant}`);
   await fs.mkdir(path.join(bdir, 'effects'), { recursive: true });

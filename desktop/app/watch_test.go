@@ -11,10 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 进阶编辑里才有的面板与工程信息：观看界面一个都不该出现。
 var detailOnly = []string{"搜索对象", "摄影表", "大纲中展开的层级", "工作区 动画", "工作区 交付", "已选", "框选选中对象（F）", "颜色 十六进制"}
 
-// 任何界面都不该再出现的工程信息。
 var engineerNoise = []string{"TPS", "ms/帧", "往返", "wgpu", "监视", "种子", "展示实体", "外部保存", "外部改前", "lotus.json", "场景 JSON"}
 
 func (h *harness) assertQuiet(where string) {
@@ -31,7 +29,6 @@ func (h *harness) assertQuiet(where string) {
 	}
 }
 
-// 默认打开即观看：主视口占绝大部分，只有作品名、比较、编辑、更多与播放条。
 func TestWatchDefaultIsQuiet(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -54,7 +51,6 @@ func TestWatchDefaultIsQuiet(t *testing.T) {
 	}
 	h.assertQuiet("观看界面")
 
-	// 反证：这些探针在编辑界面里确实能找到，上面的「没有」不是空检查。
 	h.edit()
 	a.Select("d:lotus.stone0")
 	h.w.Frame()
@@ -75,7 +71,6 @@ func TestWatchDefaultIsQuiet(t *testing.T) {
 	h.assertQuiet("回到观看后")
 }
 
-// 播放条：点击播放、拖动进度条定位；播放中拖动先暂停，松手后接着播。
 func TestWatchScrubAndPlay(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -130,7 +125,6 @@ func TestWatchScrubAndPlay(t *testing.T) {
 	}
 }
 
-// 观看 ⇄ 编辑：相机、播放头、选中、本地修改与输入中的值都保留。
 func TestDetailRoundTripKeepsView(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -165,7 +159,7 @@ func TestDetailRoundTripKeepsView(t *testing.T) {
 	h.w.Key(0, ui.KeyEnter)
 	h.w.Frame()
 	h.click("尺寸 X")
-	h.selectAllType("2.5") // 不回车：返回观看时结算
+	h.selectAllType("2.5")
 	h.click("返回观看")
 	if a.detail || len(a.edits) != 2 {
 		t.Fatalf("返回观看后 detail=%v edits=%s", a.detail, edPtrs(a))
@@ -177,7 +171,6 @@ func TestDetailRoundTripKeepsView(t *testing.T) {
 	if !h.w.HasText("2 项修改未保存") || !h.w.HasText("保存修改") {
 		t.Fatal("观看界面没有未保存提示")
 	}
-	// 再进编辑：本地修改仍在，⌘Z 能撤销。
 	h.edit()
 	h.w.Key(ui.Cmd, ui.KeyZ)
 	h.w.Frame()
@@ -193,7 +186,6 @@ func TestDetailRoundTripKeepsView(t *testing.T) {
 	h.pump(func() bool { return len(a.edits) == 0 && h.idle() }, "观看界面保存")
 }
 
-// 回到项目页再打开同一作品：恢复已有文档，不重开。本地稿、冲突、撤销、相机、时间都在；离开期间的外部修改可见。
 func TestReopenSameWorkKeepsDraft(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -225,7 +217,6 @@ func TestReopenSameWorkKeepsDraft(t *testing.T) {
 	if a.page != 0 {
 		t.Fatal("没有回到项目页")
 	}
-	// 离开期间外部改了种子，也改了同一个颜色字段。
 	rewriteJSON(t, scene, func(m map[string]any) {
 		m["seed"] = 11.0
 		m["displays"].([]any)[0].(map[string]any)["color"] = []any{0.1, 0.2, 0.9}
@@ -250,7 +241,6 @@ func TestReopenSameWorkKeepsDraft(t *testing.T) {
 	if len(a.conflicts) != 1 || a.conflicts[0].Ptr != "/displays/@lotus.stone0/color" {
 		t.Fatalf("冲突没有保留：%+v", a.conflicts)
 	}
-	// 直接用同一路径再打开一次（外部命令的路径），同样只是恢复。
 	if err := a.Open(scene); err != nil || len(a.edits) != edits0 || a.tick != 77 {
 		t.Fatalf("同路径再次打开 err=%v edits=%d tick=%v", err, len(a.edits), a.tick)
 	}
@@ -264,7 +254,6 @@ func TestReopenSameWorkKeepsDraft(t *testing.T) {
 	}
 }
 
-// 外部连续写入、半写与错误恢复：播放不断、视角不变；暂态不提示，持续问题一句话，修好自动消失；更新提示短暂出现后淡出。
 func TestWatchExternalBurstAndRecovery(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -290,7 +279,6 @@ func TestWatchExternalBurstAndRecovery(t *testing.T) {
 		}
 	}
 	h.assertQuiet("连续写入后")
-	// 提示随时间淡出（界面时钟推进到强调期之后）。
 	h.click("暂停（空格）")
 	h.w.Advance(a.changes.At.Sub(h.w.Now()) + hintLife + 100*time.Millisecond)
 	h.w.Frame()
@@ -298,7 +286,6 @@ func TestWatchExternalBurstAndRecovery(t *testing.T) {
 		t.Fatal("更新提示没有淡出")
 	}
 
-	// 半写：在提示门槛内修好，不出现任何错误。
 	baseSha := sha(a.base.Raw)
 	os.WriteFile(scene, good[:len(good)/2], 0o644)
 	h.pump(func() bool { return a.problem != nil }, "读到半写文件")
@@ -312,7 +299,6 @@ func TestWatchExternalBurstAndRecovery(t *testing.T) {
 		t.Log("半写恢复后内容与之前相同（预期：原文件内容）")
 	}
 
-	// 持续半写：超过门槛后一句人话，画面保持上一版。
 	os.WriteFile(scene, good[:len(good)/3], 0o644)
 	h.pump(func() bool { return a.problem != nil }, "持续半写")
 	time.Sleep(problemDelay + 100*time.Millisecond)
@@ -349,7 +335,6 @@ func rewriteJSON2(t *testing.T, path string, src []byte, fn func(m map[string]an
 	}
 }
 
-// 外部命令直接打开：参数解析、回放直进战斗、tick 定位。
 func TestLaunchArgs(t *testing.T) {
 	p, o, err := parseLaunch([]string{"/x/proj", "--variant", "storm", "--shot=orbit", "--tick", "40"})
 	if err != nil || p != "/x/proj" || o.Variant != "storm" || o.Shot != "orbit" || !o.HasTick || o.Tick != 40 {
@@ -379,7 +364,6 @@ func TestLaunchArgs(t *testing.T) {
 	if a.cb.panels || h.w.HasText("战斗 事件") {
 		t.Fatal("回放默认不应展开侧栏")
 	}
-	// 回放不改动当前作品。
 	if a.doc == nil || !strings.HasSuffix(a.doc.Path, "lotus.json") {
 		t.Fatal("打开回放替换了当前作品")
 	}

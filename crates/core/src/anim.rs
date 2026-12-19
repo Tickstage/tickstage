@@ -1,4 +1,3 @@
-//! Keyframe evaluation at continuous time (ticks).
 
 use crate::math::{lerp, Mat3, Transform, Vec3};
 use crate::scene::{CameraPose, Display, DisplayPose, Emitter, Key, MotionValue, Scene};
@@ -35,7 +34,6 @@ impl Interpolate for MotionValue {
     }
 }
 
-/// Clamped piecewise interpolation; `keys` must be non-empty and strictly increasing.
 pub fn sample<T: Interpolate>(keys: &[Key<T>], tick: f64) -> T {
     let next = keys.partition_point(|k| k.tick <= tick);
     if next == 0 {
@@ -69,20 +67,14 @@ pub fn pose_transform(pose: &DisplayPose) -> Transform {
     }
 }
 
-/// World-space emitter origin and orthonormal frame at `tick`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EmitterFrame {
     pub origin: Vec3,
-    /// Normalized emitter axis.
     pub axis: Vec3,
-    /// Ring/spiral plane basis, see [`Vec3::basis`].
     pub e1: Vec3,
     pub e2: Vec3,
 }
 
-/// Attached emitters build the basis from the local axis and then rotate it,
-/// so the ring phase follows the display smoothly instead of re-deriving it in
-/// world space.
 pub fn emitter_frame_at(scene: &Scene, emitter: &Emitter, tick: f64) -> EmitterFrame {
     let offset = if emitter.motion.is_empty() {
         Vec3::ZERO
@@ -135,8 +127,8 @@ mod tests {
         ];
         assert_eq!(sample(&keys, 0.0).offset.x, 0.0);
         assert_eq!(sample(&keys, 15.0).offset.x, 5.0);
-        assert_eq!(sample(&keys, 25.0).offset.x, 5.0); // smoothstep midpoint
-        assert!(sample(&keys, 22.0).offset.x > 8.0); // smooth eases out
+        assert_eq!(sample(&keys, 25.0).offset.x, 5.0);
+        assert!(sample(&keys, 22.0).offset.x > 8.0);
         assert_eq!(sample(&keys, 99.0).offset.x, 0.0);
         let step = vec![key(0.0, 1.0, Ease::Step), key(10.0, 2.0, Ease::Linear)];
         assert_eq!(sample(&step, 9.99).offset.x, 1.0);

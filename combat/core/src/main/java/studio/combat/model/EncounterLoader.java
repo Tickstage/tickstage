@@ -13,17 +13,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/**
- * Parse -> structural validation (from {@link EncounterSchema}) -> semantic validation -> compile.
- * Every stage collects all problems it can find before failing.
- */
 public final class EncounterLoader {
     private final List<Diagnostic> diags = new ArrayList<>();
     private Map<String, Object> root;
 
     private EncounterLoader() {}
 
-    /** Parse and compile; throws {@link EncounterException} with every diagnostic on failure. */
     public static Encounter load(String json) { return load(json, List.of()); }
 
     public static Encounter load(String json, List<String> overrides) {
@@ -42,13 +37,8 @@ public final class EncounterLoader {
         public List<Diagnostic> errors() { return diagnostics.stream().filter(Diagnostic::isError).toList(); }
     }
 
-    /** Never throws for bad input: returns diagnostics (errors and warnings) and the encounter if there were no errors. */
     public static Result check(String json, List<String> overrides) { return check(json, overrides, null); }
 
-    /**
-     * @param extraInputs optional JSON array text of {@code Input} objects appended to {@code $.inputs}
-     *                    (diagnostics then point at their position after the document's own inputs)
-     */
     @SuppressWarnings("unchecked")
     public static Result check(String json, List<String> overrides, String extraInputs) {
         Object tree;
@@ -103,7 +93,6 @@ public final class EncounterLoader {
         return new Result(bad ? null : e, l.diags);
     }
 
-    // ------------------------------------------------------------------ helpers over a validated tree
 
     private static String s(Map<String, Object> m, String k) { return (String) m.get(k); }
     private static String s(Map<String, Object> m, String k, String d) { Object v = m.get(k); return v == null ? d : (String) v; }
@@ -137,7 +126,6 @@ public final class EncounterLoader {
             err("unknown_ref", path, "unknown " + what + " \"" + id + "\"", Schema.suggest(id, new ArrayList<>(known)));
     }
 
-    // ------------------------------------------------------------------ compile
 
     private Encounter compile() {
         statusIds = collectIds("statuses", "status");
@@ -229,7 +217,6 @@ public final class EncounterLoader {
                 Collections.unmodifiableMap(templates), List.copyOf(actors), List.copyOf(inputs), root, terrain);
     }
 
-    /** Center strictly inside a move-blocking box (XZ). */
     private static Encounter.Obstacle inside(List<Encounter.Obstacle> walls, Vec3 p) {
         if (p == null) return null;
         for (Encounter.Obstacle o : walls)
@@ -425,7 +412,6 @@ public final class EncounterLoader {
         };
     }
 
-    /** A template whose abilities spawn itself (directly or transitively) would grow without bound. */
     private void checkSpawnCycles(Map<String, Encounter.ActorDef> templates) {
         Map<String, Set<String>> edges = new TreeMap<>();
         for (Encounter.ActorDef t : templates.values()) {
@@ -462,10 +448,6 @@ public final class EncounterLoader {
         }
     }
 
-    /**
-     * Poses come in every tick, so they get one {@code not_controllable} warning per actor, and only when the actor is
-     * still auto at that tick: director control switches count from the next tick on, because poses run before inputs.
-     */
     private void checkPoseControl(List<Encounter.InputDef> inputs, List<Encounter.ActorDef> actors) {
         Map<String, String> control = new HashMap<>(), next = new HashMap<>();
         for (Encounter.ActorDef ad : actors) control.put(ad.id(), ad.control());

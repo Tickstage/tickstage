@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""One-shot final acceptance. Every other command works with files only."""
 from __future__ import annotations
 
 import argparse
@@ -83,7 +82,6 @@ def final_acceptance(args):
             session.diagnostics()
             raise
         finally:
-            # A second cancellation during shutdown must not skip the other instance.
             old_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
             try:

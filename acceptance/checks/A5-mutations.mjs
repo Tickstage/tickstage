@@ -1,5 +1,3 @@
-// Corrupt private copies of a real bundle and renew its ledgers. Coverage
-// and operation checks must catch the losses without relying on stale hashes.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { cpSync, readFileSync, writeFileSync } from 'node:fs';

@@ -1,5 +1,3 @@
-//! 回放真实地形：解析与核对、舞台盒体、GPU 地形缓存、镜头避墙 / 识别遮挡、旧平地兼容。
-//! 只依赖回放里的数据（障碍 id、演员表），不写死场景或角色名。
 
 use std::path::PathBuf;
 
@@ -51,13 +49,11 @@ fn inside_box(p: V3, min: V3, max: V3, pad: f32) -> bool {
     (0..3).all(|k| p[k] > min[k] - pad && p[k] < max[k] + pad)
 }
 
-/// 开局就在场、并非召唤物的演员（按回放演员表，不认名字）。
 fn principals(p: &Prepared) -> Vec<String> {
     let ix = &p.ix;
     ix.actors().iter().enumerate().filter(|(i, a)| ix.first_tick(*i).is_some_and(|t| t <= 1.0) && a.role != "summon").map(|(_, a)| a.id.clone()).collect()
 }
 
-// ------------------------------------------------------------------ 解析、核对、舞台盒体
 
 #[test]
 fn replay_terrain_reaches_stage_without_warnings() {
@@ -68,7 +64,6 @@ fn replay_terrain_reaches_stage_without_warnings() {
     assert_eq!(t.obstacles.len(), obstacles.len());
     assert!(warnings(&p.ix.diags).is_empty(), "回放核对：{:?}", warnings(&p.ix.diags));
     assert!(warnings(&p.diags).is_empty(), "整体诊断：{:?}", warnings(&p.diags));
-    // 每个障碍（含 active=false 的门楣类装饰）都按真实坐标进舞台。
     assert_eq!(p.stage.boxes.len(), obstacles.len());
     for o in obstacles {
         let id = o["id"].as_str().unwrap();
@@ -82,7 +77,6 @@ fn replay_terrain_reaches_stage_without_warnings() {
         }
     }
     assert!(p.stage.boxes.iter().any(|b| !b.active), "示例应含不挡行走、但要画出来的障碍");
-    // 旧平地舞台完全不受影响。
     let plain = stage::load_file(&ex(STAGE)).unwrap();
     assert!(plain.boxes.is_empty() && plain.terrain_key.is_none());
     assert_eq!(plain.render_key(), plain.doc.id);
@@ -101,7 +95,6 @@ fn mismatched_terrain_is_reported_not_silently_drawn() {
     };
     let first_event = |v: &mut Value, key: &str| -> usize { v["events"].as_array().unwrap().iter().position(|e| e.get(key).is_some()).unwrap_or_else(|| panic!("示例里没有带 {key} 的事件")) };
 
-    // 事件引用不存在的障碍（含投射物撞墙 cancel）。
     let c = with(&|v| {
         let i = first_event(v, "blocked");
         v["events"][i]["blocked"] = json!("no_such_wall");
@@ -109,14 +102,12 @@ fn mismatched_terrain_is_reported_not_silently_drawn() {
         v["events"].as_array_mut().unwrap().push(json!({"tick": tick, "type": "cancel", "reason": "obstructed", "pos": [0.0, 64.0, 0.0], "obstacle": "missing_wall"}));
     });
     assert_eq!(c.iter().filter(|x| *x == "terrain.unknownObstacle").count(), 2, "{c:?}");
-    // 截停点离墙很远。
     let c = with(&|v| {
         let i = first_event(v, "blocked");
         let other = obstacle_ids.iter().find(|id| Some(id.as_str()) != v["events"][i]["blocked"].as_str()).unwrap().clone();
         v["events"][i]["blocked"] = json!(other);
     });
     assert!(c.contains(&"terrain.blockedMismatch".to_string()) || c.contains(&"terrain.unknownObstacle".to_string()), "{c:?}");
-    // 掩护结果反转。
     let c = with(&|v| {
         let i = v["events"].as_array().unwrap().iter().position(|e| e["covered"].as_array().is_some_and(|a| !a.is_empty())).unwrap();
         let e = &mut v["events"][i];
@@ -125,7 +116,6 @@ fn mismatched_terrain_is_reported_not_silently_drawn() {
         e["hits"] = cov;
     });
     assert!(c.contains(&"terrain.coverMismatch".to_string()), "{c:?}");
-    // 整体平移障碍：演员会落进墙里 / 截停点对不上。
     let c = with(&|v| {
         for o in v["terrain"]["obstacles"].as_array_mut().unwrap() {
             for k in ["min", "max"] {
@@ -134,7 +124,6 @@ fn mismatched_terrain_is_reported_not_silently_drawn() {
         }
     });
     assert!(c.iter().any(|x| x == "terrain.actorInside" || x == "terrain.blockedMismatch"), "{c:?}");
-    // 丢了 terrain 但事件还带掩体字段。
     let c = with(&|v| {
         v.as_object_mut().unwrap().remove("terrain");
     });
@@ -158,11 +147,9 @@ fn stage_reports_floating_and_hairline_gaps() {
     for code in ["terrain.gap", "terrain.floating", "terrain.outOfStage"] {
         assert!(c.iter().any(|x| x == code), "缺 {code}：{c:?}");
     }
-    // 错位的盒体照画，不静默丢弃。
     assert_eq!(st.boxes.len(), 4);
 }
 
-// ------------------------------------------------------------------ 镜头遮挡与避墙
 
 #[test]
 fn camera_occlusion_sees_thin_walls_lintels_and_grazing_lines() {
@@ -175,20 +162,14 @@ fn camera_occlusion_sees_thin_walls_lintels_and_grazing_lines() {
     let t = Terrain::parse(&v, &mut d).unwrap();
     st.apply_terrain(&t, &mut d);
     let y = y as f32;
-    // 0.05 厚的墙也挡住镜头。
     assert!(st.occluded([0.0, y + 1.5, -5.0], [0.0, y + 1.5, 5.0], 0.5).is_some());
-    // 擦着墙边外 0.02 格经过：不挡。
     assert!(st.occluded([3.02, y + 1.5, -5.0], [3.02, y + 1.5, 5.0], 0.5).is_none());
-    // 斜穿墙角：挡。
     assert!(st.occluded([-6.0, y + 1.0, -2.0], [2.0, y + 1.0, 3.0], 0.5).is_some());
-    // 不挡行走的门楣照样挡镜头（画出来的东西都要参与取景遮挡）；但玩法视线不受影响。
     assert!(st.occluded([0.0, y + 3.5, 2.0], [0.0, y + 3.5, 10.0], 0.5).is_some());
     assert!(t.sight_blocker([0.0, 2.0], [0.0, 10.0]).is_none());
-    // 从门洞下方穿过：不挡。
     assert!(st.occluded([0.0, y + 1.5, 2.0], [0.0, y + 1.5, 10.0], 0.5).is_none());
 }
 
-/// 所有机位都不进墙、不进方块；同一镜头内相邻帧的相对位移有上界（不跳）。
 #[test]
 fn moving_cameras_stay_out_of_walls_and_do_not_jump() {
     let p = prepared_from(&replay_json());
@@ -203,14 +184,12 @@ fn moving_cameras_stay_out_of_walls_and_do_not_jump() {
     let frame = p.ix.tick_rate() / 30.0;
     for c in cams {
         let job = Job::plan(&p, shot_doc(c.clone()));
-        // 跳变 = 速度突变（二阶差分）；另外限制相对步长。快速但连续的运动不算跳。
         let mut hist: Vec<(Cam, usize)> = Vec::new();
         let (mut worst_acc, mut worst_step) = ((0.0f32, 0.0f64), (0.0f32, 0.0f64));
         for i in 0..=(dur / frame) as usize {
             let t = i as f64 * frame;
             let cam = job.path.at(t);
             let (si, _) = job.path.shot_at(t).unwrap();
-            // 出片帧（可能落在网格样本之间）至少不进盒体；网格样本另外核对近裁面余量。
             for b in &p.stage.boxes {
                 assert!(!inside_box(cam.eye, b.min, b.max, 0.0), "{c} t={t}：机位 {:?} 落进 {}", cam.eye, b.id);
             }
@@ -222,7 +201,6 @@ fn moving_cameras_stay_out_of_walls_and_do_not_jump() {
             hist.push((cam, si));
             let n = hist.len();
             if n >= 2 {
-                // 远景推拉每帧走得多也不显眼：按到注视点的距离（至少 3 格）归一。
                 let step = math::dist(hist[n - 2].0.eye, e) / math::dist(e, cam.target).max(3.0);
                 if step > worst_step.0 {
                     worst_step = (step, t);
@@ -252,7 +230,6 @@ fn moving_cameras_stay_out_of_walls_and_do_not_jump() {
 #[test]
 fn fixed_camera_is_honoured_and_its_occlusion_is_detected() {
     let p = prepared_from(&replay_json());
-    // 取最长的挡视线墙，机位在一侧、注视点在另一侧（几何由回放数据推出）。
     let t = p.ix.terrain.as_ref().unwrap();
     let wall = t.obstacles.iter().filter(|o| o.active && o.blocks_sight).max_by(|a, b| (a.max[0] - a.min[0]).total_cmp(&(b.max[0] - b.min[0]))).unwrap();
     let mid = |k: usize| ((wall.min[k] + wall.max[k]) / 2.0) as f32;
@@ -277,7 +254,6 @@ fn hard_cuts_are_not_interpolated() {
         if !w[1].cut || s <= job.path.t0 + GRID {
             continue;
         }
-        // 样本 k 在旧镜头、k+1 在新镜头（切点在网格上时 k+1 正好落在切点）。
         let k = ((s - job.path.t0) / GRID).ceil() - 1.0;
         let (tk, tk1) = (job.path.t0 + k * GRID, job.path.t0 + (k + 1.0) * GRID);
         let (old, new) = (job.path.at(tk), job.path.at(tk1));
@@ -296,7 +272,6 @@ fn hard_cuts_are_not_interpolated() {
     assert!(checked > 0, "示例自动导演应有硬切");
 }
 
-// ------------------------------------------------------------------ GPU 地形缓存
 
 fn cubes(p: &Prepared, gpu: &mut Gpu) -> usize {
     let st: &Stage = &p.stage;
@@ -316,7 +291,6 @@ fn same_stage_with_different_terrain_does_not_share_gpu_cache() {
     flat.as_object_mut().unwrap().remove("terrain");
     let flat = prepared_from(&flat);
     let mut moved = rj.clone();
-    // 只保留一半障碍：同舞台同 id、不同地形。
     let obs = moved["terrain"]["obstacles"].as_array_mut().unwrap();
     obs.truncate(obs.len() / 2);
     let moved = prepared_from(&moved);

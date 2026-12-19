@@ -1,4 +1,3 @@
-"""出片：生成本次的原创音色包 → 写 studio-audio-cues → 调 audio/bin/studio-audio mix → 独立核对 → AI 诊断报告。"""
 
 import bisect
 import hashlib
@@ -20,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STUDIO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 STUDIO_AUDIO = os.path.join(STUDIO, "audio", "bin", "studio-audio")
 sys.path.insert(0, os.path.join(STUDIO, "audio"))
-from studio_audio import dsp, media  # noqa: E402  复用现有音频模块的 WAV 读写与 ogg 编码
+from studio_audio import dsp, media  # noqa: E402
 
 SR = 48000
 TOOL_VERSION = "1.0.0"
@@ -29,7 +28,6 @@ FADES = {"resolve": 0.06, "handoff": 0.04, "cut": 0.025, "expire": 0.12, "range_
 
 
 def choose_listener(report, force=None, track=None):
-    """有导演导出的逐帧机位（listenerTrack）就按真实运镜空间化；旧报告只有 fixed 机位能用静态听者；其余如实居中。"""
     req = report.get("request", {}) if isinstance(report.get("request"), dict) else {}
     cam = req.get("camera") or {}
     segs = req.get("segments") or []
@@ -55,7 +53,6 @@ def choose_listener(report, force=None, track=None):
 
 
 def _write_ogg(job):
-    """PCM 经管道直接编码成 ogg（不落临时文件）。参数与 studio-audio 的 encode_ogg 一致，可复现。"""
     ogg, samples = job
     pcm = dsp.to_pcm16([samples])
     subprocess.run([media.tool("ffmpeg"), "-v", "error", "-y", "-f", "s16le", "-ar", str(SR), "-ac", "1", "-i", "-",
@@ -65,7 +62,6 @@ def _write_ogg(job):
 
 
 def build_pack(pack_dir, smap, sustains, oneshot_presets):
-    """本次出片的音色包：映射里用到的预设（含变体）+ 每个持续音实例。内容寻址，可复现。"""
     ns = smap.namespace
     marker = os.path.join(pack_dir, PACK_MARKER)
     if os.path.isdir(pack_dir) and os.listdir(pack_dir) and not os.path.isfile(marker):
@@ -113,7 +109,6 @@ def build_pack(pack_dir, smap, sustains, oneshot_presets):
     with open(os.path.join(root, "sounds.json"), "w", encoding="utf-8") as f:
         json.dump(sj, f, indent=1, sort_keys=True)
         f.write("\n")
-    # 上一次 --replace 留下的旧实例：只删本工具生成、且这次 sounds.json 不再引用的 ogg
     wanted = {e["name"].split(":", 1)[1] + ".ogg" for v in sj.values() for e in v["sounds"]}
     stale = 0
     for sub in ("oneshot", "sustain"):
@@ -139,7 +134,6 @@ def _position(item, listener):
 
 
 def to_cues(plan, listener):
-    """计划 → studio-audio-cues v1。tick 用"视频时间 × 20"，所以 studio-audio 的线性时间轴就等于视频时间。"""
     out = []
     for c in plan["cues"]:
         out.append({"id": f"c{c['lead']}", "tick": c["t"] * 20.0, "sound": None, "preset": c["preset"],
@@ -171,7 +165,6 @@ def run_studio_audio(cues_path, video, pack, listener, out_dir, name, replace, m
     return p.returncode, res
 
 
-# ---------------------------------------------------------------- 独立核对
 
 
 def measure(wav_path, plan, mix_report, fps, master=1.0):
@@ -179,7 +172,6 @@ def measure(wav_path, plan, mix_report, fps, master=1.0):
     L, R = chans[0], chans[1]
     n = len(L)
     evs = {e["id"]: e for e in mix_report.get("events", [])}
-    # 1) 计划起点 vs studio-audio 实际落点（采样）
     errs = []
     for c in plan["cues"]:
         e = evs.get(f"c{c['lead']}")
@@ -189,8 +181,6 @@ def measure(wav_path, plan, mix_report, fps, master=1.0):
         e = evs.get(f"s{s['event']}")
         if e and e.get("timing") and s["frame0"] is not None and not s["enteredMidway"]:
             errs.append(e["timing"]["startSample"] - int(round(s["frame0"] / fps * rate)))
-    # 2) 成品 WAV 上实测起音：只测"同帧没有别的 cue、前 60 ms 内也没有"的一次性 cue（起音可归属）。
-    #    阈值 = 前 40 ms 的底（含持续音）峰值 × 1.6 + 0.003，在 [−10, +40] ms 内找第一个越过的采样。
     onsets = sorted(c["t"] for c in plan["cues"]) + sorted(s["v0"] for s in plan["sustains"] if not s["enteredMidway"])
     onsets.sort()
     onset_err, undetected, eligible, masked = [], 0, 0, 0
@@ -206,7 +196,6 @@ def measure(wav_path, plan, mix_report, fps, master=1.0):
         if a < 0 or s0 + int(0.04 * rate) >= n:
             continue
         base = max(abs(L[i]) + abs(R[i]) for i in range(a, b))
-        # 只测自身足够盖过底（含前一个音的尾巴、持续音）的 cue；估计峰值 ≈ 0.85 × 增益 × master × √2（居中等功率）
         if 1.2 * c["gain"] * master < 4.0 * base + 0.01:
             masked += 1
             continue
@@ -222,7 +211,6 @@ def measure(wav_path, plan, mix_report, fps, master=1.0):
         else:
             onset_err.append((hit - s0) / rate * 1000.0)
             by_preset.setdefault(c["preset"], []).append((hit - s0) / rate * 1000.0)
-    # 3) 响度与"亮度"（一阶差分能量比估算的频谱重心，越低越不刺耳）
     def db(x):
         return 20 * math.log10(x) if x > 0 else -200.0
     win = int(0.4 * rate)
@@ -248,7 +236,6 @@ def measure(wav_path, plan, mix_report, fps, master=1.0):
                 st_max, st_at = r, (i + 1 - win) / rate
             acc = 0.0
     centroid = rate / (2 * math.pi) * math.sqrt(dif / tot) if tot > 0 else 0.0
-    # 4) 每秒 cue 密度
     dens = {}
     for c in plan["cues"]:
         dens[int(c["t"])] = dens.get(int(c["t"]), 0) + 1
@@ -303,7 +290,6 @@ def hints(diag):
 
 
 def verify_spatial(plan, mev):
-    """混音后反查：studio-audio 在 cue 起点按 --camera-from 算出的声像和距离，必须等于计划按同一帧机位算的值。"""
     dp, dd, n, worst = 0.0, 0.0, 0, None
     for it, cid in [(c, f"c{c['lead']}") for c in plan["cues"]] + [(s, f"s{s['event']}") for s in plan["sustains"]]:
         sp = it.get("spatial") or {}
@@ -330,7 +316,6 @@ _LEN_CACHE = {}
 
 
 def synth_length(smap, preset):
-    """预设最长变体的自然时长（秒，音高 1）。check 阶段不混音，用合成结果估计关键音长度。"""
     if preset not in _LEN_CACHE:
         p = smap.presets[preset]
         _LEN_CACHE[preset] = max(len(synth.render_oneshot(p["instrument"], p.get("params", {}), int(h01("variant", preset, v) * 2 ** 31)))

@@ -1,5 +1,3 @@
-//! Example projects carry byte copies of shared sources. Keep every copy
-//! identical to its original until the duplicates are removed.
 use std::{
     collections::BTreeMap,
     fs,

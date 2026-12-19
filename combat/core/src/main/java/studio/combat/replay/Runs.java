@@ -7,7 +7,6 @@ import studio.combat.sim.Simulation;
 
 import java.util.Map;
 
-/** One-call helpers: a light run (no trace, no listeners) or a fully recorded run. */
 public final class Runs {
     private Runs() {}
 

@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// studio-release：把作品报告 + studio-fx 交付包 + 播放插件发布成可安装、可追溯的版本目录，并导入实机验收证据。
-// stdout 只输出一个 JSON 对象；退出码 0 成功，1 校验失败，2 用法错误，3 IO/内部错误。
 import fs from 'node:fs/promises';
 import { publish, TOOL } from './lib/publish.mjs';
 import { attachEvidence } from './lib/acceptance.mjs';

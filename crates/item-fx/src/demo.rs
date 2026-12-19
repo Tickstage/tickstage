@@ -1,7 +1,3 @@
-//! 原创示例资源包「水晶涟漪」（crystal_ripple）的生成器，以及配套时间线。
-//!
-//! 六帧，每帧是独立的物品定义 + 独立模型，几何（元素数量/位置/旋转）、纹理与 UV 都不同：
-//! 点燃 → 裂生 → 绽放 → 波荡 → 飞散 → 消隐。所有纹理均为程序生成。
 
 use crate::texture::encode_png;
 use serde_json::{json, Value};
@@ -12,7 +8,6 @@ use std::path::Path;
 
 pub const NAMESPACE: &str = "crystal_ripple";
 pub const FRAME_COUNT: usize = 6;
-/// 1.21.11 的资源包版本。
 pub const PACK_FORMAT: u32 = 75;
 
 pub fn frame_item_id(i: usize) -> String {
@@ -23,7 +18,6 @@ fn tex_id(name: &str) -> String {
     format!("{NAMESPACE}:item/crystal_ripple/{name}")
 }
 
-// ---------------- 纹理 ----------------
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
@@ -41,7 +35,6 @@ fn image(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
     (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| f(x, y)).collect()
 }
 
-/// 晶体刻面：自上而下冰蓝→深靛，斜向刻面高光与暗纹，四周描边。完全不透明。
 pub fn shard_texture() -> Vec<u8> {
     image(16, 16, |x, y| {
         let t = y as f32 / 15.0;
@@ -62,7 +55,6 @@ pub fn shard_texture() -> Vec<u8> {
     })
 }
 
-/// 能量核心：4 帧脉动（16×64 竖条），配 `.png.mcmeta` 插值动画。
 pub fn core_texture() -> Vec<u8> {
     let mut out = Vec::new();
     for f in 0..4 {
@@ -83,9 +75,7 @@ pub fn core_texture() -> Vec<u8> {
 
 pub const CORE_MCMETA: &str = "{\n  \"animation\": {\n    \"frametime\": 2,\n    \"interpolate\": true,\n    \"frames\": [0, 1, 2, 3, 2, 1]\n  }\n}\n";
 
-/// 涟漪环：64×64，四个象限（各 32×32）是四种强度/形态的环，带半透明 alpha。
 pub fn ripple_texture() -> Vec<u8> {
-    // (环宽, 最大 alpha, 颜色, 断续频率, 断续阈值, 内部填充 alpha)
     let q: [(f32, f32, [f32; 3], f32, f32, f32); 4] = [
         (1.4, 235.0, [176.0, 252.0, 255.0], 0.0, -2.0, 0.0),
         (2.8, 220.0, [140.0, 222.0, 255.0], 0.0, -2.0, 56.0),
@@ -113,7 +103,6 @@ pub fn ripple_texture() -> Vec<u8> {
     })
 }
 
-/// 四芒星火花：镂空（alpha 只有 0/255）。
 pub fn spark_texture() -> Vec<u8> {
     image(16, 16, |x, y| {
         let (dx, dy) = ((x as i32 - 7).abs().min((x as i32 - 8).abs()), (y as i32 - 7).abs().min((y as i32 - 8).abs()));
@@ -126,9 +115,7 @@ pub fn spark_texture() -> Vec<u8> {
     })
 }
 
-// ---------------- 模型几何 ----------------
 
-/// 保留 3 位小数并转为 f64，避免 JSON 里出现 `6.800000190734863` 这类 f32 展宽噪声。
 fn r1(v: f32) -> f64 {
     (v as f64 * 1000.0).round() / 1000.0
 }
@@ -137,7 +124,6 @@ fn v3(a: [f32; 3]) -> Value {
     json!([r1(a[0]), r1(a[1]), r1(a[2])])
 }
 
-/// 六面同一纹理，侧面取 `side` 竖条、上下取 `cap` 方块（像素 UV，显式给出以免元素越出 0..16 时自动 UV 越界）。
 fn faces(tex: &str, side: [f32; 4], cap: [f32; 4]) -> Value {
     let s = json!({"texture": tex, "uv": side});
     let c = json!({"texture": tex, "uv": cap});
@@ -155,15 +141,12 @@ fn element(from: [f32; 3], to: [f32; 3], faces: Value, emission: u8, rotation: O
     e
 }
 
-/// 竖直晶柱。
-/// `band` 选取核心纹理的取样带（逐帧不同，演示 UV 随帧变化）。
 fn prism(c: [f32; 3], w: f32, h: f32, emission: u8, rotation: Value, band: f32) -> Value {
     let side = [3.0 + band, 0.0, 13.0 - band, 16.0];
     let cap = [4.0 + band, 4.0 + band, 12.0 - band, 12.0 - band];
     element([c[0] - w / 2.0, c[1], c[2] - w / 2.0], [c[0] + w / 2.0, c[1] + h, c[2] + w / 2.0], faces("#core", side, cap), emission, Some(rotation))
 }
 
-/// 环向分布的碎晶：沿 `a` 方向向外倾斜 `tilt` 度。基本方位用旧写法单轴旋转，斜向用 1.21.11 多轴写法。
 #[allow(clippy::too_many_arguments)]
 fn shard(a_deg: f32, radius: f32, y0: f32, h: f32, w: f32, tilt: f32, emission: u8, col: f32) -> Value {
     let a = a_deg.to_radians();
@@ -180,7 +163,6 @@ fn shard(a_deg: f32, radius: f32, y0: f32, h: f32, w: f32, tilt: f32, emission: 
     element([cx - w / 2.0, y0, cz - w / 2.0], [cx + w / 2.0, y0 + h, cz + w / 2.0], faces("#shard", [col, 0.0, col + 6.0, 16.0], [col, 5.0, col + 6.0, 11.0]), emission, Some(rot))
 }
 
-/// 水平涟漪面（上下两面），`quadrant` 选取 ripple 纹理的象限，`uv_rot` 为面 UV 旋转。
 fn ripple(r: f32, y: f32, quadrant: usize, uv_rot: u32, emission: u8) -> Value {
     let (u, v) = ((quadrant % 2) as f32 * 8.0, (quadrant / 2) as f32 * 8.0);
     let uv = json!([u, v, u + 8.0, v + 8.0]);
@@ -188,7 +170,6 @@ fn ripple(r: f32, y: f32, quadrant: usize, uv_rot: u32, emission: u8) -> Value {
     element([8.0 - r, y, 8.0 - r], [8.0 + r, y, 8.0 + r], json!({"up": face, "down": face}), emission, None)
 }
 
-/// 十字交叉的火花面片（两片零厚度面，绕 Y 转 45°）。
 fn spark(c: [f32; 3], s: f32) -> Vec<Value> {
     let rot = json!({"origin": v3(c), "axis": "y", "angle": 45});
     let fz = json!({"texture": "#spark", "uv": [0, 0, 16, 16]});
@@ -202,19 +183,16 @@ fn ring_points(n: usize, phase: f32) -> impl Iterator<Item = f32> {
     (0..n).map(move |i| phase + 360.0 * i as f32 / n as f32)
 }
 
-/// 第 `i` 帧的 elements。
 pub fn frame_elements(i: usize) -> Vec<Value> {
     let y45 = |c: [f32; 3]| json!({"origin": v3(c), "axis": "y", "angle": 45});
     let mut e = Vec::new();
     match i {
-        // 点燃：细高能量核 + 两枚侧晶 + 极小涟漪
         0 => {
             e.push(prism([8.0, 3.0, 8.0], 2.0, 10.0, 15, y45([8.0, 8.0, 8.0]), 0.0));
             e.push(shard(0.0, 2.2, 3.0, 4.0, 1.2, 22.5, 12, 1.0));
             e.push(shard(180.0, 2.2, 3.0, 4.0, 1.2, 22.5, 12, 1.0));
             e.push(ripple(2.5, 3.0, 0, 0, 10));
         }
-        // 裂生：核心变粗变高，四枚基本方位碎晶外倾 22.5°
         1 => {
             e.push(prism([8.0, 2.0, 8.0], 3.0, 12.0, 15, y45([8.0, 8.0, 8.0]), 1.0));
             for a in ring_points(4, 0.0) {
@@ -222,7 +200,6 @@ pub fn frame_elements(i: usize) -> Vec<Value> {
             }
             e.push(ripple(5.0, 2.5, 0, 0, 12));
         }
-        // 绽放：核心收缩并多轴扭转，八枚碎晶外倾 45°，环变厚
         2 => {
             e.push(prism([8.0, 4.0, 8.0], 2.4, 8.0, 15, json!({"origin": [8, 8, 8], "x": 15, "y": 45, "z": 10}), 2.0));
             for a in ring_points(8, 0.0) {
@@ -230,7 +207,6 @@ pub fn frame_elements(i: usize) -> Vec<Value> {
             }
             e.push(ripple(8.5, 2.0, 1, 0, 12));
         }
-        // 波荡：核心化为悬浮小晶，碎晶贴地大幅外倒，出现火花
         3 => {
             e.push(prism([8.0, 9.0, 8.0], 1.2, 1.6, 15, y45([8.0, 9.8, 8.0]), 3.5));
             for a in ring_points(8, 22.5) {
@@ -242,7 +218,6 @@ pub fn frame_elements(i: usize) -> Vec<Value> {
             }
             e.push(ripple(12.0, 1.5, 2, 0, 13));
         }
-        // 飞散：十二枚碎片上抛，环展开并换 UV 旋转
         4 => {
             for (k, a) in ring_points(12, 15.0).enumerate() {
                 let y = 3.0 + (k % 3) as f32 * 2.5;
@@ -254,7 +229,6 @@ pub fn frame_elements(i: usize) -> Vec<Value> {
             }
             e.push(ripple(16.0, 1.0, 2, 90, 12));
         }
-        // 消隐：只剩高处余火与最淡的断续环
         _ => {
             for (k, a) in ring_points(6, 30.0).enumerate() {
                 let r = a.to_radians();
@@ -298,7 +272,6 @@ fn pretty(v: &Value) -> Vec<u8> {
     s.into_bytes()
 }
 
-/// 生成完整资源包的所有文件：(相对路径, 内容)。
 pub fn pack_files() -> Vec<(String, Vec<u8>)> {
     let ns = NAMESPACE;
     let mut files = vec![
@@ -320,7 +293,6 @@ pub fn pack_files() -> Vec<(String, Vec<u8>)> {
         let item = json!({"model": {"type": "minecraft:model", "model": format!("{ns}:item/crystal_ripple/f{i}"), "tints": [{"type": "minecraft:constant", "value": [t[0], t[1], t[2]]}]}});
         files.push((format!("assets/{ns}/items/ripple/f{i}.json"), pretty(&item)));
     }
-    // 复合模型示例：首帧 + 缩小上移的末帧叠加。
     let halo = json!({"model": {"type": "minecraft:composite", "models": [
         {"type": "minecraft:model", "model": format!("{ns}:item/crystal_ripple/f0")},
         {"type": "minecraft:model", "model": format!("{ns}:item/crystal_ripple/f5"), "transformation": {"translation": [0, 0.25, 0], "left_rotation": [0, 0, 0, 1], "scale": [0.8, 0.8, 0.8], "right_rotation": [0, 0, 0, 1]}}
@@ -329,7 +301,6 @@ pub fn pack_files() -> Vec<(String, Vec<u8>)> {
     files
 }
 
-/// 把资源包写入 `dir`（覆盖同名文件，不删除其他文件）。
 pub fn write_pack(dir: &Path) -> io::Result<()> {
     for (rel, bytes) in pack_files() {
         let p = dir.join(rel);
@@ -341,14 +312,6 @@ pub fn write_pack(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// 配套时间线。`copies = 0` 为基础样例；`copies > 0` 时在外圈追加 N 个错峰生成的涟漪（扩展/压力样例）。
-///
-/// 基础样例：
-/// - `ripple`：tick 0 生成，寿命 6 tick；tick 1..=5 每 tick 换一个物品模型；tick 1 起 transformation 用 5 tick
-///   放大并旋转 60°（生成同 tick 的插值在客户端无效，所以从 tick 1 开始）；tick 4 起亮度覆盖降为
-///   方块光 6、天空光 4（入夜感：普通元素变暗，`light_emission` 高的核心仍亮）。`item_display = head`。
-/// - `echo`：tick 2 生成、寿命 4 但在 tick 5 被取消；`item_display = thirdperson_righthand`；
-///   tick 3 带 2 tick 传送插值平移，并延迟 1 tick 开始缩放插值。
 pub fn timeline_json(copies: u32) -> Value {
     let models: Vec<Value> = (1..FRAME_COUNT).map(|i| json!({"tick": i, "itemModel": frame_item_id(i)})).collect();
     let mut main_updates = vec![json!({

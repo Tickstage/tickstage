@@ -8,20 +8,15 @@ import java.nio.file.*;
 import java.util.LinkedHashMap;
 import java.util.Queue;
 import java.util.concurrent.locks.LockSupport;
-import net.minecraft.class_10868; // GlTexture
-import net.minecraft.class_155;   // SharedConstants
-import net.minecraft.class_276;   // RenderTarget
-import net.minecraft.class_310;   // Minecraft
-import net.minecraft.class_4063;  // CloudStatus
-import net.minecraft.class_4066;  // ParticleStatus
+import net.minecraft.class_10868;
+import net.minecraft.class_155;
+import net.minecraft.class_276;
+import net.minecraft.class_310;
+import net.minecraft.class_4063;
+import net.minecraft.class_4066;
 import org.lwjgl.BufferUtils;
 import static org.lwjgl.opengl.GL11.*;
 
-/**
- * Render-thread observer for the private 1.21.11 Fabric client. No networking of its own.
- * A Paper end-of-tick message delimits each group of vanilla packets. The normal client
- * ticks once per group. Extra requested views within a tick render without advancing it.
- */
 public final class Probe {
     public record Shot(String runId, double[] eye, float yaw, float pitch, int fov, double gamma,
                        int time, int[] size, double[] ticks) {}
@@ -32,9 +27,6 @@ public final class Probe {
     private static int warmup, start, server, index;
     private static long deadline;
     private static float fraction;
-    // A display takes the previous rendered pose as its next interpolation origin.
-    // Rendering only at partial=0 drops the end of every one-tick transition.
-    // Keep a fixed 60 Hz presentation cadence, even between requested frames.
     private static final int PRESENTATIONS = 3;
     private static ByteBuffer pixels;
 
@@ -50,24 +42,21 @@ public final class Probe {
         if (!condition) throw new IllegalStateException(message);
     }
 
-    // Called once per game frame. Wait for world entry and the loading overlay to finish.
     public static void configure() {
         var mc = class_310.method_1551();
         if (mc.field_1687 == null || mc.field_1724 == null || mc.field_1755 != null
                 || mc.method_18506() != null) return;
         var options = mc.field_1690;
         if (!configured) {
-            options.field_1842 = true; // F1
+            options.field_1842 = true;
             options.method_41808().method_41748(SHOT.fov);
             options.method_42473().method_41748(SHOT.gamma);
-            options.method_42454().method_41748(0.0); // FOV effects
-            options.method_42448().method_41748(false); // view bobbing
+            options.method_42454().method_41748(0.0);
+            options.method_42448().method_41748(false);
             options.method_42475().method_41748(class_4066.field_18197);
             options.method_42528().method_41748(class_4063.field_18162);
             configured = true;
         }
-        // The client's FOV still eases toward the configured value on world entry.
-        // Require a stable camera before asking the server to start, not a wider tolerance.
         if (warmup < 60 && (mc.field_1687.method_8532() % 24000 != SHOT.time
                 || !(Math.abs(actualFov - SHOT.fov) < 1e-4))) warmup = 0;
         else if (warmup < 60 && ++warmup == 60) {
@@ -165,7 +154,6 @@ public final class Probe {
         info.put("renderer", glGetString(GL_RENDERER));
         info.put("glVersion", glGetString(GL_VERSION));
 
-        // Main color attachment, directly before presentation. No desktop or video frames.
         if (pixels == null) pixels = BufferUtils.createByteBuffer(w * h * 4);
         pixels.clear();
         int previous = glGetInteger(GL_TEXTURE_BINDING_2D);

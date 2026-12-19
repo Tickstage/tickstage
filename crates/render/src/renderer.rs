@@ -18,14 +18,11 @@ mod ext;
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
-/// 渲染器创建参数。
 #[derive(Debug, Clone)]
 pub struct RendererConfig {
     pub width: u32,
     pub height: u32,
-    /// 多重采样数，1 或 4。4 边缘更平滑，1 便于像素精确测试。
     pub msaa_samples: u32,
-    /// 限定图形后端；`None` 时读取 `WGPU_BACKEND` 环境变量，否则尝试全部后端。
     pub backends: Option<wgpu::Backends>,
     pub power_preference: wgpu::PowerPreference,
 }
@@ -42,7 +39,6 @@ impl Default for RendererConfig {
     }
 }
 
-/// 最近一帧的统计，用于观察合批效果。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RenderStats {
     pub draw_calls: u32,
@@ -157,7 +153,6 @@ impl Pipelines {
     }
 }
 
-/// 按容量增长、跨帧复用的 GPU 缓冲。
 struct DynBuffer {
     buffer: Option<wgpu::Buffer>,
     usage: wgpu::BufferUsages,
@@ -199,15 +194,11 @@ struct Scratch {
     mesh_raw: Vec<MeshInstanceRaw>,
     particle_raw: Vec<ParticleRaw>,
     batches: Vec<Batch>,
-    /// `batches[..opaque_end]` 为不透明，`[opaque_end..alpha_end]` 为 Alpha 网格与粒子的从远到近序列，其后为加色。
     opaque_end: usize,
     alpha_end: usize,
-    /// Alpha 序列逐元素（按绘制顺序）的相机空间深度，供 `DrawPhase::Interleaved` 合并。
     alpha_depths: Vec<f32>,
 }
 
-/// 无窗口离屏渲染器。持有 GPU 设备、管线、纹理与网格缓存，可连续渲染任意多帧。
-/// 释放：drop 即释放全部 GPU 资源；单个纹理/网格可用 `remove_*` 提前释放。
 pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -236,7 +227,6 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// 以默认设置（4×MSAA、高性能 GPU）创建指定尺寸的渲染器。
     pub fn with_size(width: u32, height: u32) -> Result<Self> {
         Self::new(RendererConfig {
             width,
@@ -338,7 +328,6 @@ impl Renderer {
                 },
             ],
         });
-        // 每层最近邻，带 mip 的单图在相邻层间插值。图集仍仅上传原图。
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("nearest"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -401,7 +390,6 @@ impl Renderer {
         &self.info
     }
 
-    /// 例如 `"Apple M4 Pro (Metal, IntegratedGpu)"`。
     pub fn adapter_summary(&self) -> String {
         format!(
             "{} ({:?}, {:?})",
@@ -417,7 +405,6 @@ impl Renderer {
         self.stats
     }
 
-    /// 改变输出尺寸，重建渲染目标；管线和资源缓存保留。
     pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
         validate_size(width, height, self.max_texture)?;
         if (width, height) != (self.width, self.height) {
@@ -428,17 +415,14 @@ impl Renderer {
         Ok(())
     }
 
-    /// 内置单位立方体网格 `[0,1]^3`，可配合 [`MeshInstance`] 使用（所有面使用完整 uv）。
     pub fn cube_mesh(&self) -> MeshId {
         self.cube
     }
 
-    /// 上传 RGBA8 纹理（行优先、左上原点）。采样为最近邻、无 mip。
     pub fn create_texture(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<TextureId> {
         self.create_texture_levels(width, height, rgba, 1)
     }
 
-    /// 独立物品和方块贴图，最多缩小四级。只配对可整除的尺寸，图集仍走单层接口。
     pub fn create_mipped_texture(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<TextureId> {
         let levels = (width | height).trailing_zeros().min(4) + 1;
         self.create_texture_levels(width, height, rgba, levels)
@@ -505,7 +489,6 @@ impl Renderer {
         self.create_texture_from_image(&img)
     }
 
-    /// 原地更新同尺寸纹理内容（动画贴图），复用 GPU 资源。
     pub fn update_texture(&mut self, id: TextureId, rgba: &[u8]) -> Result<()> {
         let t = self
             .textures
@@ -530,7 +513,6 @@ impl Renderer {
             .ok_or(RenderError::UnknownTexture(id.0))
     }
 
-    /// 上传自定义网格并缓存，之后每帧只传实例数据。
     pub fn create_mesh(&mut self, data: &MeshData) -> Result<MeshId> {
         let n = data.positions.len();
         if n == 0 || data.indices.is_empty() || !data.indices.len().is_multiple_of(3) {
@@ -580,14 +562,12 @@ impl Renderer {
             .ok_or(RenderError::UnknownMesh(id.0))
     }
 
-    /// 渲染一帧并读回为 RGBA8 图像。
     pub fn render(&mut self, frame: &Frame) -> Result<Image> {
         let mut img = Image::default();
         self.render_into(frame, &mut img)?;
         Ok(img)
     }
 
-    /// 渲染一帧到已有图像，复用其内存（尺寸不符时自动调整）。
     pub fn render_into(&mut self, frame: &Frame, out: &mut Image) -> Result<()> {
         self.render_impl(frame, None, out)
     }
@@ -635,7 +615,6 @@ impl Renderer {
         self.check_errors()
     }
 
-    /// 便捷方法：逐帧回调构建场景，流式编码为 MP4，不在内存中保留整段原始帧。
     pub fn render_video(
         &mut self,
         path: impl AsRef<Path>,
@@ -708,7 +687,6 @@ impl Renderer {
         }
     }
 
-    /// 把帧数据转成实例数组并排序合批：不透明与加色按 (网格, 纹理) 聚合，半透明（网格与粒子混排）从远到近。
     fn prepare(&mut self, frame: &Frame) -> Result<()> {
         let mut s = std::mem::take(&mut self.scratch);
         s.opaque.clear();
@@ -813,8 +791,6 @@ impl Renderer {
             s.mesh_raw.push(*raw);
         }
         s.opaque_end = s.batches.len();
-        // 半透明网格与半透明粒子合并为一个从远到近的序列；加色混合与顺序无关，
-        // 按 (网格, 纹理) 聚合后统一放到最后。顺序：不透明 → 半透明(网格+粒子) → 加色网格 → 加色粒子。
         s.sorted.sort_by(|a, b| {
             a.1 .0.cmp(&b.1 .0).then_with(|| {
                 if a.1 .0 == Pipe::MeshAlpha {
@@ -980,8 +956,6 @@ impl Renderer {
         pass.set_pipeline(&self.pipelines.sky);
         pass.draw(0..3, 0..1);
 
-        // 顺序：旧不透明 → 扩展不透明 → 扩展(旧半透明之前) → 旧 Alpha 与扩展 Interleaved 的从远到近合并序列
-        // → 旧加色 → 扩展(之后) → 叠层。没有 Interleaved 绘制时旧半透明部分原样一次画完（与旧路径逐字节一致）。
         let s = &self.scratch;
         let batches = &s.batches;
         self.draw_batches(&mut pass, &batches[..s.opaque_end]);
@@ -1008,7 +982,6 @@ impl Renderer {
                 let was_particle =
                     matches!(current, Some(Pipe::ParticleAlpha | Pipe::ParticleAdditive));
                 if current.is_none() || particle != was_particle {
-                    // 顶点缓冲槽位布局在网格/粒子之间不同，切换时重新绑定。
                     current_mesh = u32::MAX;
                     if particle {
                         if let Some(buf) = &self.particle_instances.buffer {
@@ -1111,7 +1084,6 @@ fn cube_raw(c: &Cube) -> MeshInstanceRaw {
         }
     }
     let model = c.transform * Mat4::translation(c.from) * Mat4::scale(size);
-    // 零厚度元素的两张对面几乎重合，深度无法区分，改为按朝向只画正面；镜像变换会翻转绕序。
     let cull = match (flat, determinant3(&model) < 0.0) {
         (false, _) => 0,
         (true, false) => 1,
@@ -1203,7 +1175,6 @@ fn write_texture(
     }
 }
 
-// 透明边缘按覆盖率加权，避免把透明像素里的黑色混进符文。近似线性空间平均。
 fn downsample(src: &[u8], w: usize, h: usize) -> Vec<u8> {
     let mut out = vec![0; 4 * w * h];
     for (i, pixel) in out.chunks_exact_mut(4).enumerate() {
@@ -1468,17 +1439,14 @@ fn create_pipelines(
     }
 }
 
-/// 单位立方体：每面 4 个顶点，uv 为“从外向里看”的显示坐标（左上 0,0）。
-/// 侧面以 +Y 为上；up 面以北(-Z)为上；down 面以南(+Z)为上。
 fn unit_cube_vertices() -> Vec<VertexRaw> {
-    // 每面按 左上、右上、右下、左下 排列。
     const FACES: [[[f32; 3]; 4]; 6] = [
-        [[1., 1., 0.], [0., 1., 0.], [0., 0., 0.], [1., 0., 0.]], // north -Z
-        [[1., 1., 1.], [1., 1., 0.], [1., 0., 0.], [1., 0., 1.]], // east +X
-        [[0., 1., 1.], [1., 1., 1.], [1., 0., 1.], [0., 0., 1.]], // south +Z
-        [[0., 1., 0.], [0., 1., 1.], [0., 0., 1.], [0., 0., 0.]], // west -X
-        [[0., 1., 0.], [1., 1., 0.], [1., 1., 1.], [0., 1., 1.]], // up +Y
-        [[0., 0., 1.], [1., 0., 1.], [1., 0., 0.], [0., 0., 0.]], // down -Y
+        [[1., 1., 0.], [0., 1., 0.], [0., 0., 0.], [1., 0., 0.]],
+        [[1., 1., 1.], [1., 1., 0.], [1., 0., 0.], [1., 0., 1.]],
+        [[0., 1., 1.], [1., 1., 1.], [1., 0., 1.], [0., 0., 1.]],
+        [[0., 1., 0.], [0., 1., 1.], [0., 0., 1.], [0., 0., 0.]],
+        [[0., 1., 0.], [1., 1., 0.], [1., 1., 1.], [0., 1., 1.]],
+        [[0., 0., 1.], [1., 0., 1.], [1., 0., 0.], [0., 0., 0.]],
     ];
     const UV: [[f32; 2]; 4] = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
     FACES

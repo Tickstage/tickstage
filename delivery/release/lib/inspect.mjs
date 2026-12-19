@@ -1,4 +1,3 @@
-// 发布前核对：作品报告 ↔ 交付包 ↔ 插件，全部按实算哈希绑定，名字只作辅助一致性检查。
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -9,7 +8,6 @@ import { Issues, isObj, parseJson, parsePluginRequirement, parsePluginYml, readF
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const DEFAULT_STUDIO_FX = path.join(STUDIO_ROOT, 'delivery/packer/target/release/studio-fx');
 
-// ---------- 作品报告 ----------
 
 export async function inspectWork(input, iss) {
   if (!input) { iss.err('missing_input', '缺少作品报告（--report 作品目录或 report.json）。', { path: 'report', hint: '传入 studio CLI 渲染出的作品目录，例如 out/lib/<id>/。' }); return null; }
@@ -52,7 +50,6 @@ export async function inspectWork(input, iss) {
   return { dir, reportBuf, report, reportSha256: sha256(reportBuf), sceneSha256: scene?.sha256 ?? null, files: { scene, preview, cover, filmstrip } };
 }
 
-// ---------- 交付包 ----------
 
 function checkHashes(iss, where, entry, buf) {
   if (!buf) { iss.err('bundle_file_missing', `清单登记的 ${entry.path} 不存在。`, { path: where, hint: '交付目录不完整，用 studio-fx build 重新构建。' }); return false; }
@@ -171,7 +168,6 @@ function inspectPlayback(eff, rp, target, iss, where) {
   for (const m of Array.isArray(doc.models) ? doc.models : []) if (!known.has(m)) iss.err('playback_model_unknown', `播放文件引用了清单里没有的模型 ${m}。`, { path: p });
 }
 
-// ---------- 插件 ----------
 
 export async function inspectPlugin(input, target, iss) {
   if (!input) { iss.err('missing_input', '缺少播放插件 JAR（--plugin）。', { path: 'plugin', hint: '例如 delivery/dist/plugin/studio-fx-player-0.1.0.jar。' }); return null; }
@@ -204,14 +200,12 @@ export async function inspectPlugin(input, target, iss) {
   return { buf, sha256: digest, sha1: sha1(buf), name: yml.name, version: yml.version, apiVersion: yml['api-version'] ?? null, fileName: `${String(yml.name ?? 'plugin').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${yml.version ?? '0'}.jar`, config };
 }
 
-// 从插件自带的默认 config.yml 生成服务端配置，只改 resource-pack.sha1 一行。
 export function renderPluginConfig(template, sha1hex) {
   const re = /^(resource-pack:\s*(?:#.*)?\r?\n(?:(?:[ \t]+.*|[ \t]*#.*|)\r?\n)*?[ \t]+sha1:[ \t]*)""/m;
   if (!re.test(template)) return null;
   return template.replace(re, `$1"${sha1hex}"`);
 }
 
-// ---------- 可选：studio-fx verify 深度复核 ----------
 
 export function deepVerify(bundleDir, bin, iss) {
   const exe = bin ?? process.env.STUDIO_FX ?? DEFAULT_STUDIO_FX;
@@ -247,7 +241,6 @@ export async function inspectInputs({ report, bundle, plugin, source, studioFx, 
   const p = await inspectPlugin(plugin, b?.target, iss);
   let effect = null;
   if (targetPreview && b) {
-    // 目标预览按效果 id 精确选择（只在清单内匹配），不看文件名；多效果交付包必须显式 --effect。
     const hits = effectId ? b.effects.filter((e) => e.id === effectId) : b.effects;
     if (hits.length === 1) effect = hits[0];
     else if (effectId) iss.err('target_effect_missing', `交付包清单里没有效果 ${effectId}。`, { path: 'effect', expected: b.effects.map((e) => e.id) });

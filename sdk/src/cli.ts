@@ -101,7 +101,6 @@ function parseSeed(s: string): number {
   return n;
 }
 
-/** "1,2,5..8" → [1,2,5,6,7,8] */
 function parseSeeds(s: string): number[] {
   const seeds: number[] = [];
   for (const part of s.split(',').map((x) => x.trim()).filter(Boolean)) {
@@ -161,7 +160,6 @@ function buildFrom(effect: Effect, file: string, o: Opts): BuildResult {
   );
 }
 
-/** 构建摘要里的 rig 与交付余量（完整报告见 --meta） */
 function summary(m: SceneManifest): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (m.rigs?.length) out.rigs = m.rigs.map(({ partsDetail: _p, ...r }) => r);
@@ -331,7 +329,6 @@ async function cmdInspect(pos: string[], o: Opts): Promise<number> {
   const bucket = (t: number) => Math.min(width - 1, Math.floor((t / T) * width));
   const density: Record<string, number[]> = Object.fromEntries(EMITTER_KINDS.map((k) => [k, new Array(width).fill(0)]));
   for (const e of scene.emitters) for (let t = e.start; t < e.end; t++) density[e.kind][bucket(t)] += e.count;
-  // 展示体：每列有多少个展示体在运动（相邻关键帧位姿不同的区段）
   const displays = scene.displays ?? [];
   const moving = new Array(width).fill(0);
   for (const d of displays) {
@@ -455,7 +452,6 @@ async function main(argv: string[]): Promise<number> {
     }
   } catch (err) {
     if (err instanceof UsageError) return usageError(err.message);
-    // 兜底：文件读写、JSON 解析等意外错误也以机器可读形式报告
     const e = err as NodeJS.ErrnoException;
     const io = typeof e?.code === 'string' && e.code.startsWith('E');
     diag(false, [

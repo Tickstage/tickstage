@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""多次实拍 × 多粒子种子的同口径汇总（只读；标准库 + ffmpeg）。诊断用补充，不改 compare-real.py 的原判定。
-
-  python3 -I multi-real.py pool     <manifest.json> <out-dir>   # 冰灯正午：多段实拍、多种子，按像素面积汇总
-  python3 -I multi-real.py timeline <manifest.json> <out-dir>   # 水晶夜间：逐帧时间序列、相变检测、亮区/轨迹/时间分离
-
-同口径：取帧（旧口径 legacy：-ss offset + T/20 + 0.001）、背景（实拍取 realBackgroundSeconds 那一帧，预览取 background.png）、
-预览 yuv420p 往返、按面积缩放、差分阈值、ROI、地平线行全部从已有 compare.json 读入，并由 compare-real.py 的同名函数计算；
-pool 先逐项复现已有 compare.json / summary.json 里的像素数，复现失败即退出，不写结论。
-
-参照只能是旧口径（legacy）结果：manifest 引用的每个 compare.json / summary.json 都先检查 frameRule（无此字段的旧文件
-即旧口径），遇到 nearest 等新口径结果直接退出，不拿新主结果去做旧口径复现。校准目录的参照选择见 legacy_references()：
-新版 target-preview 输出用 <组>/compare-legacy/ 与 summary-legacy.json，旧目录用 <组>/compare/ 与 summary.json。
-
-时间定义：名义帧是主值。±1 帧只用来估面积对时间的斜率，把时间不确定度折算成比值不确定度，从不择优替换名义帧。
-"""
 import hashlib
 import importlib.util
 import json
@@ -31,20 +16,17 @@ _spec.loader.exec_module(CR)
 
 FPS = 30
 TPS = 20
-SEEK_EPS = 0.001  # 与 compare-real.py 相同
+SEEK_EPS = 0.001
 STUDIO = HERE.parent.parent
 
 
-# ---------- 旧口径参照 ----------
 
 def studio_path(p):
-    """compare.json 里记录的路径：绝对路径原样；相对路径按 studio 根解析（calibration-02 的 cmp*/ 记录的是相对路径）。"""
     p = Path(p)
     return p if p.is_absolute() else STUDIO / p
 
 
 def require_legacy(doc, path):
-    """多段复验只复现旧口径；新口径（nearest）的主结果一律拒绝。"""
     rule = CR.rule_name(doc)
     if rule != "legacy":
         sys.exit(f"{path} 是 {rule} 口径的结果，多段复验只能用旧口径（legacy）参照："
@@ -53,11 +35,6 @@ def require_legacy(doc, path):
 
 
 def legacy_references(cal):
-    """校准目录 cal 中的旧口径参照，逐项检查口径：
-    - 新版 target-preview 输出：<组>/compare-legacy/compare.json、summary-legacy.json（主结果 compare/、summary.* 是新口径，不读）；
-    - 旧目录（如 out/target-calibration）或 STUDIO_FX_FRAME_RULE=legacy 的输出：<组>/compare/compare.json、summary.json；
-    - 择优 offset 0.1335 的参考组始终是旧口径：rune_crystal/compare-offset-0.1335/compare.json。
-    优先 *-legacy；不存在时退回旧位置，但所选文件不是旧口径（例如只有新口径主结果）时退出。"""
     cal = Path(cal)
 
     def pick(cands):
@@ -75,11 +52,9 @@ def legacy_references(cal):
 
 
 def reference_previews(doc):
-    """参照 compare.json 实际所用的预览目录（after 与各种子）。复用模式的输出里预览不在校准目录下，必须从这里取。"""
     return {"after": str(studio_path(doc["after"])), "seeds": [str(studio_path(s)) for s in doc.get("seeds", [])]}
 
 
-# ---------- 基础 ----------
 
 def sha256(path):
     h = hashlib.sha256()
@@ -100,12 +75,10 @@ def probe_video(path):
 
 
 def frame_at(seek, fps=FPS):
-    """ffmpeg 输入端精确 seek 输出的帧：第一个 pts ≥ seek 的帧（start_time 为 0）。"""
     return max(0, math.ceil(seek * fps - 1e-6))
 
 
 def all_frames(video, w, h):
-    """逐帧解码（按面积缩放到 w×h），生成器。"""
     p = subprocess.Popen(["ffmpeg", "-v", "quiet", "-i", str(video), "-vf", f"scale={w}:{h}:flags=area",
                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
     n = w * h * 3
@@ -115,7 +88,7 @@ def all_frames(video, w, h):
             if len(b) < n:
                 break
             yield b
-    finally:  # 调用方提前停止时结束解码，不留 Broken pipe 报错
+    finally:
         if p.poll() is None:
             p.kill()
         p.stdout.close()
@@ -123,13 +96,11 @@ def all_frames(video, w, h):
 
 
 def diff_sum(px, bg):
-    """逐像素 |ΔR|+|ΔG|+|ΔB|，与 compare-real.diff_mask 的判据相同（> 阈值 即掩码）。"""
     d = [abs(a - b) for a, b in zip(px, bg)]
     return [d[i] + d[i + 1] + d[i + 2] for i in range(0, len(d), 3)]
 
 
 class Regions:
-    """像素下标集合：ROI ∩ 地平线以下、再去掉灯身框。与 compare-real 的 mask_stats(rows=(hz,h)) / outside() 同义。"""
 
     def __init__(self, w, h, roi, hz, xbox=None):
         self.w, self.h = w, h
@@ -155,7 +126,6 @@ class Regions:
 
 
 def components(mask, w, h):
-    """8 连通域面积列表（降序）。"""
     seen = bytearray(len(mask))
     out = []
     for s in range(len(mask)):
@@ -182,7 +152,6 @@ def components(mask, w, h):
     return sorted(out, reverse=True)
 
 
-# ---------- 统计 ----------
 
 def describe(xs):
     xs = list(xs)
@@ -197,7 +166,6 @@ def r3(x):
     return None if x is None else round(x, 3)
 
 
-# 学生 t 分布 0.975 分位（自由度 1..30），其余按 1/df 线性插值；df > 30 时插值到 1.96
 _T975 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
          2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042]
 
@@ -214,8 +182,6 @@ def t975(df):
 
 
 def ratio_ci(p, r, n_boot, seed):
-    """均值比 mean(p)/mean(r)：两侧独立有放回重采样（固定种子，结果可复现）的 95% 百分位区间，
-    以及对数尺度 delta 法区间。"""
     mp, mr = statistics.mean(p), statistics.mean(r)
     rng = random.Random(seed)
     bs = []
@@ -230,7 +196,6 @@ def ratio_ci(p, r, n_boot, seed):
           (statistics.variance(r) / (len(r) * mr * mr) if len(r) > 1 else 0)
     se = math.sqrt(var)
     R = mp / mr
-    # 对数尺度 Welch：自由度按 Welch–Satterthwaite，样本少（实拍 5 段）时比 1.96 与百分位自助法更保守
     a = statistics.variance(p) / (len(p) * mp * mp) if len(p) > 1 else 0
     b = statistics.variance(r) / (len(r) * mr * mr) if len(r) > 1 else 0
     df = (a + b) ** 2 / ((a * a / (len(p) - 1) if len(p) > 1 else 0) + (b * b / (len(r) - 1) if len(r) > 1 else 0) or 1e-12)
@@ -241,14 +206,11 @@ def ratio_ci(p, r, n_boot, seed):
             "note": "主区间 logWelch95；自助法与 1.96 在 n=5 时偏窄，仅供参考"}
 
 
-# ---------- pool：冰灯正午 ----------
 
 def load_geometry(paths):
-    """从全部参考 compare.json 读几何参数并断言一致。"""
     keys = ("size", "roi", "horizonRow", "diffThreshold", "realBackgroundSeconds", "mode")
     docs = [require_legacy(json.loads(Path(p).read_text()), p) for p in paths]
     g = {k: docs[0][k] for k in keys}
-    # 补拍的 cmp1..4 未带 --exclude-box：取有此项的对照（原始段）的框，并要求所有带框的对照一致
     boxes = [d["excludeBox"] for d in docs if d.get("excludeBox")]
     g["excludeBox"] = boxes[0] if boxes else None
     for p, d in zip(paths, docs):
@@ -261,7 +223,6 @@ def load_geometry(paths):
 
 
 def onset(video, cam, spec, w, h, recorded_offset):
-    """可见事件的第一帧：探针圆内平均“黄度”(R+G)/2−B 在搜索窗内的最大单帧跃升，取跃升后的那一帧。"""
     pt, rad = spec["point"], spec["radius"]
     cx, cy, _, ppb = CR.project(cam, pt, w, h)
     rp = rad * ppb
@@ -322,7 +283,6 @@ def pool(manifest_path, out):
         res = {rg: {str(t): reg.count(ds, t, rg) for t in thresholds} for rg in ("below", "belowOutsideBox") if rg in reg.idx}
         return ds, res
 
-    # --- 实拍 ---
     real = []
     for c, ref in zip(caps, ref_docs):
         log("实拍", c["name"])
@@ -333,7 +293,6 @@ def pool(manifest_path, out):
                  "compare": c["compare"], "ticks": {}}
         if man.get("onset"):
             entry["onset"] = onset(c["video"], cam, man["onset"], w, h, c["offset"])
-        # 底噪：起效前（pts < offset − 1 帧）各帧与背景帧的差分
         noise = {}
         k = 1
         while (k + 1) / FPS < c["offset"]:
@@ -360,7 +319,6 @@ def pool(manifest_path, out):
             entry["ticks"][str(t)] = row
         real.append(entry)
 
-    # 背景互查：各段 0 s 背景帧两两差分（地平线以下），排查上一段残留的落地粒子
     bgcheck = {}
     for i in range(len(real)):
         for j in range(i + 1, len(real)):
@@ -369,7 +327,6 @@ def pool(manifest_path, out):
     for e in real:
         del e["_bg"]
 
-    # --- 预览 ---
     shifts = man.get("previewShifts", [0])
     prev = []
     for p in man["previews"]:
@@ -395,7 +352,6 @@ def pool(manifest_path, out):
             entry["ticks"][str(t)] = row
         prev.append(entry)
 
-    # --- 复现断言：逐项对照已有 compare.json（实拍、after、种子）与 summary.json ---
     repro = []
 
     def check(what, got, want):
@@ -433,7 +389,6 @@ def pool(manifest_path, out):
             rs = [round(g["ticks"][str(t)]["0"]["pixels"]["below"][str(thr0)] / rp, 3) for g in gate]
             check(f"原判定 {ck['id']} 统计量（after+种子面积比均值）", round(statistics.mean(rs), 3), ck["measured"]["afterSeedMean"])
             check(f"原判定 {ck['id']} 结果", "fail" if not (CR.AREA[0] <= round(statistics.mean(rs), 3) <= CR.AREA[1]) else "pass", ck["status"])
-    # 池内种子与原校准同种子的预览是否逐像素数相同（只报告：同一二进制应相同，换了二进制则不同）
     pool_vs_gate = {}
     for p in prev:
         if p["set"] != "pool":
@@ -448,7 +403,6 @@ def pool(manifest_path, out):
         sys.exit("复现失败（同口径不成立，不写结论）：\n" + "\n".join(f"  {b['what']}: got {b['got']} want {b['want']}" for b in bad))
     log(f"复现通过 {len(repro)} 项")
 
-    # --- 汇总 ---
     pool_prev = [p for p in prev if p["set"] == "pool"]
     gate_prev = [byname[n] for n in man["gatePreviews"]]
     nb, bseed = man.get("bootstrap", {}).get("n", 20000), man.get("bootstrap", {}).get("seed", 20261215)
@@ -467,10 +421,8 @@ def pool(manifest_path, out):
                      "realStats": describe(rs), "previewStats": describe(ps)}
                 if min(rs) > 0:
                     d["ratioOfMeans"] = ratio_ci(ps, rs, nb, bseed + t)
-                    # 原判定统计量（after+种子 3 个，逐个比单段实拍后取均值）按每段实拍各算一遍
                     d["gateStatPerCapture"] = {e["name"]: r3(statistics.mean(g / r for g in gs)) for e, r in zip(real, rs)}
                     d["gateStatPooled"] = r3(statistics.mean(gs) / statistics.mean(rs))
-                    # 同一统计量换成全部池内种子（种子越多，预览侧随机序列的影响越小）
                     d["gateStatPerCaptureAllSeeds"] = {e["name"]: r3(statistics.mean(p / r for p in ps)) for e, r in zip(real, rs)}
                     d["leaveOneOut"] = {e["name"]: r3(statistics.mean(ps) / statistics.mean([x for j, x in enumerate(rs) if j != i]))
                                         for i, e in enumerate(real)}
@@ -483,7 +435,6 @@ def pool(manifest_path, out):
                     d["leaveOneOutZ"] = homo
                     d["previewWithinRealRange"] = sum(min(rs) <= x <= max(rs) for x in ps)
                 st[rg][str(thr)] = d
-        # 时间：名义帧为主值；±1 帧只估斜率
         tm = {}
         for rg in regions:
             slopes, q = [], []
@@ -503,7 +454,7 @@ def pool(manifest_path, out):
             s_real = statistics.median(slopes) if slopes else None
             s = s_real if s_real is not None else sp
             qm = statistics.mean(q)
-            t_on = 0.5 * FPS ** -1 * TPS  # “第一帧”标定：真实事件在前一帧与该帧之间，期望晚半帧
+            t_on = 0.5 * FPS ** -1 * TPS
             tm[rg] = {
                 "realSlopePerTick": [r3(x) for x in slopes], "realSlopeMedian": r3(s_real), "previewSlopePerTick": r3(sp),
                 "quantizationTicks": [round(x, 3) for x in q], "quantizationMean": round(qm, 3),
@@ -512,7 +463,6 @@ def pool(manifest_path, out):
                 "ratioFactorOnset": {"mean": r3(math.exp(s * t_on)), "range": [r3(math.exp(s * 2 * t_on)), 1.0]} if s is not None else None,
                 "note": "ratioFactor：把实拍从“偏晚”校回名义时刻后，预览/实拍比值应乘的系数（仅为估计，不替换名义值）",
             }
-        # 斑块：数量对应存活粒子数，单斑面积对应尺寸与贴图
         bl = {}
         for key in ("blobs", "blobsOutsideBox"):
             rb = [e["ticks"][T]["0"].get(key) for e in real]
@@ -560,7 +510,6 @@ def write_samples_csv(path, real, prev, ticks, regions, thresholds):
     path.write_text("\n".join(lines) + "\n")
 
 
-# ---------- 可视化（SVG，手写；蓝 = 实拍，橙 = 预览） ----------
 
 BLUE, ORANGE, INK, INK2, GRID = "#257de0", "#f47230", "#191919", "#666666", "#e6e6e6"
 
@@ -574,7 +523,6 @@ def svg_doc(wd, ht, body, title):
 def write_pool_svg(path, summary, ticks, thr):
     W, H = 980, 760
     parts = []
-    # 面板 1：各 tick 原始样本（对数纵轴）
     x0, y0, pw, ph = 70, 50, 860, 300
     regions = [("below", "地平线以下"), ("belowOutsideBox", "地平线以下且灯身框外")]
     vals = [v for T in summary for rg, _ in regions if rg in summary[T]["stats"]
@@ -611,7 +559,6 @@ def write_pool_svg(path, summary, ticks, thr):
                                  f'<title>{label} tick {t} {"实拍" if side == "real" else "预览"} {nm}: {v} px</title></circle>')
                 m = statistics.mean(xs)
                 parts.append(f'<line x1="{gx + dx - 8:.1f}" x2="{gx + dx + 8:.1f}" y1="{Y(m):.1f}" y2="{Y(m):.1f}" stroke="{INK}" stroke-width="2"/>')
-    # 面板 2：均值比与 95% 区间；每段实拍的原判定统计量
     y1, ph2 = y0 + ph + 80, 260
     parts.append(f'<text x="{x0}" y="{y1 - 16}" font-size="15" fill="{INK}">预览/实拍：合并均值比（黑，对数 Welch 95% 区间）与原判定统计量逐段实拍（蓝点）；灰带 = 原门槛 [0.67, 1.5]</text>')
     rlo, rhi = math.log10(0.4), math.log10(4.0)
@@ -645,7 +592,6 @@ def write_pool_svg(path, summary, ticks, thr):
 
 
 def write_pool_sheet(path, man, real, prevs, ticks, w, h, roi, hz):
-    """对照图：每行一个 tick，列 = 各段实拍名义帧 | 预览若干种子；只裁 ROI ∩ 地平线以下。"""
     sx, sy = 2560 / w, 1440 / h
     cx0, cy0 = int(roi[0] * sx), int(hz * sy)
     cw, ch = int((roi[2] - roi[0]) * sx) // 2 * 2, int((roi[3] - hz) * sy) // 2 * 2
@@ -668,14 +614,13 @@ def write_pool_sheet(path, man, real, prevs, ticks, w, h, roi, hz):
     chain = ";".join(rows) + ";" + "".join(f"[r{i}]" for i in range(len(ticks))) + f"vstack=inputs={len(ticks)}[v]"
     try:
         CR.ffmpeg(*inputs, "-filter_complex", chain, "-map", "[v]", "-frames:v", "1", str(path))
-    except SystemExit as ex:  # ffmpeg 未带 drawtext（无 libfreetype）时退回无标注；列顺序见 pool.json
+    except SystemExit as ex:
         print(f"对照图带标注失败，改为无标注：{ex}", file=sys.stderr)
         import re
         chain = re.sub(r",drawtext=[^\[]*", "", chain)
         CR.ffmpeg(*inputs, "-filter_complex", chain, "-map", "[v]", "-frames:v", "1", str(path))
 
 
-# ---------- timeline：水晶夜间 ----------
 
 def frame_features(px, bg, roi, w, thr, bright_thr=180):
     ds = diff_sum(px, bg)
@@ -696,7 +641,7 @@ def frame_features(px, bg, roi, w, thr, bright_thr=180):
                 cr[2] += px[o + 2]
             if px[o] + px[o + 1] + px[o + 2] > bright_thr:
                 n_b += 1
-                if ds[i] > thr:  # 轨迹只看“亮且与背景不同”的像素，排除实拍里静态的亮物
+                if ds[i] > thr:
                     n_bf += 1
                     xs.append(x)
                     ys.append(y)
@@ -714,10 +659,6 @@ def frame_features(px, bg, roi, w, thr, bright_thr=180):
 
 
 def detect(series, ev, to_tick):
-    """同一条固定规则作用于一条序列。series: [(time, features)]，to_tick(time) → 该序列的 tick 刻度。
-    规则：jump（窗内 key 最大单步上升/下降，取变化后的那一项）、argmax（窗内峰值）、
-    firstAbove（窗内第一次超过窗前各项最大值，即超出底噪）、halfDecline（以平台窗均值为 1，
-    下降窗内第一次跌破 0.5 的时刻，线性插值；按各自平台归一，与面积大小无关）。返回 (tick, 说明)。"""
     key, (lo, hi), rule = ev["feature"], ev["window"], ev["rule"]
     pts = [(to_tick(t), f[key]) for t, f in series if f[key] is not None]
     win = [(i, t, v) for i, (t, v) in enumerate(pts) if lo <= t <= hi]
@@ -762,11 +703,9 @@ def timeline(manifest_path, out):
     log("预览逐 tick")
     pdir = Path(man["previewDense"])
     pbg = CR.raw(pdir / "frames" / "background.png", w, h, yuv=True)
-    # 小数 tick 的帧文件名会截断精度，按 report.json 的 tick → file 映射读取
     frames = sorted((f["tick"], pdir / f["file"]) for f in json.loads((pdir / "report.json").read_text())["render"]["frames"])
     pticks = [t for t, _ in frames]
     prev = [(t, frame_features(CR.raw(f, w, h, yuv=True), pbg, roi, w, thr)) for t, f in frames]
-    # 种子离散度：同一二进制、不同 --particle-seed，只在名义 tick 上
     seed_feats = []
     for sd in man.get("previewSeeds", []):
         sd = Path(sd)
@@ -774,7 +713,6 @@ def timeline(manifest_path, out):
         fm = {f["tick"]: sd / f["file"] for f in json.loads((sd / "report.json").read_text())["render"]["frames"]}
         seed_feats.append({t: frame_features(CR.raw(fm[t], w, h, yuv=True), sbg, roi, w, thr) for t in man["gateTicks"]})
 
-    # 复现：名义帧亮区像素数（两套 offset）与已有 compare.json 一致
     repro = []
     offsets = man["offsets"]
     for o in offsets:
@@ -786,7 +724,6 @@ def timeline(manifest_path, out):
             want = r["variants"]["after"]["brightArea"]["realPixels"]
             repro.append({"what": f"offset {o['seconds']} t{t} 实拍亮区像素（帧 {k}）", "got": got, "want": want, "ok": got == want})
             if t in pticks:
-                # 预览侧只报告：换了预览二进制（如修正后的粒子模型）本就应该不同
                 got = prev[pticks.index(t)][1]["bright"]
                 want = r["variants"]["after"]["brightArea"]["previewPixels"]
                 repro.append({"what": f"t{t} 预览亮区像素（密集渲染 vs 原校准 after）", "got": got, "want": want, "ok": got == want, "fatal": False})
@@ -798,8 +735,6 @@ def timeline(manifest_path, out):
         sys.exit("复现失败：\n" + "\n".join(f"  {b['what']}: got {b['got']} want {b['want']}" for b in bad))
     log(f"复现通过 {len(repro)} 项")
 
-    # 相变：同一条规则分别作用于实拍（帧）与预览（tick）
-    # 实拍先换算到原判定 offset 的 tick 刻度，窗口两侧各放宽 0.2 s，以容纳另一套 offset
     o0 = offsets[0]["seconds"]
     events = []
     for ev in man["events"]:
@@ -819,8 +754,6 @@ def timeline(manifest_path, out):
                        "lagVsPreviewTicks": {str(o["seconds"]): round((rsec - o["seconds"]) * TPS - pt, 2) for o in offsets},
                        "resolutionTicks": {"real": round(TPS / FPS, 3), "preview": 1.0}})
 
-    # 名义帧逐 tick：亮区面积 / 质心（轨迹）/ 外接框，两套 offset 并列
-    # 幅度与时间分开：各序列以自己的平台（manifest.plateau 窗内亮区均值）归一，归一后的比值只剩形状与时间差
     pa, pb_ = man["plateau"]
     plat_p = statistics.mean(f["bright"] for t, f in prev if pa <= t <= pb_)
     plat_r = {str(o["seconds"]): statistics.mean(f["bright"] for t, f in real if pa <= (t - o["seconds"]) * TPS <= pb_) for o in offsets}
@@ -904,7 +837,7 @@ def write_timeline_svg(path, real, prev, offsets, events):
 
 def main():
     if len(sys.argv) != 4 or sys.argv[1] not in ("pool", "timeline"):
-        sys.exit(__doc__)
+        sys.exit('python3 -I multi-real.py pool     <manifest.json> <out-dir>\npython3 -I multi-real.py timeline <manifest.json> <out-dir>')
     {"pool": pool, "timeline": timeline}[sys.argv[1]](Path(sys.argv[2]), Path(sys.argv[3]))
 
 

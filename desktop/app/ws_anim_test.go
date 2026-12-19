@@ -11,7 +11,6 @@ import (
 
 func (h *harness) idle() bool { return h.settled() && len(h.a.pending) == 0 }
 
-// 动画工作区：通道曲线、拖动关键帧、添加/删除/缓动，求值与渲染端一致，保存写回。
 func TestAnimWorkspace(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -33,7 +32,6 @@ func TestAnimWorkspace(t *testing.T) {
 	if tr == nil || tr.Arr.Len() < 3 || len(tr.Chans) != 9 {
 		t.Fatalf("轨道 %+v", tr)
 	}
-	// 曲线求值等于渲染端变换。
 	keys := tr.Arr.Items()
 	for _, d := range a.frame.Disp {
 		if d.ID == "lotus.stone0" {
@@ -48,7 +46,6 @@ func TestAnimWorkspace(t *testing.T) {
 	if a.an.chanSel != 1 {
 		t.Fatalf("chanSel=%d", a.an.chanSel)
 	}
-	// 拖动第 3 个关键帧（下标 2）向右、向上。
 	cv, ok := h.w.Find("曲线画布")
 	if !ok {
 		t.Fatal("找不到曲线编辑器")
@@ -73,7 +70,6 @@ func TestAnimWorkspace(t *testing.T) {
 	if keyTick(nk) <= t0 || chanValue(nk, tr.Chans[1]) <= v0 {
 		t.Fatalf("拖动结果 tick %v→%v 值 %v→%v", t0, keyTick(nk), v0, chanValue(nk, tr.Chans[1]))
 	}
-	// 播放头添加关键帧：曲线形状不变（新帧取曲线当前值）。
 	a.SetTick(101)
 	h.pump(h.idle, "移动播放头")
 	before := evalChan(a.animTrack().Arr.Items(), tr.Chans[0], 101)
@@ -86,7 +82,6 @@ func TestAnimWorkspace(t *testing.T) {
 	if got := evalChan(tr2.Arr.Items(), tr.Chans[0], 101); math.Abs(got-before) > 1e-3 {
 		t.Fatalf("添加关键帧改变了曲线 %v→%v", before, got)
 	}
-	// 缓动菜单与删除。
 	h.click("缓动")
 	if err := h.w.ChooseMenuItem("阶跃（保持）"); err != nil {
 		t.Fatal(err, h.w.Menu())
@@ -100,7 +95,6 @@ func TestAnimWorkspace(t *testing.T) {
 	if a.animTrack().Arr.Len() != n0 || len(a.edits) != 1 {
 		t.Fatalf("删除后 %d 帧 edits=%s", a.animTrack().Arr.Len(), edPtrs(a))
 	}
-	// 属性栏按下标改过的值与数组修改合并，不会错位。
 	a.SetEdit("/displays/@lotus.stone0/keyframes/1/translation", []float64{0, 1, 2}, "位置")
 	h.pump(h.idle, "下标修改")
 	a.AddKeyframe(1)
@@ -129,7 +123,6 @@ func TestAnimWorkspace(t *testing.T) {
 	}
 }
 
-// 切换工作区时，输入中的草稿被结算为本地修改，不会在切回时延迟提交。
 func TestWorkspaceSwitchSettlesDraft(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
@@ -154,7 +147,6 @@ func TestWorkspaceSwitchSettlesDraft(t *testing.T) {
 	if len(a.edits) != 1 || len(a.editUndo) != 1 {
 		t.Fatalf("切回后重复提交 edits=%d undo=%d", len(a.edits), len(a.editUndo))
 	}
-	// 有未保存修改时打开其他作品被拦下，并给出确认框。
 	if err := a.Open(h.lotus()); err == nil || a.confirm == nil {
 		t.Fatal("未保存修改时打开其他作品没有拦截")
 	}

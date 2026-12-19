@@ -26,25 +26,15 @@ import studio.combat.model.Encounter;
 import studio.combat.model.EncounterLoader;
 import studio.combat.sim.Rng;
 
-/**
- * {@code studio.combat.ai.runtime} v1：把 combat-ai 档案绑定到 combat/core 遭遇里的角色、动态召唤模板与 Boss 阶段。
- * 所有路径相对配置文件所在目录解析（禁止绝对路径），整个目录可以原样移交。
- * 加载即校验：任何错误都以 {@link Diagnostic} 列出，调用方据此给出结构化失败与退出码 1。
- */
 public final class RuntimeConfig {
     public static final String FORMAT = "studio.combat.ai.runtime";
     public static final String CORE = "core";
-    /** --set 的特殊主体：{@code projection.<开关>=true|false}，改宿主投影（见 {@link Projection}）。 */
     public static final String PROJECTION = "projection";
 
-    /** 一份已读取的档案。json 只读共享；每次运行各自 {@link AgentProfile#fromJson} 出新实例。 */
     public record ProfileRef(String path, Map<String, Object> json, String hash) {
         public String profileId() { return J.str(json, "id", "?"); }
     }
 
-    /**
-     * 角色或召唤模板的绑定。phases 的键为阶段 id，"*" 为未单列阶段的默认；值为 null 表示该阶段明确交给 core 策略。
-     */
     public record Binding(String subject, String kind, Map<String, ProfileRef> phases, boolean obeyForcedTarget, String source) {
         public boolean anyAi() { return phases.values().stream().anyMatch(p -> p != null); }
 
@@ -113,7 +103,6 @@ public final class RuntimeConfig {
 
     public static String hash(String text) { return String.format("%016x", Rng.fnv(text)); }
 
-    /** 配置、遭遇、各档案的内容指纹：explain/whatif 用它拒绝不匹配的输入。 */
     public Map<String, Object> fingerprintJson() {
         return J.map("combined", fingerprint, "config", configHash, "encounter", encounterHash,
                 "encounterId", encounter.id(), "profiles", new TreeMap<>(profileHashes));
@@ -131,7 +120,6 @@ public final class RuntimeConfig {
                 "projection", projection.toJson());
     }
 
-    /** 加载失败时携带全部诊断。 */
     public static final class Invalid extends Exception {
         public final List<Diagnostic> errors, warnings;
 
@@ -142,12 +130,7 @@ public final class RuntimeConfig {
         }
     }
 
-    // ------------------------------------------------------------------ overrides
 
-    /**
-     * 一条参数覆盖：{@code <主体>[@阶段].<路径>=<JSON 值>}。主体是 actors/templates 里的 id，或 {@code team:<队伍>}。
-     * 路径按「.」分段；遇到数组时，段名匹配元素的 id 字段，或写下标。
-     */
     public record Patch(String subject, String phase, List<String> path, Object value, String text) {
         public static Patch parse(String s) {
             int eq = s.indexOf('=');
@@ -177,7 +160,6 @@ public final class RuntimeConfig {
         public boolean touchesPerception() { return !path.isEmpty() && (path.get(0).equals("perception") || path.get(0).equals("skillLevel")); }
     }
 
-    // ------------------------------------------------------------------ loading
 
     public static RuntimeConfig load(Path file) throws IOException, Invalid { return load(file, List.of()); }
 
@@ -200,7 +182,6 @@ public final class RuntimeConfig {
         unknownKeys(raw, "$", Set.of("format", "version", "id", "description", "encounter", "seed", "limits", "defaultPolicy",
                 "teams", "actors", "templates", "projection"), errs);
 
-        // encounter
         Map<String, Object> encSpec = raw.get("encounter") instanceof String s ? J.map("path", s) : J.objOr(raw, "encounter");
         String encPath = (String) encSpec.get("path");
         Encounter enc = null;
@@ -278,14 +259,12 @@ public final class RuntimeConfig {
             if (b != null) templates.put(t.id(), b);
         }
 
-        // 同一档案 id 却是不同内容：多半是拿错了同名档案
         Map<String, ProfileRef> used = new LinkedHashMap<>();
         for (Binding b : actors.values()) for (ProfileRef p : b.phases().values()) if (p != null) used.putIfAbsent(p.path(), p);
         for (Binding b : templates.values()) for (ProfileRef p : b.phases().values()) if (p != null) used.putIfAbsent(p.path(), p);
         Map<String, ProfileRef> byId = new TreeMap<>();
         for (ProfileRef p : used.values()) {
             ProfileRef prev = byId.putIfAbsent(p.profileId(), p);
-            // --set 产生的副本（path+set）与原文件同源，不算冲突
             if (prev != null && !prev.hash().equals(p.hash()) && !sourceOf(prev.path()).equals(sourceOf(p.path())))
                 errs.add(Diagnostic.error("profile_id_conflict", p.path(), "profile id \"" + p.profileId() + "\" is used by two different files: "
                         + prev.path() + " and " + p.path(), "give each profile a distinct id"));
@@ -338,7 +317,6 @@ public final class RuntimeConfig {
             if (cpath != null) patched.put(cpath, cj);
         }
 
-        // 档案依赖的职责必须由本队协调器提供，否则 duty 条件永远不成立
         Map<String, Set<String>> provided = new TreeMap<>();
         teams.forEach((k, v) -> {
             Set<String> s = new TreeSet<>();
@@ -421,7 +399,6 @@ public final class RuntimeConfig {
                         "add a default \"profile\" or bind the phase (use \"core\" to keep the built-in policy)"));
             if (phaseIds.isEmpty()) errs.add(Diagnostic.error("bad_binding", at, id + " has no phases; use \"profile\"", null));
         }
-        // 参数覆盖作用在档案副本上，再做静态检查
         for (var e : new ArrayList<>(phases.entrySet())) {
             ProfileRef r = e.getValue();
             if (r == null) continue;

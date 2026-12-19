@@ -105,8 +105,6 @@ pub(crate) static CAPABILITIES: LazyLock<Vec<FeatureSpec>> = LazyLock::new(|| {
     specs
 });
 
-// A project which already opted out of all cues keeps that explicit choice.
-// A standalone target without the opt-out proposes a separate sound fallback.
 pub(crate) fn omit_aliases(ctx: &CompileContext) -> bool {
     let configured = |key: &str| array(&ctx.config["accept"]).any(|a| a["feature"] == key);
     configured("model.cues") && !configured("model.sound_alias")

@@ -15,15 +15,11 @@ import (
 
 var stageID = regexp.MustCompile("^[a-f0-9]{64}$")
 
-// Route the workspace, latest, and paths inside frozen projects before the
-// legacy editor can mistake a generated JSON file for an editable scene.
 func stageLocation(path string) (root, pin string) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return
 	}
-	// Check lexical ancestry too, so a damaged snapshot containing a symlink
-	// cannot route through the legacy script loader.
 	if r, id := stageOwner(abs); r != "" {
 		if real, err := filepath.EvalSymlinks(r); err == nil {
 			r = real
@@ -51,7 +47,6 @@ func stageOwner(abs string) (root, pin string) {
 			if stageID.MatchString(id) {
 				return r, id
 			}
-			// This includes latest and unfinished .make-* directories.
 			return r, ""
 		}
 		if (ext == ".ts" || ext == ".mts") && (filepath.Base(d) == "src" || filepath.Base(d) == "kit") && stageWorkspace(filepath.Dir(d)) {
@@ -93,8 +88,6 @@ type stageRun struct {
 	Preview       struct{ Encounter string }
 }
 
-// Run reports are diagnostic evidence only. An unactivated candidate is never
-// a predecessor, including when failed make left a complete revision directory.
 func stageRuns(root string, cache map[string]stageRun) []stageRun {
 	dir := filepath.Join(root, "out/runs")
 	if real, err := filepath.EvalSymlinks(dir); err != nil || real != dir {

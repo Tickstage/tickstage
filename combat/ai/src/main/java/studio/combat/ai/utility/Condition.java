@@ -6,13 +6,6 @@ import java.util.Map;
 import studio.combat.ai.json.J;
 import studio.combat.ai.json.JsonException;
 
-/**
- * 可组合条件。失败时给出原因码（reason）供追踪使用。
- * JSON 形式：{"all":[..]} {"any":[..]} {"not":{..}} {"fact":"x","op":"<","value":1}
- * {"skillReady":true} {"inRange":true} {"lineOfSight":true} {"targetVisible":true}
- * {"notClaimed":"heal:{target}"} {"duty":"tank"} {"notDuty":"tank"} {"knownSkill":"id"}
- * {"reachable":true} {"custom":"name"} {"afterTick":2200} {"beforeTick":120}
- */
 public interface Condition {
 
     record Check(boolean pass, String reason, String detail) {
@@ -66,7 +59,6 @@ public interface Condition {
             });
         }
         if (m.containsKey("afterTick") || m.containsKey("beforeTick")) {
-            // 与 core brain 的 afterTick 同义：按真实战斗 tick（决策当 tick，不是感知帧的 tick）
             boolean after = m.containsKey("afterTick");
             int at = J.integer(m, after ? "afterTick" : "beforeTick", 0);
             String desc = (after ? "time.tick >= " : "time.tick < ") + at;

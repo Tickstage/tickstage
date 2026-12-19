@@ -1,5 +1,3 @@
-//! 由 replay 的角色快照、区域对象和投射物事件还原普通 Paper 场地。
-//! 不读取世界、不运行服务器。每个尘点按出生时刻求值，跳转与顺播使用相同的历史。
 use crate::math::{add, hash01, lerp, mul, V3};
 use crate::replay::{ActorDef, Event, ReplayIndex, Sample};
 use studio_render::{Cube, Frame, Mat4, Particle, Surface, TextureId};
@@ -122,7 +120,6 @@ pub fn blocks(frame: &mut Frame, actor: &ActorDef, s: &Sample, t: f64) {
     }
     if size > 0. {
         if glass_body(actor) {
-            // 紫水晶簇只占方块边界内的几束窄晶体。
             for (x, height) in [(-0.25, 0.48), (0., 0.77), (0.24, 0.54)] {
                 let foot = add(offset, [x * size, 0., 0.]);
                 part(
@@ -330,7 +327,6 @@ pub fn particles(ix: &ReplayIndex, t: f64, sprites: &[TextureId], frame: &mut Fr
     }
 }
 
-/// 命中和治疗的描边保持五个 tick，事件优先于动作本身。
 pub fn glow(ix: &ReplayIndex, actor: &ActorDef, state: &Sample, t: f64) -> Option<V3> {
     for i in ix.events_in(t.floor() - 5., t.floor() + 1.).rev() {
         let e = &ix.events()[i];
@@ -354,7 +350,6 @@ pub fn glow(ix: &ReplayIndex, actor: &ActorDef, state: &Sample, t: f64) -> Optio
     }
 }
 
-/// 在视线方向上把剪影放到实体背后，以视口像素为单位描边。仍由主深度缓冲遮挡。
 pub fn outline_transforms(cam: crate::camera::Cam, at: V3, height: u32, outer: bool) -> [Mat4; 4] {
     use crate::math::{cross, dist, norm, sub};
     let dir = norm(sub(cam.target, cam.eye));
@@ -382,8 +377,6 @@ use std::collections::HashMap;
 use studio_model::light::{LightEnv, LightTable};
 use studio_render::{ParticleBlend, Renderer};
 
-/// 非持续事件按 Presenter.burst 的位置分布生成一次。时钟与交付物共用，
-/// 不依赖上一帧是否渲染，也不为每个预警点保存整段轨迹。
 pub struct Bursts {
     sim: vparticles::ParticleSim,
     table: LightTable,
@@ -496,7 +489,6 @@ pub fn draw_particles(
 pub fn move_display(ix: &ReplayIndex, a: usize, t: f64, s: &mut Sample) {
     let mut p = s.pos;
     let mut yaw = s.yaw;
-    // 顺序重放有限的两 tick 位移，12 次后最早样本的权重已小于 1/2000。
     let mut found = false;
     for age in (1..=12).rev() {
         let Some(prev) = ix.sample(a, t.floor() - age as f64).filter(|p| p.present) else {
@@ -522,7 +514,6 @@ pub fn plate_position(actor: &ActorDef, s: &Sample) -> V3 {
     add(s.pos, [0., h + if summon { 0.3 } else { 0.55 }, 0.])
 }
 
-/// 区域结算撒满命中范围。预警只画边界，不能用它代替结算。
 fn fill(e: &Event, yaw: f32, mut point: impl FnMut(V3)) {
     let Some(p) = e.pos else { return };
     let p = p.map(|v| v as f32);
@@ -565,7 +556,6 @@ fn fill(e: &Event, yaw: f32, mut point: impl FnMut(V3)) {
     }
 }
 
-/// 与服务端 ActorLook 的材质选择顺序相同。展示体未绑定骨架时才走这条路径。
 pub fn glass_body(actor: &ActorDef) -> bool {
     let key = format!("{} {}", actor.role, actor.model.as_deref().unwrap_or("")).to_lowercase();
     ![
@@ -600,7 +590,6 @@ pub fn stained_glass() -> studio_render::Image {
     image
 }
 
-/// 对透明物体只画轮廓边。相邻两面一前一后时是剪影，不能在玻璃背面放实心替身。
 pub fn glass_border(cube: &Cube, eye: V3, tint: V3) -> Vec<Cube> {
     use crate::math::{dot, sub};
     let half = mul(sub(cube.to, cube.from), 0.5);

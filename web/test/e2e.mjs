@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// 浏览器端到端自测：生成夹具 → 启动查看器 → 用 Playwright Chromium跑交互、视频同步和手机布局，并截图。
-// 用法：node studio/web/test/e2e.mjs [截图目录] [--real <真实渲染目录>]
-// 需要 ffmpeg、zip、playwright-core 及配套 Chromium（在 web 下执行 npm ci 和 npx playwright-core install chromium）。--real 只读地对真实目录额外截图（real-*.png）。
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -18,14 +15,12 @@ if (realIdx >= 0) argv.splice(realIdx, 2);
 const shots = path.resolve(argv[0] ?? path.join(here, 'evidence'));
 fs.mkdirSync(shots, { recursive: true });
 
-// 优先用 package-lock 锁定的本地 playwright-core；只有本地没装时才回退到全局安装（只读查找，不安装）。
 async function loadPlaywright() {
   for (const name of ['playwright-core', 'playwright']) {
     try {
       return await import(name);
     } catch {}
   }
-  // npm run --prefix 会把 npm_config_prefix 传给子进程，使 npm root -g 指向 studio/web/lib/node_modules，查全局前先去掉。
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^npm_config_(global_)?prefix$/i.test(k)));
   let globalRoot = null;
   try {
@@ -42,7 +37,6 @@ const { chromium } = await loadPlaywright();
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gallery-e2e-'));
 const lib = path.join(tmp, 'renders');
 execFileSync(process.execPath, [path.join(here, 'make-fixtures.mjs'), lib], { stdio: 'inherit' });
-// 第二个根目录：一个视频损坏的作品，用来测试多目录和视频错误提示。
 const bad = path.join(tmp, 'other', 'corrupt-video');
 fs.mkdirSync(bad, { recursive: true });
 fs.writeFileSync(path.join(bad, 'preview.mp4'), 'not really a video');
@@ -146,7 +140,6 @@ try {
     await page.mouse.move(5, 5);
   });
 
-  // 详情
   await page.locator('.card-title', { hasText: '铜钟风暴' }).click();
   await page.waitForSelector('.screen video');
   await page.waitForFunction(() => window.__gallery?.videos[0].readyState >= 2);
@@ -289,7 +282,6 @@ try {
     assert.match(await page.locator('.empty h2').textContent(), /找不到/);
   });
 
-  // 比较：通过托盘选择两版
   await page.goto(main.url);
   await page.waitForSelector('.card');
   await check('托盘选两版进入比较', async () => {
@@ -405,7 +397,6 @@ try {
   await check('没有页面脚本错误', async () => assert.deepEqual(errors, []));
   await ctx.close();
 
-  // 手机
   const m = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const mp = await m.newPage();
   const noOverflow = async (label) => {
@@ -448,7 +439,6 @@ try {
   await mp.screenshot({ path: path.join(shots, 'mobile-compare.png') });
   await m.close();
 
-  // 交接：便携包与发布作品（真实产物的只读副本，放在本次临时目录里）
   const OUT = path.join(here, '..', '..', 'out');
   const handoff = path.join(tmp, 'handoff');
   const copies = [
@@ -467,7 +457,6 @@ try {
     const mf = JSON.parse(fs.readFileSync(path.join(tm, 'portable.json'), 'utf8'));
     fs.appendFileSync(path.join(tm, mf.assets.find((a) => a.kind === 'file').path), ' ');
     fs.rmSync(path.join(tm, mf.assets.find((a) => a.kind === 'dir').path, 'pack.mcmeta'));
-    // 由便携包重渲的作品形态（docs/portable.md §5）：report.sceneSha256 记包内场景，作品 scene.json 即包内场景。
     const rr = path.join(handoff, 'rerendered', 'layers-ensemble');
     const rrReport = JSON.parse(fs.readFileSync(path.join(rr, 'report.json'), 'utf8'));
     rrReport.sceneSha256 = rrReport.portable.sceneSha256;
@@ -583,7 +572,6 @@ try {
     }
   }
 
-  // 空库与目录不存在
   const e = await browser.newPage({ viewport: { width: 1024, height: 640 } });
   await e.goto(empty.url);
   await check('空库与缺失目录的提示', async () => {

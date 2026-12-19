@@ -72,7 +72,6 @@ impl ExternalToolRunner {
                 .any(|p| fs::metadata(p).is_ok_and(|m| m.len() > 16 * 1024 * 1024));
             if start.elapsed() >= self.timeout || too_large {
                 #[cfg(unix)]
-                // process_group(0) creates a new group owned by this child.
                 unsafe {
                     libc::killpg(child.id() as i32, libc::SIGKILL);
                 }

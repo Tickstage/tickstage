@@ -23,13 +23,8 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-/**
- * 角色包（actor-pack）表现层：骨架解析、动作→片段→帧的查表与 studio-actor-pack 离线参考逐值一致、
- * 只发变化、接管隐藏、回退、预算与整局回收；以及不改变战斗结果。不依赖 Bukkit。
- */
 class ActorPackTest {
 
-    /** studio-actor-pack 的 QA 产物目录（`out/actor-pack-qa`）；没构建时相关用例跳过。 */
     static Path qa() { return Fakes.examples().getParent().getParent().resolve("out/actor-pack-qa"); }
 
     static Path packDir() { return qa().resolve("server/plugins/StudioCombat/actor-pack"); }
@@ -38,7 +33,6 @@ class ActorPackTest {
         return new ActorFrame(1, 64, 2, 30f, action, progress, alive, 1, "x", glow, hidden, tick);
     }
 
-    // ------------------------------------------------------------------ 合成骨架（不依赖构建产物）
 
     static String tinyRig() {
         String c0 = "[1,0,0,0, 0,1,0,0, 0,0,1,0]";
@@ -87,14 +81,12 @@ class ActorPackTest {
         float[][] init = a.initial(frame("idle", 100, -1, true, false, -1));
         assertEquals(0f, init[1][3]);
         for (int t = 100; t < 120; t++) a.update(frame("idle", t, -1, true, false, -1), out);
-        // 每 2 tick 最多发一次；常量部件 body 从不重发；orb 每次都在变（帧 0→2→0…不重复的才发）
         assertTrue(out.log.stream().noneMatch(s -> s.startsWith("t0")), out.log.toString());
         long orb = out.log.stream().filter(s -> s.startsWith("t1")).count();
         assertTrue(orb >= 5 && orb <= 10, "orb 发送次数 " + orb);
         assertTrue(out.log.stream().filter(s -> s.startsWith("t")).allMatch(s -> s.endsWith("@2")), "插值时长 = step");
         assertEquals(-1, out.glow);
 
-        // 受击发光、接管隐藏：隐藏期间不发矩阵；取消隐藏时全量重发
         a.update(frame("idle", 120, -1, true, false, 0xFF4444), out);
         assertEquals(0xFF4444, out.glow);
         int before = out.transforms;
@@ -105,7 +97,6 @@ class ActorPackTest {
         assertEquals(Boolean.FALSE, out.hidden);
         assertEquals(before + 2, out.transforms, "取消隐藏后两个部件都重发");
 
-        // 动作切换立即发送；死亡 hold 到末帧后不再发送
         a.update(frame("idle", 131, -1, false, false, -1), out);
         assertEquals("dead", a.action());
         for (int t = 132; t < 160; t++) a.update(frame("idle", t, -1, false, false, -1), out);
@@ -114,7 +105,6 @@ class ActorPackTest {
         for (int t = 160; t < 200; t++) a.update(frame("idle", t, -1, false, false, -1), out);
         assertEquals(settled, out.transforms, "静止后不再发送");
 
-        // 重建：invalidate 后全量重发且不插值，仍处于隐藏会重新隐藏
         a.invalidate();
         RecParts fresh = new RecParts();
         a.update(frame("idle", 200, -1, false, false, -1), fresh);
@@ -122,7 +112,6 @@ class ActorPackTest {
         assertTrue(fresh.log.contains("t0@0") && fresh.log.contains("t1@0"), fresh.log.toString());
     }
 
-    /** 计数替身：记录部件发送并模拟实体失效。 */
     static final class FakeSpawned extends RecParts implements ActorModels.Spawned {
         final int size;
         boolean valid = true, removed;
@@ -187,7 +176,6 @@ class ActorPackTest {
         assertFalse(m.update("c", f), "未接管的角色交回调用方");
         assertTrue(fac.all.get(0).plate.startsWith("x@"), "名牌随角色");
 
-        // 失效：整组删除并补建一次（全量重发、不插值），再失效则 gone，计入 lost
         FakeSpawned first = fac.all.get(0);
         first.valid = false;
         assertTrue(m.update("a", frame("idle", 1, -1, true, false, -1)));
@@ -204,7 +192,6 @@ class ActorPackTest {
         assertEquals(3, fac.all.size());
         assertEquals(3, m.live(), "gone 的角色不计入存活");
 
-        // 移除释放预算；dispose 清零且之后不再生成
         assertTrue(m.remove("b"));
         assertTrue(fac.all.get(1).removed);
         assertEquals(3, m.budgetUsed());
@@ -252,7 +239,6 @@ class ActorPackTest {
         assertSame(l1.pack(), l2.pack());
     }
 
-    // ------------------------------------------------------------------ 离线参考对照
 
     @Test
     @SuppressWarnings("unchecked")
@@ -295,9 +281,7 @@ class ActorPackTest {
         }
     }
 
-    // ------------------------------------------------------------------ 整局
 
-    /** 与 DisplayStage 相同：骨架角色交给 {@link ActorModels}，部件实体用计数替身；回退角色记 4 个方块实体。 */
     static final class ModelStage implements Stage {
         final FakeFactory factory = new FakeFactory();
         final ActorModels models;
@@ -355,7 +339,6 @@ class ActorPackTest {
         assertEquals(0, stage.liveEntities());
         assertEquals(0, s.residualEntities());
 
-        // 示例包只给五个主角色做了骨架；召唤物（lumen_sprite、shard_wisp）按设计回退方块外观，每种 model 告警一次
         assertTrue(stage.fallbacks > 0 && stage.warns.size() == 2, stage.warns.toString());
         assertTrue(stage.warns.stream().allMatch(w -> w.contains("没有映射") && (w.contains("studio:lumen_sprite") || w.contains("studio:shard_wisp"))),
                 stage.warns.toString());
@@ -367,7 +350,6 @@ class ActorPackTest {
         long upper = (long) ticks * 44;
         assertTrue(sent > 0 && sent < upper / 2, "只发变化：" + sent + " / 上限 " + upper);
 
-        // 表现层不影响战斗：同场景同种子用旧的方块替身跑出相同摘要
         Fakes.FakeStage plain = new Fakes.FakeStage();
         CombatSession b = CombatSession.open("bp", Fakes.builtin("prism-choir"), null, "arena_world", 1000.5, 70, -200.5, plain,
                 new Fakes.FakeSink(Set.of()), Fakes.mapOf(CleanupTest.MAP), Fakes.realCaps(), Fakes.cfg(0, 0), new Fakes.FakePort(), m -> {});

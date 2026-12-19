@@ -6,10 +6,6 @@ import studio.combat.ai.api.BoardView;
 import studio.combat.ai.api.Decision;
 import studio.combat.ai.api.PerceivedActor;
 
-/**
- * 一支队伍的共享黑板（可变，由宿主持有）。写入顺序由宿主按单位 id 排序保证确定性；
- * 策略只能通过 Decision.claims 请求认领，读到的是 BoardView 快照。
- */
 public final class Blackboard {
     private final Map<String, BoardView.Claim> claims = new TreeMap<>();
     private final Map<String, String> duties = new TreeMap<>();
@@ -21,7 +17,6 @@ public final class Blackboard {
         return new BoardView(claims, duties, sightings, focusTarget);
     }
 
-    /** 应用一次决策的认领：先释放该成员旧的认领，再写入新的。 */
     public void applyClaims(String owner, int tick, Iterable<Decision.ClaimRequest> requests) {
         claims.values().removeIf(c -> c.owner().equals(owner));
         for (Decision.ClaimRequest r : requests) {

@@ -1,8 +1,3 @@
-//! 资源包组装（Minecraft Java 1.21.11，资源包格式 75）与引用闭合检查。
-//!
-//! 链路：item_model 键 `ns:effect/model` → `assets/ns/items/effect/model.json`
-//! → `assets/ns/models/item/effect/model.json` → `assets/ns/textures/item/effect/*.png`；
-//! 自定义声音：`ns:effect.name` → `assets/ns/sounds.json` → `assets/ns/sounds/effect/*.ogg`。
 
 use crate::jsonv::*;
 use crate::png;
@@ -22,7 +17,6 @@ pub const ALLOWED_PARENTS: &[&str] = &[
     "minecraft:block/cube_all", "minecraft:block/cube_column", "minecraft:block/cube_bottom_top", "minecraft:block/cube_top",
 ];
 
-/// 仅接收继承完整单位立方体的变体。合并源文件的纹理覆盖后还要逐个解析必填变量。
 fn cube_textures(parent: &str) -> Option<&'static [&'static str]> {
     match parent {
         "minecraft:block/cube_all" => Some(&["all"]),
@@ -48,7 +42,6 @@ const ANGLES: &[f64] = &[-45.0, -22.5, 0.0, 22.5, 45.0];
 
 pub type Files = BTreeMap<String, Vec<u8>>;
 
-/// 模型元数据（预览用）：包围盒（方块单位，已居中）和平均色。
 #[derive(Debug, Clone)]
 pub struct ModelInfo {
     pub key: String,
@@ -97,7 +90,6 @@ fn texture_stem(rel: &str) -> String {
     name.trim_end_matches(".png").to_string()
 }
 
-/// 将所有源合并为一个资源包的文件表，并返回每个 item_model 的预览信息。
 pub fn build_pack(sources: &[Source], description: &str) -> Result<(Files, Vec<ModelInfo>), Issues> {
     let mut iss = Issues::default();
     let mut files: Files = BTreeMap::new();
@@ -108,7 +100,7 @@ pub fn build_pack(sources: &[Source], description: &str) -> Result<(Files, Vec<M
     for (si, src) in sources.iter().enumerate() {
         let sp = if sources.len() > 1 { format!("[{si}]") } else { String::new() };
         let ns = &src.namespace;
-        let mut tex_paths: BTreeMap<String, String> = BTreeMap::new(); // stem -> rel path
+        let mut tex_paths: BTreeMap<String, String> = BTreeMap::new();
         for m in &src.models {
             let mp = format!("{sp}{}", m.pointer);
             let Some(raw) = read_file(&src.dir, &m.model, &format!("{mp}/model"), &mut iss) else { continue };
@@ -125,7 +117,6 @@ pub fn build_pack(sources: &[Source], description: &str) -> Result<(Files, Vec<M
             for (k, v) in &m.textures {
                 tex_map.insert(k.clone(), v.clone());
             }
-            // 解析贴图：相对路径 → 包内资源位置；#别名保持；minecraft: 原样
             let mut textures_out = Map::new();
             let mut colors = Vec::new();
             for (var, val) in &tex_map {
@@ -244,7 +235,6 @@ pub fn build_pack(sources: &[Source], description: &str) -> Result<(Files, Vec<M
     for (ns, map) in sounds_json {
         files.insert(format!("assets/{ns}/sounds.json"), pretty(&Value::Object(map)));
     }
-    // 多源合并时的 item_model 冲突
     let mut seen = BTreeSet::new();
     for i in &infos {
         if !seen.insert(i.key.clone()) {
@@ -258,8 +248,6 @@ pub fn build_pack(sources: &[Source], description: &str) -> Result<(Files, Vec<M
     }
 }
 
-/// 校验模型 JSON；返回去掉编辑器元数据后的对象和包围盒（尺寸, 中心，方块单位，以模型中心 8,8,8 为原点）。
-/// (尺寸, 中心)
 type Bounds = ([f64; 3], [f64; 3]);
 
 fn check_model(v: &Value, fp: &str, tex_map: &mut BTreeMap<String, String>, iss: &mut Issues) -> Option<(Map<String, Value>, Bounds)> {
@@ -446,7 +434,6 @@ fn check_model(v: &Value, fp: &str, tex_map: &mut BTreeMap<String, String>, iss:
             );
         }
     }
-    // 编辑器元数据：不影响渲染，剥离
     o.mark("credit");
     o.mark("groups");
     o.finish(iss);
@@ -494,7 +481,6 @@ fn check_texture_refs(model: &Map<String, Value>, textures: &Map<String, Value>,
     }
 }
 
-/// 原版客户端资源（只读）：用于离线校验 parent / 贴图 / 声音键是否存在于 1.21.11。
 #[derive(Default)]
 pub struct Vanilla {
     pub version: Option<String>,
@@ -536,7 +522,6 @@ impl Vanilla {
 #[derive(Debug, Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Closure {
-    /// 引用了原版资源但未提供客户端 jar 时无法确认的条目（不算通过）。
     pub unverified_vanilla: Vec<String>,
     pub orphans: Vec<String>,
     pub item_models: Vec<String>,
@@ -612,8 +597,6 @@ fn walk_model(
     }
 }
 
-/// 物品模型定义（1.21.11 `items/*.json` 的 `model` 节点）里引用的全部模型位置：
-/// `model` / `special.base` 直接引用；`composite`、`condition`、`select`、`range_dispatch` 递归到各分支。
 fn item_node_models(v: &Value, depth: usize, out: &mut Vec<String>) -> Result<(), String> {
     if depth > 32 {
         return Err("物品模型定义嵌套过深".into());
@@ -662,7 +645,6 @@ fn item_node_models(v: &Value, depth: usize, out: &mut Vec<String>) -> Result<()
     Ok(())
 }
 
-/// 对最终 ZIP 的文件表做独立的引用闭合检查（不依赖构建期数据结构）。
 pub fn check_closure(
     files: &Files,
     item_models: &BTreeSet<String>,

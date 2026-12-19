@@ -1,4 +1,3 @@
-/** 仅由宿主 --trace 开启。参数可含完整作品，记录只留在第一个工作区根内。 */
 import { appendFileSync, closeSync, constants, fstatSync, openSync } from 'node:fs';
 import path from 'node:path';
 import type { ToolEnv, ToolOutput } from './tools.ts';

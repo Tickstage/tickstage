@@ -7,7 +7,6 @@ import { Rng } from '../src/rng.ts';
 
 const sides: Side[] = ['north', 'east', 'south', 'west', 'up', 'down'];
 
-// 独立读回 PNG，包括每段长度、CRC、RGBA8 头和完整扫描行。
 function decode({ source, size }: Atlas) {
   assert.match(source, /^data:image\/png;base64,/);
   const png = Buffer.from(source.split(',')[1], 'base64');
@@ -38,7 +37,6 @@ function decode({ source, size }: Atlas) {
   };
 }
 
-// 以面外视角读 TL/TR/BR/BL，取边界内侧半个纹素。
 function corners(get: ReturnType<typeof decode>, { uv: [u, v, s, t], rotation = 0 }: AtlasFace) {
   const du = Math.sign(s - u) / 2, dv = Math.sign(t - v) / 2;
   const colors = [[u + du, v + dv], [s - du, v + dv], [s - du, t - dv], [u + du, t - dv]]
@@ -53,7 +51,6 @@ test('模型读取器六面从外看均按左上、右上、右下、左下取�
   assert.deepEqual(JSON.parse(/const FACE_NAMES: .*? = (\[.*?\]);/.exec(model)![1]), sides);
   const table = /const FACE_CORNERS: .*? = (\[[\s\S]*?\n\]);/.exec(geometry)![1];
   const vertices: number[][][] = JSON.parse(table.replace(/\/\/.*$/gm, '').replace(/,\s*]/g, ']'));
-  // 每行分别给出四角在 (x,y,z) 的位置，0 为 min，1 为 max。
   const expected: Record<Side, string[]> = {
     north: ['110', '010', '000', '100'],
     east: ['111', '110', '100', '101'],

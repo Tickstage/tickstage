@@ -20,11 +20,9 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 玩家自愿加入、接管、施放、交还；核心缺 submitPose 时拒绝位置接管而 AI 照常。 */
 class TakeoverTest {
     static final UUID U = UUID.fromString("00000000-0000-0000-0000-00000000abcd");
 
-    /** 场景中心 (0,64,0) 对齐到世界 (1000.5, 70, -200.5)。 */
     static PlayerPort.Pose at(double sx, double sz, float yaw) {
         return new PlayerPort.Pose("arena_world", 1000.5 + sx, 70, -200.5 + sz, yaw, 71.62, 0, -0.5, 0.866, false);
     }
@@ -62,7 +60,6 @@ class TakeoverTest {
         assertEquals("starcaller", stub.poses.get(0)[1]);
         assertEquals(1, stub.closes);
 
-        // 当前打包的核心：探测结果必须与类上是否真有这些方法一致
         CoreCaps real = Fakes.realCaps();
         boolean hasPose = false, hasClose = false;
         for (var m : studio.combat.sim.Simulation.class.getMethods()) {
@@ -108,7 +105,6 @@ class TakeoverTest {
 
         assertTrue(caps.calls.isEmpty(), "控制切换在 take 后的那次 step 才生效，此前角色仍是 auto，不提交位姿");
 
-        // 之后每 tick 在 step 之前提交一次：tick 参数 == 将要处理的 tick，坐标为世界→场景
         ticks(r.s, 1);
         assertEquals(1, caps.calls.size());
         Fakes.RecordingCaps.Call c = caps.calls.get(0);
@@ -127,7 +123,6 @@ class TakeoverTest {
         assertTrue(frame.label().contains(r.port.name(U)));
         assertNotNull(r.port.lastBar.get(U), "接管者有 actionbar 反馈");
 
-        // 施放：只经核心合法性入口
         String cast = null;
         for (int k = 0; k < 200 && (cast == null || !cast.startsWith("§a")); k++) {
             cast = r.s.cast(U, "star_bolt", null);
@@ -143,7 +138,6 @@ class TakeoverTest {
         assertTrue(r.s.release(U).contains("not_charging"));
         assertFalse(r.s.skills(U).isEmpty());
 
-        // 交还 AI
         r.s.untake(U, "test");
         ticks(r.s, 1);
         assertEquals("auto", r.s.simulation().actor("starcaller").control());
@@ -152,7 +146,6 @@ class TakeoverTest {
         ticks(r.s, 3);
         assertEquals(n, caps.calls.size(), "交还后不再提交位姿");
 
-        // 再接管后离开场地：自动交还
         r.s.take(U, "starcaller", false);
         ticks(r.s, 1);
         r.port.poses.put(U, at(40, 0, 0));
@@ -162,7 +155,6 @@ class TakeoverTest {
         ticks(r.s, 1);
         assertEquals("auto", r.s.simulation().actor("starcaller").control());
 
-        // 离线：自动退出
         r.port.poses.put(U, at(0, -4, 0));
         r.s.take(U, "mender", false);
         ticks(r.s, 2);
@@ -178,13 +170,11 @@ class TakeoverTest {
         Map<String, Object> side = (Map<String, Object>) Json.parse(r.s.exportDocuments().get("tk.prism-choir.s7.outcome.json"));
         assertEquals(Boolean.FALSE, side.get("pureAuto"));
         assertTrue(((List<?>) side.get("controlHistory")).size() >= 4);
-        // 替身能力的位姿不进核心，录下的是真实到达核心的控制与技能输入；截断局只能用离线入口复现
         assertEquals(r.s.offlineCommand(), side.get("reproduce"));
         assertEquals("external", ((Map<?, ?>) side.get("rerun")).get("mode"));
         assertEquals(Boolean.TRUE, r.s.verify().get("match"));
     }
 
-    /** 打包的核心已有 submitPose / close 时，用真实核心走完位置接管：角色位置与朝向确实跟随玩家。 */
     @Test
     void realCorePoseTakeoverMovesTheActorAndCloses() throws Exception {
         CoreCaps caps = Fakes.realCaps();
@@ -209,7 +199,6 @@ class TakeoverTest {
         assertTrue(r.events.stream().noneMatch(e -> e.type().equals("reject") && "pose".equals(e.data().get("source"))
                 && "not_controllable".equals(e.data().get("code"))), "控制切换生效前不提交位姿");
 
-        // 站到场地外（仍在 leaveDistance 内）：暂停提交而不是每 tick 被核心拒绝
         long rejectsBefore = r.events.stream().filter(e -> e.type().equals("reject") && "pose".equals(e.data().get("source"))).count();
         r.port.poses.put(U, at(17, 0, 0));
         ticks(r.s, 5);

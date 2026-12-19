@@ -1,4 +1,3 @@
-"""生成 src/main/resources/schema/*.schema.json（JSON Schema 2020-12 子集，与 SchemaValidator 支持的关键字一致）。"""
 import json, os, sys
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..', 'src', 'main', 'resources', 'schema')
 os.makedirs(OUT, exist_ok=True)

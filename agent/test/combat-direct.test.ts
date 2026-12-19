@@ -1,8 +1,3 @@
-/**
- * encounter_direct 出片（combat/director render/still）在真实后端上的测试：
- * 依赖闭包与错误路径、只计划、真出片（seed342 tick1563 双倒下）、多机位、缓存（换机位只画新机位、改资产只重画、战斗不重算、产物被改重画）、
- * web 作品目录（用 web/lib/scan.mjs 只读扫描）、单帧。GPU 不可用时出片用例跳过并注明原因。
- */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -31,7 +26,6 @@ function create(dir: string, example = 'prism-choir') {
   return T(dir);
 }
 
-/** visuals 里 kind=model 的 path 指针（不在测试里写死行号）。 */
 function modelPathPointer(visuals: any): string {
   let found: string | undefined;
   const walk = (v: any, ptr: string) => {
@@ -104,7 +98,6 @@ describe('导演依赖', () => {
       const diag = d.data.deps.diagnostics.find((x: any) => codes.includes(x.code));
       assert.equal(diag.source.file, 'director/visuals.json');
       assert.ok(diag.source.line > 0 && diag.source.column > 0, '应定位到行列');
-      // still 同样拒绝；plan 不加载资产，照常出分镜但带上依赖诊断
       assert.equal(P('encounter_direct', { run, mode: 'still', tick: 100, dryRun: true }).data.status, 'invalid');
       const plan = P('encounter_direct', { run });
       assert.equal(plan.data.status, 'directed');
@@ -115,7 +108,6 @@ describe('导演依赖', () => {
       return P('encounter_direct', { run, mode: 'render', dryRun: true }).data.deps.diagnostics.find((x: any) => x.code === 'dep_missing');
     })();
     assert.match(missing.hint, /models\/prism_ward\.bbmodel/, '错名给出项目内的近似文件');
-    // 删掉项目里的模型后，提示仓库原件（不允许用占位物顶替）
     P('encounter_write', { path: 'director/visuals.json', ops: [{ op: 'set', pointer: ptr, value: '../assets/prism_ward.bbmodel' }] });
     const d2 = P('encounter_direct', { run, mode: 'render', dryRun: true });
     assert.ok(d2.data.deps.diagnostics.some((x: any) => x.code === 'dep_missing' && /prism_ward/.test(x.hint)));
@@ -197,7 +189,6 @@ describe('出片（GPU）', () => {
     }
     const auto = r.data.takes.find((t: any) => t.take === 'auto');
     assert.equal(auto.keyMoments.find((k: any) => k.tick === 1563).pass, true, 'auto 机位在击倒当帧应同框');
-    // 作品目录：web 约定 + 如实标注
     const work = path.join(ws, 'gallery-1', 'auto');
     const rep = JSON.parse(readFileSync(path.join(work, 'report.json'), 'utf8'));
     assert.equal(rep.version, 1);
@@ -244,7 +235,6 @@ describe('出片（GPU）', () => {
     assert.equal(swap.exitCode, 0, JSON.stringify(swap.data).slice(0, 1500));
     assert.deepEqual(swap.data.takes.map((t: any) => [t.take, t.cache]), [['auto', 'hit'], ['auto-third_person-starcaller', 'miss']]);
     assert.equal(P('encounter_simulate', { seed: 342 }).data.cache, 'hit');
-    // 间接依赖变化：编排资产
     assert.equal(P('encounter_write', { path: 'choreography/star_rite.json', ops: [{ op: 'set', pointer: '/meta/note', value: '依赖变更测试' }] }).data.status, 'written');
     const dep = P('encounter_direct', { ...base, camera: { mode: 'auto' } });
     assert.deepEqual(dep.data.takes.map((t: any) => t.cache), ['miss']);
@@ -252,7 +242,6 @@ describe('出片（GPU）', () => {
     const sim = P('encounter_simulate', { seed: 342 });
     assert.equal(sim.data.cache, 'hit', '改资产不重算战斗');
     assert.equal(sim.data.runId, run);
-    // 产物被改：识别、改名保留、重画
     const mp4 = path.join(ws, 'render', dep.data.takes[0].video.file);
     writeFileSync(mp4, Buffer.from('not a video'));
     const fixed = P('encounter_direct', { ...base, camera: { mode: 'auto' } });

@@ -14,10 +14,6 @@ import studio.combat.ai.json.J;
 import studio.combat.ai.json.Json;
 import studio.combat.ai.json.JsonException;
 
-/**
- * 场景：地图、技能、单位模板、单位、队伍分工规则。加载时把 profile 文件引用内联，
- * 之后整个场景就是一棵自包含的 JSON 树；每次运行都深拷贝，互不共享可变状态。
- */
 public final class Scenario {
     public static final String FORMAT = "studio.combat.ai.scenario";
 
@@ -41,7 +37,6 @@ public final class Scenario {
         return s;
     }
 
-    /** 深拷贝的 JSON 树（含已内联的档案）。 */
     @SuppressWarnings("unchecked")
     public Map<String, Object> json() { return (Map<String, Object>) J.deepCopy(root); }
 
@@ -109,7 +104,6 @@ public final class Scenario {
         return out;
     }
 
-    /** 单位规格（来自 actors[] 或 templates{}）。 */
     public record ActorSpec(String id, String team, String role, String name, Vec3 pos, double yaw, double maxHp,
                             double hp, double speed, List<String> skills, Map<String, Object> profile,
                             List<PhaseSpec> phases, int lifetimeTicks, String summonedBy) {
@@ -131,7 +125,6 @@ public final class Scenario {
         }
     }
 
-    /** Boss 阶段（隐藏状态，对手不可见）。 */
     public record PhaseSpec(String id, double enterBelowHpRatio, List<String> skills, Map<String, Object> profile,
                             int stunTicks, String summonTemplate, int summonCount) {
         public static PhaseSpec fromJson(Map<String, Object> m) {

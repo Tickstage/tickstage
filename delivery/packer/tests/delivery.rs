@@ -1,4 +1,3 @@
-//! 集成测试：共享夹具、能力阻断/确认、构建确定性、产物校验与篡改检测、from-scene。
 
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -64,7 +63,6 @@ fn advanced_features_are_blocked_not_dropped() {
     }
     let report = report.unwrap();
     assert_eq!(report.status, "blocked");
-    // 构建也必须失败且不写输出
     let out = tmp("blocked-build");
     assert!(bundle::build(&[p], &BuildOptions { out: out.clone(), description: None, vanilla: None }).is_err());
     assert!(!out.exists());
@@ -83,7 +81,6 @@ fn acknowledged_degrade_is_recorded_in_playback_and_manifest() {
     let cam = feats.as_array().unwrap().iter().find(|f| f["feature"] == "camera.control").unwrap();
     assert_eq!(cam["decision"], "omitted");
     assert_eq!(cam["acknowledged"], "服务器端不控制玩家镜头");
-    // 被省略的内容不会出现在播放文件里
     let timeline = pb["timeline"].to_string();
     assert!(!timeline.contains("skeleton") && !timeline.contains("additive") && !timeline.contains("alpha"));
     assert!(!timeline.contains("camera") && !timeline.contains("light"));
@@ -134,7 +131,6 @@ fn check_with(name: &str, edit: impl FnOnce(&mut Value)) -> Result<Issues, Issue
 
 #[test]
 fn degrade_entries_are_validated() {
-    // 等级要求 omit 却写 approximate
     let e = check_with("deg1", |v| {
         v["camera"] = json!({"keyframes": [1]});
         v["degrade"] = json!([{ "feature": "camera.control", "action": "approximate", "reason": "x" }]);
@@ -142,16 +138,12 @@ fn degrade_entries_are_validated() {
     .unwrap_err();
     assert!(codes(&e).contains(&("invalid_value".into(), "/degrade/0/action".into())));
     assert!(codes(&e).iter().any(|(c, _)| c == "capability_blocked"));
-    // 原版可导出的能力不允许降级
     let e = check_with("deg2", |v| v["degrade"] = json!([{ "feature": "entity.transform", "action": "omit", "reason": "x" }])).unwrap_err();
     assert!(codes(&e).contains(&("invalid_value".into(), "/degrade/0/feature".into())));
-    // 未知能力
     let e = check_with("deg3", |v| v["degrade"] = json!([{ "feature": "magic", "action": "omit", "reason": "x" }])).unwrap_err();
     assert!(codes(&e).contains(&("unknown_reference".into(), "/degrade/0/feature".into())));
-    // 空理由
     let e = check_with("deg4", |v| v["degrade"] = json!([{ "feature": "world.lights", "action": "omit", "reason": " " }])).unwrap_err();
     assert!(codes(&e).contains(&("invalid_value".into(), "/degrade/0/reason".into())));
-    // 未使用的确认：只警告
     let w = check_with("deg5", |v| v["degrade"] = json!([{ "feature": "world.lights", "action": "omit", "reason": "无" }])).unwrap();
     assert!(w.warnings.iter().any(|i| i.code == "degrade_unused"));
 }
@@ -181,7 +173,6 @@ fn model_and_texture_checks() {
     assert!(e.contains(&("missing_file".into(), "/models/1/textures/all".into())), "{e:?}");
     let e = build_err("undefvar", |v| v["models"][1]["textures"] = json!({"other": "textures/blue.png", "all": "#nothing"}));
     assert!(e.iter().any(|(c, _)| c == "unknown_reference"), "{e:?}");
-    // item/generated 平面模型 + 自定义声音可以构建
     let e = build_err("flat_and_sound", |v| {
         v["models"][1]["model"] = json!("models/flat.json");
         v["models"][1].as_object_mut().unwrap().remove("textures");
@@ -227,7 +218,6 @@ fn example_build_is_deterministic_and_verifies() {
     assert_eq!(m1["target"]["minecraft"], "1.21.11");
     assert_eq!(m1["target"]["resourcePackFormat"], 75);
     assert_eq!(m1["effects"][0]["capabilities"]["status"], "ok");
-    // 要求：至少有模型更替与动作
     let pb = read_json(&a.join("effects/rune_crystal.fxp.json"));
     let ops: Vec<&Value> = pb["timeline"].as_array().unwrap().iter().flat_map(|t| t["ops"].as_array().unwrap()).collect();
     assert!(ops.iter().filter(|o| o["op"] == "model").count() >= 3);
@@ -236,7 +226,6 @@ fn example_build_is_deterministic_and_verifies() {
     let (iss, summary) = bundle::verify(&a, None);
     assert!(iss.ok(), "{:?}", iss.errors);
     assert_eq!(summary["vanillaCheck"]["clientJar"], "not_provided");
-    // 导出预览是合法的 studio-core 场景
     let pv = std::fs::read_to_string(a.join("preview/rune_crystal.scene.json")).unwrap();
     studio_core::parse_scene(&pv).expect("预览场景合法");
 
@@ -258,7 +247,6 @@ fn example_build_is_deterministic_and_verifies() {
 fn verify_detects_tampering_and_broken_closure() {
     let dir = tmp("tamper");
     bundle::build(&[example()], &BuildOptions { out: dir.clone(), description: None, vanilla: None }).unwrap();
-    // 1) 改播放文件 → 哈希不符
     let pbp = dir.join("effects/rune_crystal.fxp.json");
     let orig = std::fs::read(&pbp).unwrap();
     let mut t = orig.clone();
@@ -268,7 +256,6 @@ fn verify_detects_tampering_and_broken_closure() {
     let (iss, _) = bundle::verify(&dir, None);
     assert!(iss.errors.iter().any(|e| e.code == "hash_mismatch"), "{:?}", iss.errors);
     std::fs::write(&pbp, &orig).unwrap();
-    // 2) 从包中删掉一张贴图并同步更新清单哈希 → 引用闭合失败
     let zp = dir.join("resourcepack.zip");
     let data = std::fs::read(&zp).unwrap();
     let z = ZipReader::open(&data).unwrap();
@@ -290,7 +277,6 @@ fn verify_detects_tampering_and_broken_closure() {
     let (iss, _) = bundle::verify(&dir, None);
     let c = codes(&iss);
     assert!(c.iter().any(|(code, p)| code == "missing_file" && p.contains("crystal_awakened")), "{c:?}");
-    // 播放文件里记录的资源包哈希也随之不符
     assert!(c.iter().any(|(code, _)| code == "version_mismatch"), "{c:?}");
 }
 
@@ -320,7 +306,6 @@ fn multiple_sources_share_one_pack() {
     }
     let (iss, _) = bundle::verify(&out, None);
     assert!(iss.ok(), "{:?}", iss.errors);
-    // 同一 id 两次 → 拒绝
     let r = bundle::build(&[example(), example()], &BuildOptions { out: tmp("dup"), description: None, vanilla: None });
     assert!(r.is_err());
 }
@@ -339,7 +324,6 @@ fn from_scene_keeps_unsupported_content_visible() {
     assert!(blocked.contains("scene.blocks"), "{blocked:?}");
     assert!(blocked.contains("particle.lifetime"), "{blocked:?}");
     assert!(iss.errors.iter().all(|e| e.code == "capability_blocked"), "{:?}", iss.errors);
-    // 显式确认全部被阻断项后可以构建
     let accept: Vec<(String, String)> = report
         .features
         .iter()

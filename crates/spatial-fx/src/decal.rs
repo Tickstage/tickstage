@@ -1,8 +1,3 @@
-//! 地表投影预警贴花（telegraph decal）。
-//!
-//! 形状在自身参数坐标（极坐标 / 直角坐标）中精确铺网格，再变换到世界 XZ，
-//! 沿地面列网格线切开，逐块采样顶面高度。每块多边形只落在一列上，
-//! 因此跨台阶时不会出现悬空的斜三角形；台阶处可选生成竖直的“台阶墙”保持轮廓连续。
 
 use crate::error::{Check, FxError, FxErrorCode, FxResult};
 use crate::ground::Ground;
@@ -14,9 +9,6 @@ use std::f64::consts::{PI, TAU};
 pub const MAX_DECAL_EXTENT: f64 = 64.0;
 pub const MAX_TICKS: f64 = 72000.0;
 
-// ---------------------------------------------------------------------------
-// 配置
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -29,7 +21,6 @@ pub enum DecalShape {
         inner_radius: f64,
         outer_radius: f64,
     },
-    /// 扇形，以局部前方（+Z）为中线左右对称展开 `angleDeg`。
     #[serde(rename_all = "camelCase")]
     Sector {
         radius: f64,
@@ -37,7 +28,6 @@ pub enum DecalShape {
         inner_radius: f64,
         angle_deg: f64,
     },
-    /// 矩形 / 长条。`anchor: "start"` 时从原点沿前方延伸 `length`（冲锋路径、直线波）。
     Rect {
         width: f64,
         length: f64,
@@ -54,16 +44,12 @@ pub enum RectAnchor {
     Start,
 }
 
-/// 蓄力进度的填充方式。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProgressMode {
-    /// 由内向外扩张（圆、环、扇形）；矩形等价于 `length`。
     #[default]
     Radial,
-    /// 按角度扫过（圆、环、扇形）；矩形不支持。
     Sweep,
-    /// 沿长度方向推进（矩形）；圆形类不支持。
     Length,
 }
 
@@ -71,7 +57,6 @@ pub enum ProgressMode {
 #[serde(rename_all = "camelCase")]
 pub enum StepWalls {
     None,
-    /// 只给轮廓层生成台阶墙（默认）：轮廓跨台阶仍是连续闭合的。
     #[default]
     Outline,
     All,
@@ -97,24 +82,18 @@ impl BlendConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DecalStyle {
-    /// 底色（整个形状），RGBA 0..1，sRGB + 直通 alpha。
     #[serde(default = "default_fill")]
     pub fill_color: [f64; 4],
-    /// 进度填充色。
     #[serde(default = "default_progress")]
     pub progress_color: [f64; 4],
-    /// 轮廓色。
     #[serde(default = "default_outline")]
     pub outline_color: [f64; 4],
-    /// 轮廓宽度（格），向形状内侧收。
     #[serde(default = "default_outline_width")]
     pub outline_width: f64,
     #[serde(default)]
     pub progress_mode: ProgressMode,
-    /// 取消时 RGB 立即切换到的颜色（alpha 仍随渐隐下降）；缺省保持原色。
     #[serde(default)]
     pub cancel_color: Option<[f64; 3]>,
-    /// 保持阶段脉冲时轮廓提亮的目标色。
     #[serde(default = "default_pulse_color")]
     pub pulse_color: [f64; 3],
     #[serde(default)]
@@ -152,12 +131,6 @@ impl Default for DecalStyle {
     }
 }
 
-/// 时间轴，单位 tick（20/s），全部相对 `spawnTick`。
-///
-/// `0 ─ fadeIn ─┐` 透明度上升（与蓄力重叠）
-/// `0 ──────── chargeTicks` 进度 0→1，结束时刻发 `ChargeComplete`
-/// `chargeTicks ── +holdTicks` 保持、脉冲
-/// `── +fadeOutTicks` 渐隐，结束发 `Expired`
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DecalTiming {
@@ -168,7 +141,6 @@ pub struct DecalTiming {
     pub hold_ticks: f64,
     #[serde(default = "default_pulse_period")]
     pub pulse_period_ticks: f64,
-    /// 0..1，保持阶段的提亮幅度。
     #[serde(default = "default_pulse_strength")]
     pub pulse_strength: f64,
     #[serde(default = "default_fade_out")]
@@ -196,29 +168,22 @@ fn default_cancel_fade() -> f64 {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DecalProjection {
-    /// 底色层离地高度（格），防深度冲突。
     #[serde(default = "default_surface_offset")]
     pub surface_offset: f64,
-    /// 每上一层（进度、轮廓）额外抬升。
     #[serde(default = "default_layer_spacing")]
     pub layer_spacing: f64,
-    /// 形状网格最大边长（格）；越小越贴合斜坡。
     #[serde(default = "default_max_edge")]
     pub max_edge: f64,
-    /// 圆弧弦高容差（格）。
     #[serde(default = "default_chord_tolerance")]
     pub chord_tolerance: f64,
-    /// 连续地形上线性插值与真实高度的最大偏差，超出则细分。
     #[serde(default = "default_height_tolerance")]
     pub height_tolerance: f64,
-    /// 只投到 `position.y - maxDrop ..= position.y + maxRise` 的表面上，避免贴到悬崖底或屋顶。
     #[serde(default = "default_max_rise")]
     pub max_rise: f64,
     #[serde(default = "default_max_drop")]
     pub max_drop: f64,
     #[serde(default)]
     pub step_walls: StepWalls,
-    /// 相邻列高差超过此值才算台阶。
     #[serde(default = "default_step_threshold")]
     pub step_threshold: f64,
 }
@@ -264,18 +229,14 @@ impl Default for DecalProjection {
     }
 }
 
-/// 一个贴花实例的完整配置（场景文件中的 `decals[i]`）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DecalConfig {
     pub id: String,
     pub spawn_tick: f64,
-    /// 打断时刻；`null` 表示不打断。运行时也可用 `FxTimeline::cancel` 设置。
     #[serde(default)]
     pub cancel_tick: Option<f64>,
-    /// 贴花原点；`y` 只作为投影高度范围的参考，实际高度来自地面采样。
     pub position: [f64; 3],
-    /// 绕 Y 轴旋转（度）。0 时局部前方为世界 +Z，局部 x 为世界 +X。
     #[serde(default)]
     pub yaw_deg: f64,
     pub shape: DecalShape,
@@ -284,7 +245,6 @@ pub struct DecalConfig {
     pub timing: DecalTiming,
     #[serde(default)]
     pub projection: DecalProjection,
-    /// 仅对这些观察者可见；缺省对所有人可见。
     #[serde(default)]
     pub visible_to: Option<Vec<String>>,
 }
@@ -429,9 +389,6 @@ impl DecalConfig {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 时间轴求值（纯函数）
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -448,13 +405,9 @@ pub enum DecalPhase {
 #[serde(rename_all = "camelCase")]
 pub struct DecalState {
     pub phase: DecalPhase,
-    /// 蓄力进度 0..1；取消后冻结在取消时刻的值。
     pub progress: f64,
-    /// 整体透明度乘子 0..1。
     pub alpha: f64,
-    /// 保持阶段脉冲 0..1（已乘 `pulseStrength`）。
     pub pulse: f64,
-    /// 是否已切换为取消色。
     pub cancelled: bool,
 }
 
@@ -464,17 +417,13 @@ impl DecalState {
     }
 }
 
-/// 贴花时间节点（绝对 tick）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DecalSchedule {
     pub spawn: f64,
     pub charge_end: f64,
     pub hold_end: f64,
-    /// 生效的打断时刻（只在 `(spawn, hold_end)` 内的打断才生效）。
     pub cancel: Option<f64>,
-    /// 网格彻底消失的时刻。
     pub end: f64,
-    /// 打断早于或等于出生：整个贴花不出现，也不发任何事件。
     pub suppressed: bool,
 }
 
@@ -559,7 +508,6 @@ fn natural_state(cfg: &DecalConfig, s: &DecalSchedule, t: f64) -> DecalState {
     }
 }
 
-/// 任意时刻的贴花状态，只依赖配置与 `t`，可随意前后跳。
 pub fn decal_state(cfg: &DecalConfig, t: f64) -> DecalState {
     let s = decal_schedule(cfg);
     let hidden = |phase| DecalState {
@@ -598,14 +546,11 @@ pub fn decal_state(cfg: &DecalConfig, t: f64) -> DecalState {
 #[serde(rename_all = "camelCase")]
 pub enum DecalEventKind {
     Spawned,
-    /// 蓄力结束：技能真正生效的时刻（伤害判定、爆发特效应挂在这里）。
     ChargeComplete,
     Cancelled,
-    /// 网格彻底消失，之后不会再有任何输出。
     Expired,
 }
 
-/// 按时间排序的全部事件（绝对 tick）。
 pub fn decal_events(cfg: &DecalConfig) -> Vec<(f64, DecalEventKind)> {
     let s = decal_schedule(cfg);
     if s.suppressed {
@@ -625,17 +570,11 @@ pub fn decal_events(cfg: &DecalConfig) -> Vec<(f64, DecalEventKind)> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// 几何
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug)]
 enum Patch {
-    /// 极坐标：半径 r0..r1，角度 a0..a1（弧度，0 = 局部前方，向局部 +x 为正）。
     Polar { r0: f64, r1: f64, a0: f64, a1: f64 },
-    /// 局部直角坐标：x0..x1（横向），z0..z1（前方）。
     Rect { x0: f64, x1: f64, z0: f64, z1: f64 },
-    /// 扇形径向边上的等宽轮廓带：沿 `angle` 方向半径 r_lo..r_hi，向扇形内侧偏 `width`。
     EdgeBand {
         r_lo: f64,
         r_hi: f64,
@@ -645,7 +584,6 @@ enum Patch {
     },
 }
 
-/// 形状的 UV 归一化范围。
 #[derive(Clone, Copy, Debug)]
 enum UvFrame {
     Polar {
@@ -661,7 +599,6 @@ enum UvFrame {
     },
 }
 
-/// 局部 2D 点 + uv。
 #[derive(Clone, Copy, Debug)]
 struct P2 {
     x: f64,
@@ -901,7 +838,6 @@ fn outline_patches(shape: &DecalShape, w: f64) -> Vec<Patch> {
                 } else {
                     0.0
                 };
-                // 两条径向带在顶点附近会互相穿出对边；从 w/sin(A) 处开始，顶点处用一小块扇形补满。
                 if a < PI - 1e-6 {
                     let apex = w / a.sin();
                     if apex > r_lo {
@@ -1013,8 +949,6 @@ fn rect_point(x: f64, z: f64, frame: UvFrame) -> P2 {
     P2 { x, z, u, v }
 }
 
-/// 把补丁铺成局部 2D 三角形。
-/// 补丁的网格分段数 (i 方向, j 方向)；为 None 表示退化补丁不出三角形。
 fn patch_grid(patch: &Patch, tess: &Tess) -> Option<(usize, usize)> {
     let segs = |len: f64, max: f64| (len / tess.max_edge).ceil().clamp(1.0, max) as usize;
     match *patch {
@@ -1027,7 +961,6 @@ fn patch_grid(patch: &Patch, tess: &Tess) -> Option<(usize, usize)> {
             if span <= 1e-9 || r1 - r0 <= 1e-9 {
                 return None;
             }
-            // 角向分段同时满足：弧长 ≤ max_edge、弦高 ≤ chord_tol。
             let max_step_chord = 2.0 * (1.0 - (tess.chord_tol / r1).min(1.0)).acos();
             let n_chord = if max_step_chord > 1e-9 {
                 (span / max_step_chord).ceil()
@@ -1057,7 +990,6 @@ fn patch_to_local_triangles(patch: &Patch, frame: UvFrame, tess: &Tess, out: &mu
             inward,
         } => {
             let dir = (angle.sin(), angle.cos());
-            // 角度增大方向为 (cos a, -sin a)；a0 边向内取正，a1 边取负。
             let side = (dir.1 * inward, -dir.0 * inward);
             let (n_len, n_w) = (ni, nj);
             let pt = |i: usize, j: usize| {
@@ -1085,7 +1017,7 @@ fn patch_to_local_triangles(patch: &Patch, frame: UvFrame, tess: &Tess, out: &mu
                 for j in 0..n_a {
                     let (a, b, c, d) = (pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1));
                     if i == 0 && r0 <= 1e-9 {
-                        out.push([a, b, c]); // 圆心处退化为扇形三角
+                        out.push([a, b, c]);
                     } else {
                         out.push([a, b, c]);
                         out.push([a, c, d]);
@@ -1113,8 +1045,6 @@ fn patch_to_local_triangles(patch: &Patch, frame: UvFrame, tess: &Tess, out: &mu
     }
 }
 
-/// Sutherland–Hodgman：用轴对齐半平面裁剪；`axis` 0=x 1=z，`keep_greater` 保留 ≥ 一侧。
-/// 交点坐标精确写成边界值，保证后续“边是否在列边界上”的判断稳定。
 fn clip_axis(poly: &[P2], axis: usize, bound: f64, keep_greater: bool) -> Vec<P2> {
     let coord = |p: &P2| if axis == 0 { p.x } else { p.z };
     let inside = |p: &P2| {
@@ -1146,7 +1076,6 @@ fn clip_axis(poly: &[P2], axis: usize, bound: f64, keep_greater: bool) -> Vec<P2
     out
 }
 
-/// 以首点为原点计算，避免大世界坐标下的抵消误差。
 fn polygon_area(poly: &[P2]) -> f64 {
     let o = poly[0];
     let mut a = 0.0;
@@ -1157,10 +1086,8 @@ fn polygon_area(poly: &[P2]) -> f64 {
     a * 0.5
 }
 
-/// 列边界上的片边：`(轴, 网格线序号)` → [(朝外方向, 区间下界, 区间上界)]。
 type GridEdges = std::collections::BTreeMap<(u8, i64), Vec<(f64, f64, f64)>>;
 
-/// 片多边形落在列网格线上的边：(轴 0=x/1=z, 线序号, 朝外符号, 端点 a, 端点 b)。
 fn grid_edges(poly: &[P2], cs: f64) -> Vec<(u8, i64, f64, P2, P2)> {
     let (cx, cz) = poly_centroid(poly);
     let mut out = Vec::new();
@@ -1179,19 +1106,12 @@ fn grid_edges(poly: &[P2], cs: f64) -> Vec<(u8, i64, f64, P2, P2)> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// 投影与网格输出
-// ---------------------------------------------------------------------------
 
-/// 贴花网格构建统计（诊断用）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DecalBuildStats {
-    /// 因无地面（虚空）被裁掉的块数。
     pub dropped_void: usize,
-    /// 因超出 `maxRise/maxDrop` 被裁掉的块数。
     pub dropped_range: usize,
-    /// 连续地形上细分到上限仍无法贴合而丢弃的块数（悬崖）。
     pub dropped_cliff: usize,
     pub step_walls: usize,
 }
@@ -1286,7 +1206,6 @@ impl Projector<'_> {
                 None => pieces.push(w.to_vec()),
             }
         }
-        // 台阶墙只在“形状确实跨过这条列边界”的地方生成：对侧必须有同层的片共享这段边。
         let mut edges = GridEdges::new();
         if let (true, Some(cs)) = (spec.walls, self.column) {
             for poly in &pieces {
@@ -1302,7 +1221,6 @@ impl Projector<'_> {
         }
         for poly in &pieces {
             let (cx, cz) = poly_centroid(poly);
-            // 扇形三角化后逐三角细分。
             for k in 1..poly.len() - 1 {
                 let tri = [poly[0], poly[k], poly[k + 1]];
                 self.emit_tri(tri, (cx, cz), 0, lift, spec, mesh, stats);
@@ -1327,7 +1245,6 @@ impl Projector<'_> {
         if triangle_area(&tri) < 1e-9 {
             return;
         }
-        // 用“片中心”做内推：同一列内的点都落在本列上，避免在列边界上取到邻列高度。
         let (cx, cz) = piece_center;
         let tcx = (tri[0].x + tri[1].x + tri[2].x) / 3.0;
         let tcz = (tri[0].z + tri[1].z + tri[2].z) / 3.0;
@@ -1342,7 +1259,6 @@ impl Projector<'_> {
                 }
             }
         }
-        // 高度误差：边中点与重心的真实高度 vs 线性插值。
         let mids = [
             tri[0].lerp(tri[1], 0.5),
             tri[1].lerp(tri[2], 0.5),
@@ -1388,8 +1304,6 @@ impl Projector<'_> {
         mesh.push_triangle_world(p, n, [0, 1, 2].map(|i| [tri[i].u, tri[i].v]), spec.color);
     }
 
-    /// 片的某条边落在列边界上、对侧有同层的片（形状延伸过去）、且对侧列更高并在投影范围内时，
-    /// 在两片共享的那段边上生成从本片顶面到对侧顶面的竖直墙。
     #[allow(clippy::too_many_arguments)]
     fn emit_walls(
         &self,
@@ -1417,7 +1331,6 @@ impl Projector<'_> {
                 if hi - lo < 1e-6 {
                     continue;
                 }
-                // 共享段的两个端点（按 a→b 方向插值 uv）。
                 let at = |s: f64| a.lerp(b, (s - sa) / (sb - sa));
                 let (p0, p1) = if sa <= sb {
                     (at(lo), at(hi))
@@ -1515,8 +1428,6 @@ pub(crate) fn hints_for(layer: MeshLayer, blend: BlendMode) -> RenderHints {
     layer_hints(layer, blend)
 }
 
-/// 在时刻 `t` 生成贴花的三层网格（底色、进度、轮廓）。不可见时返回空 Vec。
-/// `quality` ≥ 1，越大越粗（用于预算降级；形状仍完整，只是分段更少）。
 pub fn build_decal_meshes(
     cfg: &DecalConfig,
     t: f64,
@@ -1610,15 +1521,12 @@ pub fn build_decal_meshes(
     (meshes, stats)
 }
 
-/// 在给定细分倍率下贴花网格顶点数的上界估计（不实际生成）。预算降级据此选档，
-/// 避免先生成远超预算的网格再丢弃。
 pub fn estimate_decal_vertices(cfg: &DecalConfig, quality: f64, column: Option<f64>) -> usize {
     let q = quality.max(1.0);
     let tess = Tess {
         max_edge: cfg.projection.max_edge * q,
         chord_tol: cfg.projection.chord_tolerance * q,
     };
-    // 列切分：边长 e 的三角形平均被 (1 + e/cs)² 个列裁开，每块约 4 个顶点。
     let split = column.map_or(3.0, |cs| 4.0 * (1.0 + tess.max_edge / cs).powi(2));
     let patches = fill_patches(&cfg.shape)
         .into_iter()
@@ -1631,7 +1539,6 @@ pub fn estimate_decal_vertices(cfg: &DecalConfig, quality: f64, column: Option<f
     (tris as f64 * split) as usize
 }
 
-/// 解析面积（XZ 投影），供测试/验收对比。
 pub fn analytic_area(shape: &DecalShape) -> f64 {
     match *shape {
         DecalShape::Circle { radius } => PI * radius * radius,

@@ -1,4 +1,3 @@
-// 真实接线（只读）：delivery/dist/rune_crystal + paper-01 离线预览 + checksums.txt。缺任何一项就跳过。
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -42,7 +41,6 @@ test('真实交付包：发布、哈希回读、作品库识别、原始输入�
   assert.equal(g.exported, true);
   assert.equal(g.verified, false);
 
-  // paper-01 的 checksums.txt 只按哈希绑定；视觉偏差返工 → 整体不通过
   const ev = await writeEvidence(path.join(root, 'ev'), 'ev.json', {
     schema: 'mcmodels.release-evidence/1', executor: '测试', method: '接线测试', client: '1.21.11', target: { environment: 'Paper', version: '1.21.11' },
     verifiedAt: '2026-12-15T03:18:30+08:00', tested: { checksums: path.join(PAPER, 'checksums.txt'), sceneSha256: r.release.sceneSha256 },

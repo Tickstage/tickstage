@@ -2,21 +2,13 @@ package studio.combat.paper.engine;
 
 import java.util.Set;
 
-/**
- * 交付特效播放器（StudioFxPlayer）的抽象。插件缺失时使用 {@link #absent(String)}，会话照常运行，只用内置粒子表现。
- */
 public interface FxSink {
     boolean available();
 
-    /** 一行状态说明，例如 "StudioFxPlayer 0.1.0 API v1, 1 effects" 或缺失原因。 */
     String status();
 
     Set<String> effectIds();
 
-    /**
-     * 在世界坐标播放一次，返回句柄。失败时抛出 {@link PlayException}（code 取 UNKNOWN_EFFECT / LIMIT_REACHED / CANCELLED /
-     * INVALID_ANCHOR / ERROR）。
-     */
     Handle playAt(String effectId, String world, double x, double y, double z, float yaw, Integer timeoutTicks, String tag) throws PlayException;
 
     record Pose(double x, double y, double z, float yaw) {

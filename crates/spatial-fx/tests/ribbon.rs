@@ -19,14 +19,12 @@ fn build(cfg: &studio_spatial_fx::RibbonConfig, src: &dyn AnchorSource, t: f64) 
     build_ribbon_mesh(cfg, src, t, Some(Vec3::new(0.0, 8.0, 8.0)), 4096).0
 }
 
-/// 两挂点组成连续宽带：面积 ≈ 圆环扇区面积。快速挥动（每 tick 120°）也沿真实圆弧细分，不出折线。
 #[test]
 fn fast_two_anchor_sweep_follows_true_arc() {
     let cfg = sweep(120.0, 0.2);
     let src = cfg.build_source();
     let m = build(&cfg, src.as_ref(), 20.0).expect("mesh");
     assert_valid(std::slice::from_ref(&m));
-    // 每个顶点都在真实圆上（半径 1 或 3），而不是弦上。
     for i in 0..m.vertices.len() as u32 {
         let p = m.pos(i);
         let r = (p.x.powi(2) + p.z.powi(2)).sqrt();
@@ -35,18 +33,15 @@ fn fast_two_anchor_sweep_follows_true_arc() {
             "vertex off arc: r = {r}"
         );
     }
-    // 外缘（奇数下标 = b 挂点）相邻点间距不超过 maxSegmentLength（细分生效）。
     for i in (1..m.vertices.len() as u32 - 2).step_by(2) {
         let d = m.pos(i).distance(m.pos(i + 2));
         assert!(d <= 0.2 * 1.02, "segment {d}");
     }
-    // 6 tick × 120° = 720°：两圈环带，面积 = 2 × π(9 - 1)，扣除弦误差。
     let want = 2.0 * std::f64::consts::PI * 8.0;
     let area = m.projected_area_xz();
     assert!((area - want).abs() / want < 0.01, "{area} vs {want}");
 }
 
-/// 网格只依赖 t：任意顺序、任意跳帧、向后跳都与全新求值逐字节一致。
 #[test]
 fn any_seek_order_gives_identical_mesh() {
     let cfg = sweep(75.0, 0.25);
@@ -59,7 +54,6 @@ fn any_seek_order_gives_identical_mesh() {
     for (t, m) in seq {
         assert_eq!(m, fresh(t), "t = {t}");
     }
-    // 渲染帧率无关：每帧 1/60 秒逐帧推进 vs 直接跳到同一时刻。
     let mut last = None;
     let mut t = 0.0;
     while t < 12.0 {
@@ -69,7 +63,6 @@ fn any_seek_order_gives_identical_mesh() {
     assert_eq!(last, fresh(t - 20.0 / 60.0));
 }
 
-/// 网格采样点对齐绝对时间：同一个历史采样时刻在不同帧里的世界位置不变（带子不游动）。
 #[test]
 fn grid_samples_are_pinned_in_world() {
     let cfg = ribbon(json!({
@@ -80,7 +73,6 @@ fn grid_samples_are_pinned_in_world() {
     let src = cfg.build_source();
     let a = build(&cfg, src.as_ref(), 30.3).unwrap();
     let b = build(&cfg, src.as_ref(), 33.8).unwrap();
-    // 时刻 28.0 的采样在两帧中都存在（world uv 的 v = 28/1000）。
     let find = |m: &FxMesh| {
         (0..m.vertices.len() as u32)
             .find(|&i| (m.vertices[i as usize].uv[1] - 0.028).abs() < 1e-7)
@@ -108,7 +100,6 @@ fn lifetime_tail_and_stop_leave_no_residue() {
     );
     assert!(build(&cfg, src.as_ref(), 1e7).is_none());
     assert_eq!(cfg.end_tick(src.as_ref()), Some(21.0));
-    // 停止后头部不再前进：t=17 时最新采样就是 t=15 的位置。
     let m = build(&cfg, src.as_ref(), 17.0).unwrap();
     let head = m
         .vertices
@@ -119,7 +110,6 @@ fn lifetime_tail_and_stop_leave_no_residue() {
         (head - 2.0 / 6.0).abs() < 1e-6,
         "head age = (17-15)/6, got {head}"
     );
-    // 尾部精确裁在 t - lifetime：最老点的归一化年龄 = 1。
     let m = build(&cfg, src.as_ref(), 12.3).unwrap();
     let tail = m.vertices.iter().map(|v| v.uv[1]).fold(0.0f32, f32::max);
     assert!((tail - 1.0).abs() < 1e-6);
@@ -144,7 +134,6 @@ fn max_edge(m: &FxMesh) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// 断开：断点两侧没有任何跨接三角形。
 #[test]
 fn break_splits_strip_without_bridging() {
     let cfg = comet(true);
@@ -164,11 +153,9 @@ fn break_splits_strip_without_bridging() {
         "no triangle spans the 7-block gap: {}",
         max_edge(&m)
     );
-    // 断开区间内采样为空。
     assert!(src.sample(5.0).is_none());
     assert!(src.sample(4.0).is_some() && src.sample(6.0).is_some());
 
-    // 没有显式断点时，用速度阈值同样能切断瞬移。
     let mut cfg2 = comet(false);
     cfg2.style.break_speed = 2.0;
     let src2 = cfg2.build_source();
@@ -183,7 +170,6 @@ fn break_splits_strip_without_bridging() {
     assert!(max_edge(&m2.unwrap()) < 1.5);
 }
 
-/// 单轨迹模式：带面始终朝向观察者相机，不同观察者得到不同朝向。
 #[test]
 fn billboard_faces_each_observer() {
     let cfg = comet(true);
@@ -215,7 +201,6 @@ fn billboard_faces_each_observer() {
     }
 }
 
-/// 录制轨迹：乱序、重复写入（幂等）得到同一网格；NaN 被拒。
 #[test]
 fn recorded_track_is_idempotent_and_order_free() {
     let cfg = ribbon(json!({
@@ -232,12 +217,12 @@ fn recorded_track_is_idempotent_and_order_free() {
     }
     let mut b = KeyTrack::new(Interpolation::CatmullRom);
     for t in (0..20).rev() {
-        b.record(t as f64, pair(t as f64 + 100.0)); // 先写错的
+        b.record(t as f64, pair(t as f64 + 100.0));
     }
     for t in [
         7, 3, 19, 0, 12, 5, 1, 2, 4, 6, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18,
     ] {
-        b.record(t as f64, pair(t as f64)); // 覆盖
+        b.record(t as f64, pair(t as f64));
     }
     assert!(!b.record(
         20.0,
@@ -252,7 +237,6 @@ fn recorded_track_is_idempotent_and_order_free() {
     }
     let m = build(&cfg, &a, 12.25).unwrap();
     assert_valid(std::slice::from_ref(&m));
-    // Catmull-Rom 平滑：插值点不在关键帧折线上（偏向真实圆），且经过关键帧。
     let s = a.sample(12.5).unwrap();
     let r = (s.a.x.powi(2) + s.a.z.powi(2)).sqrt();
     let chord_mid_r = 2.0 * (0.5f64).cos();
@@ -275,7 +259,6 @@ fn budget_limits_points_and_stays_stable() {
     assert!(m.vertices.len() <= 2 * 512, "{} vertices", m.vertices.len());
     assert!(stats.decimation > 1);
     assert_valid(std::slice::from_ref(&m));
-    // 稀疏倍数不随 t 抖动。
     let (_, s2) = build_ribbon_mesh(&cfg, src.as_ref(), 500.37, None, 512);
     assert_eq!(stats.decimation, s2.decimation);
 }
@@ -314,7 +297,6 @@ fn non_finite_time_or_samples_do_not_panic() {
     }
 }
 
-/// 断点恰好落在相邻两个采样网格点上（逐 tick 录制、samplesPerTick = 1）时也必须断开。
 #[test]
 fn break_between_adjacent_grid_samples_is_not_bridged() {
     let mut keys = Vec::new();

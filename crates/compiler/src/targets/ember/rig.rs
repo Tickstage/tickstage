@@ -1,5 +1,3 @@
-//! Blockbench locators are skipped by the asset compiler. Keep the outliner
-//! position (including its animated ancestors) by replacing each with a group.
 use super::*;
 use std::collections::BTreeSet;
 
@@ -34,7 +32,6 @@ fn replace(nodes: &mut [Value], pending: &mut BTreeMap<String, Value>) {
 }
 
 fn group(doc: &mut Value, node: Value) -> Value {
-    // Since Blockbench 5 group data can live outside the tree.
     if let Some(groups) = doc.get_mut("groups").and_then(Value::as_array_mut) {
         let link = json!({"uuid":node["uuid"],"children":node["children"]});
         let mut group = node;
@@ -104,8 +101,6 @@ pub(super) fn prepare(
             .push(format!("{}/director/locators/{key}", asset.root()));
     }
     if !asset.fx && !model.locators.is_empty() {
-        // These selectors can be shared by several casters. The project loader
-        // already checked each caster, record every matching selector here.
         collect_bindings(&json!(ctx.project.combat), "/combat", &mut refs);
         if let Some(fx) = ctx.project.manifest.fields.get("fx") {
             collect_bindings(fx, "/fx", &mut refs);
@@ -187,7 +182,7 @@ pub(super) fn prepare(
         .as_array_mut()
         .ok_or_else(|| error("ember.invalid_outliner", asset.id.into()))?;
     replace(nodes, &mut pending);
-    nodes.extend(pending.into_values()); // Unparented locators live at the origin of the model.
+    nodes.extend(pending.into_values());
     let turn = asset.spec["forward"] != "-z";
     if turn {
         let mut uuid = "00000000-0000-4000-8000-000000000000".to_owned();

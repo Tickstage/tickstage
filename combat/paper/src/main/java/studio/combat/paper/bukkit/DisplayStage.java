@@ -45,20 +45,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 
-/**
- * 用展示实体（BlockDisplay×3 + TextDisplay×1）表现一个角色，预警/投射物/反馈只用粒子与声音。
- * 所有实体 {@code setPersistent(false)}，并打上 {@code studio_combat} 与 {@code studio_combat:<局>} 标签、PDC 局 id，
- * 只在角色首次出现时创建，之后每 tick 移动和变形。场地所在区块在本局期间持有插件区块票据，回收时释放。
- * 本类不改方块、不碰其他实体。
- *
- * <p>角色包（可选）：{@code plugins/StudioCombat/actor-pack/actors.json} 存在时，按 model id / role 映射到的角色改用
- * 骨架部件（每部件一个 ItemDisplay + 名牌，记账见 {@link ActorModels}，实体见 {@link ItemDisplayParts}）；未映射、骨架损坏或超出
- * {@code maxEntitiesPerSession} 时回退原方块外观并告警一次。目录不存在时行为与之前完全相同。
- *
- * <p>分项计时见 {@link ActorPerf}：每 tick 只累加，局回收（{@link #dispose}）时输出一行 {@code [actor-perf]}。
- * 方块外观实体经 {@link BlockLookPath} 生成：默认用实体快照带 {@code block_state}，不创建 Bukkit BlockData；
- * JVM 参数 {@code -D}{@value #BLOCK_LOOK_PROP}{@code =blockdata} 强制旧路径（实机对照用）。
- */
 final class DisplayStage implements Stage {
     static final String TAG = "studio_combat";
     static final String BLOCK_LOOK_PROP = "studio.combat.blockLook";
@@ -81,7 +67,6 @@ final class DisplayStage implements Stage {
     private long created;
     private int createdThisTick, particlesThisTick, lost;
     private boolean disposed;
-    /** 名牌登记（按观察者隐藏，见 {@link PlateVisibility}）；plateOwner 是正在生成/补建名牌的角色。 */
     private PlateVisibility<TextDisplay> plates;
     private String plateOwner;
 
@@ -234,7 +219,6 @@ final class DisplayStage implements Stage {
         if (models != null) models.beginTick();
     }
 
-    // ------------------------------------------------------------------ actors
 
     @Override
     public void spawnActor(String id, ActorLook look, ActorFrame f) {
@@ -287,7 +271,6 @@ final class DisplayStage implements Stage {
         return blockLooks.spawn(material, loc);
     }
 
-    /** 入世界前的配置（两条路径相同）。 */
     private void configure(BlockDisplay d) {
         tag(d);
         d.setTeleportDuration(2);
@@ -325,7 +308,6 @@ final class DisplayStage implements Stage {
         boolean broken = false;
         for (Entity e : v.all()) if (!e.isValid()) broken = true;
         if (broken) {
-            // 区块卸载或被别的插件移除：只补建一次，避免每 tick 反复创建
             for (Entity e : v.all()) if (e.isValid()) e.remove();
             if (v.respawns++ >= 1) {
                 v.gone = true;
@@ -369,7 +351,6 @@ final class DisplayStage implements Stage {
         e.teleport(loc);
     }
 
-    /** 动作 → 整体倾斜/抬升 + 法器位置。局部坐标 +Z 为角色前方，原点为脚底。 */
     private void pose(Visual v, ActorFrame f) {
         ActorLook l = v.look;
         double w = l.width(), h = l.height();
@@ -402,7 +383,6 @@ final class DisplayStage implements Stage {
         part(v.accent, lift, pitch, roll, accX, accY, accZ, accS * hide, accS * hide, accS * hide, spin);
     }
 
-    /** 以块中心 (cx, cy底, cz) 放置尺寸 (sx, sy, sz) 的方块，绕脚底整体倾斜。 */
     private static void part(BlockDisplay d, float lift, float pitchDeg, float rollDeg, double cx, double cy, double cz,
                              double sx, double sy, double sz, double spinDeg) {
         Matrix4f m = new Matrix4f()
@@ -429,7 +409,6 @@ final class DisplayStage implements Stage {
         perf.add(ActorPerf.Phase.REMOVE, t0);
     }
 
-    // ------------------------------------------------------------------ particles & sounds
 
     @Override
     public void particles(Fx kind, List<double[]> points, int rgb, float size, boolean force) {
@@ -474,7 +453,6 @@ final class DisplayStage implements Stage {
         perf.add(ActorPerf.Phase.SOUND, t0);
     }
 
-    // ------------------------------------------------------------------ lifecycle
 
     @Override
     public void dispose() {
@@ -505,7 +483,6 @@ final class DisplayStage implements Stage {
         if (plates != null) cleanup(plates::releaseAll);
         releaseTickets();
         extra.put("disposeMs", Math.round((System.nanoTime() - d0) / 1e3) / 1e3);
-        // 局回收不在 render 计时内；每局只此一行
         if (perf.renders() > 0) log.info("[" + sessionId + "] [actor-perf] " + JsonWriter.write(perf.report(lastCreated, lastParticles, extra)));
     }
 

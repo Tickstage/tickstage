@@ -12,7 +12,6 @@ const asset=model('astrolabe',m=>{
   const clip=m.clip('syzygy',D,{loop:true})
   m.bone('root',{origin:O})
 
-  // 两座斜轴各挂八根直径。每根的两端共用一个变换，避免逐块拆成独立实体。
   for(let k=0;k<2;k++){
     const r=k?35:23, id='rail_'+k, z=k?-10:-9
     const hub:Vec3=[0,Y,z]
@@ -24,7 +23,6 @@ const asset=model('astrolabe',m=>{
         const y=Y+sign*r, p=sign>0?'a':'b'
         rail.box(p+'arc',{center:[0,y,z],size:[r*.393,k?2.25:1.45,1.4],paint:gold,faces:{south:railFace,north:railFace}})
         if(j%4===0){
-          // 四颗带珐琅嵌心的十字引航星。
           const s=k?1:.67
           rail.box(p+'base',{center:[0,y,z+1],size:[5*s,5*s,2],paint:ink})
           rail.box(p+'needle',{center:[0,y,z+1.4],size:[1.35*s,10*s,1.6],paint:gold})
@@ -57,11 +55,9 @@ const asset=model('astrolabe',m=>{
     for(const a of [-1,1]){
       b.box(a<0?'left':'right',{center:[a*2.6*f,Y+14*f,0],size:[1.1,4*f,3.15],paint:gold})
     }
-    // 白色棱线略高于晶面，翻到侧面时依然能读出叶尖。
     b.box('ridge',{center:[0,Y+17.5*f,1.66],size:[.56,2.6*f,.28],paint:ivory})
     b.box('tip',{center:[0,Y+30.8*f,.78],size:[.78,3.4*f,.36],paint:short?'#fff1fb':'#d6fffb'})
 
-    // 每片叶子对应一颗游星。先向铰链聚合，展开后两次穿过外环，再归位。
     const mote='mote_'+i
     const star=m.bone(mote,{origin:[0,Y,5],parent})
     star.box('ray',{center:[0,Y,5],size:[.68,4.6,.65],paint:short?'#ffbbf9':'#83fff9'})
@@ -82,7 +78,6 @@ const asset=model('astrolabe',m=>{
     })
   }
 
-  // 旋转的琥珀双锥。顶底错开的高光沿同一经线连接。
   const heart=m.bone('heart',{origin:O,parent:'root'})
   for(let i=-4;i<=4;i++){
     const w=14-Math.abs(i)*3

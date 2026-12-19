@@ -103,8 +103,6 @@ public final class StudioFxPlugin extends JavaPlugin implements StudioFxApi, Lis
         }
     }
 
-    /** 重新读取配置与 effects 目录。运行中的实例持有各自的播放数据，会继续播完；需要时用 stop all。 */
-    /** 重载前结束全部实例，避免旧播放文件与新资源包混用。 */
     int stopForReload() {
         int n = manager.stopAll(EndReason.RELOAD);
         sweepOrphans(null);
@@ -138,7 +136,7 @@ public final class StudioFxPlugin extends JavaPlugin implements StudioFxApi, Lis
             @Override
             public String sound(String key) {
                 if (!key.startsWith("minecraft:")) {
-                    return null; // 资源包自定义声音：只在客户端存在，打包器已做闭合检查
+                    return null;
                 }
                 NamespacedKey nk = NamespacedKey.fromString(key);
                 return nk != null && Registry.SOUND_EVENT.get(nk) != null ? null : "服务器不认识原版声音 " + key;
@@ -183,7 +181,6 @@ public final class StudioFxPlugin extends JavaPlugin implements StudioFxApi, Lis
         }
     }
 
-    // ------------------------------------------------------------------ 事件
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent e) {
@@ -235,7 +232,6 @@ public final class StudioFxPlugin extends JavaPlugin implements StudioFxApi, Lis
         }
     }
 
-    // ------------------------------------------------------------------ API
 
     private static void requireMainThread() {
         if (!Bukkit.isPrimaryThread()) {

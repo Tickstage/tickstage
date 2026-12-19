@@ -1,4 +1,3 @@
-//! 交付源格式 `studio-fx-source` v1 的解析与校验（见 docs/delivery.md §3）。
 
 use crate::capability::{Degrade, Occurrence};
 use crate::jsonv::*;
@@ -57,7 +56,6 @@ pub struct EntitySrc {
     pub model: String,
     pub spawn: u32,
     pub despawn: u32,
-    /// 未写 despawnTick 时不生成 despawn 指令：实体存活到实例结束（完成、停止或 untilStopped 保持期结束）。
     pub despawn_explicit: bool,
     pub billboard: String,
     pub brightness: Option<u8>,
@@ -65,11 +63,9 @@ pub struct EntitySrc {
     pub keyframes: Vec<Keyframe>,
     pub swaps: Vec<(u32, String)>,
     pub pointer: String,
-    /// 由第几条分层导出（`model`/`swaps` 为完整的 item_model 键，不在 `models` 中声明）。
     pub layer: Option<usize>,
 }
 
-/// item-fx 分层（`layers[i]`，status = export）：资源路径相对源文件目录，时间映射与摆放与 `./studio` 的 x-layers 相同。
 #[derive(Debug, Clone)]
 pub struct ItemFxSpec {
     pub pack: String,
@@ -85,12 +81,10 @@ pub struct ItemFxSpec {
     pub cull_none: bool,
 }
 
-/// model 分层的一个播放项（`play[i]`，与 `./studio` 的 model 轨道相同）。
 #[derive(Debug, Clone)]
 pub struct PlaySpec {
     pub animation: String,
     pub start_tick: f64,
-    /// once | hold | loop；缺省用动画自身设置。
     pub mode: Option<String>,
     pub speed: f64,
     pub weight: f64,
@@ -98,16 +92,12 @@ pub struct PlaySpec {
     pub pointer: String,
 }
 
-/// model 分层的驱动：通用关键帧播放，或内置导演。
 #[derive(Debug, Clone)]
 pub enum ModelDriver {
     Play(Vec<PlaySpec>),
-    /// `director: {kind: "prism-ward", events}`。
     PrismWard { events: String },
 }
 
-/// model 分层（`layers[i]`，kind = model、status = export）：Blockbench `.bbmodel` 骨骼动画，
-/// 时间映射与摆放与 `./studio` 的 x-layers 相同。
 #[derive(Debug, Clone)]
 pub struct ModelSpec {
     pub model: String,
@@ -121,7 +111,6 @@ pub struct ModelSpec {
     pub scale: f64,
 }
 
-/// Shared clock and placement for sampled choreography / spatial layers.
 #[derive(Debug, Clone)]
 pub struct SampledLayer {
     pub file: String,
@@ -147,9 +136,7 @@ pub enum LayerStatus {
     Sampled(SampledLayer),
     Export(ItemFxSpec),
     ExportModel(ModelSpec),
-    /// 不导出：除非 degrade 中 `layer.<kind>` omit，否则阻断。
     Unexported(String),
-    /// 空层（禁用、不在场景时间内、没有内容）：不阻断，记警告。
     Empty(String),
 }
 
@@ -240,7 +227,6 @@ pub struct Source {
     pub custom_sounds: Vec<CustomSound>,
     pub occurrences: Vec<Occurrence>,
     pub degrade: Vec<Degrade>,
-    /// 场景分层（from-scene 新草稿写 `layers`，可为空数组；旧源没有该字段）。
     pub layers: Vec<LayerSrc>,
     pub has_layers: bool,
 }
@@ -249,7 +235,6 @@ impl Source {
     pub fn item_model_key(&self, model_id: &str) -> String {
         format!("{}:{}/{}", self.namespace, self.id, model_id)
     }
-    /// 实体引用的模型 → item_model 键：分层实体直接是完整键，普通实体按 `ns:effect/model`。
     pub fn entity_model_key(&self, e: &EntitySrc, model: &str) -> String {
         if e.layer.is_some() {
             model.to_string()
@@ -305,7 +290,6 @@ pub fn load_source(path: &Path) -> Result<(Source, Issues), Issues> {
     parse_source(&value, dir)
 }
 
-/// 成功时同时返回警告（如未使用的降级确认）。
 pub fn parse_source(v: &Value, dir: PathBuf) -> Result<(Source, Issues), Issues> {
     let mut iss = Issues::default();
     match parse_inner(v, dir, &mut iss) {
@@ -367,7 +351,6 @@ fn parse_inner(v: &Value, dir: PathBuf, iss: &mut Issues) -> Option<Source> {
         }
     }
 
-    // models
     let mut models = Vec::new();
     for (i, m) in o.req_arr("models", MAX_MODELS, iss).into_iter().flatten().enumerate() {
         let p = ptr_i("/models", i);
@@ -405,7 +388,6 @@ fn parse_inner(v: &Value, dir: PathBuf, iss: &mut Issues) -> Option<Source> {
         iss.err("out_of_range", "/models", "至少需要一个模型");
     }
 
-    // entities
     let mut entities: Vec<EntitySrc> = Vec::new();
     for (i, e) in o.req_arr("entities", MAX_ENTITIES, iss).into_iter().flatten().enumerate() {
         let p = ptr_i("/entities", i);
@@ -417,7 +399,6 @@ fn parse_inner(v: &Value, dir: PathBuf, iss: &mut Issues) -> Option<Source> {
         }
     }
 
-    // custom sounds
     let mut custom_sounds: Vec<CustomSound> = Vec::new();
     for (i, s) in o.opt_arr("customSounds", 256, iss).into_iter().flatten().enumerate() {
         let p = ptr_i("/customSounds", i);
@@ -495,7 +476,6 @@ fn parse_inner(v: &Value, dir: PathBuf, iss: &mut Issues) -> Option<Source> {
         sounds.push(SoundSrc { tick, sound, category, volume, pitch, offset, entity, pointer: p });
     }
 
-    // 高级 / 预览字段：识别并登记能力，不导出
     for (key, feature) in [
         ("camera", "camera.control"),
         ("postEffects", "post_effects"),
@@ -552,7 +532,6 @@ fn parse_inner(v: &Value, dir: PathBuf, iss: &mut Issues) -> Option<Source> {
         }
     }
     let exports_layers = layers.iter().any(|l| matches!(l.status, LayerStatus::Export(_) | LayerStatus::ExportModel(_) | LayerStatus::Sampled(_)));
-    // 有未确认省略的不可导出层时由能力评估逐层阻断，不笼统报 nothing_to_export
     let pending_layers = layers.iter().any(|l| {
         let key = format!("layer.{}", crate::capability::layer_kind_key(&l.kind));
         matches!(l.status, LayerStatus::Unexported(_)) && !degrade.iter().any(|d| d.feature == key && d.action == "omit")
@@ -592,7 +571,6 @@ fn is_layer_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
-/// 相对源目录的资源目录（不以 / 结尾，不含 .. 或绝对路径）。
 fn check_rel_dir(s: &str, p: &str, iss: &mut Issues) {
     let ok = !s.is_empty() && !s.starts_with('/') && !s.contains('\\') && !s.contains(':') && !s.split('/').any(|seg| seg.is_empty() || seg == "..");
     if !ok {
@@ -712,7 +690,6 @@ fn parse_layers(o: &mut Obj, duration: u32, occs: &mut Vec<Occurrence>, iss: &mu
                         false
                     }
                 };
-                // acknowledge 只作用于 ./studio 预览的警告，不影响导出
                 lo.mark("acknowledge");
                 occs.push(Occurrence::new(feature_key, p.clone()));
                 if daylight.is_some() {
@@ -751,8 +728,6 @@ fn parse_layers(o: &mut Obj, duration: u32, occs: &mut Vec<Occurrence>, iss: &mu
     out
 }
 
-/// `sceneExtensions`：from-scene 对原始场景 JSON 的扩展检查结果。
-/// `{"checked": true, "ignored": [{"pointer": "/x-editor", "sha256": "…"}]}`；旧接口写 `{"checked": false}`。
 fn parse_scene_extensions(o: &mut Obj, occs: &mut Vec<Occurrence>, iss: &mut Issues) {
     let Some(v) = o.get("sceneExtensions") else { return };
     let Some(mut eo) = obj(v, "/sceneExtensions", iss) else { return };
@@ -774,7 +749,6 @@ fn parse_scene_extensions(o: &mut Obj, occs: &mut Vec<Occurrence>, iss: &mut Iss
     eo.finish(iss);
 }
 
-/// startTick, endTick, timeScale, loopTicks, offset, yawDeg, scale（与 item-fx 分层相同的范围）。
 pub type LayerTiming = (f64, Option<f64>, f64, Option<f64>, [f64; 3], f64, f64);
 
 fn parse_layer_timing(lo: &mut Obj, iss: &mut Issues) -> LayerTiming {
@@ -1056,7 +1030,6 @@ fn parse_particle(
     let mut to_color = o.opt_vec3("toColor", 0.0, 1.0, iss).flatten();
     let mut size = o.opt_num("size", 0.01, 4.0, iss).flatten();
     if let Some(end) = o.opt_num("sizeEnd", 0.0, 16.0, iss).flatten() {
-        // sizeEnd in imported scenes is in blocks, while dust uses a scale factor.
         if let Some(start) = size {
             size = Some(((start + 5.0 * end) * 0.5).clamp(0.01, 4.0));
             occ(occs, "particle.size_curve", o.p("sizeEnd"));
@@ -1090,7 +1063,6 @@ fn parse_particle(
     let speed = o.opt_num("speed", 0.0, 4.0, iss).flatten().unwrap_or(0.0);
     let force = o.opt_bool("force", iss).flatten().unwrap_or(false);
 
-    // 原版无法逐粒子控制的属性：识别并登记
     let classify: [(&str, &'static str); 13] = [
         ("lifetime", "particle.lifetime"),
         ("gravity", "particle.motion"),

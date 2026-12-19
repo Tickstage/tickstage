@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-/**
- * 导演出片验收轨迹：官方 SDK 客户端连上真实 stdio MCP 服务器，在新目录里走完
- * 建项目（核对导演资产闭包）→ 基线 seed7 整场出片 → seed342 tick1563 双倒下多机位片段 + 单帧
- * → 只换机位（复用回放、只画新机位）→ 改骨骼/外观与改编排资产（只重画、战斗命中）→ 依赖错名/丢失被拒 → web 扫描作品目录。
- * 参数尽量取自上一步输出。产物写在 out/agent-director-qa/<名字>/ 下；目录已存在且非空时拒绝（不清空、不覆盖）。
- *
- *   node agent/scripts/combat-director-qa.ts [名字]        # 试错用 .trial-<n> 这类点前缀名字
- */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -18,7 +10,6 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const name = process.argv[2] ?? `run-${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-')}`;
-// 正式验收用普通名字；试错放点前缀子目录（如 .trial-1），作品库默认扫描会跳过它们
 if (!/^\.?[a-z0-9][a-z0-9-]{0,63}$/i.test(name)) throw new Error(`名字不合法：${name}`);
 const QA = path.join(STUDIO, 'out/agent-director-qa', name);
 if (existsSync(QA) && readdirSync(QA).length) {
@@ -81,7 +72,6 @@ const originals: Record<string, string> = { 'models/prism_ward.bbmodel': 'exampl
 const sameBytes = (deps?.files ?? []).every((f: any) => originals[f.path] && sha(path.join(QA, P, f.path)) === sha(path.join(STUDIO, originals[f.path])));
 check('建项目：visuals 引用的模型与编排随项目复制，与仓库原件逐字节一致', deps?.ok && deps.files.length === 2 && sameBytes, { files: deps?.files, originals });
 
-// ---- 基线 seed7：整场 auto ----
 const s7 = await call('encounter_simulate', { project: P, seed: 7 });
 const plan7 = await call('encounter_direct', { project: P, run: s7.runId, mode: 'render', dryRun: true }, '只计划：片长与帧数');
 const r7 = await call('encounter_direct', { project: P, run: s7.runId, mode: 'render', outDir: 'gallery/seed7' }, '整场 auto，清单镜头 1280×720@30');
@@ -91,7 +81,6 @@ const assetEvents = rep7.events.filter((e: any) => e.prims.some((x: string) => x
 check('真实资产确实上屏：整场里 model（prism_ward.bbmodel）与 choreography（star_rite.json）基元在事件帧上激活，且没有资产加载失败', assetEvents.some((e: any) => e.prims.includes('model')) && assetEvents.some((e: any) => e.prims.includes('choreography')) && assetEvents.every((e: any) => e.sync === 'active') && !rep7.diagnostics.some((x: any) => x.code === 'gpu'), { assetEvents });
 check('基线 seed7 整场真出片：视频帧数经 ffprobe 核对，与计划一致', r7.status === 'directed' && t7?.video?.verified === true && t7.video.frames === plan7.takes?.[0]?.frames, { run: s7.runId, outcome: s7.outcome, planned: plan7.takes?.[0] && { frames: plan7.takes[0].frames, seconds: plan7.takes[0].seconds }, take: takeBrief(t7), directorMs: r7.perf?.directorMs, adapterNote: r7.notes });
 
-// ---- seed342：tick1563 双倒下 ----
 const s342 = await call('encounter_simulate', { project: P, seed: 342 });
 const deaths = await call('encounter_query', { project: P, run: s342.runId, types: ['death'], from: 1400 });
 const t1563 = deaths.items.filter((e: any) => e.tick === 1563);
@@ -109,12 +98,10 @@ check('镜头可见性如实返回（含不通过的机位，不美化）', r342
 const still = await call('encounter_direct', { project: P, run: s342.runId, mode: 'still', tick: focusTick, particles: false, cameras: [{ mode: 'auto' }, { mode: 'overview' }] }, '单帧、关粒子');
 check('单帧 tick1563（关粒子，两个机位）：PNG 与主体可见数', still.status === 'directed' && still.takes.every((t: any) => t.visibility?.visible > 0 && !t.visibility.blank), still.takes?.map((t: any) => ({ take: t.take, image: t.image, size: [t.width, t.height], visibility: t.visibility })));
 
-// ---- 只换机位：复用回放与已有 take ----
 const swap = await call('encounter_direct', { project: P, run: s342.runId, mode: 'render', focus: { tick: focusTick }, slowmo, cameras: [{ mode: 'auto' }, { mode: 'follow', actor: 'warden' }] }, '把后两个机位换成 follow warden');
 const sim342b = await call('encounter_simulate', { project: P, seed: 342 });
 check('只换机位：战斗命中缓存（同一 run），已有机位命中，只画新机位', sim342b.cache === 'hit' && sim342b.runId === s342.runId && swap.takes?.map((t: any) => t.cache).join(',') === 'hit,miss' && swap.simulation?.replaySha256 === r342.simulation?.replaySha256, { takes: swap.takes?.map((t: any) => [t.take, t.cache]), cache: swap.cache, directorMs: swap.perf?.directorMs, simulate: sim342b.cache });
 
-// ---- 改骨骼/外观（visuals）与改编排资产：只重画 ----
 const one = { project: P, run: s342.runId, mode: 'render', focus: { tick: focusTick }, slowmo, camera: { mode: 'auto' } };
 await call('encounter_write', { project: P, path: 'director/visuals.json', ops: [{ op: 'set', pointer: '/actors/byRole/binder/scale', value: 1.25 }], note: '缚灵师体型放大（骨骼缩放）' });
 const rig = await call('encounter_direct', one, '改 visuals 后同参出片');
@@ -129,7 +116,6 @@ check('改间接依赖（编排资产）：缓存键变化、只重画，战斗�
 const repeat = await call('encounter_direct', one, '同参再来一次');
 check('同参重复：命中，不重画', repeat.takes?.[0]?.cache === 'hit' && !repeat.perf?.directorMs, { cache: repeat.cache, ms: repeat.perf?.ms });
 
-// ---- 依赖错名 / 丢失 ----
 const visuals = JSON.parse(readFileSync(path.join(QA, P, 'director/visuals.json'), 'utf8'));
 let modelPtr = '';
 const walk = (v: any, ptr: string) => {
@@ -152,7 +138,6 @@ const cd = caseBad.deps?.diagnostics?.find((x: any) => x.severity === 'error');
 const md0 = missBad.deps?.diagnostics?.find((x: any) => x.code === 'dep_missing');
 check('依赖错名/丢失：拒绝出片（不画占位物），定位到 visuals 行列并给出近似文件；恢复后命中', caseBad.status === 'invalid' && ['dep_case_mismatch', 'dep_missing'].includes(cd?.code) && missBad.status === 'invalid' && /prism_ward/.test(md0?.hint ?? '') && restored.takes?.[0]?.cache === 'hit', { caseMismatch: cd && { code: cd.code, message: cd.message, source: cd.source }, missing: md0 && { message: md0.message, hint: md0.hint, source: md0.source }, restored: restored.takes?.[0]?.cache });
 
-// ---- web 作品目录 ----
 const { scanLibrary, publicEntry } = await import(path.join(STUDIO, 'web/lib/scan.mjs'));
 const lib = await scanLibrary([path.join(QA, 'gallery')]);
 const entries = lib.entries.map(publicEntry);

@@ -1,4 +1,3 @@
-//! Validation and resolution diagnostics.
 
 use serde::Serialize;
 use std::fmt;
@@ -10,8 +9,6 @@ pub enum Severity {
     Warning,
 }
 
-/// `{severity, code, path, pointer, message}`; `path` looks like `scripts[0].steps[2].target`,
-/// `pointer` is the same location as a JSON Pointer. Resolution-time issues use `path = "@tick N"`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Issue {
     pub severity: Severity,
@@ -27,7 +24,6 @@ impl fmt::Display for Issue {
     }
 }
 
-/// A location builder producing both the dotted path and the JSON Pointer.
 #[derive(Clone, Debug, Default)]
 pub struct Loc {
     segs: Vec<Seg>,

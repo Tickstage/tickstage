@@ -1,8 +1,3 @@
-//! 关键时刻（击倒簇）自动机位与实际覆盖率回归。
-//!
-//! 覆盖率是纯 CPU 计算（按最终机位逐帧投影 + 遮挡射线），不需要 GPU。
-//! 依赖 `out/acceptance/...` 真实模拟回放的用例在文件缺失时打印 SKIP；内联合成回放的用例总会运行，
-//! 并且换了全部 id / 名字 / 位置，用来证明没有按名字或种子特判。
 
 use std::path::{Path, PathBuf};
 
@@ -73,7 +68,6 @@ fn coverage_of(job: &Job, p: &Prepared, tick: f64) -> Value {
     cov.moments.iter().find(|m| m["tick"].as_f64().unwrap() <= tick && tick <= m["last"].as_f64().unwrap()).cloned().unwrap_or_else(|| panic!("T{tick} 不在覆盖统计里"))
 }
 
-/// 每个与区间相交、窗口未被截断的关键时刻都必须 pass。
 fn assert_all_pass(name: &str, job: &Job, p: &Prepared) -> usize {
     let cov = job.key_coverage(p);
     let mut n = 0;
@@ -87,7 +81,6 @@ fn assert_all_pass(name: &str, job: &Job, p: &Prepared) -> usize {
     n
 }
 
-// ------------------------------------------------------------------ 真实模拟：同 tick 双倒下 + 遗留持续效果
 
 #[test]
 fn wipe_double_fall_auto_keeps_both_victims_with_lead_and_hold() {
@@ -96,7 +89,6 @@ fn wipe_double_fall_auto_keeps_both_victims_with_lead_and_hold() {
     let shot = doc_file("out/acceptance/director-01.1vFN8m/withTail.json").unwrap_or_else(|| doc(json!({"range": {"fromTick": 1440, "toTick": 1612}, "camera": {"mode": "auto"}})));
     let job = Job::plan(&p, shot.clone());
 
-    // 关键时刻按事件聚合：同 tick 两次击倒并成一簇，第二次的来源在更早倒下（遗留持续效果）。
     let m = moment_at(&job, 1563.0);
     assert_eq!(m.falls.len(), 2, "{m:?}");
     let lingering: Vec<_> = m.falls.iter().filter(|f| f.source_fell_at.is_some()).collect();
@@ -109,7 +101,6 @@ fn wipe_double_fall_auto_keeps_both_victims_with_lead_and_hold() {
     }
     assert!(m.lead() >= 14.0 && m.hold() >= 20.0, "提前量 {} / 停留 {}", m.lead(), m.hold());
 
-    // 镜头：击倒那一 tick 的镜头是群像，主体含两名受害者，且从提前量开始一直拍到停留结束。
     let (_, s) = job.path.shot_at(1563.0).unwrap();
     assert_eq!(s.kind, "multi_fall");
     for f in &m.falls {
@@ -117,14 +108,12 @@ fn wipe_double_fall_auto_keeps_both_victims_with_lead_and_hold() {
     }
     assert!(s.start <= 1563.0 - 14.0 && s.end >= (1563.0 + 20.0f64).min(job.to), "镜头 {}–{}", s.start, s.end);
 
-    // 实际覆盖：提前量、击倒当帧、停留都同框。
     let c = coverage_of(&job, &p, 1563.0);
     assert_eq!(c["pass"], true, "{c}");
     for x in c["atEvent"].as_array().unwrap() {
         assert_eq!(x["status"], "seen", "{c}");
     }
 
-    // 校准：旧的纯贪心分镜（keyMoments:false）在同一份回放上必须判不合格，否则度量本身不可信。
     let mut legacy = shot.clone();
     legacy.camera.key_moments = Some(false);
     let old = Job::plan(&p, legacy);
@@ -136,13 +125,11 @@ fn wipe_double_fall_auto_keeps_both_victims_with_lead_and_hold() {
 fn manual_duel_framing_passes_and_end_tick_is_inclusive() {
     let Some(rp) = load("out/acceptance/combat-01.FyBD1s/wipe.replay.json") else { return };
     let p = prepared(&rp, PRISM_VIS, PRISM_STAGE);
-    // 手选的固定双主体机位：同一度量下应判合格（校准）。
     if let Some(duel) = doc_file("out/acceptance/director-01.1vFN8m/duel.json") {
         let job = Job::plan(&p, duel);
         let c = coverage_of(&job, &p, 1563.0);
         assert!(c["atEvent"].as_array().unwrap().iter().all(|x| x["status"] == "seen"), "{c}");
     }
-    // end.json：toTick = 1563 含端点，最后一帧恰好落在 1563，击倒当帧有帧；停留被区间截断时给诊断。
     let end = doc_file("out/acceptance/director-01.1vFN8m/end.json").unwrap_or_else(|| {
         doc(json!({"range": {"fromTick": 1440, "toTick": 1563}, "speed": [{"fromTick": 1500, "toTick": 1563, "rate": 0.35}], "camera": {"mode": "auto"}}))
     });
@@ -169,7 +156,6 @@ fn time_map_range_end_is_inclusive_under_slowmo() {
         assert!((tm.ticks.last().unwrap() - to).abs() < 1e-9, "最后一帧 {} ≠ toTick {to}", tm.ticks.last().unwrap());
         assert!(tm.ticks.windows(2).all(|w| w[1] > w[0]));
         assert!(tm.frame_of(to).is_some());
-        // 补帧的短步不应被当成慢放。
         let n = tm.frames();
         if n >= 3 {
             assert!((tm.rate_at_frame(n - 1) - tm.rate_at_frame(n - 3)).abs() < 0.2);
@@ -177,7 +163,6 @@ fn time_map_range_end_is_inclusive_under_slowmo() {
     }
 }
 
-// ------------------------------------------------------------------ 其他真实回放回归
 
 fn full_auto(p: &Prepared) -> Job {
     Job::plan(p, doc(json!({"camera": {"mode": "auto"}, "autoSlowmo": true})))
@@ -190,7 +175,6 @@ fn seed7_every_knockout_is_framed() {
     let job = full_auto(&p);
     let n = assert_all_pass("seed7", &job, &p);
     assert!(n >= 1, "seed7 至少有一次非召唤单位击倒");
-    // 可寻址：时间片 + 慢放里同一 tick 的机位与全片一致。
     let m = &job.keys[0];
     let slice = Job::plan(&p, doc(json!({"camera": {"mode": "auto"}, "range": {"fromTick": m.start - 30.0, "toTick": m.end}, "speed": [{"fromTick": m.tick - 5.0, "toTick": m.tick + 10.0, "rate": 0.3}]})));
     for t in [m.start, m.tick, m.last + 5.0] {
@@ -206,7 +190,6 @@ fn seed11_knockouts_and_whole_summon_batch_are_framed() {
     let job = full_auto(&p);
     let n = assert_all_pass("seed11", &job, &p);
     assert!(n >= 3, "seed11 关键时刻数 {n}");
-    // 每个 summon 镜头都包含同一批（同召唤者、8 tick 内）召唤出的全部单位，并且登场后整只入画（不被画框裁掉）。
     let w = p.world();
     let (mut units, mut frames) = (0, 0);
     for s in job.path.shots.iter().filter(|s| s.kind == "summon") {
@@ -249,14 +232,10 @@ fn three_faction_bramble_knockouts_frame_victim_and_killer() {
         }
     }
     assert_all_pass("bramble-gate", &job, &p);
-    // 旧算法跑过的整场分镜仍能出（镜头数不退化）。
     assert!(job.path.shots.len() >= 10);
 }
 
-// ------------------------------------------------------------------ 内联合成回放：换名字、换位置
 
-/// 三名角色：大型 "boss" 角色 Q、两名小队成员 X / Y。X 在 T100 先倒下；T140 同一 tick：Q 打倒 Y，
-/// 同时 Q 被 X 遗留的持续伤害打倒。T50 同一 tick Y 召唤出两只召唤物。
 fn synthetic() -> Value {
     let mut frames = Vec::new();
     for t in 0..=180 {
@@ -315,10 +294,8 @@ fn synthetic_double_fall_lingering_source_and_summon_batch() {
     assert_eq!(s.kind, "multi_fall");
     assert!(s.subject_ids.contains(&"q9".to_string()) && s.subject_ids.contains(&"yy".to_string()));
     assert_all_pass("synthetic", &job, &p);
-    // 同一 tick 的两只召唤物都在召唤镜头里。
     let sum = job.path.shots.iter().find(|s| s.kind == "summon").expect("应有召唤镜头");
     assert!(sum.subject_ids.contains(&"yy.pet.1".to_string()) && sum.subject_ids.contains(&"yy.pet.2".to_string()), "{:?}", sum.subject_ids);
-    // 召唤镜头里两只召唤物在登场后都完整入画（不被画框裁掉）。
     let w = p.world();
     let mut checked = 0;
     for t in [51.0, 56.0, 62.0] {
@@ -342,18 +319,15 @@ fn manual_segments_still_override_key_moment_shots() {
     let job = Job::plan(&p, doc(json!({"camera": {"mode": "auto"}, "segments": [{"fromTick": 130, "toTick": 150, "camera": {"mode": "orbit", "actor": "yy"}}]})));
     let (_, s) = job.path.shot_at(140.0).unwrap();
     assert_eq!(s.kind, "orbit", "手动段必须覆盖自动关键镜头");
-    // 手动整段机位不受关键时刻影响，但覆盖率照常统计。
     let fixed = Job::plan(&p, doc(json!({"camera": {"mode": "fixed", "eye": [0.0, 90.0, 0.0], "target": [0.0, 64.0, 0.0]}})));
     assert_eq!(fixed.path.shots.len(), 1);
     assert_eq!(fixed.key_coverage(&p).moments.len(), 2);
 }
 
-// ------------------------------------------------------------------ 第一人称贴近大型角色
 
 fn hugging() -> Value {
     let mut frames = Vec::new();
     for t in 0..=60 {
-        // 小队成员从远处走到大型角色身边，正面贴住。
         let x = (8.0 - t as f64 * 0.2).max(1.2);
         frames.push(json!({"tick": t, "actors": [
             {"id": "big", "pos": [0.0, 64.0, 0.0], "yaw": 90.0, "hp": 100.0, "maxHp": 5000.0, "action": "idle", "alive": true},
@@ -370,7 +344,6 @@ fn first_person_never_ends_up_inside_a_large_actor() {
     let p = prepared_inline(hugging());
     let w = p.world();
     let me = p.ix.actor("me").unwrap();
-    // 判据是实际骨架部件（含近裁面余量），不是包围球。
     let inside = |job: &Job, t: f64| point_in_other_actor(&w, me, job.camera_at(&p, t, 0.0).eye, t);
     let fp = |extra: Value| {
         let mut cam = json!({"mode": "first_person", "actor": "me"});
@@ -387,7 +360,6 @@ fn first_person_never_ends_up_inside_a_large_actor() {
         assert!(!inside(&push, t), "t={t} 缺省 push 仍在大型角色体内");
         assert!(!inside(&third, t), "t={t} third_person 降级仍在大型角色体内");
     }
-    // 远处是纯第一人称（视点不动）；降级后不再隐藏自己的头（不会出现无头角色 + 准星）。
     let v2 = w.view(me, 2.0).unwrap();
     assert!(math::dist(push.camera_at(&p, 2.0, 0.0).eye, v2.eye) < 1e-4);
     assert!(push.fp_actor(&p, 2.0).is_some() && push.fp_actor(&p, 58.0).is_some());

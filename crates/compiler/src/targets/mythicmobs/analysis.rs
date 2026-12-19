@@ -308,8 +308,6 @@ pub(super) fn analyze(ctx: &CompileContext) -> TargetAnalysis {
                     .strip_suffix("/fx")
                     .and_then(|p| combat.pointer(p));
                 if parent.is_some_and(|v| v["type"] == "interrupt") {
-                    // The omitted effect never fires, including any attached
-                    // presentation. Do not ask to approximate an absent FX.
                     add("effect_interrupt");
                 } else if spec["kind"] == "model" && model_fx::enabled(ctx.project, ctx.plan) {
                     match model_fx::binding(

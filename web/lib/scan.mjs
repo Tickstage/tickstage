@@ -1,4 +1,3 @@
-// 扫描渲染产物目录，产出只读作品索引。只登记 report.json 声明的文件和约定文件名，绝不暴露目录里的其他文件。
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -21,8 +20,6 @@ const CONVENTIONAL = {
   scene: 'scene.json',
   report: 'report.json',
 };
-// 作品 ZIP / 便携包 ZIP 里才会出现的文件名：带这些文件的归档不是可安装包。
-// 同一目录里同时出现这几组文件，才认定是作品目录或便携包（单个 report.json 可能只是资源包里的普通文件）。
 const REPLAY_SHAPES = [['report.json', 'scene.json'], ['portable.json', 'origin.scene.json']];
 function replayMarker(names) {
   const dirs = new Map();
@@ -53,7 +50,6 @@ export function fileKind(name, rel) {
   return 'other';
 }
 
-// 只接受落在作品目录内的相对路径；绝对路径、..、反斜杠穿越、NUL 一律拒绝。
 export function safeRelative(rel) {
   if (typeof rel !== 'string' || rel.length === 0 || rel.length > 512) return null;
   if (rel.includes('\0') || rel.includes('\\')) return null;
@@ -97,12 +93,10 @@ async function findReports(root, issues) {
     }
     const hasReport = dirents.some((d) => d.isFile() && d.name === 'report.json');
     if (hasReport) found.push(dir);
-    // 便携包目录（有 portable.json、没有 report.json）不是作品，也不往里找。
     else if (dirents.some((d) => d.isFile() && d.name === PORTABLE_MANIFEST)) return;
     if (depth >= MAX_DEPTH) return;
     dirents.sort((a, b) => a.name.localeCompare(b.name));
     for (const d of dirents) {
-      // 不跟随符号链接，避免扫描逃出用户指定的目录。
       if (!d.isDirectory() || d.isSymbolicLink()) continue;
       if (d.name.startsWith('.') || SKIP_DIRS.has(d.name)) continue;
       await walk(path.join(dir, d.name), depth + 1);
@@ -148,7 +142,6 @@ function flatPrimitives(obj) {
   return Object.keys(out).length ? out : null;
 }
 
-// error 可以是字符串、{message} 或 CLI 的 {stage, exitCode, errors:[{code,message,path}]}。
 function describeError(err) {
   if (err == null) return { error: null, errorDetails: [] };
   if (typeof err === 'string') return { error: err, errorDetails: [] };
@@ -232,7 +225,6 @@ async function loadEntry(root, rootIndex, dir, now, roots = []) {
   const fs_ = report.stats?.filmstrip;
   entry.keyframeTicks = fs_ && Array.isArray(fs_.ticks) && fs_.ticks.length > 0 && fs_.ticks.length <= 64 && fs_.ticks.every((t) => num(t) != null) ? fs_.ticks : null;
 
-  // 文件白名单：report 声明的 artifacts + 约定文件名回退。
   const dirReal = await fs.realpath(dir);
   const declared = report.artifacts && typeof report.artifacts === 'object' && !Array.isArray(report.artifacts) ? report.artifacts : {};
   if (report.artifacts != null && declared !== report.artifacts) notes.push('report.json 的 artifacts 不是对象，改用约定文件名查找。');
@@ -262,7 +254,6 @@ async function loadEntry(root, rootIndex, dir, now, roots = []) {
   entry.files = files;
   entry.hasPreview = !!files.preview?.ok;
 
-  // 场景哈希：以磁盘上的 scene.json 为准。
   entry.sceneShaActual = null;
   const sceneInfo = { ok: false };
   if (files.scene?.ok) {
@@ -289,7 +280,6 @@ async function loadEntry(root, rootIndex, dir, now, roots = []) {
   }
   entry.exported = Object.values(entry.packageInfo).some((p) => !p.shell && !p.replayArchive);
 
-  // 独立重放：便携包逐文件核对、与 report 绑定、扫描本机路径。
   entry.replay = await inspectReplay(dir, report, sceneInfo, { roots }).catch((err) => ({
     state: 'invalid', label: `便携包核对出错（${err.code ?? '内部错误'}）`, problems: [{ code: 'portable_unreadable', path: PORTABLE_DIR, message: `核对时出错：${err.code ?? err.name}` }], hints: [], files: null, localPaths: [],
   }));
@@ -299,16 +289,13 @@ async function loadEntry(root, rootIndex, dir, now, roots = []) {
     notes.push(`便携包有 ${entry.replay.localPaths.length} 处本机路径，默认不提供下载，完整作品 ZIP 也不带它。`);
   }
 
-  // 发布作品：呈现方式与分项验收。
   await loadRelease(dir, dirReal, report, entry, now);
 
-  // 目标预览：主动核对 scene.json 登记的预览视频、封面、胶片条，不符则视觉作废、整体不通过。
   const integrity = await inspectTargetOutputs({ report, files: entry.files, sceneShaActual: entry.sceneShaActual }, {
     resolve: (name, rel) => resolveFile(dir, dirReal, name, rel, false), hash: (f) => sha256File(f.abs, f), readJson,
   }).catch((err) => ({ applicable: true, ok: false, items: [], problems: [`目标预览产物核对出错：${err.message}`] }));
   degradeAcceptance(entry.acceptance, integrity);
   if (integrityNote(integrity)) notes.push(integrityNote(integrity));
-  // 产物与来源记录不符时，“按资源包渲染”不再成立：降为存疑，不自封真实预览。
   if (integrity?.applicable && !integrity.ok && entry.presentation.mode === 'target-preview') {
     entry.presentation = { ...entry.presentation, mode: 'target-preview-unverified', trusted: false, label: '声明为按资源包渲染，但预览产物与来源记录不符，不予采信', problems: [...entry.presentation.problems, ...integrity.problems.slice(0, 10)] };
   }
@@ -320,7 +307,6 @@ async function loadEntry(root, rootIndex, dir, now, roots = []) {
   }
   if (report.render?.verified === true && !entry.verification.verified) notes.push('report.render.verified 为 true，但没有通过核对的实机验证证据，仍按离线预览显示。');
 
-  // 声音：在白名单定型（含实机记录）之后核对，带声音的文件是否可分享以此为准；非原创时便携包降为“需本机资源”。
   entry.audio = await workAudio(report, entry.files, entry.replay.audio, { hash: (f) => sha256File(f.abs, f), readJson });
   applyAudioToReplay(entry.replay, entry.audio);
   if (entry.audio.present && entry.audio.state !== 'original') {
@@ -329,7 +315,6 @@ async function loadEntry(root, rootIndex, dir, now, roots = []) {
   return entry;
 }
 
-// ---------- 发布作品：呈现方式与分项验收 ----------
 
 async function loadRelease(dir, dirReal, report, entry, now) {
   const release = isReleaseReport(report);
@@ -367,9 +352,7 @@ async function loadRelease(dir, dirReal, report, entry, now) {
   })), file: af.rel };
 }
 
-// ---------- 安装包 ----------
 
-// 只读 ZIP 的中央目录，数出有内容的文件条目；.zip/.jar/.mcpack/.mcaddon 都是 ZIP 格式。
 async function zipEntries(file, size) {
   const fh = await fs.open(file, 'r');
   try {
@@ -404,7 +387,6 @@ async function zipEntries(file, size) {
   }
 }
 
-// 每个安装包旁边必须有一份清单 <包路径>.manifest.json，写明包的 sha256、名称、版本和依赖。
 async function inspectPackage(dir, dirReal, f, files) {
   const info = { name: f.name, file: f.rel, size: f.size, sha256: await sha256File(f.abs, f), shell: null, fileEntries: null, manifest: { file: `${f.rel}.manifest.json` } };
   if (f.size === 0) info.shell = '文件为 0 字节。';
@@ -448,7 +430,6 @@ function freeName(files, base) {
   return name;
 }
 
-// 依赖摘要：每项 "名称@版本"，排序去重；格式不对返回 null。
 function depList(v) {
   if (!Array.isArray(v)) return null;
   const out = [];
@@ -471,10 +452,7 @@ function depDiff(expected, actual) {
   return out;
 }
 
-// ---------- 实机验证证据 ----------
 
-// 证据来自同目录 verification.json 或 report.verification。证据是自述记录：查看器只核对字段是否齐全、
-// 是否与当前场景/安装包/记录文件对应，不证明证据真实。任何一项不满足都不算通过。
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
 
 async function loadVerification(dir, dirReal, report, entry, now) {
@@ -534,7 +512,6 @@ async function loadVerification(dir, dirReal, report, entry, now) {
   add('scope', '验证范围', info.scope.length > 0, '缺少 scope（验证覆盖了哪些内容）。');
   if (entry.state === 'failed') add('render', '渲染状态', false, '渲染状态为失败，不标记为实机验证。');
 
-  // 场景：证据 = report = 磁盘实算。
   const sceneMsg = !info.evidenceSceneSha256
     ? (str(evidence.sceneSha256) ? '证据只有旧格式的顶层 sceneSha256；请按约定写 scene.sha256 并补齐其他字段。' : '证据缺少 scene.sha256，无法确认对应哪个场景。')
     : !entry.sceneSha256 ? 'report.json 缺少 sceneSha256，无法核对。'
@@ -544,7 +521,6 @@ async function loadVerification(dir, dirReal, report, entry, now) {
   add('scene', '场景', !!info.evidenceSceneSha256 && info.evidenceSceneSha256 === entry.sceneSha256 && info.evidenceSceneSha256 === entry.sceneShaActual,
     sceneMsg, info.evidenceSceneSha256, entry.sceneShaActual ?? entry.sceneSha256);
 
-  // 安装包：当前每个包都要有对应证据，证据里的包也都要仍然存在。
   const evPkgs = (Array.isArray(evidence.packages) ? evidence.packages : evidence.package ? [evidence.package] : [])
     .filter((p) => p && typeof p === 'object')
     .map((p) => ({ artifact: str(p.artifact), file: str(p.file), sha256: str(p.sha256)?.toLowerCase() ?? null, version: str(p.version), manifestSha256: str(p.manifestSha256)?.toLowerCase() ?? null, dependencies: depList(p.dependencies) }));
@@ -576,7 +552,6 @@ async function loadVerification(dir, dirReal, report, entry, now) {
     add(`gone:${ev.artifact ?? ev.file}`, `安装包 ${ev.file ?? ev.artifact ?? '?'}`, false, '证据记录了这个安装包，但当前作品里没有它。', ev.sha256, '不存在');
   }
 
-  // 实机记录：至少一份存在、哈希相符、不是视频的记录文件。
   const recs = Array.isArray(evidence.records) ? evidence.records : [];
   const workFiles = new Set(Object.values(entry.files).filter((f) => f.ok).map((f) => f.abs));
   let good = 0;
@@ -604,7 +579,6 @@ async function loadVerification(dir, dirReal, report, entry, now) {
     recs.length === 0 ? '证据没有附带任何实机记录（日志、截图或检查清单），只有结论不算通过。' : `没有可核对的实机记录：${info.records.filter((r) => !r.ok).map((r) => `${r.file ?? '?'} ${r.problem.replace(/。$/, '')}`).join('；')}。`,
     null, `${good}/${recs.length} 份可核对`);
 
-  // 发布作品的分项验收：有记录时必须整体通过，验证面板才可能变绿（与 studio-release 的 gallery_false_green 同口径）。
   const acc = entry.acceptance;
   if (acc?.present) {
     add('acceptance', '分项验收', acc.passed,
@@ -661,7 +635,6 @@ export async function scanLibrary(roots, { now = Date.now() } = {}) {
   return { scannedAt: Date.now(), roots: rootInfo, entries, issues };
 }
 
-// 给前端的视图：去掉绝对路径。
 export function publicEntry(e) {
   const files = {};
   for (const [name, f] of Object.entries(e.files ?? {})) {

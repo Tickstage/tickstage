@@ -1,4 +1,3 @@
-//! 包内资源始终优先；只读补充层不应影响目录读者、其他线程或后续工程。
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

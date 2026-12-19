@@ -7,22 +7,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 角色包骨架（{@code studio.actor.rig} v1，由 studio-actor-pack 从 bbmodel 编译）：每个部件一个原版
- * item model，动作片段已按 tick 烘焙成部件矩阵（3×4 行主序，角色本地坐标，脚底原点，+Z 为前）。
- * Paper 端只查表，不重新实现关键帧插值。
- */
 public final class ActorRig {
     public enum Mode { LOOP, ONCE, HOLD, PROGRESS }
 
-    /** {@code fullbright}：部件全部由自发光 cube 组成，整个实体亮度设为 15。 */
     public record Part(String name, String item, boolean emissive, boolean fullbright, List<String> bones) {
         public Part(String name, String item, boolean emissive, boolean fullbright) { this(name, item, emissive, fullbright, List.of()); }
     }
 
-    /** 一个片段；{@code tracks[part]} 长度为 12（常量）或 12×frames。 */
     public record Clip(String key, Mode mode, int frames, float[][] tracks) {
-        /** 本地 tick / 进度 → 帧号；-1 表示回到静止姿态（once 播完）。 */
         public int frameAt(int localTick, double progress) {
             int last = frames - 1;
             return switch (mode) {
@@ -69,22 +61,18 @@ public final class ActorRig {
         for (int i = 0; i < parts.size(); i++) if (parts.get(i).bones().contains(bone)) return i;
         return -1;
     }
-    /** 全部片段的最高点（剔除盒用）。 */
     public double height() { return height; }
-    /** 静止姿态高度（名牌用）。 */
     public double restHeight() { return restHeight; }
     public double radius() { return radius; }
     public Map<String, String> actions() { return actions; }
     public Clip clip(String key) { return key == null ? null : clips.get(key); }
 
-    /** 动作对应的片段：没有映射时回落到 idle，再没有就是 null（静止姿态）。 */
     public Clip clipFor(String action) {
         String k = actions.get(action);
         if (k == null) k = actions.get("idle");
         return clip(k);
     }
 
-    /** 写出全部部件在该帧的矩阵（{@code frame < 0} 或 clip 为 null 时为静止姿态）。 */
     public void sample(Clip c, int frame, float[][] out) {
         for (int p = 0; p < parts.size(); p++) {
             if (c == null || frame < 0) System.arraycopy(rest[p], 0, out[p], 0, 12);
@@ -92,7 +80,6 @@ public final class ActorRig {
         }
     }
 
-    // ------------------------------------------------------------------ parsing
 
     @SuppressWarnings("unchecked")
     public static ActorRig parse(String text, String source) throws RigException {

@@ -1,6 +1,3 @@
-//! Debug-only SVG snapshot (flat-shaded painter's algorithm through the scene
-//! camera). It exists so a scene can be eyeballed without the wgpu renderer;
-//! it is not the production renderer and makes no fidelity promises.
 
 use crate::frame::Frame;
 use crate::math::{cos, sin, Vec3};
@@ -11,7 +8,6 @@ use std::fmt::Write;
 pub struct PreviewOptions {
     pub width: u32,
     pub height: u32,
-    /// Half extent of the drawn ground grid, in blocks.
     pub ground_extent: f64,
     pub max_particles: usize,
 }
@@ -82,7 +78,6 @@ fn unit_corner(i: usize) -> Vec3 {
     )
 }
 
-/// Pushes the camera-facing faces of a box given by a corner mapping.
 fn push_box(
     cam: &Cam,
     sky: Color,
@@ -146,7 +141,6 @@ pub fn render_svg(scene: &Scene, frame: &Frame, opts: &PreviewOptions) -> String
         hex(sky.map(|c| c + (1.0 - c) * 0.35)),
     );
 
-    // Ground tiles first, far to near: everything else stands on the plane.
     let mut ground = Vec::new();
     let step = 2.0;
     let n = (opts.ground_extent / step).ceil() as i64;

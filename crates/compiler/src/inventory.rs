@@ -286,8 +286,6 @@ fn combat_nodes(node: &Value, path: &str, add: &mut impl FnMut(&str, &str)) {
     }
 }
 
-/// Inventory authored tracks from project inputs, including clocks and events
-/// stored in external files. The packer has not run when this is computed.
 fn layer_tracks(
     tracks: &mut Vec<Track>,
     project: &LoadedProject,

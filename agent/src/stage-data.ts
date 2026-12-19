@@ -34,8 +34,6 @@ export function validate(dir: string) {
   return v.data;
 }
 
-// Encounter validation writes timing and cache records. It must not run in
-// the candidate tree whose bytes become the immutable revision.
 export function validateCandidate(dir: string) {
   const scratch = mkdtempSync(path.join(path.dirname(dir), '.validate-'));
   try {
@@ -70,7 +68,6 @@ export function checkTargets(dir: string, targets: string[], emit: boolean, acce
 export function openSource(root: string, id?: string): Revision {
   if (existsSync(path.join(root, MANIFEST))) {
     requireStage(!id, 'data_only', 'Use a workspace for --revision');
-    // Accept the exact project path printed by make without creating runs inside a frozen tree.
     const rev = path.basename(path.dirname(root));
     const owner = path.resolve(root, '../../../..');
     if (/^[0-9a-f]{64}$/.test(rev) && root === path.join(owner, 'out', 'revisions', rev, 'project')
@@ -85,8 +82,6 @@ export function openSource(root: string, id?: string): Revision {
 }
 
 export function runCopy(source: Revision) {
-  // Plain projects can be on read-only media. Never create a working
-  // directory inside data received from another author.
   const base = source.entry ? directory(source.root, 'out')
     : directory(directory(homedir(), '.tickstage'), 'inspect');
   const runs = directory(base, 'runs');

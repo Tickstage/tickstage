@@ -1,23 +1,17 @@
-//! 读取诊断。除 JSON 本身无法解析外，所有问题都降级处理并记录在这里，不 panic。
 
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
-    /// 仅提示（例如按约定推断了默认值）。
     Info,
-    /// 数据被近似或部分忽略，结果可能与 Blockbench 不同。
     Warning,
-    /// 数据被丢弃（不会出现在输出里）。
     Error,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diagnostic {
     pub severity: Severity,
-    /// 稳定的机器可读代码，见 docs/model.md §诊断代码。
     pub code: &'static str,
-    /// JSON 路径，例如 `animations[2].animators.<uuid>.keyframes[3]`。
     pub path: String,
     pub message: String,
 }
@@ -53,7 +47,6 @@ impl Diagnostics {
     }
 }
 
-/// 致命读取错误：输入不是 JSON 对象，无法产生任何模型。
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoadError {
     pub message: String,

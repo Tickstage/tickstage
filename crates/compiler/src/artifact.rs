@@ -124,13 +124,11 @@ impl ArtifactWriter {
     }
 }
 
-// A pair of renames would temporarily remove the last successful delivery.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let a = CString::new(a.as_os_str().as_bytes())?;
     let b = CString::new(b.as_os_str().as_bytes())?;
-    // Both C strings live until the system call returns.
     #[cfg(target_os = "macos")]
     let rc = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) };
     #[cfg(target_os = "linux")]

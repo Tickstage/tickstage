@@ -1,22 +1,14 @@
-/**
- * 能力模块登记。已接通的分层轨道由后端动态探测（不读源码猜）；combat/director 按各自真实后端探测，
- * 并写明仍未接线的适配点。工具层不会为它们伪造结果。
- */
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as be from './backend.ts';
 import { aiRuntime, combatToolchain, probeDirector } from './combat-backend.ts';
 
 export interface ModuleAdapter {
-  /** 模块名（capabilities.modules 的键）。 */
   name: string;
-  /** 探测是否可用；不可用时给出原因。 */
   probe(): { available: boolean; reason?: string; detail?: unknown };
-  /** 接入方式说明（给上游开发者看）。 */
   adapterPoint: string;
 }
 
-/** 探测失败（例如产物正被重编）时不让 capabilities 报内部错误。 */
 function safeProbe(f: () => { available: boolean; reason?: string; detail?: unknown }): { available: boolean; reason?: string; detail?: unknown } {
   try {
     return f();
@@ -25,10 +17,6 @@ function safeProbe(f: () => { available: boolean; reason?: string; detail?: unkn
   }
 }
 
-/**
- * combat、director：按真实后端探测（combat/core 的 jar、combat/director 的二进制），不再查 studio 二进制里不存在的子命令。
- * 它们经 encounter_* 工具接入（studio.encounter → studio.replay → 导演），不会被合成进特效场景，所以 adapterPoint 仍保留。
- */
 export const PENDING: ModuleAdapter[] = [
   {
     name: 'combat',

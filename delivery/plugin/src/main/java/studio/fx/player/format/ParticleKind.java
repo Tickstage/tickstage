@@ -3,7 +3,6 @@ package studio.fx.player.format;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** 第一阶段支持的原版粒子白名单及其数据类型（与打包器 particles.rs 一致）。 */
 public enum ParticleKind {
     NONE, DUST, DUST_TRANSITION, COLOR;
 

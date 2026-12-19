@@ -1,10 +1,3 @@
-//! 关键帧烘焙：把源关键帧（欧拉角、linear/smooth/step 缓动）转换为原版客户端能精确执行的
-//! “目标变换 + 插值时长”序列。
-//!
-//! 原版约束（docs/delivery.md §5）：
-//! - 客户端只做线性插值：平移/缩放 lerp，旋转四元数最短弧 slerp；
-//! - 生成或瞬切（时长 0）的同一 tick 不能再开始插值，否则客户端不会从旧值过渡；
-//! - 因此 smooth 缓动、单段旋转过大、多轴欧拉插值都要拆成多段线性段。
 
 use crate::source::{Ease, Keyframe};
 use studio_core::math::{Mat3, Vec3};
@@ -12,13 +5,11 @@ use studio_core::math::{Mat3, Vec3};
 pub const TOL_TRANSLATION: f64 = 0.02;
 pub const TOL_SCALE: f64 = 0.02;
 pub const TOL_ROTATION_DEG: f64 = 2.0;
-/// 单段最大旋转角，远小于 180° 以保证最短弧方向与源一致。
 pub const MAX_SEGMENT_ROTATION_DEG: f64 = 120.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
     pub t: [f64; 3],
-    /// `[x, y, z, w]`
     pub q: [f64; 4],
     pub s: [f64; 3],
 }
@@ -27,7 +18,6 @@ pub struct Pose {
 pub struct Segment {
     pub tick: u32,
     pub to: Pose,
-    /// 0 = 瞬切
     pub duration: u32,
 }
 
@@ -56,7 +46,6 @@ pub fn angle_deg(a: [f64; 4], b: [f64; 4]) -> f64 {
     2.0 * dot4(a, b).abs().min(1.0).acos().to_degrees()
 }
 
-/// 与客户端（JOML `Quaternionf.slerp`）一致的最短弧 slerp。
 pub fn slerp(a: [f64; 4], b: [f64; 4], u: f64) -> [f64; 4] {
     let mut d = dot4(a, b);
     let mut b = b;
@@ -88,7 +77,6 @@ fn max_abs(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f64::max)
 }
 
-/// 源曲线在整数 tick 的取值（与 studio-core 一致：欧拉角逐分量插值后转四元数）。
 pub fn sample(keys: &[Keyframe], tick: u32) -> Pose {
     let pose = |k: &Keyframe| Pose { t: k.translation, q: euler_quat(k.rotation), s: k.scale };
     if tick <= keys[0].tick {
@@ -123,7 +111,6 @@ pub fn bake(keys: &[Keyframe], spawn: u32, despawn: u32) -> BakeResult {
     let at = |t: u32| v[(t - spawn) as usize];
     r.spawn = Some(at(spawn));
 
-    // 硬边界：step 缓动的跳变 tick（> spawn）。窗口 i 覆盖 [B_i, B_{i+1} - 1]，最后一个覆盖 [B_k, end]。
     let mut bounds = vec![spawn];
     for w in keys.windows(2) {
         if w[0].ease == Ease::Step && w[1].tick > spawn && w[1].tick <= end && bounds.last() != Some(&w[1].tick) {
@@ -135,7 +122,6 @@ pub fn bake(keys: &[Keyframe], spawn: u32, despawn: u32) -> BakeResult {
         let w0 = bounds[wi];
         let w1 = if wi + 1 < bounds.len() { bounds[wi + 1] - 1 } else { end };
         if wi > 0 {
-            // 瞬切到跳变后的值
             r.segments.push(Segment { tick: w0, to: at(w0), duration: 0 });
         }
         let mut disp = at(w0);
@@ -143,7 +129,6 @@ pub fn bake(keys: &[Keyframe], spawn: u32, despawn: u32) -> BakeResult {
         let mut first = true;
         while cur < w1 {
             let a = if first { cur + 1 } else { cur };
-            // 生成/瞬切后至少等 1 tick 才能开始插值，期间显示 disp；首段误差按线性衰减的“起步延迟”计
             let (lag_t, lag_s, lag_r) = if first {
                 (dist(disp.t, at(a).t), max_abs(disp.s, at(a).s), angle_deg(disp.q, at(a).q))
             } else {
@@ -151,7 +136,6 @@ pub fn bake(keys: &[Keyframe], spawn: u32, despawn: u32) -> BakeResult {
             };
             if a == w1 {
                 if !same(&disp, &at(w1)) {
-                    // 窗口只剩 1 tick：直接瞬切（此后紧跟下一个硬边界或结束）
                     r.segments.push(Segment { tick: a, to: at(w1), duration: 0 });
                     r.lag_t = r.lag_t.max(lag_t);
                     r.lag_r = r.lag_r.max(lag_r);
@@ -204,7 +188,6 @@ pub fn bake(keys: &[Keyframe], spawn: u32, despawn: u32) -> BakeResult {
             first = false;
         }
     }
-    // 是否发生了“为旋转而拆段”：任一源段（非 step）被拆成多于 1 段，且该源段含旋转
     for w in keys.windows(2) {
         if w[0].ease == Ease::Step {
             continue;

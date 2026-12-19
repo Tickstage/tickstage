@@ -1,8 +1,5 @@
 package main
 
-// 交付工作区：诊断（磁盘读取 / 校验 / 渲染 / 分层警告 / 展示体出画）与 studio-fx 交付预检。
-// 每条问题都能定位到对象与 tick；降级必须由用户逐项勾选并写理由，确认后才在本地新目录里打包并独立核验。
-// 不部署、不发送到服务器。
 
 import (
 	"bytes"
@@ -62,7 +59,7 @@ type deliverState struct {
 	preRev    uint64
 	preErr    string
 	preAt     time.Time
-	preWith   int // 预检时带了几项降级确认
+	preWith   int
 	accept    map[string]*acceptEntry
 	ns        string
 	outDir    string
@@ -75,7 +72,7 @@ type deliverState struct {
 }
 
 type diagIssue struct {
-	Sev     string // E 错误 / W 警告 / D 待确认降级
+	Sev     string
 	Cat     string
 	Title   string
 	Detail  string
@@ -96,7 +93,6 @@ var diagCats = []struct{ key, label string }{
 	{"deliver-err", "交付错误"},
 }
 
-// ---- 问题收集 ----
 
 func (a *App) diagIssues() []diagIssue {
 	var out []diagIssue
@@ -137,7 +133,6 @@ func (a *App) diagIssues() []diagIssue {
 	return out
 }
 
-// frameIssues：展示体中心在作品机位下出画（基于 viewd 逐 tick 求值，16:9 画面）。
 func (a *App) frameIssues() []diagIssue {
 	r := a.scan.Res
 	if r == nil || a.scan.Rev != a.accepted || a.model == nil {
@@ -165,7 +160,6 @@ func (a *App) frameIssues() []diagIssue {
 			}
 		}
 	}
-	// 同一编号组合并成一条。
 	type agg struct {
 		key    string
 		label  string
@@ -218,7 +212,6 @@ func blockedFeature(msg string) string {
 	return ""
 }
 
-// blockedSummary：反引号特性名后全角括号里的说明（说明本身可含括号，取到最后一个「）在 」）。
 func blockedSummary(msg string) string {
 	i := strings.Index(msg, "`（")
 	j := strings.LastIndex(msg, "）在 ")
@@ -259,7 +252,6 @@ func levelText(l string) string {
 	return l
 }
 
-// scenePtr 把交付源中的 pointer（/layers/N…、/particles/N…）换回场景 pointer。
 func (a *App) scenePtr(p string) string {
 	if p == "" {
 		return ""
@@ -282,7 +274,6 @@ func (a *App) scenePtr(p string) string {
 	return p
 }
 
-// locate：由场景 pointer 找到大纲对象与其活动区间。
 func (a *App) locate(is *diagIssue) {
 	if a.model == nil || a.effRoot == nil || is.Ptr == "" {
 		return
@@ -330,7 +321,6 @@ func (a *App) locate(is *diagIssue) {
 	}
 }
 
-// Navigate 定位问题：选中对象、播放头移到问题区间（当前 tick 已在区间内则不动）。
 func (a *App) Navigate(is diagIssue) {
 	if is.ObjKey != "" && a.model != nil && a.model.ByKey[is.ObjKey] != nil {
 		a.Select(is.ObjKey)
@@ -344,7 +334,6 @@ func (a *App) Navigate(is diagIssue) {
 	a.logf("navigate %s %s tick %s–%s", is.Cat, is.ObjKey, fmtNum(is.Lo), fmtNum(is.Hi))
 }
 
-// ---- 预检与打包 ----
 
 func sanitizeNS(s string) string {
 	s = strings.ToLower(s)
@@ -382,7 +371,6 @@ func (a *App) acceptList() []string {
 	return out
 }
 
-// writeSceneForDelivery：把要交付的场景字节写到缓存（磁盘版本，或含未保存修改的当前版本）。
 func (a *App) writeSceneForDelivery(withEdits bool) (string, string, error) {
 	raw := a.base.Raw
 	if withEdits {
@@ -392,7 +380,6 @@ func (a *App) writeSceneForDelivery(withEdits bool) (string, string, error) {
 	return p, a.base.BaseDir, os.WriteFile(p, raw, 0o644)
 }
 
-// Precheck 运行 studio-fx from-scene 到缓存目录（不写用户目录），读出能力报告。
 func (a *App) Precheck() {
 	if a.base == nil || a.dl.running {
 		return
@@ -466,7 +453,6 @@ func (a *App) defaultOutDir() string {
 	return filepath.Join(base, "out", "delivery", a.deliverNS()+"-"+time.Now().Format("20060102-150405"))
 }
 
-// packReady：可以打包的条件与不满足时的原因。
 func (a *App) packReady() (bool, string) {
 	switch {
 	case a.base == nil:
@@ -494,7 +480,6 @@ func (a *App) packReady() (bool, string) {
 	return true, ""
 }
 
-// ConfirmPackage 弹出确认：列出将接受的降级与输出目录；用户确认后才打包。
 func (a *App) ConfirmPackage() {
 	ok, why := a.packReady()
 	if !ok {
@@ -522,7 +507,6 @@ func (a *App) ConfirmPackage() {
 	}}
 }
 
-// Package：from-scene（带用户确认的降级）→ build → verify，全部写在新目录里。
 func (a *App) Package() {
 	ok, why := a.packReady()
 	if !ok {
@@ -635,7 +619,6 @@ func mustRead(p string) []byte {
 	return b
 }
 
-// ---- 界面 ----
 
 func (a *App) deliverView(c *ui.Context) {
 	issues := a.diagIssues()

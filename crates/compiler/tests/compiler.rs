@@ -409,7 +409,6 @@ fn prism_delivery_is_reproducible_and_uses_the_final_pack() {
         read(&format!("{root}/encounters/prism-choir.encounter.json")),
         native.encounter
     );
-    // The verified report includes hashes and sizes for every payload file.
     assert!(report == build());
     let path = dir.join(format!("{root}/encounters/prism-choir.meta.json"));
     let original = fs::read(&path).unwrap();

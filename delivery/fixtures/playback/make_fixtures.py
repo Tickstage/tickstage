@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""生成播放文件夹具：Rust（studio-fx validate-playback）与 Java（PlaybackParser）共用。
-
-每个 invalid 夹具由合法基线做单处修改得到，expected.json 记录两端都必须**恰好**报出的 {code, pointer} 集合。
-用法：python3 -I make_fixtures.py
-"""
 import copy
 import json
 from pathlib import Path

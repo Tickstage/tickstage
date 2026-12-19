@@ -27,7 +27,6 @@ const MIME = {
 const ZIP_SAFE = (s) => String(s).replace(/[^\w.\-\u4e00-\u9fff]+/g, '_').replace(/^[._]+/, '') || 'work';
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
-// 展示用路径：当前目录下给相对路径，家目录下用 ~ 缩写。
 export function displayPath(abs, cwd = process.cwd(), home = os.homedir()) {
   const rel = path.relative(cwd, abs);
   if (rel === '') return '.';
@@ -71,7 +70,6 @@ function sendText(res, status, text) {
   res.end(text);
 }
 
-// 解析单段 Range；多段请求退化为整文件。
 export function parseRange(header, size) {
   if (!header) return null;
   const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
@@ -125,8 +123,6 @@ async function sendFile(req, res, file, { download, filename }) {
   stream.pipe(res);
 }
 
-// 存储式 ZIP（不压缩，带数据描述符），边读边写，内存占用与文件大小无关。
-// 带 sha256 的文件在写出时逐字节核对：与核对时不同（下载途中被改）就中断连接，不交付半个或被改过的包。
 async function sendZip(res, files, zipName, extraHeaders = {}) {
   res.writeHead(200, baseHeaders({
     'Content-Type': 'application/zip',
@@ -165,7 +161,6 @@ async function sendZip(res, files, zipName, extraHeaders = {}) {
       let size = 0;
       const hash = f.sha256 ? createHash('sha256') : null;
       if (f.data) {
-        // 查看器生成的说明文件（不来自作品目录）。
         crc = crc32(f.data);
         size = f.data.length;
         hash?.update(f.data);
@@ -230,7 +225,6 @@ async function readSmallJson(abs) {
   return JSON.parse((await fs.readFile(abs, 'utf8')).replace(/^\ufeff/, ''));
 }
 
-// 下载时重新读取 report.json 和 scene.json，把便携包逐文件核对一遍，并重新核对声音，不用扫描时的结果。
 async function freshWork(e, roots) {
   if (!e.dirAbs || !e.files?.report?.ok) return { replay: e.replay ?? null, audio: blockAllSound(e.files, '无法重新读取 report.json，声音来源无法核实', { code: 'report_unreadable', path: 'report.json', message: 'report.json 已无法读取' }) };
   let report;
@@ -346,7 +340,6 @@ export function createGalleryServer({ roots, cwd = process.cwd() }) {
       return sendJson(res, 200, publicEntry(e));
     }
 
-    // /media/<key>/<artifact>  只提供索引里登记过的文件
     let m = /^\/media\/([^/]+)\/([\w.-]{1,64})$/.exec(p);
     if (m) {
       let key;
@@ -360,7 +353,6 @@ export function createGalleryServer({ roots, cwd = process.cwd() }) {
       const f = e.files?.[m[2]];
       if (!f || !f.ok) return sendText(res, 404, '这个作品没有该文件。');
       const download = url.searchParams.has('download');
-      // 带声音的文件：本机内联播放照常；下载按当前文件重新核对声音，非原创 / 无法核实 / 与记录不符时拒绝。
       if (isAudioFile(f.rel) || isVideoFile(f.rel)) {
         const audio = download ? (await freshWork(e, realRoots)).audio : e.audio;
         if (audio?.blockedAbs?.has(f.abs)) {
@@ -373,7 +365,6 @@ export function createGalleryServer({ roots, cwd = process.cwd() }) {
       return sendFile(req, res, f, { download, filename });
     }
 
-    // /bundle/<key>.zip：完整作品（白名单文件 + 核对通过的便携包）；/portable/<key>.zip：只有便携包。
     m = /^\/(bundle|portable)\/([^/]+)\.zip$/.exec(p);
     if (m) {
       let key;
@@ -411,7 +402,6 @@ export function createGalleryServer({ roots, cwd = process.cwd() }) {
         return sendZip(res, pkgFiles.map((f) => ({ ...f, rel: f.pkgRel })), zipName, headers);
       }
 
-      // 带声音的文件只在核对为原创且与记录逐字节相符时进 ZIP（写出时按记录的 sha256 再比对）；其余拦下并附说明。
       const blocked = audio?.blockedAbs ?? new Set();
       const excluded = [];
       const workFiles = Object.values(e.files ?? {}).filter((f) => f.ok).filter((f) => !(blocked.has(f.abs) && excluded.push(f)))

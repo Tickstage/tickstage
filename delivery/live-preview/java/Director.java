@@ -18,7 +18,6 @@ import studio.fx.player.api.StudioFxApi;
 import studio.fx.player.runtime.EndReason;
 import studio.fx.player.runtime.PlayOptions;
 
-/** Private final-acceptance server only. Uses the installed player's public API. */
 public final class Director extends JavaPlugin implements Listener {
     private record Shot(String runId, String account, String effect, String packSha1, String stage,
                         double[] eye, float yaw, float pitch, float anchorYaw, int time, int lastTick) {}
@@ -73,7 +72,6 @@ public final class Director extends JavaPlugin implements Listener {
     private void advance() {
         if (done || viewer == null || !viewer.isOnline()) return;
         try {
-            // The local controller arms the shot only after a client-side in-world readiness check.
             if (start == 0 && Files.isRegularFile(Path.of("armed"))) {
                 start = Bukkit.getCurrentTick() + 3;
             }
@@ -101,7 +99,6 @@ public final class Director extends JavaPlugin implements Listener {
             fail(new IllegalStateException("World, player or playback changed"));
             return;
         }
-        // Ordered after this tick's world and display updates. No changes to the shipped plugin.
         viewer.sendActionBar(Component.text("ts/" + shot.runId + "/" + start + "/" + now));
         done = now - start == shot.lastTick;
     }

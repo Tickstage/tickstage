@@ -1,9 +1,3 @@
-/**
- * 只读合成：把 tickstage.project.json（data 项目）的某个变体 + 机位合成为 v1 场景，打印一份 JSON 到 stdout。
- * 复用 agent 的项目逻辑（与 MCP 工具同一套合成与 pointer 映射），不写任何文件。
- *
- *   node desktop/compose.ts <项目目录> [变体] [机位]
- */
 import path from 'node:path';
 import { realpathSync } from 'node:fs';
 import { MANIFEST, Project, compileData, serializeScene, shotCamera } from '../agent/src/project.ts';

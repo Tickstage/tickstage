@@ -1,4 +1,3 @@
-/** FNV-1a 32 位哈希，用于把字符串派生成种子。 */
 export function hashString(s: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
@@ -8,12 +7,10 @@ export function hashString(s: string): number {
   return h >>> 0;
 }
 
-/** 由基础种子与标签派生出新的 u32 种子；变体、子随机流都用它。 */
 export function deriveSeed(seed: number, label: string): number {
   return hashString(`${seed}:${label}`);
 }
 
-/** 可重现的随机数流（mulberry32）。效果脚本中禁止使用 Math.random。 */
 export class Rng {
   readonly seed: number;
   private state: number;
@@ -23,7 +20,6 @@ export class Rng {
     this.state = this.seed;
   }
 
-  /** [0,1) */
   next(): number {
     let t = (this.state = (this.state + 0x6d2b79f5) >>> 0);
     t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -31,17 +27,14 @@ export class Rng {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
-  /** [min,max) */
   range(min: number, max: number): number {
     return min + (max - min) * this.next();
   }
 
-  /** [min,max] 整数 */
   int(min: number, max: number): number {
     return Math.floor(this.range(min, max + 1));
   }
 
-  /** center ± spread */
   jitter(center: number, spread: number): number {
     return center + (this.next() * 2 - 1) * spread;
   }
@@ -64,7 +57,6 @@ export class Rng {
     return out;
   }
 
-  /** 单位球内均匀点 */
   inSphere(radius = 1): [number, number, number] {
     for (;;) {
       const x = this.next() * 2 - 1;
@@ -74,7 +66,6 @@ export class Rng {
     }
   }
 
-  /** 独立子流：同一标签总得到同一序列，不受主流消耗次数影响。 */
   fork(label: string): Rng {
     return new Rng(deriveSeed(this.seed, label));
   }

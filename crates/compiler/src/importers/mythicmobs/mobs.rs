@@ -290,8 +290,6 @@ impl Importer {
                 stance = self.stance(line, &c);
                 vec![]
             } else {
-                // Lifecycle callbacks run with the caster as their initial
-                // target. Area selectors still establish their own recipients.
                 let aim = if entry || trigger == "ondeath" {
                     Aim::Caster
                 } else {
@@ -377,7 +375,6 @@ impl Importer {
                             .is_none()
                         {
                             self.skip(cond, "unsupported_condition");
-                            // A partially imported AND must never grant a cast.
                             when["chance"] = json!(0.0);
                         } else if let Some(st) = when["phase"].as_str() {
                             if cond.value.to_ascii_lowercase().starts_with("stance") {
@@ -409,7 +406,6 @@ impl Importer {
                 && (st != initial || (initial == "initial" && phases.is_empty()))
             {
                 self.skip(&cond, "unknown_stance");
-                // Never turn a guard that cannot match into an unconditional cast.
                 rules[i]["when"]
                     .as_object_mut()
                     .unwrap()

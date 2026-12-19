@@ -6,11 +6,6 @@ import studio.combat.ai.api.SkillView;
 import studio.combat.ai.json.J;
 import studio.combat.ai.json.JsonException;
 
-/**
- * 参考模拟器的技能定义（规则数据，不是 AI 数据）。
- * kind: damage | heal | aoe_heal | shield | taunt | summon | ground_hazard | self_hazard
- * 预警类技能在施放开始时发布地面预警，于 开始 + castTicks + hazardDelayTicks 爆发。
- */
 public record SkillDef(String id, String name, String kind, String targetType, double range, int castTicks,
                        int cooldownTicks, double power, double radius, double innerRadius, String shape,
                        int hazardDelayTicks, int durationTicks, boolean requiresLos, String summonTemplate,

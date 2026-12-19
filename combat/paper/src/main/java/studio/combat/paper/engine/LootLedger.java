@@ -9,7 +9,6 @@ import java.util.SplittableRandom;
 import java.util.UUID;
 import java.util.function.Predicate;
 
-/** 伤害记在命中时的玩家名下，换人接管不会继承贡献。相同贡献按首次命中顺序裁决。 */
 public final class LootLedger {
     private final long seed;
     private final Map<String, Map<UUID, Double>> contributions = new HashMap<>();

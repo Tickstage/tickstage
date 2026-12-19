@@ -1,4 +1,3 @@
-/** 原生编译器负责能力判定、落盘与复核。这里仅限制调用边界并汇总长报告。 */
 import { mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { validateProject } from './author-project.ts';

@@ -1,5 +1,3 @@
-//! 端到端视频测试：GPU 渲染 → ffmpeg 流式编码 → ffprobe/ffmpeg 解码核对帧数与像素。
-//! 没有 GPU 或 ffmpeg 时打印 SKIP 并跳过。
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -43,7 +41,6 @@ fn temp_dir(name: &str) -> PathBuf {
     d
 }
 
-/// 第 i 帧：大块纯色方块左右移动，背景为天空渐变。
 fn scene(i: u32, f: &mut Frame) {
     f.camera = Camera::look_at([0.0, 0.0, 6.0], [0.0; 3], 60.0);
     f.environment.fog = None;
@@ -148,7 +145,6 @@ fn encode_and_check_with(
     assert_eq!(n, 45, "ffprobe 解码帧数: {meta}");
     assert!(meta.contains("pix_fmt=yuv420p"), "{meta}");
 
-    // 解码第 20 帧，与同一帧重新渲染的结果比较（有损编码允许小误差）。
     let mut f = Frame::default();
     scene(20, &mut f);
     let rendered = r.render(&f).unwrap();
@@ -238,11 +234,10 @@ fn encoder_errors_are_clear() {
         Err(RenderError::InvalidInput(_))
     ));
     enc.write_frame(&Image::new(64, 64)).unwrap();
-    drop(enc); // 未 finish：进程被结束，不留下任何文件
+    drop(enc);
     let leftovers: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
     assert!(leftovers.is_empty(), "drop 后不应残留文件: {leftovers:?}");
 
-    // 0 帧 finish 返回 ffmpeg 错误且不留文件。
     let enc = VideoEncoder::create(
         &p,
         64,
@@ -270,7 +265,6 @@ fn mpeg4_end_to_end() {
     encode_and_check_with(opts, 320, 240, 8.0, "mpeg4");
 }
 
-/// 写一个包装 ffmpeg 的 shell 脚本，用来模拟编码器故障。
 #[cfg(unix)]
 fn fake_ffmpeg(dir: &Path, body: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -305,7 +299,6 @@ fn auto_falls_back_when_hardware_encoder_fails() {
         "硬编失败后应回退到 libx264"
     );
 
-    // 显式要求 VideoToolbox 时给出明确的不可用错误，并带上 stderr 内容。
     let opts = VideoOptions {
         codec: VideoCodec::VideoToolbox,
         ffmpeg: Some(wrapper),
@@ -329,7 +322,6 @@ fn encoder_crash_mid_stream_is_reported_and_cleaned_up() {
     }
     let tools = temp_dir("crash-tools");
     let out = temp_dir("crash-out");
-    // 探测（输出到 null）正常；真正写 mp4 时读一点输入后崩溃。
     let wrapper = fake_ffmpeg(
         &tools,
         r#"for a in "$@"; do [ "$a" = "mp4" ] && { head -c 20000 > /dev/null; echo "模拟: 编码中途崩溃" >&2; exit 3; }; done"#,

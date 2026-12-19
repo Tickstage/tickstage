@@ -1,4 +1,3 @@
-/** 新工程和成组修订在私有候选目录校验。唯一持久输入是正常的 v1 清单与拆分文件。 */
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync } from 'node:fs';
 import path from 'node:path';
 import { buildModel, MODEL_INPUT } from './author-model.ts';
@@ -67,7 +66,6 @@ export function initial(args: any): Record<string, any> {
   };
 }
 
-/** 只替换新建工程中标明由工具维护的绑定。手工工程没有 x-autoBindings，保持其美术配置。 */
 export function bindDirector(doc: any, vis: any) {
   const auto = vis['x-autoBindings'];
   if (!Array.isArray(auto.actors) || !Array.isArray(auto.fx) || !vis.actors?.byModel || !vis.fx) {
@@ -103,12 +101,11 @@ export function bindDirector(doc: any, vis: any) {
   return warnings;
 }
 
-/** 同一个特效在多个时机/锚点复用时，Rust 会生成 #1 等实际回放键。 */
 export function bindEventAnchors(stage: string, doc: any, vis: any, warnings: string[], replayKeys?: Set<string>) {
   const auto = vis['x-autoBindings'];
   if (!auto.fx.length && !replayKeys) return;
   const description = native('project', ['describe', stage]);
-  if (!description.ok) return; // 统一在 validate 中返回原生诊断。
+  if (!description.ok) return;
   const used = new Map<string, string>();
   for (const encounter of description.combat.encounters) {
     for (const variant of [undefined, ...Object.keys(doc.preview.encounterVariants ?? {})]) {
@@ -120,7 +117,6 @@ export function bindEventAnchors(stage: string, doc: any, vis: any, warnings: st
         replayKeys?.add(key);
         const id = key.split('#')[0];
         if (!auto.fx.includes(id)) continue;
-        // 纯数据工程允许作者单独指定某个回放键（例如 pulse#1）。
         if (replayKeys && Object.hasOwn(vis.fx, key) && !auto.fx.includes(key)) continue;
         const anchor = ref.at === 'target' ? 'targetFeet' : ref.at === 'point' ? 'pos' : 'actorFeet';
         const value = [{ ...vis.fx[id][0], anchor, lift: ref.yOffset }];
@@ -308,7 +304,6 @@ function author(args: any, env: ToolEnv, create: boolean): ToolOutput {
   }
 }
 
-/** 原始文件工具仍可写草稿，但已登记的战斗定义要和批量改稿一样先过全工程校验。 */
 export function editDefinition(args: any, env: ToolEnv): ToolOutput | undefined {
   const file = args.file ?? args.path;
   if (typeof file !== 'string' || !/\.json$/i.test(file)) return;
@@ -327,7 +322,6 @@ export function editDefinition(args: any, env: ToolEnv): ToolOutput | undefined 
   return { ...r, data: { ...r.data, path: file, sha256: fileSha256(resolved) } };
 }
 
-// Small, complete request so a client can discover required links without browsing the repository.
 const GUIDE = {
   units: '世界坐标以格为单位，舞台中心 [0,64,0]。模型每格 16 单位，角度用度，时间每秒 20 tick。以下仅演示字段与引用，按需求设计自己的骨骼、外观、动画与战斗。',
   create: { dir: 'duel', id: 'duel' },

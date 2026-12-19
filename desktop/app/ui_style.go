@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 原型配色（Main.dc.html）。
 var (
 	cBg       = ui.Hex("#161719")
 	cPanel    = ui.Hex("#232428")
@@ -125,7 +124,6 @@ func icon(c *ui.Context, s *ui.SVG, size float32, col ui.Color) ui.Element {
 	return ui.Icon(c, s).Size(size, size).TextColor(col)
 }
 
-// iconBtn：原型 .ib，24×22 的图标按钮。
 func iconBtn(c *ui.Context, s *ui.SVG, label string, active bool) ui.Element {
 	b := ui.ButtonBase(c).Size(24, 22).Radius(3).Center().Label(label).Tooltip(label)
 	col := ui.Hex("#b9bcc3")
@@ -139,7 +137,6 @@ func iconBtn(c *ui.Context, s *ui.SVG, label string, active bool) ui.Element {
 	return b
 }
 
-// flatBtn：深色小按钮。
 func flatBtn(c *ui.Context, label string, primary bool) ui.Element {
 	b := ui.ButtonBase(c).Height(24).Padding(0, 10).Radius(3).Center().Border(1, cEdge)
 	bg := ui.Hex("#33353b")
@@ -178,7 +175,6 @@ func tabLabel(c *ui.Context, label string, on bool) ui.Element {
 	return t
 }
 
-// section：原型 .sec 的标题行，可点击折叠。
 func section(c *ui.Context, title string, open *bool, right func()) {
 	h := ui.ButtonBase(c).Height(24).Padding(0, 8).Gap(6).Background(cSec).BorderWidth(1, 0, 1, 0).BorderColor(cLine).FocusRing(false)
 	if h.Clicked() {

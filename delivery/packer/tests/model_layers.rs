@@ -1,13 +1,3 @@
-//! 场景 x-layers 的 model 层（Blockbench `.bbmodel` 骨骼动画）导出：prism-ward 与灰盒夹具的
-//! from-scene → build → verify 全流程、阻断与预算，以及“交付包重放 ↔ studio-model 直接采样”的三角形级独立对照。
-//!
-//! 对照（preview 特性）不经过导出器：源端按 `./studio` 的 model 轨道语义直接解析场景 JSON（play / prism-ward 导演、
-//! `(t − startTick) × timeScale`、`loopTicks`、`endTick`、`T(offset)·Ry(yawDeg)·S(scale)`），用 studio-model
-//! 生成世界三角形并采样源贴图；交付端只读交付目录（manifest/FXP/资源包 → item-fx 重放，itemDisplay 恒为 none）。
-//! 每个整 tick 双向配对（源可见点 → 交付面，交付可见点 → 源面），比较位置与预乘颜色；判据见 `compare` 的 method 字段。
-//! 设置 `MODEL_LAYERS_QA_DIR` 时把对照报告写入该目录。
-//!
-//! 输出目录每次唯一（不清理已有目录）。
 
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -54,7 +44,6 @@ fn graybox() -> PathBuf {
     fixture("model-graybox.json")
 }
 
-/// 每次调用都给出一个尚不存在的目录（进程号 + 时间戳 + 序号）。
 fn tmp(name: &str) -> PathBuf {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static N: AtomicUsize = AtomicUsize::new(0);
@@ -93,7 +82,6 @@ fn model_layer(v: &Value) -> &Value {
     v["report"]["layers"].as_array().unwrap().iter().find(|l| l["kind"] == "model").expect("报告应含 model 层")
 }
 
-/// from-scene（附确认）→ check → build → verify，返回 (from-scene 输出, 交付目录)。
 fn export(scene: &Path, name: &str, accepts: &[&str]) -> (Value, PathBuf) {
     let draft = tmp(&format!("{name}-draft"));
     let (code, v) = from_scene(scene, &draft, accepts);
@@ -121,7 +109,6 @@ fn pack_files(bundle_dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> 
     z.entries.iter().map(|e| (e.name.clone(), z.read(e).unwrap())).collect()
 }
 
-/// 交付包里 model 层的资源结构：每个 FXP 模型键都有物品定义 → 模型 → 贴图，坐标在原版范围内，贴图为 2 的幂。
 fn check_model_resources(bundle_dir: &Path, layer_index: u64) -> (usize, usize) {
     let fxp = fxp_of(bundle_dir);
     let files = pack_files(bundle_dir);
@@ -149,7 +136,6 @@ fn check_model_resources(bundle_dir: &Path, layer_index: u64) -> (usize, usize) 
                 }
             }
             if let Some(r) = e.get("rotation") {
-                // 单轴旋转只允许原版角度；多轴（x/y/z 字段）用于网格面
                 if let Some(a) = r.get("angle") {
                     assert!([-45.0, -22.5, 0.0, 22.5, 45.0].contains(&a.as_f64().unwrap()), "{k}: 单轴角度 {a}");
                 }
@@ -183,7 +169,6 @@ fn ops_by_entity(fxp: &Value) -> std::collections::BTreeMap<String, Vec<(u64, St
     out
 }
 
-// ---------- prism-ward ----------
 
 #[test]
 fn prism_ward_model_layer_is_delivered_as_part_entities() {
@@ -220,7 +205,6 @@ fn prism_ward_model_layer_is_delivered_as_part_entities() {
     assert!(keys as u64 <= q["modelsPlanned"].as_u64().unwrap());
     assert!(textures > 0);
 
-    // 每个部件实体只生成一次，生成/移除与报告一致
     let ops = ops_by_entity(&fxp);
     for inst in st["instances"].as_array().unwrap() {
         let id = inst["id"].as_str().unwrap();
@@ -234,7 +218,6 @@ fn prism_ward_model_layer_is_delivered_as_part_entities() {
 
 #[test]
 fn prism_ward_blocks_without_explicit_confirmations() {
-    // 不确认任何近似：model.* 近似项与 cues 都应阻断，且不写出可构建草稿
     let (code, v) = from_scene(&prism_ward(), &tmp("pw-none"), &[]);
     assert_ne!(code, 0);
     let b = blocked(&v);
@@ -246,7 +229,6 @@ fn prism_ward_blocks_without_explicit_confirmations() {
     let (code, c) = cli(&["check", &fx_path(&v).display().to_string()]);
     assert_ne!(code, 0, "被阻断的草稿不能通过 check: {c}");
 
-    // cues 是 Unsupported：只能 omit，不能 approximate
     let no_cues: Vec<&str> = PW_ACCEPTS.iter().copied().filter(|a| !a.starts_with("model.cues")).collect();
     let (code, v) = from_scene(&prism_ward(), &tmp("pw-nocues"), &no_cues);
     assert_ne!(code, 0);
@@ -292,7 +274,6 @@ fn capabilities_advertise_model_layer_export() {
     }
 }
 
-// ---------- 灰盒 ----------
 
 #[test]
 fn graybox_model_layer_coexists_with_displays_and_item_fx() {
@@ -304,7 +285,6 @@ fn graybox_model_layer_coexists_with_displays_and_item_fx() {
     let item_fx = v["report"]["layers"].as_array().unwrap().iter().find(|l| l["kind"] == "item-fx").unwrap();
     assert_eq!(item_fx["decision"], "approximated");
 
-    // 草稿引用的输入副本与哈希
     let res = &v["layers"].as_array().unwrap().iter().find(|l| l["kind"] == "model").unwrap()["resources"];
     let roles: BTreeSet<&str> = res.as_array().unwrap().iter().map(|r| r["role"].as_str().unwrap()).collect();
     assert_eq!(roles, BTreeSet::from(["model"]));
@@ -322,7 +302,6 @@ fn graybox_model_layer_coexists_with_displays_and_item_fx() {
     assert!(lamp["modelSwaps"].as_u64().unwrap() > 5, "序列帧 / 透明度 / UV 滚动应换模型");
     assert_eq!(lamp["exportedBrightness"], 15, "emissive 贴图 → 实体亮度 15");
     for i in inst {
-        // startTick 4、endTick 76
         assert!(i["spawnTick"].as_u64().unwrap() >= 4, "{i}");
         assert!(i["despawnTick"].as_u64().unwrap() <= 76, "{i}");
     }
@@ -335,7 +314,6 @@ fn graybox_model_layer_coexists_with_displays_and_item_fx() {
     assert!(ents.iter().filter(|e| e.starts_with("lamp_")).count() == 4, "{ents:?}");
     check_model_resources(&out, 1);
 
-    // 输入哈希随模型文件内容变化：复制场景并改动模型一个字节
     let dir = tmp("gb-hash");
     std::fs::create_dir_all(dir.join("model-graybox")).unwrap();
     let mut s: Value = serde_json::from_slice(&std::fs::read(&scene).unwrap()).unwrap();
@@ -367,7 +345,6 @@ fn graybox_without_item_fx_confirmations_blocks_only_named_features() {
     assert_ne!(code, 0, "被阻断的草稿不能通过 check: {c}");
 }
 
-// ---------- 交付包重放 ↔ studio-model 独立对照 ----------
 
 #[cfg(feature = "preview")]
 mod replay {
@@ -409,7 +386,6 @@ mod replay {
         p.map(f64::from)
     }
 
-    /// 三角形内 7 个采样点（重心坐标）。
     const SAMPLES: [[f64; 3]; 7] = [
         [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0],
         [0.7, 0.15, 0.15],
@@ -420,7 +396,6 @@ mod replay {
         [0.45, 0.1, 0.45],
     ];
 
-    /// 点到三角形的最近距离与（裁到三角形内的）重心坐标。
     fn closest(p: V3, t: &[V3; 3]) -> (f64, [f64; 3]) {
         let (a, b, c) = (t[0], t[1], t[2]);
         let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
@@ -462,9 +437,7 @@ mod replay {
         dist([1.0 - v - w, v, w])
     }
 
-    /// 交付三角形上一个交付纹素（`w × h` 贴图）在源三角形 UV 上的半宽 `(|Δu|, |Δv|)`（归一化）。
     fn footprint(sp: &[V3; 3], suv: &[[f64; 2]; 3], dp: &[V3; 3], duv: &[[f64; 2]; 3], w: f64, h: f64) -> (f64, f64) {
-        // 交付：纹素步长 → 世界向量
         let (e1, e2) = (sub(dp[1], dp[0]), sub(dp[2], dp[0]));
         let f1 = [(duv[1][0] - duv[0][0]) * w, (duv[1][1] - duv[0][1]) * h];
         let f2 = [(duv[2][0] - duv[0][0]) * w, (duv[2][1] - duv[0][1]) * h];
@@ -474,7 +447,6 @@ mod replay {
         }
         let inv = [[f2[1] / det, -f2[0] / det], [-f1[1] / det, f1[0] / det]];
         let step = |c: usize| [0, 1, 2].map(|k| e1[k] * inv[0][c] + e2[k] * inv[1][c]);
-        // 源：世界向量 → 源 UV 增量（投影到源三角形平面）
         let (g1, g2) = (sub(sp[1], sp[0]), sub(sp[2], sp[0]));
         let (a11, a12, a22) = (dot(g1, g1), dot(g1, g2), dot(g2, g2));
         let gd = a11 * a22 - a12 * a12;
@@ -490,7 +462,6 @@ mod replay {
         (0.5 * (du[0].abs() + dv[0].abs()), 0.5 * (du[1].abs() + dv[1].abs()))
     }
 
-    /// 均匀网格（按三角形包围盒登记）。
     struct Grid {
         cell: f64,
         map: HashMap<[i64; 3], Vec<usize>>,
@@ -520,7 +491,6 @@ mod replay {
         }
     }
 
-    // ----- 源端：场景 JSON + studio-model -----
 
     enum Drive {
         Play(sm::Playback),
@@ -639,7 +609,6 @@ mod replay {
         out
     }
 
-    /// 源贴图最近邻采样（与 `./studio` 一致：uv_wrap 时 Repeat；序列帧只在当前帧带内）。
     fn src_texel(m: &sm::Model, slot: Option<usize>, frame: u32, uv: [f64; 2], wrap: bool) -> [f64; 4] {
         let Some(t) = slot.and_then(|s| m.textures.get(s)) else { return [1.0; 4] };
         let Some(px) = &t.rgba else { return [1.0; 4] };
@@ -660,7 +629,6 @@ mod replay {
         [0, 1, 2, 3].map(|k| px[i + k] as f64 / 255.0)
     }
 
-    /// 期望的预乘颜色：`(rgb·a, a)`；加色为发光量 `rgb·a·c`，alpha 不比较（None）。
     fn src_pm(m: &sm::Model, t: &STri, uv: [f64; 2]) -> ([f64; 3], Option<f64>) {
         let x = src_texel(m, t.slot, t.frame, uv, t.wrap);
         let c = t.color;
@@ -675,7 +643,6 @@ mod replay {
         ([0, 1, 2].map(|k| x[k] * c[k] * a), Some(a))
     }
 
-    // ----- 交付端：交付目录 → item-fx -----
 
     struct Delivered {
         lib: fx::AssetLibrary,
@@ -722,7 +689,7 @@ mod replay {
                         let p = idx.map(|i| f3(l.model_to_world.transform_point(b.positions[i])));
                         let c = cross(sub(p[1], p[0]), sub(p[2], p[0]));
                         if dot(c, c) < 1e-16 {
-                            continue; // 缩放为 0 的实体：零面积，客户端不可见
+                            continue;
                         }
                         out.push(DTri {
                             p,
@@ -766,20 +733,16 @@ mod replay {
         g
     }
 
-    /// 对照：每个整 tick，源三角形内采样点 → 交付端同朝向三角形（距离 ≤ `geo_tol`）的颜色；
-    /// 反向：交付端可见采样点 → 源三角形。源颜色取 UV 邻域（±0.35 纹素，UV 滚动层再加半个量化步长）内最接近的值。
     fn compare(name: &str, scene: &Path, bundle_dir: &Path, report: &Value) -> Value {
         let src = source_layer(scene);
         let del = delivered(bundle_dir);
         let st = &report["stats"];
         let q = &st["quantization"];
         let (so, sc, su) = (q["opacityStep"].as_f64().unwrap(), q["colorStep"].as_f64().unwrap(), q["uvStepPixels"].as_f64().unwrap());
-        // 量化半步（颜色 + 透明度）+ 8 位取整与加色 (S/α, α) 编码
         let color_tol = 0.5 * (so + sc) + 3.0 / 255.0;
         let seg = format!("/layer_{}/", report["index"].as_u64().unwrap());
         const GEO_TOL: f64 = 0.01;
         const LAG_TOL: f64 = 0.3;
-        // 导出器报告的部件包围盒角点误差上界：面上任意点的偏差不超过它（仿射插值）
         let bound = st["maxCornerError"].as_f64().unwrap() + 0.002;
         let (mut within_bound, mut max_bound_geo) = (0usize, 0.0f64);
         let mut max_bound_case: Option<Value> = None;
@@ -828,7 +791,6 @@ mod replay {
                 let tex = st_.slot.and_then(|i| model.textures.get(i));
                 let (tw, th) = tex.and_then(|x| x.rgba.as_ref().map(|_| (x.width as f64, x.height as f64))).unwrap_or((16.0, 16.0));
                 let (uvw, uvh, frames) = tex.map(|x| (if x.uv_width > 0.0 { x.uv_width as f64 } else { 16.0 }, if x.uv_height > 0.0 { x.uv_height as f64 } else { 16.0 }, x.frames.max(1) as f64)).unwrap_or((16.0, 16.0, 1.0));
-                // UV 滚动按 su 像素量化：源端邻域加半个量化步长
                 let (su_u, su_v) = if st_.wrap { (0.5 * su / uvw, 0.5 * su / (uvh * frames)) } else { (0.0, 0.0) };
                 let (ru, rv) = (su_u + 0.35 / tw, su_v + 0.35 / th);
                 let offsets = [(0.0, 0.0), (-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0)];
@@ -841,7 +803,6 @@ mod replay {
                         .collect();
                     let visible = cands.iter().any(|c| c.1.map_or(c.0.iter().any(|v| *v > color_tol), |a| a > color_tol));
                     points += 1;
-                    // 交付端候选：同朝向、距离最近
                     let mut best: Option<(f64, usize, [f64; 3])> = None;
                     for &j in dgrid.near(p) {
                         let dt = &d[j];
@@ -864,7 +825,6 @@ mod replay {
                             _ => 3,
                         }] += 1;
                     } else if best.is_some_and(|b| b.0 <= LAG_TOL && d[b.1].age <= 2.0 + 1e-9) {
-                        // 生成滞后（model.spawn_lag，报告 maxStartLag 单列，不计入 maxCornerError）
                         lag_matched += 1;
                         continue;
                     } else if geo <= bound {
@@ -888,7 +848,6 @@ mod replay {
                     } else {
                         continue;
                     }
-                    // 颜色：同一位置所有重合候选中最接近的
                     let lim = geo.max(GEO_TOL);
                     let mut gap = f64::INFINITY;
                     let mut gap_at: Option<(usize, ([f64; 3], f64), ([f64; 3], Option<f64>))> = None;
@@ -902,7 +861,6 @@ mod replay {
                             continue;
                         }
                         let dp = del_pm(&del, dt, bw);
-                        // 交付纹素可能跨越源纹素边界（网格面按密度重采样）：源端取该交付纹素在源 UV 上的足迹（半宽）内的所有源纹素
                         let asset = del.lib.texture(dt.tex);
                         let (eu, ev) = footprint(&st_.p, &st_.uv, &dt.p, &dt.uv, asset.width as f64, asset.height as f64);
                         let hu = (su_u + eu + 0.1 / tw).max(0.35 / tw);
@@ -928,7 +886,6 @@ mod replay {
                         }
                     }
                     if best.is_some_and(|b| d[b.1].age <= 2.0 + 1e-9) || geo > 1e-4 {
-                        // 生成滞后 / 位姿已有偏差的点只核对位置：面内滑移无法由点面距离看出，纹素可能错位
                         color_skipped += 1;
                         continue;
                     }
@@ -961,7 +918,6 @@ mod replay {
                     }
                 }
             }
-            // 反向：交付端可见点必须落在源三角形上（双面源也接受反向朝向）
             for dt in &d {
                 for w in SAMPLES {
                     let dp = del_pm(&del, dt, w);
@@ -988,7 +944,6 @@ mod replay {
                     }
                 }
             }
-            // 半 tick 只核对位置（插值段、子 tick 保持与左极限的实际效果），只统计不断言
             {
                 let th = t + 0.5;
                 let sh = source_tris(&src, th);

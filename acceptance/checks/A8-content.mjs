@@ -4,8 +4,6 @@ import { sha256, stableStringify } from '../../agent/src/util.ts';
 import { creation } from '../../agent/test/aurora.ts';
 import { CheckFailure, json, repo, requireThat as check } from './A8-io.mjs';
 
-// 对平移、等比缩放、改名、换 UUID、换色和元素重排不敏感。这里只识别近似拷贝，
-// 独立审阅还要对照创作过程、模型造型和动作，不能用“不命中”自动认定原创。
 export function geometry(model) {
   const cubes = model.elements.filter(c => c.from && c.to);
   check(cubes.length, '模型没有几何体');
@@ -96,7 +94,6 @@ function pulses(node, offset = 0) {
   return times;
 }
 
-// 与 A3/A4 选择次序一致。若更靠前的技能会抢占实机检查，case.json 的回读也必须拒绝。
 function binding(skills, fx, inputs) {
   for (const skill of skills) {
     const hits = effects(skill).filter(e => e.type === 'damage');
@@ -128,7 +125,6 @@ export function checkContent({ manifest: m, combat, inputHashes }, models, sampl
     && !Object.keys(m.preview.encounterVariants?.base?.set ?? {}).length && !m.preview.encounterVariants?.base?.inputs?.length,
     '需要原始 Boss 与可近战的单人槽位，不能覆盖定义或注入指令');
   check(m.preview.policies?.builtin?.kind === 'builtin', 'builtin 必须使用内置策略');
-  // LiveCombat.attack 优先使用 target=enemy 的主攻击。其余情况走原版伤害。
   const primary = combat.skills.find(s => s.id === player.primaryAbility);
   const mapped = primary?.target === 'enemy';
   check(mapped ? player.abilities.includes(primary.id) && effects(primary).some(damages)
@@ -174,7 +170,6 @@ export function checkContent({ manifest: m, combat, inputHashes }, models, sampl
     drop, required, ...bound };
 }
 
-// 只从验收方重算的事件中选证。每个种子单独跟踪阶段和施法，不能跨局拼接冲击。
 export function verifyCombat(content, runs) {
   const { actor, player, phase, waves, impacts, required: [line, bell, shield, double] } = content;
   const proof = {};
@@ -198,13 +193,11 @@ export function verifyCombat(content, runs) {
         if (e.ability === line) cast.warned = windup?.windup > 0 && windup.tick + windup.windup <= e.tick;
         if (e.ability === double) {
           check(phaseTick !== undefined, '失时在二阶段前释放');
-          // 冷却可能短于冲击间隔。每次释放独立登记两个结算时刻，后一次释放不能覆盖前一次。
           const release = { tick: e.tick };
           for (const [index, impact] of impacts.entries()) {
             const tick = cast.tick + impact.offset;
             const due = pending.get(tick) ?? [];
             const slot = { release, index, shape: impact.shape };
-            // 零延时效果紧接自己的 release 执行，同 tick 的旧任务不能借用该次 area。
             if (impact.offset === 0) due.unshift(slot);
             else due.push(slot);
             pending.set(tick, due);
@@ -240,7 +233,6 @@ export function verifyCombat(content, runs) {
         if (match) proof.line ??= { ...stamp, area: area.id, width: area.width, length: area.length };
       }
       if (e.ability !== double || !cast.slot) continue;
-      // 每次结算只消费一个 area，不能把多个目标或多条 hit 计为额外冲击。
       const { release, index } = cast.slot;
       if (index === 0) release.first = area;
       else if (release.first && release.first.id !== area.id && release.first.tick < e.tick)

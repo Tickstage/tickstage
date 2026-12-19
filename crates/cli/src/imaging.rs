@@ -1,4 +1,3 @@
-//! 纯 CPU 的图像小工具：缩略、拼条带、空画面判定、摘要。
 
 use sha2::{Digest, Sha256};
 use studio_render::Image;
@@ -11,8 +10,6 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// 帧摘要：4 路 64 位乘法-异或混合，只用于“同一输入两次渲染是否逐像素一致”，不是密码学哈希。
-/// SHA-256 对 720p 每帧 3.7 MB 的数据量太慢（整段视频会多花数秒）。
 #[derive(Clone, Debug)]
 pub struct FrameDigest {
     lanes: [u64; 4],
@@ -66,7 +63,6 @@ impl FrameDigest {
     }
 }
 
-/// 面积平均缩放到 `w × h`（只用于缩小）。
 pub fn downsample(src: &Image, w: u32, h: u32) -> Image {
     let mut out = Image::new(w, h);
     let sx = f64::from(src.width) / f64::from(w);
@@ -100,7 +96,6 @@ pub fn downsample(src: &Image, w: u32, h: u32) -> Image {
 pub const STRIP_GAP: u32 = 4;
 const GAP_COLOR: [u8; 4] = [16, 16, 20, 255];
 
-/// 把若干同尺寸帧缩到 `thumb_h` 高后横向拼接，帧间留 [`STRIP_GAP`] 像素深色间隔。
 pub fn compose_strip(frames: &[Image], thumb_h: u32) -> Image {
     let (fw, fh) = frames.first().map_or((16, 9), |f| (f.width, f.height));
     let thumb_h = thumb_h.clamp(8, fh);
@@ -130,7 +125,6 @@ pub fn compose_strip(frames: &[Image], thumb_h: u32) -> Image {
     out
 }
 
-/// 图像是否为单一颜色（完全空画面）。
 pub fn is_uniform(img: &Image) -> bool {
     let mut px = img.data.chunks_exact(4);
     match px.next() {
@@ -139,7 +133,6 @@ pub fn is_uniform(img: &Image) -> bool {
     }
 }
 
-/// 两张同尺寸图像中颜色差（任一通道 > `threshold`）的像素占比。
 pub fn diff_ratio(a: &Image, b: &Image, threshold: u8) -> f64 {
     if a.data.len() != b.data.len() || a.data.is_empty() {
         return 1.0;
@@ -153,22 +146,16 @@ pub fn diff_ratio(a: &Image, b: &Image, threshold: u8) -> f64 {
     diff as f64 / (a.data.len() / 4) as f64
 }
 
-/// 效果相对背景的可见度。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EffectMetrics {
-    /// 颜色差（任一通道 > threshold）像素占比。
     pub ratio: f64,
-    /// 这些像素上最大通道差的均值 / 255。
     pub salience: f64,
-    /// 按差异强度加权的覆盖率：每像素权重 `clamp((d − 24) / 96, 0, 1)`（d 为最大通道差），
-    /// 暗角、雾这类大面积微弱变化几乎不计，清晰的主体按面积计。
     pub weighted: f64,
 }
 
 const WEIGHT_LO: u8 = 24;
 const WEIGHT_SPAN: f64 = 96.0;
 
-/// 计算 [`EffectMetrics`]；尺寸不同或为空时全为 0。
 pub fn effect_metrics(frame: &Image, backdrop: &Image, threshold: u8) -> EffectMetrics {
     if frame.data.len() != backdrop.data.len() || frame.data.is_empty() {
         return EffectMetrics::default();
@@ -200,10 +187,8 @@ pub fn effect_metrics(frame: &Image, backdrop: &Image, threshold: u8) -> EffectM
     }
 }
 
-/// 封面评分的满分覆盖：加权覆盖超过它后线性回落，到两倍时为 0（全屏闪白、糊满镜头不是好封面）。
 pub const COVER_FULL: f64 = 0.35;
 
-/// 封面评分：加权覆盖率 `w`；`w ≤ COVER_FULL` 时等于 `w`，之后线性回落到 `2·COVER_FULL` 处为 0。
 pub fn cover_score(m: &EffectMetrics) -> f64 {
     let w = m.weighted;
     if w <= COVER_FULL {
@@ -285,13 +270,11 @@ mod tests {
         assert!((m.weighted - 0.2).abs() < 1e-12);
         assert_eq!(effect_metrics(&back, &back, 2), EffectMetrics::default());
 
-        // 微弱的全屏暗角：覆盖率 100%，但加权覆盖接近 0，不应胜过小而清晰的主体。
         let vignette = paint(&back, 100, [40, 42, 50, 255]);
         let small = paint(&back, 5, [255, 220, 120, 255]);
         let mv = effect_metrics(&vignette, &back, 2);
         assert_eq!(mv.ratio, 1.0);
         assert!(cover_score(&effect_metrics(&small, &back, 2)) > cover_score(&mv));
-        // 暗角叠在主体上不加分；全屏闪白得 0 分。
         let both = paint(&vignette, 5, [255, 220, 120, 255]);
         assert!(
             cover_score(&effect_metrics(&both, &back, 2))
@@ -299,7 +282,6 @@ mod tests {
         );
         let flash = paint(&small, 100, [250, 250, 250, 255]);
         assert_eq!(cover_score(&effect_metrics(&flash, &back, 2)), 0.0);
-        // 更大的清晰主体得分更高，超过满分覆盖后回落。
         assert!(cover_score(&m) > cover_score(&effect_metrics(&small, &back, 2)));
         let mut big = m;
         big.weighted = 0.6;

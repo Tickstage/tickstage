@@ -1,4 +1,3 @@
-"""Assertions shared by the live runner and its negative tests."""
 import re
 from collections import Counter
 from itertools import zip_longest
@@ -53,8 +52,6 @@ def inventory(data):
 
 def rewards(table, before, after):
     require(not before and after, "奖励必须来自空背包开局后的实际新增")
-    # Enumerate the reachable inventories. Chance entries are rolled once;
-    # weighted entries are sampled with replacement for each pool roll.
     def amounts(entry):
         n = entry["item"].get("amount", 1)
         return [n] if isinstance(n, int) else range(n["min"], n["max"] + 1)
@@ -141,7 +138,6 @@ def live_events(replay, inputs, case, info, damage):
 
 
 def compare(paper, offline):
-    """Retain the first divergence even when winner/digest happen to match."""
     differences, result = [], {}
     for replay in (paper, offline):
         require(replay["format"] == "studio.replay" and replay["seed"] == 7, "回放格式或种子错误")

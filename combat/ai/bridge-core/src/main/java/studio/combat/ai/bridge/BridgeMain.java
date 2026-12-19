@@ -22,10 +22,6 @@ import studio.combat.sim.Outcome;
 import studio.combat.sim.SimOptions;
 import studio.combat.sim.Simulation;
 
-/**
- * 用 combat-ai 档案驱动 combat/core 遭遇：输出标准 studio.replay 回放和 studio.combat.ai.decisions 决策追踪。
- * <pre>run &lt;encounter.json&gt; --profile actor=file.json... [--team team=coord.json]... [--seed N] [--out DIR]</pre>
- */
 public final class BridgeMain {
     static final String DEFAULT_TEAM = """
             {"duties":[{"duty":"tank","prefer":["guardian"],"fallback":"highestMaxHp"},{"duty":"healer","prefer":["healer"]}]}""";
@@ -34,7 +30,6 @@ public final class BridgeMain {
         System.exit(run(args));
     }
 
-    /** 退出码：0 成功；1 输入文件、遭遇或档案有误；2 用法错误。 */
     static int run(String[] args) {
         if (args.length < 2 || !args[0].equals("run")) {
             System.err.println("用法：run <encounter.json> --profile actor=file.json... [--team team=coord.json]... [--seed N] [--out DIR]");

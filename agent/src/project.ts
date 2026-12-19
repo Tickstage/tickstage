@@ -1,7 +1,3 @@
-/**
- * 作品项目：清单 tickstage.project.json + 数据文件（默认）或可信 TS 脚本。
- * 负责：加载与校验清单、把「内容 + 变体 + 机位」合成 v1 场景、维护合成后 pointer → 源文件字段的映射。
- */
 import { native } from './backend.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -17,10 +13,8 @@ export const STATE_DIR = '.studio-agent';
 export const OUT_DIR = 'out';
 export const EXPORT_TARGET = 'minecraft-java-1.21.11+paper';
 
-// 和 tickstage-project 共用一份规范，桌面运行包也包含此文件。
 export const PROJECT_SCHEMA = JSON.parse(readFileSync(new URL('../../schemas/v1/project.schema.json', import.meta.url), 'utf8'));
 
-/** 有多个可渲染条目时明确指定 fx，保留原有单 scene/script 工程的默认入口。 */
 export function effectManifest(doc: any, fx?: string): Manifest | undefined {
   const ids = Object.keys(doc?.fx ?? {}).filter(id => ['scene', 'script', 'model'].includes(doc.fx[id]?.kind));
   const scenes = ids.filter(id => doc.fx[id].kind !== 'model');
@@ -86,7 +80,6 @@ export interface Output {
   stripCount?: number;
 }
 
-/** 一条诊断（尚未富化）。 */
 export interface Issue {
   code: string;
   message: string;
@@ -110,9 +103,7 @@ export interface LoadedFile {
 }
 
 export interface Workspace {
-  /** 允许创建/读写项目的根目录（realpath）。 */
   roots: string[];
-  /** 宿主显式授信、允许运行 TS 的目录（realpath）。工具调用无法修改。 */
   trustedScriptRoots: string[];
 }
 
@@ -127,7 +118,6 @@ export class Project {
     this.ws = ws;
   }
 
-  /** 只做路径与工作区检查、不校验清单：供文件读写工具使用（清单写坏了也要能修）。 */
   static openRaw(dir: string, ws: Workspace): Project {
     const root = realish(dir);
     if (!ws.roots.some((r) => isInside(root, r))) {
@@ -156,7 +146,6 @@ export class Project {
     return this.ws.trustedScriptRoots.some((r) => isInside(this.root, r));
   }
 
-  /** 解析项目内相对路径；越界（.. 或符号链接逃逸）即报错。 */
   resolve(relPath: string, forWrite = false): string {
     if (path.isAbsolute(relPath)) throw new ToolError('path_outside_project', `必须是项目内相对路径：${relPath}`);
     const abs = path.resolve(this.root, relPath);
@@ -196,7 +185,6 @@ export class Project {
     return f;
   }
 
-  /** 源文件位置：pointer → 行列（不存在时回退到最近祖先）。 */
   where(file: string, pointer: string): Issue {
     const out: Issue = { code: '', message: '', file, pointer };
     try {
@@ -210,7 +198,6 @@ export class Project {
         if (l.missing) out.nearestPointer = l.pointer;
       }
     } catch {
-      /* 文件读不到时只给 pointer */
     }
     delete (out as Partial<Issue>).code;
     delete (out as Partial<Issue>).message;
@@ -298,7 +285,6 @@ export class Project {
     return path.join(this.root, OUT_DIR, ...(this.manifest?.isolated ? ['fx', this.manifest.fxId] : []), ...p);
   }
 
-  /** 项目内源文件清单（不含产物目录），用于 status / 只读浏览。 */
   sourceFiles(): string[] {
     const out: string[] = [];
     const walk = (d: string) => {
@@ -327,9 +313,7 @@ function subSchemaProps(ptr: string): Record<string, unknown> {
   return s?.properties ?? {};
 }
 
-// ---------------- 合成 ----------------
 
-/** 合成后场景 pointer → 源文件位置。按最长前缀匹配。 */
 export interface SourceRef { scene: string; file: string; pointer: string; via: string }
 
 export class SourceMap {
@@ -337,7 +321,6 @@ export class SourceMap {
   add(scene: string, file: string, pointer: string, via: string): void {
     this.entries.push({ scene, file, pointer, via });
   }
-  /** 合成场景中的 pointer 映射到源文件 pointer。 */
   map(scenePtr: string): SourceRef | undefined {
     let best: SourceRef | undefined;
     for (const e of this.entries) {
@@ -362,16 +345,13 @@ const ARRAY_KEYS = ['blocks', 'emitters', 'displays', 'x-layers'] as const;
 const BASE_KEYS = ['version', 'seed', 'durationTicks', 'environment', 'camera', 'meta', ...ARRAY_KEYS];
 
 export interface Content {
-  /** 不含 camera 的场景内容。 */
   scene: Record<string, any>;
-  /** 内容自带的 camera（data 的 base.camera 或 ts 脚本生成的 camera）。 */
   camera?: Record<string, unknown>;
   map: SourceMap;
   issues: Issue[];
   inputs: { file: string; sha256: string }[];
 }
 
-/** 解析带 @id 段的 pointer 到实际数组下标。 */
 export function resolveIdPointer(scene: unknown, ptr: string): string | { error: string } {
   const segs = splitPointer(ptr);
   const out: (string | number)[] = [];
@@ -426,10 +406,6 @@ function removeAt(root: any, ptr: string): string | undefined {
   return undefined;
 }
 
-/**
- * data 项目：base + include（项目级 + 变体级）→ 应用 seed/durationTicks/remove/set。
- * x-layers 里指向项目内文件的相对路径会改写为相对合成场景目录（.studio-agent/scenes）。
- */
 export function compileData(p: Project, variantName: string): Content {
   const m = p.manifest;
   if (m.source.kind !== 'data') throw new Error('not data');
@@ -487,7 +463,6 @@ export function compileData(p: Project, variantName: string): Content {
       if (k.startsWith('$') || k === 'note') continue;
       if (!allowed.includes(k)) {
         if (isBase && !k.startsWith('x-')) {
-          // 未知顶层字段原样交给后端，由 core 报 unknown_field/unrendered_field
           scene[k] = x;
           map.add(`/${k}`, file, `/${k}`, via);
           continue;
@@ -591,7 +566,6 @@ function rewriteLayerRefs(p: Project, layer: unknown, srcDir: string, sceneDir: 
   return walk(layer, ptr);
 }
 
-/** 机位：返回 camera 对象与其源位置。 */
 export function shotCamera(p: Project, shot: string, content: Content): { camera?: Record<string, unknown>; ref?: { file: string; pointer: string }; issues: Issue[]; input?: { file: string; sha256: string } } {
   const s = p.manifest.shots[shot];
   if (typeof s === 'object') return { camera: s.camera, ref: { file: MANIFEST, pointer: `/preview/shots/${shot}/camera` }, issues: [] };
@@ -609,7 +583,6 @@ export function shotCamera(p: Project, shot: string, content: Content): { camera
   return { camera: f.value as Record<string, unknown>, ref: { file: f.rel, pointer: '' }, issues: [], input: { file: f.rel, sha256: f.sha256 } };
 }
 
-/** 固定键序输出场景，保证同内容同字节。 */
 export function serializeScene(content: Record<string, any>, camera: unknown): string {
   const order = ['version', 'id', 'seed', 'durationTicks', 'meta', 'camera', 'environment', 'blocks', 'emitters', 'displays', 'x-layers'];
   const out: Record<string, unknown> = {};

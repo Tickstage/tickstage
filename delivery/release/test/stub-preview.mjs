@@ -1,6 +1,3 @@
-// 测试用的 studio-fx-preview 替身：按真实工具的输出约定写 report.json / layers.json / frames / preview.mp4。
-// STUB_MODE 控制异常：wrong_playback、wrong_effect、unfaithful、mutate_snapshot、leak、random_video。
-// 通过 makeStubTool() 生成带 shebang 的可执行入口（合成交付包过不了真实工具的 bundle::verify）。
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

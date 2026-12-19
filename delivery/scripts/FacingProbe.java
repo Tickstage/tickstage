@@ -1,9 +1,3 @@
-// 只读诊断：用原版客户端自身的 FaceBakery 浮点运算求物品模型各面的 BakedQuad.direction()
-// （顶点法线来源，见 VertexConsumer.putBulkData），不启动游戏、不写任何文件。
-//
-//   java -cp "<1.21.11 Mojang 映射合并 jar>:<客户端 libraries 下全部 jar>" FacingProbe.java <模型 json>...
-//
-// 输出每个元素每个面：原方向、旋转、FaceBakery 结果、四顶点算出的法线（float）。
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;

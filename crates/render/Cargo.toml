@@ -7,7 +7,6 @@ description = "无窗口 GPU 离屏渲染 Minecraft 风格 3D 特效预览（wgp
 publish = false
 
 [dependencies]
-# Metal（macOS）与 DX12（Windows）显式开启；Linux/Windows 上 wgpu 会自动带 Vulkan/GL。
 wgpu = { version = "24.0", default-features = false, features = ["wgsl", "metal", "dx12"] }
 pollster = "0.4"
 bytemuck = { version = "1.16", features = ["derive"] }

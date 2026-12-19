@@ -27,10 +27,6 @@ import studio.combat.ai.utility.Facts;
 import studio.combat.ai.utility.Registry;
 import studio.combat.ai.utility.UtilityBrain;
 
-/**
- * 命令行：run / explain / whatif / counterfactual / experiment / validate / schema。
- * 退出码：0 成功，1 校验失败，2 用法或输入错误。
- */
 public final class Main {
     private static final PrintStream OUT = new PrintStream(System.out, true, StandardCharsets.UTF_8);
     private static final PrintStream ERR = new PrintStream(System.err, true, StandardCharsets.UTF_8);
@@ -94,7 +90,6 @@ public final class Main {
                 """);
     }
 
-    // ------------------------------------------------------------------ run
 
     private static int cmdRun(Args a) throws Exception {
         Scenario sc = Scenario.load(Path.of(a.pos(0, "scenario")));
@@ -117,7 +112,6 @@ public final class Main {
         return 0;
     }
 
-    /** 测试辅助：与 run 写出的 decisions.json 内容一致（场景信息省略）。 */
     public static Map<String, Object> decisionsDocForTest(ArenaSim.Result r) {
         List<Object> ds = new ArrayList<>();
         r.decisions().forEach(t -> ds.add(t.toJson()));
@@ -152,7 +146,6 @@ public final class Main {
         return v instanceof Number n ? n.doubleValue() : 0;
     }
 
-    // ------------------------------------------------------------------ explain
 
     private static int cmdExplain(Args a) throws Exception {
         Map<String, Object> doc = J.obj(Json.read(Path.of(a.pos(0, "decisions.json")), Json.MAX_ARTIFACT_BYTES), "decisions");
@@ -232,7 +225,6 @@ public final class Main {
         return o.toString();
     }
 
-    // ------------------------------------------------------------------ whatif
 
     private static int cmdWhatIf(Args a) throws Exception {
         Scenario sc = Scenario.load(Path.of(a.pos(0, "scenario")));
@@ -296,7 +288,6 @@ public final class Main {
         throw new IllegalArgumentException("场景里找不到档案 " + profileId);
     }
 
-    // ------------------------------------------------------------------ counterfactual
 
     @SuppressWarnings("unchecked")
     private static int cmdCounterfactual(Args a) throws Exception {
@@ -356,7 +347,6 @@ public final class Main {
                 "variant", var.summary(), "firstDivergence", div, "roleDeltas", deltas);
     }
 
-    // ------------------------------------------------------------------ experiment
 
     @SuppressWarnings("unchecked")
     private static int cmdExperiment(Args a) throws Exception {
@@ -416,7 +406,6 @@ public final class Main {
         return out;
     }
 
-    // ------------------------------------------------------------------ validate / schema
 
     private static int cmdValidate(Args a) throws Exception {
         if (a.positional.isEmpty()) throw new IllegalArgumentException("validate 需要文件");
@@ -488,7 +477,6 @@ public final class Main {
         return 0;
     }
 
-    // ------------------------------------------------------------------ args
 
     static final class Args {
         String cmd;

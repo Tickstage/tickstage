@@ -1,4 +1,3 @@
-"""Official HTTPS metadata and payload checks. No automatic redirects, cookies or auth."""
 import hashlib
 import http.client
 import json
@@ -46,7 +45,6 @@ def size(value, cap):
 
 
 def check_url(url, host):
-    # Match the authority as written, including any userinfo/port. No parameters.
     require(host in (META, DATA, OBJECTS) and isinstance(url, str)
             and re.fullmatch(r"https://" + re.escape(host) + r"/[a-zA-Z0-9._/-]+", url)
             and all(p not in ("", ".", "..") for p in urlsplit(url).path.split("/")[1:]),
@@ -72,7 +70,6 @@ def request(url, limit):
 
 
 def fetch(transport, url, host, limit, expected=None):
-    """For version JSON only a hash is published. Root manifest trust is HTTPS."""
     for _ in range(4):
         check_url(url, host)
         status, location, body = transport(url, limit)

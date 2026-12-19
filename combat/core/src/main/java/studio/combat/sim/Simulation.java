@@ -16,28 +16,14 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.TreeMap;
 
-/**
- * Deterministic fixed-step encounter simulation (20 tick/s). One instance = one run; not thread-safe, but any number
- * of instances may run in parallel over the same {@link Encounter}.
- *
- * <p>Order inside tick t: (0) poses due at t, by (tick, submission order); (1) external inputs due at t, by (tick,
- * submission order); (2) scheduled jobs due at t, by (tick, schedule sequence); (3) resource regeneration; (4) decisions
- * of idle actors in processing order; (5) movement, then body separation; (6) cancelled-telegraph cleanup; (7) end check;
- * (8) frame/digest. Every event emitted while processing tick t carries tick t, and the frame for t is the state after all of it.
- *
- * <p>{@link #close()} ends the session at any time: nothing runs, fires or stays scheduled afterwards.
- */
 public final class Simulation implements WorldView, AutoCloseable {
     public static final double RELEASE_LEASH = 1.5;
     public static final double TURN_DEG_PER_TICK = 30;
-    /** Under forced motion, stun, root or a phase transition a pose may only turn the actor: XZ must stay within this. */
     public static final double POSE_HOLD_TOLERANCE = 0.05;
-    /** After such a refusal, the next pose must land within this XZ distance of the simulated position. */
     public static final double POSE_RESYNC_TOLERANCE = 1.0;
 
     private final Encounter enc;
     private final SimOptions opts;
-    /** Null on a flat arena: every terrain branch below is then skipped and the v1.0 statements run unchanged. */
     private final TerrainMap terrain;
     private final long seed;
     private final Scope root;
@@ -58,7 +44,6 @@ public final class Simulation implements WorldView, AutoCloseable {
     private int tick;
     private boolean finished;
     private boolean constructing, stepping, closing, midTick;
-    /** False while a tick is being processed and not yet chained into the digest (also after a callback threw mid-tick). */
     private boolean committed = true;
     private String closeReason;
     private CloseReport closeReport;
@@ -85,7 +70,6 @@ public final class Simulation implements WorldView, AutoCloseable {
 
     private record Proj(long id, String caster, Scope scope, int arrive) {}
 
-    /** Execution context of an effect list. */
     private record Ctx(ActorState caster, ActorState target, Vec3 point, double scale, Scope scope, String ability, String hitFx) {
         Ctx with(ActorState t, Scope s) { return new Ctx(caster, t, point, scale, s, ability, hitFx); }
     }
@@ -124,26 +108,13 @@ public final class Simulation implements WorldView, AutoCloseable {
         return new Input(in.tick(), in.actor(), d, null, in.note());
     }
 
-    // ================================================================== public API
 
-    /** Ignored after {@link #close()}. */
     public void addListener(CombatListener l) { if (!closing) listeners.add(l); }
 
-    /** Replace the brain of one actor (works for actors spawned later too, by id). Ignored after {@link #close()}. */
     public void setPolicy(String actorId, DecisionPolicy p) { if (!closing) policies.put(actorId, p); }
 
-    /** Queue an external input. Inputs for a past tick are rejected when processed. Ignored after {@link #close()}. */
     public void submit(Input in) { if (!closing) inputs.add(new Pending(in, inputSeq++, constructing)); }
 
-    /**
-     * Queue an externally authoritative position and yaw (degrees, any finite value; wrapped) for a scripted or mixed
-     * actor, applied at the start of {@code tick} before that tick's inputs. Only XZ is used ({@code pos.y} is projected
-     * onto the arena floor); a pose within an actor radius of the edge is clamped inside. The pose holds for that tick
-     * only: no walking, body separation or automatic turning moves the actor in that tick, while forced displacement
-     * still applies. It never touches the current cast, move target or control lock. Illegal poses never throw: they are
-     * refused when their tick is processed with a {@code reject} event ({@code source:"pose"}) carrying the authoritative
-     * {@code pos}, plus a runtime diagnostic. Ignored after {@link #close()}.
-     */
     public void submitPose(int tick, String actorId, Vec3 pos, double yawDeg) {
         if (!closing) poses.add(new PendingPose(new Pose(tick, actorId, pos, yawDeg), poseSeq++, constructing));
     }
@@ -151,20 +122,15 @@ public final class Simulation implements WorldView, AutoCloseable {
     public long seed() { return seed; }
     public boolean finished() { return finished; }
     public Outcome outcome() { return outcome; }
-    /** True once {@link #close()} was called (also while a close requested inside {@code step()} is completing). */
     public boolean closed() { return closing; }
-    /** What {@link #close()} released; null before it completed. */
     public CloseReport closeReport() { return closeReport; }
-    /** Chained digest over every processed tick's canonical state (16 hex chars). */
     public String digest() { return String.format("%016x", chain); }
 
-    /** Runs to the natural end; returns early with {@code null} when closed before it. */
     public Outcome run() {
         while (!finished && !closing) step();
         return outcome;
     }
 
-    /** Process exactly one tick. No-op once finished or closed. */
     public void step() {
         if (finished || closing) return;
         stepping = true;
@@ -201,21 +167,9 @@ public final class Simulation implements WorldView, AutoCloseable {
         if (finished) outcome = buildOutcome();
     }
 
-    // ================================================================== close
 
-    /** Same as {@code close("closed")}. */
     @Override public void close() { close("closed"); }
 
-    /**
-     * End the session and release everything it still holds. Idempotent. Safe before the first step, between steps, after
-     * the natural end, or from inside a listener/policy callback. Never rewrites history: committed frames, events,
-     * {@link #outcome()} and {@link #digest()} stay as they were, actors keep their last state (summons are not despawned),
-     * and an early close leaves {@code outcome()} null. Called from a callback inside {@code step()} before that tick was
-     * committed (or after a callback threw out of it), the rest of the tick is dropped (no more events, no frame, no digest;
-     * actors may show partial state).
-     * Afterwards no decision, job, input, pose or event runs; {@code step}, {@code submit*}, {@code setPolicy} and
-     * {@code addListener} become no-ops. Listeners get one {@link CombatListener#onClose}, then are detached.
-     */
     public void close(String reason) {
         if (closing) return;
         closing = true;
@@ -248,7 +202,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         for (CombatListener l : ls) l.onClose(closeReport);
     }
 
-    // ================================================================== WorldView
 
     @Override public int tick() { return tick; }
     @Override public Encounter encounter() { return enc; }
@@ -259,7 +212,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         return l;
     }
 
-    /** All actors ever spawned (including removed summons), in processing order. */
     public List<ActorView> allActors() { return actorViews; }
 
     @Override public ActorView actor(String id) { return byId.get(id); }
@@ -325,11 +277,9 @@ public final class Simulation implements WorldView, AutoCloseable {
         return terrain == null || !t.cover() || terrain.visible(t.center(), p, radius);
     }
 
-    // single-entry cache: check() and the apply() right after it plan the same move once
     private int planActor = -1, planTick = -1;
     private Vec3 planFrom, planTo;
     private PathResult planned;
-    /** Set by check() when a move fails for want of a route; carried into that reject event as {@code path}. */
     private PathResult pathRefusal;
 
     private PathResult plan(ActorState a, Vec3 point) {
@@ -345,7 +295,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         return r;
     }
 
-    // ================================================================== infrastructure
 
     private Scope scope(Scope parent, String label) { return new Scope(scopeSeq++, parent, label); }
 
@@ -379,7 +328,6 @@ public final class Simulation implements WorldView, AutoCloseable {
 
     private int liveCount() { int n = 0; for (ActorState a : actors) if (!a.removed) n++; return n; }
 
-    // ================================================================== legality (single entry point)
 
     private static Rejection rej(String code, String msg, String hint) { return new Rejection(code, msg, hint); }
 
@@ -471,7 +419,6 @@ public final class Simulation implements WorldView, AutoCloseable {
 
     private static boolean finite(Vec3 p) { return Double.isFinite(p.x()) && Double.isFinite(p.y()) && Double.isFinite(p.z()); }
 
-    /** Canonical form of a legal cast: self -> caster, none -> nothing, point -> point only, enemy/ally -> actor only. */
     private Decision.Cast normalize(ActorState a, Decision.Cast c) {
         Encounter.AbilityDef ab = enc.abilities().get(c.ability());
         return switch (ab.target()) {
@@ -534,7 +481,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         emit("decision", a, target == null ? null : byId.get(target), ability, point, "choice", d.kind(), "reason", reason, "source", source, "path", route);
     }
 
-    // ================================================================== inputs
 
     private void applyInput(Pending p) {
         Input in = p.input();
@@ -588,7 +534,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         emit("reject", a, target, null, null, "code", code, "reason", code, "source", "input", "choice", "external_damage");
     }
 
-    // ================================================================== poses
 
     private void applyPose(PendingPose pp) {
         Pose p = pp.pose();
@@ -642,7 +587,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         a.lastPoseReject = null;
     }
 
-    /** Every refusal is counted and emitted; only the first of a same-code streak per actor goes into the outcome's list. */
     private void rejectPose(ActorState a, Pose p, String code, String msg, String hint) {
         rejectionCount++;
         boolean repeat = a != null && code.equals(a.lastPoseReject);
@@ -697,7 +641,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         }
     }
 
-    // ================================================================== decisions
 
     private DecisionPolicy policyFor(ActorState a) {
         return policies.computeIfAbsent(a.id, k -> Policies.builtin(a.def.brain().policy()));
@@ -721,7 +664,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         }
     }
 
-    // ================================================================== cast pipeline
 
     private void startCast(ActorState a, Encounter.AbilityDef ab, String target, Vec3 point) {
         ActorState.Cast c = new ActorState.Cast(ab, target, point, scope(a.phaseScope, "cast:" + ab.id()), tick);
@@ -804,7 +746,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         a.nextDecision = Math.min(a.nextDecision, tick + 1);
     }
 
-    // ================================================================== effects
 
     private void run(List<Effect> list, Ctx c) {
         for (Effect e : list) {
@@ -960,7 +901,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         emit("status", r, r, null, null, "op", why.equals("expire") ? "expire" : "remove", "status", inst.def.id(), "reason", why);
     }
 
-    // ---------------------------------------------------------------- area / projectile / spawn / displace
 
     private void area(Effect.Area ar, Ctx c) {
         Vec3 anchor = switch (ar.at()) {
@@ -1105,7 +1045,6 @@ public final class Simulation implements WorldView, AutoCloseable {
                 "blocked", wall);
     }
 
-    // ================================================================== death, phases, cleanup
 
     private void kill(ActorState r, ActorState src, String ability) {
         if (!r.alive) return;
@@ -1178,7 +1117,6 @@ public final class Simulation implements WorldView, AutoCloseable {
             }
     }
 
-    // ================================================================== movement
 
     private void faceNow(ActorState a, Vec3 p) {
         if (a.posedTick == tick) return;
@@ -1223,7 +1161,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         separate();
     }
 
-    /** {@link #move()} for one actor when obstacles exist: swept forced motion, path following, stuck detection. */
     private void moveOnTerrain(ActorState a) {
         Vec3 start = a.pos;
         a.movedThisTick = false;
@@ -1249,7 +1186,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         if (!posed && a.moveDest != null && a.cast == null && !a.transitioning() && !a.hasFlag("stun") && !a.hasFlag("root")) {
             if (a.path == null || a.path.isEmpty()) a.path = new ArrayList<>(List.of(a.moveDest));
             double step = a.moveSpeed() / 20.0, left = step;
-            // net progress since the previous walking tick, so a step undone by body separation does not count
             double progress = a.walkFrom == null ? step : start.distXZ(a.walkFrom);
             a.walkFrom = start;
             walking = p.distXZ(a.moveDest) > 1e-6;
@@ -1294,7 +1230,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         if (look != null && a.pos.distXZ(look) > 1e-6) a.yaw = turn(a.yaw, a.pos.yawTo(look));
     }
 
-    /** Ticks without progress before the route is re-planned, and before the move is dropped with a {@code reject}. */
     static final int STUCK_REPLAN_TICKS = 10, STUCK_GIVE_UP_TICKS = 30;
 
     private void abandonMove(ActorState a, String code, String why, PathResult pr) {
@@ -1346,7 +1281,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         }
     }
 
-    /** Body separation that never pushes into a wall: whatever one side cannot take is handed to the other. */
     private void separateOnTerrain(ActorState a, ActorState b, boolean pa, boolean pb, double dx, double dz, double pushA, double pushB) {
         if (!pa) {
             Vec3 from = a.pos;
@@ -1389,7 +1323,6 @@ public final class Simulation implements WorldView, AutoCloseable {
         a.actionAbility = ab;
     }
 
-    /** Frame helpers for recorders: anim name, ability and start tick of the current action, and stage progress 0..1. */
     public String actionAnim(ActorView v) { return ((ActorState) v).actionAnim; }
     public String actionAbility(ActorView v) { return ((ActorState) v).actionAbility; }
     public int actionTick(ActorView v) { return ((ActorState) v).actionTick; }
@@ -1402,14 +1335,12 @@ public final class Simulation implements WorldView, AutoCloseable {
         return Math.max(0, Math.min(1, (tick + 1 - a.cast.stageStart) / (double) len));
     }
 
-    /** Current focus: cast target, else facing target (for renderers / debugging). */
     public String focusOf(ActorView v) {
         ActorState a = (ActorState) v;
         if (a.cast != null && a.cast.target != null && !a.cast.target.equals(a.id)) return a.cast.target;
         return a.face;
     }
 
-    // ================================================================== end / digest / outcome
 
     private String winner;
     private String reason;

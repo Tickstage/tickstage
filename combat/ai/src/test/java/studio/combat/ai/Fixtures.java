@@ -22,7 +22,6 @@ import studio.combat.ai.perception.WorldFrame;
 import studio.combat.ai.utility.AgentProfile;
 import studio.combat.ai.utility.Registry;
 
-/** 测试用的小世界：手工构造公开帧，经真实 Perceiver 生成观察。 */
 public final class Fixtures {
     private Fixtures() {}
 
@@ -33,7 +32,6 @@ public final class Fixtures {
 
     public static Path scenarioPath() { return examples().resolve("crystal_colossus.json"); }
 
-    /** 20×20 空地，外圈墙。 */
     public static GridMap openMap(int w, int d) {
         List<String> rows = new ArrayList<>();
         for (int k = 0; k < d; k++) {
@@ -64,7 +62,6 @@ public final class Fixtures {
                 skills, Map.of());
     }
 
-    /** 一段恒定的世界历史：每 tick 一样，除了 hazards 按 publishTick 出现。 */
     public static final class World {
         public final GridMap map;
         public final Map<Integer, WorldFrame> frames = new HashMap<>();
@@ -82,7 +79,6 @@ public final class Fixtures {
             return this;
         }
 
-        /** 直接放入帧（可包含「未来」预警，检验感知层是否过滤）。 */
         public World rawFrame(int tick, List<PerceivedActor> actors, List<PerceivedHazard> hazards) {
             List<PerceivedActor> as = new ArrayList<>();
             for (PerceivedActor a : actors) as.add(at(a, tick));

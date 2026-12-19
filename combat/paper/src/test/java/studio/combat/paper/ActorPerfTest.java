@@ -21,7 +21,6 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-/** 角色表现层分项计时（{@link ActorPerf}）与去重（位置/名牌未变不再下发）。不依赖 Bukkit。 */
 class ActorPerfTest {
 
     static ActorFrame at(double x, int tick, String label) {
@@ -44,7 +43,6 @@ class ActorPerfTest {
         assertEquals(2, out.moves, "实体重建后保守地重新下发");
     }
 
-    /** 计数替身：记录名牌与 move 调用次数。 */
     static final class CountingParts extends ActorPackTest.RecParts implements ActorModels.Spawned {
         int plates;
         boolean valid = true;
@@ -115,7 +113,6 @@ class ActorPerfTest {
         long[] work = {1, 8, 2, 7, 3, 6, 4, 5};
         for (int i = 0; i < work.length; i++) {
             perf.beginTick(i, i * 10);
-            // 合成起点：本段耗时 = work ms（跨度取 max(墙钟跨度, 顶层之和)，排名不受机器负载影响）
             perf.add(i == 1 ? ActorPerf.Phase.MODEL_SPAWN : ActorPerf.Phase.PARTICLES, System.nanoTime() - work[i] * 1_000_000L);
         }
         Map<String, Object> r = perf.report(99, 990, null);
@@ -123,7 +120,6 @@ class ActorPerfTest {
         assertEquals(5, slow.size());
         List<Object> renders = new ArrayList<>();
         for (Object o : slow) renders.add(((Map<?, ?>) o).get("render"));
-        // 按跨度从大到小：work 8,7,6,5,4 → render 2,4,6,8,7
         assertEquals(List.of(2, 4, 6, 8, 7), renders);
         Map<?, ?> top = (Map<?, ?>) slow.get(0);
         assertEquals(2, top.get("created"), "下一次 beginTick 带回的上一 tick 新建数");
@@ -136,7 +132,6 @@ class ActorPerfTest {
         assertTrue(stage >= 36 * 0.3 && span >= stage, "stage " + stage + " span " + span);
     }
 
-    // ------------------------------------------------------------------ 整局（离线：部件实体为替身，只测纯 Java 部分）
 
     static final class PerfStage implements Stage {
         final ActorPerf perf = new ActorPerf();
@@ -195,7 +190,6 @@ class ActorPerfTest {
         assertEquals(5, ((Number) first.get("n")).intValue());
         assertTrue(stage.models.movesSkipped() > 0 && stage.models.platesSkipped() > 0 && stage.models.transformsSent() > 0, "回收后计数仍含已移除角色");
 
-        // 计时与去重不影响战斗：与方块替身同摘要
         Fakes.FakeStage plain = new Fakes.FakeStage();
         CombatSession b = CombatSession.open("pp", Fakes.builtin("prism-choir"), null, "arena_world", 1000.5, 70, -200.5, plain,
                 new Fakes.FakeSink(Set.of()), Fakes.mapOf(CleanupTest.MAP), Fakes.realCaps(), Fakes.cfg(0, 0), new Fakes.FakePort(), m -> {});

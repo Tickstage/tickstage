@@ -1,5 +1,3 @@
-//! Debug preview: orthographic, flat-shaded SVG of a frame's draw list.
-//! Not a renderer — only for quickly eyeballing poses and layouts.
 
 use crate::math::{cos, sin, Vec3};
 use crate::sample::Frame;
@@ -7,17 +5,14 @@ use std::fmt::Write;
 
 const FACES: [[usize; 4]; 6] = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
 
-/// `yaw`/`pitch` in degrees orbit the view around the scene; `ground_y` draws a grid.
 pub fn frame_svg(frame: &Frame, yaw: f64, pitch: f64, ground_y: f64, size: u32) -> String {
     let (yr, pr) = (yaw.to_radians(), pitch.to_radians());
-    // View basis: right, up, toward-viewer.
     let fwd = Vec3::new(sin(yr) * cos(pr), sin(pr), cos(yr) * cos(pr));
     let right = Vec3::Y.cross(fwd).normalized_or(Vec3::X);
     let up = fwd.cross(right);
     let project = |p: Vec3| (p.dot(right), -p.dot(up), p.dot(fwd));
     let light = Vec3::new(0.4, 0.8, 0.45).normalized_or(Vec3::Y);
 
-    // (depth, 2D points, fill, alpha)
     type Poly = (f64, Vec<(f64, f64)>, String, f64);
     let mut polys: Vec<Poly> = Vec::new();
     for d in &frame.draws {

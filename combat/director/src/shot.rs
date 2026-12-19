@@ -1,4 +1,3 @@
-//! 出片请求 `studio.director.shot` v1 与时间映射（输出帧 ↔ 回放 tick，含慢放）。
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -16,32 +15,24 @@ pub struct ShotDoc {
     pub id: String,
     #[serde(default)]
     pub output: Output,
-    /// 时间片，闭区间 `[fromTick, toTick]`：两端都出帧，最后一帧恰好落在 `toTick`。
     #[serde(default)]
     pub range: Option<Range>,
-    /// 手动慢放/快进段。
     #[serde(default)]
     pub speed: Vec<SpeedSeg>,
-    /// 片尾延长（tick）：回放结束后保持最后状态继续出片，让结尾的倒地/消散播完。
-    /// 缺省：最后 30 tick 内有 death/phase 事件时为 48，否则 0。
     #[serde(default)]
     pub tail_ticks: Option<f64>,
-    /// 是否按绑定里的 slowmo 提示自动慢放。
     #[serde(default)]
     pub auto_slowmo: bool,
     #[serde(default)]
     pub camera: CameraSpec,
-    /// 时间段内覆盖机位。
     #[serde(default)]
     pub segments: Vec<Segment>,
     #[serde(default = "d_true")]
     pub particles: bool,
     #[serde(default = "d_true")]
     pub hud: bool,
-    /// 额外关键帧（回放 tick）；另外总会按事件自动取关键帧。
     #[serde(default)]
     pub keyframes: Vec<f64>,
-    /// 封面 tick；缺省自动挑选。
     #[serde(default)]
     pub cover: Option<f64>,
     #[serde(flatten)]
@@ -96,7 +87,6 @@ pub struct Range {
 pub struct SpeedSeg {
     pub from_tick: f64,
     pub to_tick: f64,
-    /// 回放速度倍率：0.25 = 四分之一速慢放。
     pub rate: f64,
 }
 
@@ -120,10 +110,8 @@ pub struct CameraKey {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CameraSpec {
-    /// Explicit world-space camera keys, at absolute replay ticks within this shot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub track: Vec<CameraKey>,
-    /// auto | overview | follow | third_person | first_person | orbit | fixed
     #[serde(default = "d_mode")]
     pub mode: String,
     #[serde(default)]
@@ -136,7 +124,6 @@ pub struct CameraSpec {
     pub side: Option<f32>,
     #[serde(default)]
     pub fov: Option<f32>,
-    /// orbit：度/秒（回放时间）。
     #[serde(default)]
     pub orbit_speed: Option<f32>,
     #[serde(default)]
@@ -145,13 +132,10 @@ pub struct CameraSpec {
     pub eye: Option<[f32; 3]>,
     #[serde(default)]
     pub target: Option<[f32; 3]>,
-    /// 平滑角频率（rad/s），越大越跟手。
     #[serde(default)]
     pub stiffness: Option<f32>,
-    /// 第一人称贴近大型角色时的处理：`push`（缺省，把视点推出对方体外）| `third_person`（该段降级为过肩）| `off`（不处理）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fp_intrusion: Option<String>,
-    /// auto：是否先为击倒等关键时刻预留镜头（提前量 + 停留）。缺省 true；false 退回旧的纯贪心分镜。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_moments: Option<bool>,
 }
@@ -194,7 +178,6 @@ pub fn load_str(src: &str) -> Result<ShotDoc, String> {
     Ok(doc)
 }
 
-/// 输出帧 → 回放 tick 的映射。纯函数，同一请求永远得到同一序列。
 #[derive(Debug, Clone, Serialize)]
 pub struct TimeMap {
     pub fps: u32,
@@ -214,7 +197,6 @@ impl TimeMap {
         let rate_at = |t: f64| -> f64 {
             let mut r = 1.0f64;
             for &(a, b, rr) in &segs {
-                // 进出各 RAMP tick 的平滑过渡；手动段之间取最慢。
                 let k = if t < a - RAMP || t > b + RAMP {
                     0.0
                 } else if t < a {
@@ -235,10 +217,8 @@ impl TimeMap {
         let mut t = from;
         while t <= to + 1e-9 && ticks.len() < 200_000 {
             ticks.push(t);
-            // 量化到 1e-6 tick，避免累加误差让"恰好落在事件 tick 上"的帧早于事件。
             t = ((t + step * rate_at(t)) * 1e6).round() / 1e6;
         }
-        // toTick 含端点：步进没恰好落在 `to` 上时补一帧，区间末尾那个 tick 的事件因此总有帧。
         if to >= from && ticks.last().is_some_and(|&l| l < to - 1e-6) && ticks.len() < 200_000 {
             ticks.push(to);
         }
@@ -249,7 +229,6 @@ impl TimeMap {
         self.ticks.len()
     }
 
-    /// 首个 tick ≥ `tick` 的输出帧。
     pub fn frame_of(&self, tick: f64) -> Option<usize> {
         let i = self.ticks.partition_point(|&t| t < tick - 1e-9);
         (i < self.ticks.len()).then_some(i)
@@ -260,7 +239,6 @@ impl TimeMap {
     }
 
     pub fn rate_at_frame(&self, i: usize) -> f64 {
-        // 末尾两帧之间可能是补到 toTick 的短步，不代表慢放：沿用前一步。
         let i = i.min(self.ticks.len().saturating_sub(3));
         if i + 1 < self.ticks.len() {
             (self.ticks[i + 1] - self.ticks[i]) * self.fps as f64 / self.tick_rate

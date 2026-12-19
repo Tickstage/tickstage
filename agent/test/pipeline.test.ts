@@ -1,7 +1,3 @@
-/**
- * 真实后端（studio / studio-fx / ffmpeg）上的流水线测试：缓存键、单依赖修改、版本不覆盖、源文件不被改、
- * 错误定位与修复、导出与复核、信任边界。没有 GPU/后端时相关用例跳过。
- */
 import assert from 'node:assert/strict';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -25,7 +21,6 @@ describe('能力发现', () => {
   test('capabilities 列出未接入模块与三个目标的差异', () => {
     const r = tool(ws, 'capabilities');
     assert.equal(r.exitCode, 0);
-    // combat/director 按真实后端探测（缺产物时为 false 的分支由 combat.test.ts 用子进程覆盖）
     const ctc = combatToolchain();
     assert.equal(r.data.modules.combat.available, ctc.java.available && ctc.core.available);
     assert.equal(r.data.modules.director.available, !!probeDirector().available);
@@ -256,7 +251,6 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
     const bad = T('verify_package', { package: e2.data.package });
     assert.equal(bad.data.ok, false);
     assert.ok(bad.data.diagnostics.some((d: any) => d.code === 'hash_mismatch'));
-    // 缓存命中前会复算哈希：被改动的包不会再被当作 exported 返回
     const e4 = T('export', { variant: 'storm' });
     assert.equal(e4.data.status, 'exported');
     assert.equal(e4.data.cache, 'miss');
@@ -281,7 +275,6 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
   });
 
   test('后端工具版本进入缓存键：换一个（行为相同、哈希不同的）studio 可执行文件 → 校验与渲染键全部变化', () => {
-    // 包装真实配置的 studio（STUDIO_BIN / CARGO_TARGET_DIR / STUDIO_ROOT 解析结果），不假定 target/ 在仓库里
     const real = path.resolve(backendPaths.studio);
     assert.ok(existsSync(real), `配置的 studio 不存在：${real}`);
     const wrapper = path.join(ws, 'studio-wrapper.sh');
@@ -304,7 +297,6 @@ describe('渲染与缓存', { skip: !canRender && '缺 studio 或 ffmpeg' }, () 
   });
 
   test('纯粒子场景导出后核对每个发射帧，真正的空场景仍然失败', { skip: !canExport && '缺 studio-fx' }, () => {
-    // 独立工程，避免依赖前一个测试留下的导出确认或粒子数。
     const w = tmpWorkspace();
     assert.equal(tool(w, 'create_project', { dir: P }).exitCode, 0);
     const call = (name: string, args: Record<string, unknown>) => tool(w, name, { project: P, ...args });
@@ -358,7 +350,6 @@ describe('x-layers 依赖进入缓存键', { skip: !canRender && '缺 studio' },
     tool(w, 'patch_json', { project: 'lp', file: 'scene/base.json', ops: [{ op: 'set', pointer: '/x-layers', value: [{ kind: 'item-fx', id: 'ripple', pack: '../assets/pack', timeline: '../assets/ripple.timeline.json' }] }] });
     const v1 = tool(w, 'validate', { project: 'lp' });
     if (v1.exitCode !== 0) {
-      // 分层接口仍在上游开发中：后端不认识时如实跳过
       t.skip(`后端不接受该分层：${JSON.stringify(v1.data.diagnostics?.[0] ?? v1.data.errors)}`);
       return;
     }
@@ -380,12 +371,10 @@ describe('x-layers 依赖进入缓存键', { skip: !canRender && '缺 studio' },
     const d2 = tool(w, 'render', { project: 'lp', dryRun: true }).data.items[0];
     assert.notEqual(d2.versionId, d1.versionId);
     assert.equal(d2.wouldRender, true);
-    // 旧版本的依赖已变：不能再用新依赖为它补渲关键帧
     const stale = tool(w, 'report', { project: 'lp', version: d1.versionId, keyframes: true });
     assert.equal(stale.data.errors?.[0]?.code, 'stale_dependencies', JSON.stringify(stale.data));
     assert.equal(tool(w, 'report', { project: 'lp', version: d1.versionId }).exitCode, 0, '不补帧时仍可读已有产物');
     if (!canExport) return;
-    // 后端自报 item-fx 可导出：未确认近似项时 blocked，模板里是 item_fx.* 而不是 layer omit，不会静默丢掉
     const e1 = tool(w, 'export', { project: 'lp' });
     assert.equal(e1.data.status, 'blocked');
     assert.ok(!e1.data.diagnostics.some((d: any) => d.code === 'layer_not_exportable'), JSON.stringify(e1.data.diagnostics));

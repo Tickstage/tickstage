@@ -7,7 +7,6 @@ import { optimizeModel } from '../src/author/optimize.ts';
 type Box = { name: string; uuid: string; from: Vec3; to: Vec3; origin: Vec3; rotation: Vec3; faces: Record<Side, AtlasFace> };
 const boxes = (m: ModelAsset) => m.bbmodel.elements as Box[];
 
-// 原生面角顺序 TL,TR,BR,BL。每一位分别选择 X/Y/Z 的 from 或 to。
 const corners: Record<Side, number[]> = {
   north: [6, 2, 0, 4], east: [7, 6, 4, 5], south: [3, 7, 5, 1],
   west: [2, 3, 1, 0], up: [2, 6, 7, 3], down: [1, 5, 4, 0],
@@ -24,7 +23,6 @@ function faces(phase: number) {
   return result;
 }
 
-// 独立用欧拉矩阵展开各面，在每个 UV 角比较空间点，不依赖优化器的轴置换或面映射。
 function vertices(box: Box) {
   const rows: string[] = [];
   const matrix = eulerToMatrix(box.rotation);

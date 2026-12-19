@@ -4,7 +4,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import studio.combat.ai.json.J;
 
-/** 单个单位的行为统计，用于实验对比与角色差异断言。 */
 public final class Stats {
     public double damageDealt;
     public double healingDone;

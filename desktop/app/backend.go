@@ -1,7 +1,5 @@
 package main
 
-// 外部后端（打包器 studio-fx、导演 studio-director）的发现：环境变量 → 仓库内约定的构建目录 → PATH。
-// 找不到时返回可直接执行的构建命令，界面原样显示。
 
 import (
 	"os"
@@ -12,7 +10,7 @@ import (
 type Backend struct {
 	Name  string
 	Path  string
-	Hint  string // 找不到时的具体提示
+	Hint  string
 	Found bool
 }
 

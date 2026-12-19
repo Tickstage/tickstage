@@ -1,4 +1,3 @@
-//! 一次完整构建：清单 → 每个角色编译 → 资源包（可选合并）→ 服务端骨架/索引 → 参考对照 → 预览 → build.json。
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -40,7 +39,6 @@ fn pretty(v: &Value) -> Vec<u8> {
     studio_delivery::pack::pretty(v)
 }
 
-/// 只编译（不写盘）：供测试与 `inspect` 使用。
 pub fn compile_manifest(manifest_path: &Path) -> Result<(Manifest, Vec<Compiled>), Vec<String>> {
     let text = fs::read_to_string(manifest_path).map_err(|e| vec![format!("{}: {e}", manifest_path.display())])?;
     let base = manifest_path.parent().unwrap_or(Path::new("."));
@@ -72,7 +70,6 @@ pub fn pack_files(m: &Manifest, actors: &[Compiled]) -> BTreeMap<String, Vec<u8>
     files
 }
 
-/// 与 Paper 端 `RigActor` 相同语义的参考播放（直接用 studio-model 采样，不经烘焙表）。
 pub fn reference_playback(plan: &RigPlan, clip_key: &str, local_tick: u32) -> Playback {
     let Some(c) = plan.clip(clip_key) else { return Playback::default() };
     match c.mode {
@@ -92,7 +89,6 @@ pub fn reference(plan: &RigPlan, id: &str) -> Value {
         ticks.dedup();
         for t in ticks {
             let pb = reference_playback(plan, key, t);
-            // 循环用原始 tick 直接采样（studio-model 自己取模），越过边界时依赖片段首尾接缝（编译器检查 loop_not_seamless）。
             let tick = if c.mode == ClipMode::Loop { t as f64 } else { t.min(n - 1) as f64 };
             cases.push(json!({ "action": action, "clip": key, "localTick": t, "progress": -1, "matrices": mats(&pb, tick) }));
         }
@@ -105,7 +101,6 @@ pub fn reference(plan: &RigPlan, id: &str) -> Value {
         }
     }
     let idle = plan.actions.get("idle").cloned();
-    // 未映射的动作回落到 idle（没有 idle 时回到静止姿态）。
     let fb_pb = idle.as_ref().map(|k| reference_playback(plan, k, 4)).unwrap_or_default();
     cases.push(json!({ "action": "__unmapped__", "clip": idle, "localTick": 4, "progress": -1, "matrices": mats(&fb_pb, 4.0) }));
     json!({
@@ -118,7 +113,6 @@ pub fn reference(plan: &RigPlan, id: &str) -> Value {
     })
 }
 
-/// 预览姿态：(标签, 动作, 本地 tick 或进度)。
 const PREVIEW_POSES: [(&str, &str, f64); 7] =
     [("idle", "idle", 10.0), ("move", "move", 6.0), ("cast", "cast", 0.8), ("charge", "charge", 8.0), ("release", "release", 4.0), ("transition", "transition", 14.0), ("dead", "dead", 1e9)];
 
@@ -140,7 +134,6 @@ fn preview(lib: &mut studio_item_fx::AssetLibrary, plan: &RigPlan, rig: &Value) 
     vanilla::contact_sheet(&images, w, h, images.len() as u32)
 }
 
-/// 合影：第一个角色（Boss）在后方施法，其余角色在前排，各取不同动作。
 fn lineup(lib: &mut studio_item_fx::AssetLibrary, actors: &[Compiled]) -> (u32, u32, Vec<u8>) {
     let poses = ["cast", "idle", "move", "charge", "release"];
     let mut entities = Vec::new();
@@ -184,13 +177,11 @@ pub fn build(o: &BuildOptions) -> Result<Built, Value> {
     let zip = pack::zip(&files);
     let zip_hash = pack::hashes(&zip);
     write(&o.out.join("pack/actor-pack.zip"), &zip).map_err(|e| fail("write", vec![e]))?;
-    // 解包副本按内容哈希分目录，避免旧文件混入校验。
     let unpacked = o.out.join(format!("pack/unpacked-{}", &zip_hash["sha256"].as_str().unwrap()[..12]));
     for (k, v) in &files {
         write(&unpacked.join(k), v).map_err(|e| fail("write", vec![e]))?;
     }
 
-    // 原版解析回读
     let mut lib = vanilla::open(&unpacked).map_err(|e| fail("vanilla", vec![e]))?;
     let mut vanilla_report = Vec::new();
     let mut vanilla_ok = true;
@@ -200,7 +191,6 @@ pub fn build(o: &BuildOptions) -> Result<Built, Value> {
         vanilla_report.push(json!({ "id": a.id, "missingItems": missing, "diagnostics": diags }));
     }
 
-    // 合并
     let mut merge_report = Value::Null;
     if let Some(base_path) = &o.merge {
         let base_bytes = fs::read(base_path).map_err(|e| fail("merge", vec![format!("{}: {e}", base_path.display())]))?;
@@ -229,7 +219,6 @@ pub fn build(o: &BuildOptions) -> Result<Built, Value> {
         merge_report = rep;
     }
 
-    // 服务端骨架 + 索引 + 参考
     let server_dir = o.out.join("server/plugins/StudioCombat/actor-pack");
     let mut index_actors = Vec::new();
     for (a, e) in actors.iter().zip(&m.actors) {
@@ -256,7 +245,6 @@ pub fn build(o: &BuildOptions) -> Result<Built, Value> {
     }
     write(&server_dir.join("actors.json"), &pretty(&index)).map_err(|e| fail("write", vec![e]))?;
 
-    // 预览
     let mut previews = Vec::new();
     if o.preview {
         for a in &actors {

@@ -1,4 +1,3 @@
-/** Only "stage make <entry.ts>" launches this process. This is trusted local code, not a sandbox. */
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -20,7 +19,6 @@ try {
   if (!draft || typeof draft !== 'object' || typeof draft.id !== 'string') {
     throw Object.assign(new Error('Entry must export default project({id, ...})'), { code: 'invalid_entry' });
   }
-  // Keep author console output separate from the data protocol.
   writeFileSync(3, JSON.stringify({ ok: true, draft }, jsonData));
 } catch (error: any) {
   const location = String(error?.stack ?? '').split('\n').find(s => s.includes('/src/') && !s.includes('stage-worker.ts'));

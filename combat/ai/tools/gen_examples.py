@@ -1,4 +1,3 @@
-"""生成 examples/ai 下的原创示例（水晶巨灵两阶段试炼）。手改 JSON 也可以，这个脚本只是起点。"""
 import json, os, sys
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..', '..', '..', 'examples', 'ai')
@@ -255,8 +254,6 @@ scenario = {
 dump(os.path.join(OUT, "crystal_colossus.json"), scenario)
 print("ok", OUT)
 
-# ---------------------------------------------------------------------------
-# combat/core 适配示例：给 examples/combat/prism-choir.encounter.json 的四名队员写的档案（只引用该遭遇的技能 id）
 CB = os.path.join(OUT, 'core-bridge')
 os.makedirs(CB, exist_ok=True)
 def mana(n):

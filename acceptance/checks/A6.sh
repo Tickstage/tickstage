@@ -2,7 +2,6 @@
 set -euo pipefail
 cd "$ACCEPT_REPO"
 exec python3 - <<'PY'
-"""MM acceptance. All server/client operations go through the isolated bench."""
 import json, os, re, shutil, signal, subprocess, sys, time
 from pathlib import Path
 from acceptance.checks.A6_evidence import executed, mm_errors, read_skills
@@ -138,8 +137,6 @@ def live(boss):
         ('difficulty','difficulty normal')]:
         console(tag,cmd)
     if os.getenv('ACCEPT_PROJECT'):
-        # A supplied encounter may be balanced for a whole party. Keep the
-        # observer alive for the second release, without enabling creative mode.
         console('observer',f'effect give {account} minecraft:resistance 90 4 true')
     else:
         console('regeneration','gamerule minecraft:natural_health_regeneration false')
@@ -156,7 +153,6 @@ def live(boss):
     require(maximum and float(maximum[1])>0, '未读到 Bukkit 生命属性上限')
     evidence['bossHealth'] = dict(yamlHealth=configured, bukkitHealth=float(hp[1]),
         bukkitMaxHealth=float(maximum[1]), mythicVirtualHealth=None, healthParityVerified=False)
-    # Wake threat-table / neutral mobs using the player as the damage source.
     console('engage',f'damage {target} 1 minecraft:player_attack by {account}')
     deadline = time.monotonic()+30
     skills = set(boss['casts'].values())
@@ -175,8 +171,6 @@ def live(boss):
             require(time.monotonic()<deadline, f'施法证据不足，实测 {sorted(cast)}')
             time.sleep(.15)
     require(f'Spawned 1x {name}!' in window,'未找到指定 MM Boss 的生成确认')
-    # Negative controls use this run's own log, including the real health and
-    # spawn receipts. Outer starts, or a windup without Release, must not pass.
     starts = '\n'.join(l for l in window.splitlines() if '_Cast_' in l and 'Running Skill' in l)
     require(not executed(starts,definitions,skills,expected), '仅外层施法被计为执行')
     no_release = '\n'.join(l for l in window.splitlines() if not ('Running Skill' in l and '_Release_' in l))
@@ -186,7 +180,6 @@ def live(boss):
     evidence.update(boss=name,casts=sorted(cast),mechanics=proof)
     def capture(name):
         if os.getenv('ACCEPT_PROJECT'):
-            # A moving boss may already be behind the original viewpoint.
             actor = target.replace('distance=..7','distance=..48')
             console('frame', f'execute at {actor} run tp {account} ~ ~ ~-9 0 2')
         check_photo(name)
@@ -214,12 +207,9 @@ try:
     jars = [Path(os.environ['TICKSTAGE_MM_JAR'])] if os.getenv('TICKSTAGE_MM_JAR') else list(
         (repo/'acceptance/.cache/plugins').glob('*[Mm]ythic[Mm]obs*.jar'))
     require(len(jars)==1 and jars[0].is_file(),'请用 TICKSTAGE_MM_JAR 指定一个本机 MM 5.13.x jar')
-    # Keep the plugin from installing its optional sample dialogs. They
-    # reference missing example quests even on a stock empty installation.
     dialogs = plugins/'MythicMobs/dialogs'
     dialogs.mkdir()
     (dialogs/'ExampleDialogs.yml').write_text('# No example dialogs in this test\n')
-    # A failed up handles its own teardown. Never stop a pre-existing bench.
     run('up',bench,'up','--plugin',jars[0].resolve(),'--plugin',plugins)
     started = True
     live(boss)
@@ -234,7 +224,6 @@ except Exception as exc:
 finally:
     if started:
         try:
-            # Remove only this check's summoned type in the isolated arena.
             console('cleanup-boss', f"minecraft:kill @e[type=minecraft:{boss['type'].lower()},x=0,y=-60,z=0,distance=..48]")
             console('cleanup-effects', f'effect clear {account}')
             console('cleanup-health', f'effect give {account} minecraft:instant_health 1 9 true')

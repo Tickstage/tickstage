@@ -38,29 +38,12 @@ import studio.combat.sim.Rng;
 import studio.combat.sim.Simulation;
 import studio.combat.sim.WorldView;
 
-/**
- * 按 {@link RuntimeConfig} 把 combat-ai 策略接到一个 core {@link Simulation} 上。core 是唯一结算源：
- * 这里只把意图交给 core，并从 core 的事件流读回裁决、施法阶段、打断和效果，挂到产生它的那条决策上。
- *
- * <p>防作弊约束：策略只看 {@link Observation}（tick − 反应延迟那一帧的公开投影 + 自身状态 + 本队黑板）；
- * 宿主从不用世界真值替策略改选择，也不预先调用 {@code WorldView.check}。core 的拒绝只通过下一次观察的
- * {@code lastResult} 反馈给本人。队伍分工读延迟帧，只在本队 AI 成员之间分配；被拒或被打断的认领立即撤回。
- */
 public final class AiRuntime implements CombatListener {
     public static final String LEDGER_FORMAT = "studio.combat.ai.ledger";
     private static final int SETTLE_WINDOW = 120;
 
     public enum Level { NONE, SUMMARY, FULL }
 
-    /**
-     * @param actors      只保留这些角色的记录原文（null = 全部）；计数总是全量
-     * @param traces      保留候选打分追踪
-     * @param obsHash     给每条记录算观察指纹（whatif 用来判断分歧原因）
-     * @param capture     抓取某角色在 ≥ tick 的第一次决策的完整观察（单次观察重算用）
-     * @param compact     长时间托管（如 Paper 服务器）：定期清掉已消失召唤物的运行时状态，把它们的计数并入
-     *                    「主人.模板.*」一行。不影响任何决策与结算（digest 不变），只改变 perActor 的分行
-     * @param maxKeptRecords 账本最多保留多少条记录原文（0 = 不限）；超出时丢最早的，计数仍全量
-     */
     public record Options(Level level, Set<String> actors, boolean traces, boolean obsHash, Capture capture,
                           boolean compact, int maxKeptRecords) {
         public Options(Level level, Set<String> actors, boolean traces, boolean obsHash, Capture capture) {
@@ -72,7 +55,6 @@ public final class AiRuntime implements CombatListener {
 
     public record Capture(String actor, int tick) {}
 
-    /** 被抓取的一次决策：原始观察、随机种子、当时生效的档案。 */
     public record Captured(Observation obs, long rngSeed, RuntimeConfig.ProfileRef profile, String phase, DecisionRecord record,
                            studio.combat.ai.api.DecisionTrace trace) {}
 
@@ -152,7 +134,6 @@ public final class AiRuntime implements CombatListener {
         }
     }
 
-    /** 每产生一条决策就回调（whatif 逐 tick 对齐两次运行用）。 */
     public AiRuntime onDecision(Consumer<DecisionRecord> h) {
         this.hook = h;
         return this;
@@ -160,7 +141,6 @@ public final class AiRuntime implements CombatListener {
 
     public Captured captured() { return captured; }
 
-    /** 该角色截至目前最近的一条 AI 决策（core 策略角色为 null）。 */
     public DecisionRecord latest(String actor) {
         Agent a = agents.get(actor);
         return a == null ? null : a.latest;
@@ -175,7 +155,6 @@ public final class AiRuntime implements CombatListener {
         sim.setPolicy(id, this::decide);
     }
 
-    // ================================================================== decisions
 
     private studio.combat.sim.Decision decide(studio.combat.sim.DecisionContext ctx) {
         settlePending();
@@ -185,7 +164,6 @@ public final class AiRuntime implements CombatListener {
         Agent ag = agents.get(me.id());
         RuntimeConfig.ProfileRef ref = ag.binding.profileFor(me.phase());
         if (ref == null) {
-            // 该阶段明确交给 core 内置策略
             if (ag.core == null) ag.core = studio.combat.ai.Policies.builtin(me.def().brain().policy());
             ledger.stats(me.id()).coreDecisions++;
             return ag.core.decide(ctx);
@@ -214,7 +192,6 @@ public final class AiRuntime implements CombatListener {
             intent = (Intent) constraint.remove("_intent");
             if (!d.claims().isEmpty()) constraint.put("claimsSkipped", true);
         }
-        // 意图被宿主改写时，原计划的认领不成立：清掉本人旧认领、不写新的
         board.applyClaims(me.id(), tick, rewritten ? List.of() : d.claims());
 
         String label = ch == null ? "idle" : ch.label();
@@ -245,11 +222,6 @@ public final class AiRuntime implements CombatListener {
         return out;
     }
 
-    /**
-     * core 的嘲讽/强制目标对 AI 同样生效：针对其他敌人的施法改打被强制目标（够得着就改目标，够不着就靠近），
-     * 追向其他敌人的移动改为追被强制目标；看不见被强制目标就原地等待。躲避、走位等不指向敌人的意图不动。
-     * 只用本人观察里的位置判断距离。返回 null 表示无需改写。
-     */
     private Map<String, Object> forceTarget(ActorView me, SelfState self, Observation obs, String forced, Intent intent,
                                             CandidateTrace ch) {
         String original;
@@ -274,7 +246,6 @@ public final class AiRuntime implements CombatListener {
         Map<String, Object> m = J.map("kind", "forced_target", "forcedBy", forced, "originalIntent", intent.describe(),
                 "original", original);
         if (f != null && !f.alive()) {
-            // 与 core 内置策略一致：嘲讽者已死（不可选中）时嘲讽不再约束目标；只记录、不改写
             m.put("applied", "released_target_dead");
             return m;
         }
@@ -283,7 +254,6 @@ public final class AiRuntime implements CombatListener {
             m.put("_intent", new Intent.Idle("forced_target_unseen", forced));
             return m;
         }
-        // 与 core 一致：对单位施放量到目标体表（体型未投影时 radius = 0，等于中心距离）
         double dist = f.edgeDistFrom(self.pos());
         m.put("perceivedDistance", Math.round(dist * 100) / 100.0);
         if (cast && dist <= range + 0.5) {
@@ -312,7 +282,6 @@ public final class AiRuntime implements CombatListener {
         };
     }
 
-    /** 上一条决策已经被 core 同步处理完（没有 reject 事件就是被接受）。 */
     private void settlePending() {
         DecisionRecord r = pending;
         if (r == null) return;
@@ -326,7 +295,6 @@ public final class AiRuntime implements CombatListener {
         else if (r.castTick < 0) open.add(r);
     }
 
-    /** 分工只读本队 AI 成员在延迟帧里的公开状态；每 tick 第一次决策前做一次，与同 tick 内的处理顺序无关。 */
     private void coordinate(int tick, WorldView w) {
         if (coordinatedTick == tick) return;
         coordinatedTick = tick;
@@ -350,7 +318,6 @@ public final class AiRuntime implements CombatListener {
         }
     }
 
-    // ================================================================== events from core
 
     @Override
     public void onEvent(CombatEvent e) {
@@ -403,7 +370,6 @@ public final class AiRuntime implements CombatListener {
             case "death", "despawn" -> {
                 if (e.type().equals("death")) deathTick.putIfAbsent(actor, e.tick());
                 goneTick.putIfAbsent(actor, e.tick());
-                // 死掉或消失的成员不能继续占着认领（否则队友会一直让着一个不存在的治疗/控制）
                 if (ag != null && boards.containsKey(ag.team)) boards.get(ag.team).releaseAll(actor);
             }
             case "projectile", "telegraph" -> {
@@ -429,12 +395,10 @@ public final class AiRuntime implements CombatListener {
             case "spawn" -> {
                 String owner = (String) e.data().get("owner");
                 DecisionRecord r = owner == null ? null : attribute(owner, null, e.tick());
-                // 只认同 tick 释放产生的召唤；阶段切换 onEnter 之类的生成不是哪条决策的结果
                 if (r != null && r.releaseTick != e.tick()) r = null;
                 if (r != null) r.effect("spawn", 0, e.tick(), isLate(r, e.tick()), deathTick.containsKey(owner), r.releaseTick == e.tick());
                 Object tmpl = e.data().get("template");
                 RuntimeConfig.Binding b = tmpl == null ? null : cfg.templates.get(tmpl.toString());
-                // 召唤物可能在生成的同一 tick 就做决策，所以在 spawn 事件里立即挂策略
                 if (b != null && b.anyAi() && !agents.containsKey(actor)) attach(actor, String.valueOf(e.data().get("team")), b);
             }
             default -> {}
@@ -451,7 +415,6 @@ public final class AiRuntime implements CombatListener {
         if (r.submitTarget != null) {
             Integer died = goneTick.get(r.submitTarget);
             boolean perceivedAlive = r.perceivedTarget != null && Boolean.TRUE.equals(r.perceivedTarget.get("alive"));
-            // 第 T 帧是 T-1 结束时的状态：T 当 tick 内的死亡在第 T 帧里仍显示存活；记忆中的目标以 seenTick 为准
             int seen = r.perceivedTarget != null && r.perceivedTarget.get("seenTick") instanceof Number n ? n.intValue() : r.perceivedTick;
             if (died != null && perceivedAlive && died >= seen)
                 r.diagnosis = J.map("kind", "stale_perception", "targetDiedAtTick", died,
@@ -473,13 +436,11 @@ public final class AiRuntime implements CombatListener {
         r.claimReleaseTick = tick;
     }
 
-    /** 迟到：效果落地时，施法者已经做了更新的决策。 */
     private boolean isLate(DecisionRecord r, int tick) {
         Agent ag = agents.get(r.actor);
         return tick > r.tick && ag != null && ag.latest != r;
     }
 
-    /** 同一施法者同一技能最近一次已释放的记录（按释放顺序找；ability 为 null 时取最近释放）。 */
     private DecisionRecord attribute(String caster, String ability, int tick) {
         Agent ag = caster == null ? null : agents.get(caster);
         if (ag == null) return null;
@@ -537,10 +498,6 @@ public final class AiRuntime implements CombatListener {
 
     private static final int COMPACT_EVERY = 200, COMPACT_AGE = 5 * SETTLE_WINDOW + 200;
 
-    /**
-     * 清掉早已消失（移除超过 {@link #COMPACT_AGE} tick）的召唤物：它们不会再决策，所有记录也早已落账。
-     * 计数并入「主人.模板.*」，死亡/消失时间表里过旧的条目一并删除。
-     */
     private void compact(int tick, WorldView world) {
         for (Iterator<Map.Entry<String, Agent>> it = agents.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<String, Agent> e = it.next();
@@ -556,13 +513,10 @@ public final class AiRuntime implements CombatListener {
         goneTick.values().removeIf(t -> tick - t > COMPACT_AGE);
     }
 
-    /** 当前挂着策略的角色数（含已死亡但尚未清理的召唤物）。 */
     public int agentCount() { return agents.size(); }
 
-    /** 运行时为诊断保留的死亡/消失时间条目数。 */
     public int goneEntries() { return deathTick.size() + goneTick.size(); }
 
-    /** 运行结束：未落定的记录按当时状态关账（读条没读完的是 unfinished）。 */
     public void finish() {
         if (finished) return;
         finished = true;
@@ -570,12 +524,10 @@ public final class AiRuntime implements CombatListener {
         for (Agent a : agents.values()) if (a.casting != null && !open.contains(a.casting)) open.add(a.casting);
         for (DecisionRecord r : open) ledger.close(r);
         open.clear();
-        // 记录按落账先后进入账本（移动立即落账、施法释放后还要等结算窗口），输出统一按决策顺序
         ledger.kept.sort(java.util.Comparator.comparingLong(r -> r.seq));
         ledger.notable.sort(java.util.Comparator.comparingLong(r -> r.seq));
     }
 
-    // ================================================================== output
 
     public Map<String, Object> statsJson() {
         Map<String, Object> m = ledger.statsJson();
@@ -602,7 +554,6 @@ public final class AiRuntime implements CombatListener {
         return m;
     }
 
-    /** 逐条流式写出账本（不在内存里拼整份 JSON），与 {@link #ledgerJson} 内容相同。 */
     public void writeLedger(java.nio.file.Path file, long seed) throws java.io.IOException {
         if (file.getParent() != null) java.nio.file.Files.createDirectories(file.getParent());
         try (java.io.Writer w = java.nio.file.Files.newBufferedWriter(file, java.nio.charset.StandardCharsets.UTF_8)) {

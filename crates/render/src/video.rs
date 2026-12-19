@@ -1,5 +1,3 @@
-//! 通过 ffmpeg 子进程把 RGBA 帧流式编码为 MP4（H.264）。
-//! 帧经 stdin 管道逐帧写入，不在内存中保留整段视频。
 
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
@@ -11,16 +9,11 @@ use std::thread::JoinHandle;
 use crate::error::{RenderError, Result};
 use crate::image::Image;
 
-/// 视频编码器选择。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VideoCodec {
-    /// macOS 上优先 VideoToolbox 硬编，探测失败依次回退到 libx264、mpeg4。
     Auto,
-    /// `h264_videotoolbox`（仅 macOS）。
     VideoToolbox,
-    /// `libx264`，可移植软件编码。
     Libx264,
-    /// ffmpeg 内置 `mpeg4`，几乎所有 ffmpeg 构建都有，质量较低。
     Mpeg4,
 }
 
@@ -39,9 +32,7 @@ impl VideoCodec {
 pub struct VideoOptions {
     pub fps: u32,
     pub codec: VideoCodec,
-    /// 目标码率（kbit/s）。`None` 时：硬编/mpeg4 按分辨率估算（720p30 约 4 Mbps），libx264 用 CRF 18。
     pub bitrate_kbps: Option<u32>,
-    /// ffmpeg 路径。`None` 时读取 `STUDIO_FFMPEG` 环境变量，再退回 PATH 中的 `ffmpeg`。
     pub ffmpeg: Option<PathBuf>,
 }
 
@@ -56,7 +47,6 @@ impl Default for VideoOptions {
     }
 }
 
-/// 编码完成后的结果。
 #[derive(Debug, Clone, PartialEq)]
 pub struct VideoInfo {
     pub path: PathBuf,
@@ -64,11 +54,9 @@ pub struct VideoInfo {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
-    /// 实际使用的编码器（不会是 `Auto`）。
     pub codec: VideoCodec,
 }
 
-/// 流式 MP4 编码器。先写到同目录临时文件，`finish` 成功后原子改名；失败或提前 drop 会删除临时文件并结束 ffmpeg。
 pub struct VideoEncoder {
     child: Option<Child>,
     stdin: Option<ChildStdin>,
@@ -132,7 +120,6 @@ impl VideoEncoder {
         })
     }
 
-    /// 实际使用的编码器。
     pub fn codec(&self) -> VideoCodec {
         self.codec
     }
@@ -176,7 +163,6 @@ impl VideoEncoder {
         Ok(())
     }
 
-    /// 关闭输入、等待 ffmpeg 结束并检查退出码，成功后把临时文件改名为目标路径。
     pub fn finish(mut self) -> Result<VideoInfo> {
         drop(self.stdin.take());
         let status = self.child.take().map(|mut c| c.wait());
@@ -277,8 +263,6 @@ fn resolve_codec(ffmpeg: &Path, wanted: VideoCodec, width: u32, height: u32) -> 
     Err(RenderError::EncoderUnavailable(reasons.join("; ")))
 }
 
-/// 以目标分辨率实际编码几帧到空输出，结果按 (ffmpeg, 编码器, 尺寸) 缓存在进程内。
-/// 硬编常在真正写帧时才失败，只看 `-encoders` 列表不可靠。
 fn probe(ffmpeg: &Path, codec: VideoCodec, width: u32, height: u32) -> Result<(), String> {
     type Cache = Mutex<HashMap<(PathBuf, VideoCodec, u32, u32), Result<(), String>>>;
     static CACHE: OnceLock<Cache> = OnceLock::new();
@@ -344,7 +328,6 @@ fn encode_command(
         "pipe:0",
         "-an",
     ])
-    // 显式 BT.709 有限范围，避免播放器按默认矩阵解出偏色。
     .args([
         "-vf",
         "scale=out_color_matrix=bt709:out_range=tv:flags=bicubic,format=yuv420p",
@@ -399,7 +382,6 @@ fn spawn(mut cmd: Command, ffmpeg: &Path) -> Result<(Child, ChildStdin, JoinHand
         .map_err(|e| RenderError::FfmpegNotFound(format!("无法启动 {}: {e}", ffmpeg.display())))?;
     let stdin = child.stdin.take().expect("stdin piped");
     let mut err_pipe = child.stderr.take().expect("stderr piped");
-    // 持续排空 stderr，防止 ffmpeg 输出过多时阻塞导致 stdin 写入死锁；只保留尾部。
     let stderr = std::thread::spawn(move || {
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];

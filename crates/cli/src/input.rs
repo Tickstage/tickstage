@@ -1,7 +1,3 @@
-//! 输入解析：场景 JSON 文件 / 可信 TypeScript 效果脚本 / SDK 内置作品 id → 经 core 强制校验的场景。
-//!
-//! 脚本与作品 id 一律通过现有 SDK CLI（`node sdk/src/cli.ts build`）生成场景 JSON；
-//! 无论来源，最终都由 `studio_core::parse_scene` 校验，下游只消费 JSON。
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,7 +8,6 @@ use studio_core::{parse_scene, Issue, Scene};
 use crate::diag::{exit, Failure, Partial};
 use crate::imaging::sha256_hex;
 
-/// SDK 构建参数（只对脚本 / 作品 id 有效）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BuildArgs {
     pub seed: Option<String>,
@@ -65,15 +60,12 @@ impl SourceKind {
     }
 }
 
-/// 一条输入：引用 + 构建参数；`base` 为相对路径的解析基准（列表文件所在目录）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputSpec {
     pub reference: String,
     pub build: BuildArgs,
     pub base: Option<PathBuf>,
-    /// 附加的来源信息（如 SDK batch manifest 条目），原样写入报告 `source`。
     pub extra: Option<Value>,
-    /// 期望的场景 sha256（来自 manifest），不一致即失败。
     pub expect_sha256: Option<String>,
 }
 
@@ -110,7 +102,6 @@ impl InputSpec {
     }
 }
 
-/// 外部工具与仓库位置。
 #[derive(Clone, Debug)]
 pub struct Env {
     pub root: PathBuf,
@@ -119,7 +110,6 @@ pub struct Env {
 }
 
 impl Env {
-    /// `STUDIO_ROOT`（默认编译时的仓库根）、`STUDIO_NODE`（默认 PATH 中的 node）、`STUDIO_SDK_CLI`。
     pub fn from_env() -> Self {
         let root = std::env::var_os("STUDIO_ROOT")
             .map(PathBuf::from)
@@ -136,7 +126,6 @@ impl Env {
         }
     }
 
-    /// 报告里使用的路径：在仓库内则相对仓库根，否则原样。
     pub fn display_path(&self, p: &Path) -> String {
         let abs = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         abs.strip_prefix(&self.root)
@@ -145,25 +134,19 @@ impl Env {
     }
 }
 
-/// 经 core 校验后的场景与其来源信息。
 #[derive(Clone, Debug)]
 pub struct Prepared {
     pub scene: Scene,
     pub core_warnings: Vec<Issue>,
     pub raw: Value,
-    /// 原始字节，原样写入作品目录的 `scene.json`。
     pub bytes: Vec<u8>,
     pub sha256: String,
     pub title: String,
     pub source: Value,
-    /// SDK 构建时的警告（stderr 诊断里的 warnings），原样保留。
     pub sdk_warnings: Vec<Value>,
-    /// 场景内相对引用（`x-layers` 的资源文件）的解析基准：场景文件 / 脚本所在目录，
-    /// 作品 id 为 `examples/effects`。与调用者的工作目录无关。
     pub base_dir: PathBuf,
 }
 
-/// 作品目录名必须安全：符合 core id 规则，且不能以 `.` 开头（排除 `.`、`..` 与隐藏/临时目录）。
 pub fn safe_dir_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
@@ -190,7 +173,6 @@ fn partial_from(bytes: &[u8]) -> Partial {
     }
 }
 
-/// SDK stderr 中最后一行 JSON 诊断 `{ok, errors, warnings}`。
 fn sdk_diag(stderr: &str) -> (Vec<Value>, Vec<Value>) {
     for line in stderr.lines().rev() {
         if let Ok(v) = serde_json::from_str::<Value>(line.trim()) {
@@ -252,7 +234,6 @@ fn run_sdk(spec: &InputSpec, env: &Env) -> Result<(Vec<u8>, Vec<Value>), Failure
     Ok((out.stdout, warnings))
 }
 
-/// 解析输入、必要时调用 SDK 生成场景，并用 core 强制校验。
 pub fn prepare(spec: &InputSpec, env: &Env) -> Result<Prepared, Failure> {
     let kind = spec.kind();
     let (bytes, sdk_warnings) = match kind {

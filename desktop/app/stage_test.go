@@ -221,7 +221,6 @@ func TestStageModelRefreshAndCompare(t *testing.T) {
 }
 
 func TestStageReferenceUsesActiveDirectorShot(t *testing.T) {
-	// accepted=0 keeps this unit test from spawning a rendering process.
 	active := &stagePane{App: &App{hasFrame: true}, data: stageData{Shot: "new/portrait.json"}}
 	old := newCombatPreview("unused", combatSrc{}, "old/portrait.json", t.TempDir())
 	ref := &stagePane{App: &App{}, director: old, data: stageData{Replay: "old/replay.json", Shot: old.shot}}

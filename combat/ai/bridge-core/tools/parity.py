@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""
-prism-choir 公平对照矩阵：同种子、同时间上限、同 core 结算下比较全 AI / 小队 AI / Boss AI / core 内置策略，
-并逐项消融（宿主投影、召唤物、队伍协调、感知、Boss 时间门槛）。只读 examples/，所有产物写进 --out（必须是新目录）。
-
-用法：
-  parity.py --out DIR [--seeds 2001..2200] [--fresh-seeds 7001..7300] [--threads 8]
-            [--cp CLASSES | --launcher PATH] [--only main|ablation|all] [--case-seeds 2004] [--no-typical]
-
---cp 指向已编译的 classes（镜像构建时用，不触发编译）；不给时用 bridge-core/studio-ai 启动器。
-输出：matrix.json（每行的完整汇总）、report.md（表格）、checks.json（机制核对）、variants/（消融用的派生配置）、
-typical.json（主对照各行典型局的时间线）、typical/（--case-seeds 的完整账本与回放）。
-"""
 import argparse
 import json
 import os
@@ -33,7 +21,6 @@ def j(v):
 
 
 def rows():
-    """(名称, 配置, --set 列表, 派生编辑, 参照行, 说明)。参照行用于同种子配对比较。"""
     main = [
         ("party-ai", PARTY_AI, [], None, None, "小队 AI 对 core Boss（core-v2 投影）"),
         ("full-ai", FULL, [], None, None, "全 AI：小队 AI 对 Boss 公平档案"),
@@ -73,7 +60,6 @@ def rebase(spec, src_dir, dst_dir):
 
 
 def derive(cfg_name, edit, name, out):
-    """写一份派生配置：路径全部重定位到新目录，保持「配置里只写相对路径」的约定。"""
     src = os.path.join(RT, cfg_name)
     d = json.load(open(src, encoding="utf-8"))
     vdir = os.path.join(out, "variants")
@@ -134,7 +120,6 @@ def run_one(cmd_base, cfg, sets, seed, out_dir=None):
 
 
 def pick_typical(res):
-    """不预设哪方是 AI：时长中位、与同种子 core 对照胜者不同的第一局、最长一局、第一局超时、少数方获胜的第一局。"""
     per = sorted(res["perSeed"], key=lambda r: (r["durationTicks"], r["seed"]))
     out = {per[len(per) // 2]["seed"]: "median_duration", per[-1]["seed"]: "longest"}
     for r in res["perSeed"]:

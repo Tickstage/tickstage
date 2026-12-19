@@ -1,8 +1,3 @@
-//! 无 GPU 的软件光栅预览，用来目检样例形体、配色与动画（不是正式渲染器）。
-//!
-//! 用法：`cargo run -p studio-model --example preview -- <model.bbmodel> <events.json|-> <out.png> <tick>...`
-//! 输出一张横向拼接的联系表，每格一个 tick。事件参数为 `-` 时不用导演：
-//! 以静止姿态叠加第一段动画（若有）渲染任意模型，相机按包围盒取景。
 
 use studio_model::math::{self, Vec3};
 use studio_model::prism_ward::{WardDirector, WardScript, WardTiming};
@@ -81,7 +76,6 @@ fn draw_tri(c: &mut Canvas, cam: &Cam, model: &Model, b: &DrawBatch, idx: [usize
             if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
                 continue;
             }
-            // 透视校正插值
             let iz = w0 / p0[2] + w1 / p1[2] + w2 / p2[2];
             let z = 1.0 / iz;
             let pi = y * W + x;
@@ -130,7 +124,6 @@ fn render(model: &Model, g: &FrameGeometry, owner: Option<Vec3>, focus: Vec3, ra
     let dir = math::normalize([2.6, 1.6, 4.2]);
     let cam = Cam::new(math::add(focus, math::scale3(dir, radius * 2.6)), focus, 50.0);
     let light = math::normalize([0.35, 1.0, 0.55]);
-    // 持有者示意（灰色立柱）与地面格线
     let mut solid: Vec<DrawBatch> = Vec::new();
     if let Some(owner) = owner {
         let mut b = DrawBatch {
@@ -163,7 +156,6 @@ fn render(model: &Model, g: &FrameGeometry, owner: Option<Vec3>, focus: Vec3, ra
             draw_tri(&mut c, &cam, model, b, [t[0] as usize, t[1] as usize, t[2] as usize], light);
         }
     }
-    // 半透明与加色：三角形按视深由远到近
     let mut tris: Vec<(f32, &DrawBatch, [usize; 3])> = Vec::new();
     for b in g.batches.iter().filter(|b| b.material.blend.order() > 0) {
         for t in b.indices.chunks_exact(3) {
@@ -176,7 +168,6 @@ fn render(model: &Model, g: &FrameGeometry, owner: Option<Vec3>, focus: Vec3, ra
     for (_, b, idx) in tris {
         draw_tri(&mut c, &cam, model, b, idx, light);
     }
-    // 挂点：小十字（可见为金色，隐藏为暗红）
     for l in &g.locators {
         if let Some(p) = cam.project(l.position) {
             let col = if l.visible { [1.0, 0.85, 0.3] } else { [0.6, 0.1, 0.1] };

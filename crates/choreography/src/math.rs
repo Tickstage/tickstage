@@ -1,5 +1,3 @@
-//! Deterministic math kit: trigonometry is pure arithmetic (no libm), so the
-//! same timeline samples bit-identically on every IEEE-754 platform.
 
 use std::ops::{Add, Mul, Neg, Sub};
 
@@ -8,7 +6,6 @@ const PI: f64 = std::f64::consts::PI;
 const FRAC_PI_2: f64 = std::f64::consts::FRAC_PI_2;
 const DEG: f64 = PI / 180.0;
 
-/// Sine via range reduction plus a degree-17 Taylor polynomial (|err| < 1e-11).
 pub fn sin(x: f64) -> f64 {
     if !x.is_finite() {
         return f64::NAN;
@@ -89,7 +86,6 @@ impl Vec3 {
     pub fn lerp(self, o: Vec3, t: f64) -> Vec3 {
         Vec3::new(lerp(self.x, o.x, t), lerp(self.y, o.y, t), lerp(self.z, o.z, t))
     }
-    /// Orthonormal plane basis for normal `n` (same rule as scene.md §6).
     pub fn basis(n: Vec3) -> (Vec3, Vec3) {
         let seed = if n.x.abs() >= 0.99 { Vec3::Z } else { Vec3::X };
         let e1 = (seed - n * seed.dot(n)).normalized_or(Vec3::Z);
@@ -122,7 +118,6 @@ impl Neg for Vec3 {
     }
 }
 
-/// Row-major 3x3 matrix; `cols()` gives the transformed basis axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mat3(pub [[f64; 3]; 3]);
 
@@ -135,7 +130,6 @@ impl Mat3 {
     pub fn col(&self, i: usize) -> Vec3 {
         Vec3::new(self.0[0][i], self.0[1][i], self.0[2][i])
     }
-    /// Euler degrees, `R = Rz · Ry · Rx` (X first, then Y, then Z; extrinsic).
     pub fn from_euler_deg(e: Vec3) -> Mat3 {
         let (sx, cx) = (sin(e.x * DEG), cos(e.x * DEG));
         let (sy, cy) = (sin(e.y * DEG), cos(e.y * DEG));
@@ -145,7 +139,6 @@ impl Mat3 {
         let rz = Mat3([[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]]);
         rz.mul(&ry).mul(&rx)
     }
-    /// Rotation by `deg` around a unit `axis` (right-handed).
     pub fn axis_angle_deg(axis: Vec3, deg: f64) -> Mat3 {
         let (s, c) = (sin(deg * DEG), cos(deg * DEG));
         let t = 1.0 - c;
@@ -178,7 +171,6 @@ impl Mat3 {
     }
 }
 
-/// Affine transform `p ↦ linear·p + translation` (linear may contain scale).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Affine {
     pub linear: Mat3,
@@ -194,7 +186,6 @@ impl Default for Affine {
 impl Affine {
     pub const IDENTITY: Affine = Affine { linear: Mat3::IDENTITY, translation: Vec3::ZERO };
 
-    /// `T(t) · R · S(s)`.
     pub fn trs(t: Vec3, r: Mat3, s: Vec3) -> Affine {
         Affine { linear: r.scale_cols(s), translation: t }
     }
@@ -210,7 +201,6 @@ impl Affine {
     pub fn point(&self, p: Vec3) -> Vec3 {
         self.linear.apply(p) + self.translation
     }
-    /// Rotation part with scale removed (Gram–Schmidt on the columns).
     pub fn rotation(&self) -> Mat3 {
         let x = self.linear.col(0).normalized_or(Vec3::X);
         let y0 = self.linear.col(1);
@@ -220,7 +210,6 @@ impl Affine {
     pub fn scale(&self) -> Vec3 {
         Vec3::new(self.linear.col(0).length(), self.linear.col(1).length(), self.linear.col(2).length())
     }
-    /// Column-major 4x4.
     pub fn to_cols_f32(&self) -> [f32; 16] {
         let m = &self.linear.0;
         let t = self.translation;
@@ -233,7 +222,6 @@ impl Affine {
     }
 }
 
-/// Unit quaternion `[x, y, z, w]` of a pure rotation matrix.
 pub fn quat_from_mat(r: &Mat3) -> [f64; 4] {
     let m = &r.0;
     let tr = m[0][0] + m[1][1] + m[2][2];
@@ -250,7 +238,6 @@ pub fn quat_from_mat(r: &Mat3) -> [f64; 4] {
         let s = (1.0 + m[2][2] - m[0][0] - m[1][1]).sqrt() * 2.0;
         [(m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25 * s, (m[1][0] - m[0][1]) / s]
     };
-    // Canonical sign so equal rotations serialize identically.
     if q[3] < 0.0 {
         [-q[0], -q[1], -q[2], -q[3]]
     } else {

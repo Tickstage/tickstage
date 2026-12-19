@@ -18,14 +18,11 @@ type ValueOf<S extends ParamSpec> = S extends { type: 'bool' }
       ? RGB
       : number;
 
-/** build() 收到的已解析参数：color 已转为 RGB */
 export type ParamValues<P extends ParamSchema> = { [K in keyof P]: ValueOf<P[K]> };
-/** 变体 / 命令行覆盖时的原始输入：color 用 "#rrggbb" */
 export type ParamInput = Record<string, number | boolean | string>;
 
 type Spec<T extends ParamSpec['type']> = Extract<ParamSpec, { type: T }>;
 
-/** 参数声明辅助：param.number(默认, 最小, 最大, 说明) 等 */
 export const param = {
   number: (def: number, min?: number, max?: number, doc?: string): Spec<'number'> => ({ type: 'number', default: def, min, max, doc }),
   int: (def: number, min?: number, max?: number, doc?: string): Spec<'int'> => ({ type: 'int', default: def, min, max, doc }),
@@ -34,7 +31,6 @@ export const param = {
   color: (def: string, doc?: string): Spec<'color'> => ({ type: 'color', default: def, doc }),
 };
 
-/** 把命令行字符串 "k=v" 里的 v 按参数类型解析 */
 export function parseParamString(spec: ParamSpec, raw: string): number | boolean | string {
   switch (spec.type) {
     case 'number':

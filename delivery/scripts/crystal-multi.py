@@ -1,26 +1,4 @@
 #!/usr/bin/env python3
-"""水晶夜间多段实拍对照（只读；标准库 + ffmpeg）。诊断补充，不改 compare-real.py 的原判定与任何既有 gate。
-
-  python3 -I crystal-multi.py all <manifest.json> <out-dir>
-  python3 -I crystal-multi.py holdout <out-dir>/summary.json <holdout-check.json>   # 按事先冻结的预测检查留出段
-
-manifest 由 crystal-calibration.sh 写出：实拍段（视频、位置/录制/播放记录、父给定的施法朝向、是否留出）、
-机位、服务端日志、客户端 options.txt（可选）、预览渲染根目录、已有 QA 参考（check-70/77.json、f77cmp*/compare.json）。
-
-流程（全部参数在 PARAMS 中，先写 params.json 及其 sha256 再处理留出段）：
-  1. meta     元数据与模式/FOV 校验：分辨率、帧率、丢帧/重复帧、相机位置与朝向、旁观模式、时间、FOV 推导链。
-  2. clock    逐帧全画面平均亮度定 t40 首闪帧 F40（固定规则：窗口内最大单帧跃升），对照 luma.txt；
-              帧号约定：顺序解码第 k 帧（pts = k/30）。compare-real 的 `-ss offset+T/20+0.001` 在 offset 恰为
-              整帧时刻时取到第 k+1 帧，单列为“gate 约定”。
-  3. repro    用 gate 约定逐项复现 f77cmp*/compare.json 的实拍/预览像素数，不一致即退出、不写结论。
-  4. fov      早段（t14–38，法阵静止）：实拍对 FOV 70/74/77/80 仅实体渲染的亮度 NCC 与法阵亮度加权半径。
-  5. entclock 法阵本体时钟：法阵区亮度对 1/12 tick 仅实体模板做 NCC，得每帧“本体等效 tick − 标签”；
-              早段 t1–11（放大）与晚段 t87–97（收缩）分开报，晚段不参与任何时间拟合。
-  6. series   逐帧：差分面积、亮区面积（gate 口径与去静态亮点口径）、本体/本体外分解（本体 = 同标签仅实体
-              预览掩码膨胀 2 px）、本体外亮斑数（8 连通）、亮区平均亮度。预览侧同口径（全部/仅实体/仅粒子三层、
-              朝向 0 的 6 个种子）。
-  7. compare  固定物理时刻（标签 = F40 + 1.5·(T−40)）对照；开发段与留出段分开汇总。
-"""
 import hashlib
 import importlib.util
 import json
@@ -51,28 +29,28 @@ W, H = 1280, 720
 FPS, TPS = 30, 20
 PARAMS = {
     "size": [W, H],
-    "diffThreshold": 45,               # 与 gate 相同
-    "brightThreshold": 180,            # gate 的“亮区”：R+G+B > 180
-    "roi": [214, 44, 914, 545],        # 6 份 f77cmp ROI 的并集（逐段复现时用各自 ROI）
-    "f40Window": [30, 110],            # 首闪搜索窗（帧）
-    "bodyDilate": 2,                   # 本体掩码膨胀（px）
-    "discRadius": 2.05,                # 法阵区：半径 2.05 方块圆（缩放 4 时纹理所在）投影外接框 + 4 px
-    "discBoxFov": 70,                  # 法阵区外接框按此 FOV（成像最大）投影
-    "radiusBinaryThreshold": 20,       # 二值半径：亮度差 > 20
-    "crystalColumnHalf": 14,           # 法阵区内去掉水晶所在竖条（法阵中心以上）
-    "nccSearch": 3.0,                  # 本体时钟：模板搜索 ±3 tick
-    "nccMin": 0.85,                    # 低于此相关度的帧不计入时钟统计
-    "earlyWindow": [1.0, 11.0],        # 法阵放大段
-    "lateWindow": [87.0, 97.0],        # 法阵收缩段
-    "fovWindow": [14.0, 38.0],         # 法阵静止段
+    "diffThreshold": 45,
+    "brightThreshold": 180,
+    "roi": [214, 44, 914, 545],
+    "f40Window": [30, 110],
+    "bodyDilate": 2,
+    "discRadius": 2.05,
+    "discBoxFov": 70,
+    "radiusBinaryThreshold": 20,
+    "crystalColumnHalf": 14,
+    "nccSearch": 3.0,
+    "nccMin": 0.85,
+    "earlyWindow": [1.0, 11.0],
+    "lateWindow": [87.0, 97.0],
+    "fovWindow": [14.0, 38.0],
     "fovCandidates": [70, 74, 76, 77, 78, 80],
-    "nccTieEps": 0.002,                # NCC 与峰值相差不超过此值的模板视为并列；取并列 tick 的中位数
-    "nccTieMaxSpan": 0.25,             # 并列跨度超过 0.25 tick（法阵静止段）记为无法定时、不计入
-    "firstFrameBias": 0.333,           # “首闪第一帧 = t40”的平均标签偏早量（tick），见 §2
+    "nccTieEps": 0.002,
+    "nccTieMaxSpan": 0.25,
+    "firstFrameBias": 0.333,
     "compareTicks": [30, 45, 62, 78, 80, 90, 94],
     "seriesRange": [-1.0, 106.0],
 }
-CAM = None  # all() 中按 manifest 填
+CAM = None
 
 
 def r3(x):
@@ -83,7 +61,6 @@ def sha256(path):
     return MR.sha256(path)
 
 
-# ---------- 几何 ----------
 
 def project(p, fov):
     cam = {"eye": CAM["eye"], "target": CAM["target"], "fovY": fov}
@@ -99,7 +76,7 @@ def disc_box(fov=77.0):
 
 def disc_index():
     cx, cy, _ = project([0, 0.53, 0], 77.0)
-    b = disc_box(PARAMS["discBoxFov"])  # 按最大成像（最小 FOV）取框，各 FOV 候选都不被裁切
+    b = disc_box(PARAMS["discBoxFov"])
     half = PARAMS["crystalColumnHalf"]
     return [y * W + x for y in range(b[1], b[3]) for x in range(b[0], b[2]) if not (y < cy and abs(x - cx) <= half)], cx
 
@@ -109,7 +86,6 @@ _DGI = None
 
 
 def disc_green_index():
-    """法阵下半椭圆（法阵中心行以下，避开水晶与上方粒子）：t40 换 awakened 模型时颜色由紫变青。"""
     global _DGI
     if _DGI is None:
         idx, _ = disc_index()
@@ -122,7 +98,6 @@ def roi_index(roi):
     return [y * W + x for y in range(roi[1], roi[3]) for x in range(roi[0], roi[2])]
 
 
-# ---------- 像素 ----------
 
 def luma(px):
     return array("f", (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2] for i in range(0, len(px), 3)))
@@ -151,7 +126,6 @@ def dilate(mask_set, r):
 
 
 def comps(pixels):
-    """8 连通域面积（降序），输入为像素下标集合。"""
     seen, out = set(), []
     for s in pixels:
         if s in seen:
@@ -173,7 +147,6 @@ def comps(pixels):
 
 
 def metrics(px, bg, body):
-    """一帧的全部面积类指标（ROI 内）。body：本体掩码像素集合（已膨胀），None 表示不分解。"""
     thr, bthr = PARAMS["diffThreshold"], PARAMS["brightThreshold"]
     ds = diff_sum(px, bg, ROI_IDX)
     diff = {i for i, v in ds.items() if v > thr}
@@ -219,7 +192,6 @@ def region(lum, bgl, idx):
 
 
 def radius_moment(reg, idx, cx, binary=None):
-    """法阵区沿水平方向的二阶矩半径（px）。binary=None：按亮度差加权；否则亮度差 > binary 的像素等权。"""
     sw = sx = 0.0
     for v, i in zip(reg, idx):
         if binary is not None:
@@ -230,7 +202,6 @@ def radius_moment(reg, idx, cx, binary=None):
     return math.sqrt(sx / sw) if sw > 0 else None
 
 
-# ---------- 预览 ----------
 
 def render_frames(d):
     rep = json.loads((Path(d) / "rune_crystal" / "report.json").read_text())
@@ -296,7 +267,6 @@ def load_disc(cache_root, name, k):
     return a
 
 
-# ---------- 实拍 ----------
 
 def frame_luma_series(video):
     out = []
@@ -408,10 +378,8 @@ def _yawfull_job(args):
     return len(keys)
 
 
-# ---------- gate 复现 ----------
 
 def gate_frame(f40, tick):
-    """compare-real：-ss (F40/30 − 2) + T/20 + 0.001 → 第一个 pts ≥ seek 的帧。"""
     seek = (f40 / 30 - 2) + tick / 20 + 0.001
     return MR.frame_at(seek)
 
@@ -450,7 +418,6 @@ def reproduce(manifest, f40s, renders):
 
 
 def frame_identity(manifest, f40s):
-    """gate 的 seek（offset + 40/20 + 0.001）解码出的帧与顺序解码第几帧逐字节相同。"""
     out = []
     for run in manifest["runs"]:
         f40 = f40s[run["name"]]
@@ -468,7 +435,6 @@ def frame_identity(manifest, f40s):
     return out
 
 
-# ---------- 元数据 ----------
 
 def jdata(path):
     return json.loads(Path(path).read_text())["data"]["data"]
@@ -492,7 +458,7 @@ def meta(manifest):
     eye, tgt = cam["eye"], cam["target"]
     dx, dy, dz = (tgt[i] - eye[i] for i in range(3))
     want_pitch = math.degrees(math.atan2(-dy, math.hypot(dx, dz)))
-    want_yaw = math.degrees(math.atan2(-dx, dz))  # MC：yaw 0 = +Z，90 = −X
+    want_yaw = math.degrees(math.atan2(-dx, dz))
     log = Path(manifest["serverLog"]).read_text().splitlines()
     plays = [l for l in log if "开始播放" in l]
     mode = [l for l in log if "game mode to" in l]
@@ -549,10 +515,8 @@ def meta(manifest):
     return {"runs": runs, "checks": checks, "clientOptions": opts, "fovDerivation": fov}
 
 
-# ---------- 汇总 ----------
 
 def interp_metric(prev, t, key):
-    """预览指标在 1/3 tick 网格上线性插值到任意 t（只用于标签恰在网格上时的等值检查与相位敏感性）。"""
     k = t * 3
     a, b = math.floor(k), math.ceil(k)
     va, vb = prev.get(key12(a / 3)), prev.get(key12(b / 3))
@@ -584,7 +548,6 @@ def all_cmd(manifest_path, out):
     ROI_IDX = roi_index(PARAMS["roi"])
     out.mkdir(parents=True, exist_ok=True)
     renders = Path(manifest["renders"])
-    # 预览侧指标只取决于渲染与 PARAMS，开发段与全量共用（按参数摘要分目录）
     cache = out.parent / ("cache-" + hashlib.sha256(json.dumps(PARAMS, sort_keys=True).encode()).hexdigest()[:12])
     cache.mkdir(exist_ok=True)
     pj = json.dumps({"params": PARAMS, "manifest": manifest}, ensure_ascii=False, indent=2, sort_keys=True)
@@ -673,7 +636,6 @@ def summarize(manifest, md, clock, items, real, prev):
     groups = {"dev": [r for r in runs if not r["holdout"]], "holdout": [r for r in runs if r["holdout"]]}
     S = {"params": PARAMS, "meta": {"checks": md["checks"], "fov": md["fovDerivation"]}, "groups": {g: [r["name"] for r in rs] for g, rs in groups.items()}}
 
-    # 帧约定
     conv = []
     for r in runs:
         f40 = clock[r["name"]]["F40"]
@@ -681,7 +643,6 @@ def summarize(manifest, md, clock, items, real, prev):
                      "gateFrameForT40": gate_frame(f40, 40), "shiftFrames": gate_frame(f40, 40) - f40})
     S["frameConvention"] = conv
 
-    # 重复帧（帧间零变化）与事件
     ev = {}
     for r in runs:
         rows = real[r["name"]]
@@ -705,7 +666,6 @@ def summarize(manifest, md, clock, items, real, prev):
         ev[r["name"]]["modelMinusFlash"] = None if fm is None else fm - ev[r["name"]]["F40"]
     S["events"] = ev
 
-    # 朝向核对
     yawchk = {}
     for r in runs:
         acc = {}
@@ -717,8 +677,6 @@ def summarize(manifest, md, clock, items, real, prev):
         yawchk[r["name"]]["agrees"] = yawchk[r["name"]]["best"] == r["yaw"]
     S["yawCheck"] = yawchk
 
-    # FOV：早段静止期，法阵区 NCC 峰值（对仅实体模板）+ 半径 ∝ 1/tan(fov/2) 的同标签反推。
-    # 半径分别对“仅实体”与“全部层”（含 dust 遮挡，与实拍同构）预览反推；全部层只渲了朝向 0。
     fovres = {}
     for r in runs:
         y = r["yaw"]
@@ -742,7 +700,6 @@ def summarize(manifest, md, clock, items, real, prev):
                         inv.setdefault(tag, {}).setdefault(f, []).append(v * math.tan(math.radians(f) / 2))
                     rr = x.get(key)
                     if rr and len(pts) >= 2:
-                        # 在候选 FOV 之间按半径线性内插（不假设严格 1/tan 比例）
                         pts.sort()
                         fh = None
                         for (f1, v1), (f2, v2) in zip(pts, pts[1:]):
@@ -756,7 +713,6 @@ def summarize(manifest, md, clock, items, real, prev):
                              "radiusTimesTan": {k: {str(f): r3(statistics.mean(v)) for f, v in d.items()} for k, d in inv.items()}}
     S["fov"] = fovres
 
-    # 本体时钟
     ec = {}
     for r in runs:
         res = {}
@@ -769,7 +725,6 @@ def summarize(manifest, md, clock, items, real, prev):
         ec[r["name"]] = res
     S["entityClock"] = ec
 
-    # 固定时刻对照
     table = {}
     for T in PARAMS["compareTicks"]:
         lk = key12(T)
@@ -792,7 +747,6 @@ def summarize(manifest, md, clock, items, real, prev):
         table[str(T)] = {"runs": row, "previewSeedsY0": {k: desc([s.get(k) for s in seeds]) for k in ("diff", "bright", "glow")}}
     S["fixedTime"] = table
 
-    # 本体/粒子分解：同一标签的仅实体预览掩码（膨胀）把亮区分成“本体内”与“本体外”，实拍与预览用同一分区
     decomp = {}
     for T in PARAMS["compareTicks"]:
         lk = key12(T)
@@ -831,7 +785,6 @@ def summarize(manifest, md, clock, items, real, prev):
         decomp[str(T)] = out
     S["decompositionReal"] = decomp
 
-    # 本体按“早段本体时钟”冻结的超前量对齐（不用晚段拟合），检验晚段本体面积；粒子仍按首闪时钟（名义标签）
     aligned = {}
     for T in PARAMS["compareTicks"]:
         out = {}
@@ -850,7 +803,6 @@ def summarize(manifest, md, clock, items, real, prev):
         aligned[str(T)] = out
     S["bodyEntityClock"] = aligned
 
-    # 时间敏感度：预览（朝向 0，6 个种子均值）亮区对时间的对数斜率，用中心差分 ±1/3 tick
     slopes = {}
     names = [n for n in ["all-y0"] + [f"seed{s}-y0" for s in range(1, 6)] if n in prev]
     for T in PARAMS["compareTicks"]:
@@ -863,7 +815,6 @@ def summarize(manifest, md, clock, items, real, prev):
                           "ratioPerTick": r3(math.exp(-statistics.mean(vals))) if vals else None}
     S["timeSensitivity"] = slopes
 
-    # 每段的亮区比（预览/实拍）：名义（首闪第一帧 = t40）与 gate 约定（晚一帧）
     ratios = {}
     for T in PARAMS["compareTicks"]:
         row = {}
@@ -878,7 +829,6 @@ def summarize(manifest, md, clock, items, real, prev):
         ratios[str(T)] = row
     S["brightRatios"] = ratios
 
-    # 种子池：预览朝向 0 的 6 个种子（含默认序列）对实拍。gate 只用默认序列（seed 0）。
     pool = {}
     seednames = [n for n in ["all-y0"] + [f"seed{s}-y0" for s in range(1, 6)] if n in prev]
     for T in PARAMS["compareTicks"]:
@@ -905,7 +855,6 @@ def summarize(manifest, md, clock, items, real, prev):
         pool[str(T)] = row
     S["seedPool"] = pool
 
-    # 以 t40 换模型（实体离散事件）的帧标定，与以首闪（粒子）标定并列
     evc = {}
     for T in PARAMS["compareTicks"]:
         row = {}
@@ -924,7 +873,6 @@ def summarize(manifest, md, clock, items, real, prev):
 
 
 def holdout_cmd(summary_path, out_path):
-    """按 predictions-holdout.json 中事先写下的判据逐条检查留出段（判据阈值与该文件文字一致）。"""
     S = json.loads(Path(summary_path).read_text())
     hold = S["groups"]["holdout"]
     res = []
@@ -933,7 +881,6 @@ def holdout_cmd(summary_path, out_path):
         res.append({"id": pid, "ok": bool(ok), "detail": detail})
 
     f = {n: S["fov"][n] for n in hold}
-    # 预测冻结时的半径口径是“仅实体模板、亮度加权”，这里仍用它判定；全部层口径一并列出
     add("P1-fov", all(v["nccBest"] == "77" and 76 <= (v["radiusFov"]["ent.discRadius"].get("mean") or 0) <= 80 for v in f.values()),
         {n: {"nccBest": v["nccBest"], "radiusFov": {k: d.get("mean") for k, d in v["radiusFov"].items()}} for n, v in f.items()})
     conv = {c["run"]: c for c in S["frameConvention"] if c["run"] in hold}
@@ -959,7 +906,7 @@ def main():
         return all_cmd(sys.argv[2], Path(sys.argv[3]))
     if len(sys.argv) == 4 and sys.argv[1] == "holdout":
         return holdout_cmd(sys.argv[2], sys.argv[3])
-    sys.exit(__doc__)
+    sys.exit('python3 -I crystal-multi.py all <manifest.json> <out-dir>\npython3 -I crystal-multi.py holdout <out-dir>/summary.json <holdout-check.json>')
 
 
 if __name__ == "__main__":
