@@ -11,7 +11,7 @@
 在 Bash 环境中安装 Rust 1.87 或更新版本。第一条校验命令会下载依赖并编译 CLI，只需要 CPU。生成图片需要支持 wgpu 的 GPU，导出视频还要安装 FFmpeg。
 
 ```bash
-git clone https://github.com/kzheart/tickstage.git
+git clone https://github.com/Tickstage/tickstage.git
 cd tickstage
 ./tickstage validate fixtures/core/showcase.json
 ./tickstage png fixtures/core/showcase.json --at 50% --out out/showcase.png
@@ -280,7 +280,7 @@ local/agent.sh out/local cli iterate_status --root out/ws --project spores --run
 
 当前为 0.1 源码版，主要在 Apple Silicon 上的 macOS 和 Metal 环境测试。离线预览近似游戏画面，不能代替客户端验收。旧命令 `./studio`、内部包名和文件格式标识保留兼容。仓库不包含游戏客户端、原版素材或本地验收记录。
 
-欢迎提交 [问题](https://github.com/kzheart/tickstage/issues) 和拉取请求。请附最小复现、执行命令和环境信息。按改动范围运行 `cargo test --workspace`、`npm test --prefix sdk` 或 `npm test --prefix web`。新增示例请使用原创素材。
+欢迎提交 [问题](https://github.com/Tickstage/tickstage/issues) 和拉取请求。请附最小复现、执行命令和环境信息。按改动范围运行 `cargo test --workspace`、`npm test --prefix sdk` 或 `npm test --prefix web`。新增示例请使用原创素材。
 
 [角色包](combat/actor-pack)和[音频](audio)测试共用水晶交付样例。首次运行前先从源码生成一次。若已有该样例，直接运行下面两条测试命令即可。
 

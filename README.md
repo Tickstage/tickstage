@@ -11,7 +11,7 @@ Author Minecraft Java Edition effects in code, simulate combat encounters, and t
 Start with Bash and Rust 1.87 or later. The first validation downloads dependencies and builds the CLI. Validation runs on the CPU. Rendering images requires a wgpu-compatible GPU, and video export also requires FFmpeg.
 
 ```bash
-git clone https://github.com/kzheart/tickstage.git
+git clone https://github.com/Tickstage/tickstage.git
 cd tickstage
 ./tickstage validate fixtures/core/showcase.json
 ./tickstage png fixtures/core/showcase.json --at 50% --out out/showcase.png
@@ -280,7 +280,7 @@ Inspect the preview sheets in `out/ws/spores/out/iterations/first/`. A score of 
 
 Tickstage 0.1 builds from source. Testing has focused on macOS with Apple Silicon and Metal. Offline previews approximate the game, so verify the result on a client before deployment. The legacy `./studio` command, internal package names and file format identifiers remain compatible. Game files, vanilla assets and local acceptance records are excluded.
 
-[Issues](https://github.com/kzheart/tickstage/issues) and pull requests are welcome. Include a minimal example, the command you ran and your environment. Run the relevant checks with `cargo test --workspace`, `npm test --prefix sdk` or `npm test --prefix web`. Use original assets for new examples.
+[Issues](https://github.com/Tickstage/tickstage/issues) and pull requests are welcome. Include a minimal example, the command you ran and your environment. Run the relevant checks with `cargo test --workspace`, `npm test --prefix sdk` or `npm test --prefix web`. Use original assets for new examples.
 
 The [actor pack](combat/actor-pack) and [audio](audio) tests share a fixture. Generate it once with the first command below. If the fixture already exists, run just the two test commands.
 
