@@ -1,0 +1,17 @@
+<template>
+  <Screen id="forge.main" provider="forge" title="Astral Forge"
+          inventory-x="51" inventory-y="142">
+    <Panel id="tray" />
+    <div id="materials">
+      <ItemSlot id="weapon" index="0" label="Weapon" />
+      <ItemSlot id="core" index="1" label="Ember Core" />
+    </div>
+    <Label id="status">{{status}}</Label>
+    <ProgressBar id="charge" :progress="progress" />
+    <ForgeButton id="upgrade" :enabled="canUpgrade" @click="upgrade">Forge</ForgeButton>
+    <Label id="inventory">Inventory</Label>
+  </Screen>
+</template>
+
+<style scoped src="../themes/forge.css" />
+<script setup lang="ts" src="./forge.ts" />

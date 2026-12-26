@@ -10,6 +10,7 @@ import { BALANCE_TOOL } from './project-balance.ts';
 import { COMPILE_TOOL } from './project-compile.ts';
 import { AUTHOR_TOOLS } from './author-project.ts';
 import { CombatUnavailable } from './combat-backend.ts';
+import { CONTENT_TOOLS } from './content-tools.ts';
 import { COMBAT_TOOLS } from './combat-tools.ts';
 import { diffImages, readPng, writePng } from './png.ts';
 import { EXPORT_TARGET, MANIFEST, Project } from './project.ts';
@@ -460,6 +461,7 @@ export const TOOLS: ToolDef[] = [
     inputSchema: { type: 'object', additionalProperties: false, required: ['project', 'package'], properties: { ...P, package: { type: 'string', description: 'export 返回的 package 路径（项目内相对路径）' } } },
     handler: verifyTool,
   },
+  ...CONTENT_TOOLS,
   ...COMBAT_TOOLS,
   ...AUTHOR_TOOLS,
   COMPILE_TOOL, BALANCE_TOOL,

@@ -1,0 +1,23 @@
+<template>
+  <Screen id="expedition.foundry" title="Expedition / Foundry" provider="forge"
+          inventory-x="51" inventory-y="142">
+    <Panel id="band">
+      <ItemSlot id="weapon" index="0" label="Weapon" />
+      <ItemSlot id="core" index="1" label="Ember" />
+    </Panel>
+    <Label id="rank">{{ status }}</Label>
+    <ProgressBar id="heat" :progress="progress" />
+    <Button id="temper" :enabled="canUpgrade" @click="temper">Temper</Button>
+  </Screen>
+</template>
+<style scoped>
+Screen { width: 264px; height: 228px; --ember: #FFA36D; color: var(--ember) }
+#band { left: 12px; top: 30px; width: 240px; height: 54px; display: flex; gap: 102px }
+ItemSlot { left: 51px; top: 11px }
+#rank { left: 16px; top: 89px; width: 142px; height: 14px }
+#heat { left: 16px; top: 108px; width: 142px; height: 5px }
+#temper { left: 175px; top: 91px; width: 73px; height: 22px }
+</style>
+<script setup lang="ts">
+const temper = useAction('forge.upgrade')
+</script>

@@ -1,0 +1,9 @@
+{
+  "states": {
+    "status": "string",
+    "canUpgrade": "boolean",
+    "progress": "number"
+  },
+  "slots": {"0": false, "1": false},
+  "actions": ["forge.upgrade"]
+}

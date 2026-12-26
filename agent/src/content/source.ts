@@ -1,0 +1,64 @@
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+import { isInside } from '../util.ts';
+
+export type Where = { file: string; line: number; column: number; node?: string };
+export type Source = Where & { text: string };
+export interface Diagnostic extends Where {
+  code: string;
+  severity: 'error' | 'warning';
+  message: string;
+  hint?: string;
+}
+
+export function at(origin: Where, pos: { line: number; column: number }, node?: string): Where {
+  return { file: origin.file, line: origin.line + pos.line - 1,
+    column: pos.line === 1 ? origin.column + pos.column - 1 : pos.column,
+    ...(node ? { node } : {}) };
+}
+
+export class CompileError extends Error {
+  diagnostic: Diagnostic;
+  constructor(loc: Where, code: string, message: string, hint?: string) {
+    super(message);
+    this.diagnostic = { ...at(loc, {line: 1, column: 1}, loc.node), severity: 'error', code, message, hint };
+  }
+}
+
+export function fail(loc: Where, code: string, message: string, hint?: string): never {
+  throw new CompileError(loc, code, message, hint);
+}
+
+export function projectReader(project: string) {
+  const root = realpathSync(project);
+  const cache = new Map<string, Source>();
+  let bytes = 0;
+  return (name: string, from: Where): Source => {
+    const resolved = path.resolve(root, path.dirname(from.file), name);
+    if (!name || path.isAbsolute(name) || !isInside(resolved, root))
+      fail(from, 'CONTENT_PATH', '引用必须是项目内的相对路径');
+    const file = path.relative(root, resolved);
+    const cached = cache.get(file);
+    if (cached) return cached;
+    try {
+      let current = root;
+      for (const part of file.split(path.sep)) {
+        current = path.join(current, part);
+        if (lstatSync(current).isSymbolicLink()) fail(from, 'CONTENT_PATH', '不支持符号链接：' + file);
+      }
+      const stat = lstatSync(resolved);
+      if (!stat.isFile()) fail(from, 'CONTENT_PATH', '引用必须是普通文件：' + file);
+      bytes += stat.size;
+      if (cache.size >= 128 || stat.size > 512 * 1024 || bytes > 2 * 1024 * 1024)
+        fail(from, 'CONTENT_LIMIT', '单文件上限 512 KiB，单屏最多 128 个文件、2 MiB');
+      const source = { file, line: 1, column: 1, text: readFileSync(resolved, 'utf8') };
+      cache.set(file, source);
+      return source;
+    } catch (error) {
+      if (error instanceof CompileError) throw error;
+      fail(from, 'CONTENT_READ', '无法读取 ' + file, '检查项目目录、文件名和大小写');
+    }
+  };
+}
+
+export type Reader = ReturnType<typeof projectReader>;

@@ -1,0 +1,173 @@
+import { parse as parseVue, NodeTypes } from '@vue/compiler-dom';
+import type { ElementNode, TemplateChildNode } from '@vue/compiler-dom';
+import { parse as parseTs } from '@babel/parser';
+import { at, fail } from './source.ts';
+import type { Where, Source, Reader } from './source.ts';
+import { parseCss, select } from './style.ts';
+
+const common = ['id','class','style'];
+export const COMPONENTS: Record<string,string[]> = {
+  Screen: [...common,'provider','title','inventory-x','inventory-y'],
+  ItemSlot: [...common,'index','label','locked'],
+  Label: common, Panel: common, div: common,
+  Button: [...common,'@click',':enabled'],
+  ProgressBar: [...common,':progress','progress'],
+};
+
+export type View = {
+  tag: string;
+  attrs: Record<string,string>;
+  loc: Where;
+  style: ReturnType<typeof select>;
+  children: View[];
+  text: string;
+  action?: string;
+};
+
+function parse(source: Source, sfc: boolean) {
+  return parseVue(source.text, {
+    parseMode: sfc ? 'sfc' : 'html',
+    onError(e) { fail(at(source, e.loc?.start ?? {line:1,column:1}), 'TEMPLATE_PARSE', e.message); }
+  }).children;
+}
+
+function attrsOf(el: ElementNode) {
+  const attrs: Record<string,string> = Object.create(null);
+  for (const p of el.props) {
+    if (p.type === NodeTypes.ATTRIBUTE) attrs[p.name] = p.value?.content ?? '';
+    else attrs[p.rawName ?? 'v-' + p.name] = p.exp?.loc.source.trim() ?? '';
+  }
+  return attrs;
+}
+
+function singleRoot(nodes: TemplateChildNode[], loc: Where) {
+  const roots = nodes.filter(n => n.type !== NodeTypes.COMMENT);
+  if (roots.length !== 1 || roots[0].type !== NodeTypes.ELEMENT)
+    fail(loc, 'TEMPLATE_ROOT', '模板必须有一个根元素');
+  return roots[0];
+}
+
+function bindings(source: Source, read: Reader) {
+  let ast;
+  try {
+    ast = parseTs(source.text, { sourceType:'module', plugins:['typescript'] });
+  } catch (error) {
+    const e = error as SyntaxError & { loc: {line:number;column:number} };
+    if (!e.loc) throw error;
+    fail(at(source,{line:e.loc.line,column:e.loc.column + 1}), 'TS_PARSE', e.message);
+  }
+  const actions = new Map<string,{ id:string; loc:Where }>();
+  const imports = new Map<string,Source>();
+  for (const s of ast.program.body) {
+    const loc = at(source,{ line:s.loc!.start.line, column:s.loc!.start.column + 1 });
+    if (s.type === 'ImportDeclaration' && s.specifiers.length === 1 &&
+        s.specifiers[0].type === 'ImportDefaultSpecifier' && s.source.value.endsWith('.tick') &&
+        s.importKind !== 'type' && !s.attributes?.length) {
+      const name = s.specifiers[0].local.name;
+      if (Object.hasOwn(COMPONENTS,name) || name === 'useAction' || name === 'slot')
+        fail(loc, 'TS_IMPORT', '不能覆盖内置名称 ' + name);
+      imports.set(name, read(s.source.value, loc));
+      continue;
+    }
+    if (s.type === 'VariableDeclaration' && s.kind === 'const' && s.declarations.length === 1) {
+      const { id,init } = s.declarations[0];
+      if (id.type === 'Identifier' && !id.typeAnnotation && id.name !== 'useAction' &&
+          init?.type === 'CallExpression' && init.callee.type === 'Identifier' &&
+          init.callee.name === 'useAction' && !init.typeParameters && init.arguments.length === 1 &&
+          init.arguments[0].type === 'StringLiteral') {
+        actions.set(id.name,{ id:init.arguments[0].value,loc });
+        continue;
+      }
+    }
+    fail(loc, 'TS_UNSUPPORTED', '不允许执行动态脚本', "仅支持 import Name from './Name.tick' 和 const fn = useAction('provider.action')");
+  }
+  return { actions, imports };
+}
+
+function readUnit(file: Source, read: Reader) {
+  const blocks = new Map<string, Source>();
+  for (const n of parse(file,true)) {
+    if (n.type === NodeTypes.COMMENT) continue;
+    const loc = at(file,n.loc.start);
+    if (n.type !== NodeTypes.ELEMENT || !['template','style','script'].includes(n.tag) || blocks.has(n.tag))
+      fail(loc,'SFC_BLOCK','仅支持各一个 template、style scoped、script setup lang="ts"');
+    const attrs = attrsOf(n);
+    const allowed = n.tag === 'style' ? ['scoped','src'] : n.tag === 'script' ? ['setup','lang','src'] : ['src'];
+    if (Object.keys(attrs).some(k=>!allowed.includes(k)) ||
+        (n.tag === 'script' && (attrs.lang !== 'ts' || attrs.setup !== '')) ||
+        (n.tag === 'style' && attrs.scoped !== ''))
+      fail(loc,'SFC_ATTR','检查 ' + n.tag + ' 标签属性','使用 <style scoped> 或 <script setup lang="ts">');
+    const inner = n.innerLoc!;
+    if ('src' in attrs && inner.source.trim()) fail(loc,'SFC_SRC','src 和内嵌内容不能同时使用');
+    blocks.set(n.tag, 'src' in attrs ? read(attrs.src,loc) : { ...at(file,inner.start), text:inner.source });
+  }
+  const source = blocks.get('template');
+  if (!source) fail(file,'SFC_TEMPLATE','缺少 template');
+  const script = blocks.get('script');
+  const style = blocks.get('style');
+  const root = singleRoot(parse(source,false),source);
+  return { source,root, sheet:style ? parseCss(style) : [], ...bindings(script ?? {...file,text:''},read) };
+}
+
+type Unit = ReturnType<typeof readUnit>;
+
+export function expand(file: Source, read: Reader) {
+  const units = new Map<string,Unit>();
+  const visiting = new Set<string>();
+  let count = 0;
+
+  function unit(src: Source, caller?: View): View {
+    if (visiting.has(src.file)) fail(caller?.loc ?? src, 'COMPONENT_CYCLE', '组件循环引用 ' + src.file);
+    visiting.add(src.file);
+    const u = units.get(src.file) ?? readUnit(src,read);
+    units.set(src.file,u);
+    const result = element(u.root,u,caller);
+    visiting.delete(src.file);
+    return result;
+  }
+
+  function element(el: ElementNode, u: Unit, caller?: View): View {
+    const attrs = attrsOf(el);
+    if (caller) Object.assign(attrs,caller.attrs);
+    const loc = caller?.loc ?? at(u.source,el.loc.start,attrs.id);
+    if (++count > 512) fail(loc,'CONTENT_LIMIT','展开后组件数量超过 512');
+    const style = select(u.sheet,el.tag,attrs,loc,el === u.root);
+    if (caller) for (const [k,d] of caller.style) style.set(k,d);
+    const view: View = { tag:el.tag, attrs, loc, style, text:'', children:[] };
+    const imported = u.imports.get(el.tag);
+    if (!imported && !Object.hasOwn(COMPONENTS,el.tag))
+      fail(loc,'UI_COMPONENT','未识别的组件 ' + el.tag,'检查组件名和 import 语句');
+    if (!imported) for (const key of Object.keys(attrs)) {
+      if (!COMPONENTS[el.tag].includes(key)) fail(loc,'UI_ATTRIBUTE','不支持属性 ' + key,COMPONENTS[el.tag].join(', '));
+    }
+    if ('@click' in attrs) {
+      view.action = caller?.action ?? u.actions.get(attrs['@click'])?.id;
+      if (!view.action) fail(loc,'UI_HANDLER','未声明动作 ' + attrs['@click'],'在 script 中用 const 声明 useAction 绑定');
+    }
+    let hasSlot = false;
+    for (const child of el.children) {
+      const pos = at(u.source,child.loc.start,attrs.id);
+      if (child.type === NodeTypes.COMMENT) continue;
+      if (child.type === NodeTypes.TEXT) view.text += child.content;
+      else if (child.type === NodeTypes.INTERPOLATION) view.text += '{{' + child.content.loc.source.trim() + '}}';
+      else if (child.type === NodeTypes.ELEMENT && child.tag === 'slot') {
+        if (!caller || hasSlot || child.props.length || child.children.length) fail(pos,'UI_SLOT','组件仅支持单个默认 <slot />');
+        hasSlot = true;
+        view.text += caller.text;
+        view.children.push(...caller.children);
+      } else if (child.type === NodeTypes.ELEMENT) view.children.push(element(child,u));
+      else fail(pos,'TEMPLATE_NODE','不支持的模板节点');
+    }
+    view.text = view.text.trim();
+    if (caller && (caller.text || caller.children.length) && !hasSlot) fail(loc,'UI_SLOT','组件没有 <slot /> 接收内容');
+    if (imported) return unit(imported,view);
+    if (view.children.length && !['Screen','div','Panel'].includes(view.tag))
+      fail(loc,'UI_CHILDREN',view.tag + ' 不能包含控件');
+    if (view.text && !['Label','Button'].includes(view.tag)) fail(loc,'UI_TEXT',view.tag + ' 不能包含文字');
+    return view;
+  }
+
+  const view = unit(file);
+  const actions = [...units.values()].flatMap(u => [...u.actions.values()]);
+  return {view,actions};
+}

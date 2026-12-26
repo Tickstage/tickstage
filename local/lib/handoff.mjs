@@ -346,7 +346,12 @@ async function mcpSmoke(outDir, studio, workspace) {
   const tools = (await client.listTools()).tools.map((t) => t.name);
   const guide = await client.callTool({ name: 'project_schema', arguments: {topic: 'guide'} });
   await client.close();
-  const ok = tools.length === 8 && !guide.isError && !!guide.structuredContent?.files?.['tickstage.project.json'];
+  const expected = [
+    'content_build', 'content_check', 'content_inspect', 'content_preview', 'content_schema',
+    'encounter_direct', 'encounter_query', 'encounter_simulate', 'project_balance',
+    'project_compile', 'project_schema', 'project_validate', 'render',
+  ];
+  const ok = tools.length === expected.length && expected.every(name => tools.includes(name)) && !guide.isError && !!guide.structuredContent?.files?.['tickstage.project.json'];
   return { ok, server, tools: tools.length, toolNames: tools, ms: Date.now() - t0 };
 }
 

@@ -1,0 +1,51 @@
+--- a/src/screens/Forge.tick
++++ b/src/screens/Forge.tick
+@@ -1,15 +1,15 @@
+ <template>
+-  <Screen id="forge.main" provider="forge" title="Astral Forge"
++  <Screen id="forge.main" provider="forge" title="星辉锻造台"
+           inventory-x="51" inventory-y="142">
+     <Panel id="tray" />
+     <div id="materials">
+-      <ItemSlot id="weapon" index="0" label="Weapon" />
+-      <ItemSlot id="core" index="1" label="Ember Core" />
++      <ItemSlot id="weapon" index="0" label="武器" />
++      <ItemSlot id="core" index="1" label="星辉核心" />
+     </div>
+     <Label id="status">{{status}}</Label>
+     <ProgressBar id="charge" :progress="progress" />
+-    <ForgeButton id="upgrade" :enabled="canUpgrade" @click="upgrade">Forge</ForgeButton>
+-    <Label id="inventory">Inventory</Label>
++    <ForgeButton id="upgrade" :enabled="canUpgrade" @click="upgrade">强化装备</ForgeButton>
++    <Label id="inventory">背包</Label>
+   </Screen>
+ </template>
+
+--- a/src/themes/forge.css
++++ b/src/themes/forge.css
+@@ -26,7 +26,7 @@
+ #core { color: #FF9955; }
+
+ #status {
+-  left: 16px;
++  left: 100px;
+   top: 88px;
+   width: 148px;
+   height: 12px;
+@@ -34,14 +34,14 @@
+ }
+
+ #charge {
+-  left: 16px;
++  left: 100px;
+   top: 104px;
+   width: 148px;
+   height: 6px;
+   color: #78DED3;
+ }
+
+-#upgrade { left: 176px; top: 89px; }
++#upgrade { left: 12px; top: 89px; color: #60D5EA; }
+
+ #inventory {
+   left: 51px;

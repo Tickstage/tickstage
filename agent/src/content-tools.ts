@@ -1,0 +1,204 @@
+import { lstatSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { compileScreen, COMPONENTS, CSS_PROPERTIES } from './content/compiler.ts';
+import type { Diagnostic, Screen, Provider } from './content/compiler.ts';
+import { bindScreen, renderLayout } from './content-preview.ts';
+import type { State } from './content-preview.ts';
+import type { ToolDef, ToolEnv, ToolOutput } from './tools.ts';
+import { EXIT, ToolError, keyOf, realish, sha256, writeAtomic, writeJson } from './util.ts';
+
+const project = { type: 'string', minLength: 1, description: '含 src/screens 和 providers 的内容工程，路径须位于工作区内' };
+const screen = { type: 'string', description: 'Screen 的 id。单屏项目可省略' };
+const state = {
+  type: 'object', maxProperties: 128, additionalProperties: { type: ['string','boolean','number'], maxLength: 512 },
+  description: '预览数据，例 {"status":"LEGENDARY +10","progress":0.72,"canUpgrade":true}。状态名见 content_inspect 的 provider.states',
+};
+function schema(properties: Record<string, unknown>, required = ['project']) {
+  return { type: 'object', additionalProperties: false, properties, required };
+}
+
+type View = { screen?: string; state?: State };
+type Args = View & { project: string; preview?: View };
+type Compiled = ReturnType<typeof compileScreen> & { screen: Screen; provider: Provider; entry: string };
+
+function entries(root: string) {
+  const files: string[] = [];
+  for (const name of ['src', 'src/screens']) {
+    if (!lstatSync(path.join(root, name), { throwIfNoEntry: false })?.isDirectory())
+      throw new ToolError('missing_screens', '需要项目内普通目录 ' + name, EXIT.INVALID);
+  }
+  let count = 0;
+  function walk(dir: string, depth: number) {
+    if (depth > 16) throw new ToolError('content_limit', 'src/screens 最多嵌套 16 层', EXIT.INVALID);
+    for (const e of readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      if (e.name.startsWith('.')) continue;
+      if (++count > 4096) throw new ToolError('content_limit', 'src/screens 最多 4096 项', EXIT.INVALID);
+      const entry = dir + '/' + e.name;
+      if (e.isDirectory()) walk(entry, depth + 1);
+      else if (!e.isFile()) throw new ToolError('unsafe_entry', '不允许链接或特殊文件 ' + entry, EXIT.INVALID);
+      else if (entry.endsWith('.tick')) files.push(entry);
+    }
+  }
+  walk('src/screens', 0);
+  if (!files.length || files.length > 128) throw new ToolError('screen_count', 'src/screens 下应有 1–128 个 .tick 入口', EXIT.INVALID);
+  return files.sort();
+}
+
+function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: ToolEnv): ToolOutput {
+  const root = realish(path.resolve(env.cwd, args.project));
+  const diagnostics: Diagnostic[] = [];
+  const compiled: Compiled[] = [];
+  const names = new Map<string, string>();
+  for (const entry of entries(root)) {
+    const result = compileScreen(root, entry);
+    diagnostics.push(...result.diagnostics);
+    if (!result.screen || !result.provider) {
+      if (!result.diagnostics.some(d => d.severity === 'error'))
+        throw new ToolError('missing_compilation', '未生成完整的屏幕定义 ' + entry, EXIT.RUNTIME);
+      continue;
+    }
+    const id = result.screen.id;
+    const normalized = id.toLowerCase();
+    if (names.has(normalized)) {
+      diagnostics.push({ code: 'DUPLICATE_SCREEN', severity: 'error', file: entry, line: 1, column: 1, node: id,
+        message: '与 ' + names.get(normalized) + ' 的文件名冲突', hint: 'Screen id 必须唯一，避免只改大小写' });
+    }
+    names.set(normalized, entry);
+    compiled.push({ ...result, screen: result.screen, provider: result.provider, entry });
+  }
+  const screens = compiled.map(({ screen, entry }) => ({ id: screen.id, provider: screen.provider, entry }));
+  const base = { screens, diagnostics, inGameVerified: false };
+  if (diagnostics.some(d => d.severity === 'error')) return { exitCode: EXIT.INVALID, data: { ok: false, status: 'invalid', ...base } };
+  const success = (extra: Record<string, unknown>): ToolOutput => ({ exitCode: EXIT.OK, data: { ok: true, ...base, ...extra } });
+  if (mode === 'check') return success({ status: 'checked' });
+  function select(view: View) {
+    const selected = view.screen === undefined && compiled.length === 1 ? compiled[0] : compiled.find(c => c.screen.id === view.screen);
+    if (!selected) throw new ToolError('select_screen', '请指定有效的 screen id', EXIT.USAGE, { screens });
+    return selected;
+  }
+  function preview(view: View) {
+    const { screen, provider } = select(view);
+    const bound = bindScreen(screen, provider.states, view.state ?? {});
+    const bytes = renderLayout(bound);
+    const image = `out/content-preview/${screen.id}/${sha256(bytes)}.png`;
+    writeAtomic(path.join(root, image), bytes);
+    return { image, screen: bound, bytes };
+  }
+  if (mode === 'build') {
+    const image = args.preview ? preview(args.preview).image : undefined;
+    const revision = keyOf({ screens: compiled.map(c => c.screen) });
+    const files = compiled.map(({ screen }) => {
+      const file = `out/content/${revision}/${screen.id}.screen.json`;
+      writeJson(path.join(root, file), screen);
+      return file;
+    });
+    return success({ status: 'built', revision, files, ...(image ? { image } : {}) });
+  }
+  if (mode === 'inspect') {
+    const { screen, provider, sourceMap } = select(args);
+    return success({ status: 'inspected', provider, sourceMap, screen });
+  }
+  const { image, screen, bytes } = preview(args);
+  return { ...success({ status: 'previewed', screen, image,
+    note: '离线布局预览使用系统字体和空槽，无法验证游戏字体、物品、交互和服务端授权。' }), imageBytes: [bytes] };
+}
+
+function guide() {
+  return {
+    setup: '在仓库根目录使用 Node.js 24+，运行 npm ci --prefix agent。命令示例在 Bash 或 zsh 下执行。',
+    files: {
+      'providers/forge.json': JSON.stringify({
+        states: { status: 'string', canUpgrade: 'boolean', progress: 'number' },
+        actions: ['forge.upgrade'], slots: { 0: false, 1: false },
+      }, null, 2),
+      'src/screens/Forge.tick': `<template>
+  <Screen id="forge.main" provider="forge" title="Astral Forge" inventory-x="51" inventory-y="142">
+    <ItemSlot id="weapon" index="0" label="Weapon" />
+    <ItemSlot id="core" index="1" label="Core" />
+    <Label id="status">{{status}}</Label>
+    <Button id="upgrade" @click="upgrade" :enabled="canUpgrade">Forge</Button>
+  </Screen>
+</template>
+<style scoped>
+Screen { width: 264px; height: 228px; color: #FFCC66; }
+#weapon { left: 71px; top: 42px; }
+#core { left: 177px; top: 42px; color: #FF9955; }
+#status { left: 16px; top: 92px; width: 148px; height: 14px; }
+#upgrade { left: 176px; top: 89px; width: 72px; height: 23px; }
+</style>
+<script setup lang="ts">
+const upgrade = useAction('forge.upgrade')
+</script>
+`,
+    },
+    state: { status: 'LEGENDARY +10', canUpgrade: true, progress: 0.72 },
+    examples: {
+      forge: {
+        commands: [
+          'node agent/src/cli.ts content_check --project examples/content/forge',
+          'node agent/src/cli.ts content_inspect --project examples/content/forge --screen forge.main',
+          'node agent/src/cli.ts content_preview --project examples/content/forge --input examples/content/forge/tests/ready.json',
+          'node agent/src/cli.ts content_preview --project examples/content/forge --input examples/content/forge/tests/forged.json',
+          'node agent/src/cli.ts content_build --project examples/content/forge',
+          'node agent/src/content-dev.ts --project examples/content/forge --state-file tests/ready.json',
+        ],
+        watch: '监听命令只在本地工作。保存后重建所有屏幕并预览选中界面，成功后原子更新 out/content-dev/current.json，失败时保留旧版。Ctrl+C 退出。',
+        starlight: [
+          'w=$(mktemp -d)',
+          'cp -R examples/content/forge/src examples/content/forge/providers examples/content/forge/tests "$w"',
+          'git -C "$w" apply < examples/content/forge/variants/starlight.patch',
+          'node agent/src/cli.ts content_preview --root "$w" --project . --input "$w/tests/ready.json"',
+          'node agent/src/cli.ts content_build --root "$w" --project .',
+        ],
+      },
+      expedition: {
+        trust: '仅在确认可信后执行 stage make，它以本机权限运行 TypeScript。stage 输出离线战斗工程，content_build 独立编译容器，不部署。需要安装本地 SDK 依赖并准备战斗编译后端。',
+        commands: [
+          'w=$(mktemp -d)',
+          './stage init "$w"',
+          'cp -R examples/content/expedition/src examples/content/expedition/providers "$w"',
+          './stage make "$w/src/main.ts" --repro --check --targets studio-combat --emit',
+          'node agent/src/cli.ts content_build --root "$w" --project .',
+        ],
+      },
+    },
+    note: '用宿主文件工具把 files 的字符串逐一写入空目录。预览传 state。运行需另装声明了 forge 契约的服务端插件。',
+  };
+}
+
+export const CONTENT_TOOLS: ToolDef[] = [
+  {
+    name: 'content_schema', title: '查询 .tick 组件和样式', writes: 'none',
+    description: '查看屏幕模板支持的标签、属性、CSS 子集、类型契约和开发步骤。可指定单个 component 或使用 topic=guide 获取可运行的文件和预览状态。',
+    inputSchema: schema({ topic: { enum: ['guide', 'schema'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
+    handler: ({ topic, component }) => ({ exitCode: EXIT.OK, data: {
+      ...(topic === 'guide' ? guide() : {}),
+      ok: true, version: 1, components: component ? { [component]: COMPONENTS[component] } : COMPONENTS,
+      css: { properties: CSS_PROPERTIES, selectors: ['tag', '.class', '#id', ':root', '*'], units: '整数 GUI px', color: '#RRGGBB', variables: 'var(--accent)' },
+      entry: 'src/screens/**/*.tick', example: 'examples/content/forge',
+      provider: { path: 'providers/<provider>.json', example: { states: { canUpgrade: 'boolean' }, actions: ['forge.upgrade'] } },
+      bindings: { script: "const upgrade = useAction('forge.upgrade')", button: '<Button id="upgrade" @click="upgrade" :enabled="canUpgrade">Forge</Button>' },
+      workflow: ['content_check', 'content_inspect', 'content_preview', 'content_build'],
+    } }),
+  },
+  {
+    name: 'content_check', title: '校验 .tick 内容工程', writes: 'none', inputSchema: schema({ project }),
+    description: '检查所有屏幕、布局、组件依赖、动作及状态绑定，返回源文件位置和诊断，不运行项目脚本。',
+    handler: (args, env) => run('check', args, env),
+  },
+  {
+    name: 'content_inspect', title: '检查编译布局与绑定', writes: 'none', inputSchema: schema({ project, screen }),
+    description: '按 screen id 查询编译后的组件坐标、状态引用、动作契约和源文件位置，非在线客户端。',
+    handler: (args, env) => run('inspect', args, env),
+  },
+  {
+    name: 'content_preview', title: '按状态预览 .tick 布局', writes: 'outputs', inputSchema: schema({ project, screen, state }),
+    description: '代入 state，返回绑定后布局和离线 PNG，输出到项目 out/content-preview。不运行游戏。',
+    handler: (args, env) => run('preview', args, env),
+  },
+  {
+    name: 'content_build', title: '构建 .tick 内容包', writes: 'outputs', inputSchema: schema({ project, preview: schema({ screen, state }, []) }),
+    description: '全项目通过后输出 out/content/<revision>/*.screen.json。仅复制返回的 files 列表，工具不部署。',
+    handler: (args, env) => run('build', args, env),
+  },
+];

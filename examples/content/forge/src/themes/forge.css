@@ -1,0 +1,52 @@
+Screen {
+  --gold: #FFCC66;
+  width: 264px;
+  height: 228px;
+}
+
+#tray {
+  left: 12px;
+  top: 29px;
+  width: 240px;
+  height: 54px;
+  color: #526684;
+}
+
+#materials {
+  display: flex;
+  flex-direction: row;
+  gap: 88px;
+  left: 71px;
+  top: 42px;
+  width: 124px;
+  height: 18px;
+}
+
+#weapon { color: var(--gold); }
+#core { color: #FF9955; }
+
+#status {
+  left: 16px;
+  top: 88px;
+  width: 148px;
+  height: 12px;
+  color: var(--gold);
+}
+
+#charge {
+  left: 16px;
+  top: 104px;
+  width: 148px;
+  height: 6px;
+  color: #78DED3;
+}
+
+#upgrade { left: 176px; top: 89px; }
+
+#inventory {
+  left: 51px;
+  top: 124px;
+  width: 96px;
+  height: 12px;
+  color: #CBDCEE;
+}

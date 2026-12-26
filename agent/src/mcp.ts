@@ -10,12 +10,14 @@ import { TOOLS, toolRegistry, toolEnv } from './tools.ts';
 import { AGENT_VERSION, realish, isInside } from './util.ts';
 
 const INSTRUCTIONS = [
+  '制作 .tick 容器界面时先查询 content_schema，使用 content_check、content_inspect、content_preview，最后 content_build 输出内容包。',
   '用宿主的文件工具直接编辑 tickstage.project.json 及引用的文件。project_schema(topic=guide) 返回最小工程 files。',
   'project_validate 检查工程，render 渲染指定 fx。战斗用 encounter_simulate → encounter_query → encounter_direct，project_balance 做多种子对比。',
   '先 project_compile(mode=check)，仅在明确接受降级后编译。预览不代表实机验收。',
 ].join('\n');
 
 const exposed = new Set([
+  'content_schema', 'content_check', 'content_inspect', 'content_preview', 'content_build',
   'project_schema', 'project_validate', 'render', 'encounter_simulate',
   'encounter_query', 'encounter_direct', 'project_balance', 'project_compile',
 ]);

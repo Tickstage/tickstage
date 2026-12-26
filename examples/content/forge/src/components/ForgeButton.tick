@@ -1,0 +1,11 @@
+<template>
+  <Button><slot /></Button>
+</template>
+
+<style scoped>
+Button {
+  width: 72px;
+  height: 23px;
+  color: #FFCC66;
+}
+</style>
