@@ -1,18 +1,31 @@
 <template>
-  <Screen id="expedition.foundry" version="2" title="Expedition   /   Astral Foundry" provider="forge"
-          inventory-x="95" inventory-y="201">
+  <Window id="expedition.foundry" title="Expedition   /   Astral Foundry" provider="forge" inventory-x="95" inventory-y="201">
+    <Label id="heading">ASTRAL    /    FOUNDRY     ·     锻造台</Label>
+    <Label id="exit">ESC</Label>
     <Panel id="band">
       <Image id="sigil" src="art/forge_circle" />
-      <ItemSlot id="weapon" index="0" label="Weapon" />
-      <ItemSlot id="core" index="1" label="Ember" />
+      <Panel class="socket" id="weaponFrame" />
+      <Panel class="socket" id="coreFrame" />
+      <EquipmentSlot id="weapon" index="0" label="Weapon" />
+      <EquipmentSlot id="core" index="1" label="Ember" />
     </Panel>
-    <Image id="crest" src="art/rarity_mythic" />
-    <Label id="rank">{{ status }}</Label>
-    <ProgressBar id="heat" :progress="progress" />
-    <Button id="temper" :enabled="canUpgrade" @click="temper">Temper</Button>
-  </Screen>
+    <ListCard id="work">
+      <RarityFrame id="rarity"><IconBadge id="crest" src="art/rarity_mythic" /></RarityFrame>
+      <Label id="rank">{{ status }}</Label>
+      <Meter id="heat" :progress="progress" />
+      <RpgButton id="temper" :enabled="canUpgrade" @click="temper">Temper</RpgButton>
+    </ListCard>
+    <Panel id="bag" />
+  </Window>
 </template>
 <style scoped src="../themes/foundry.css"></style>
 <script setup lang="ts">
+import Window from '../components/Window.tick'
+import RpgButton from '../components/RpgButton.tick'
+import ListCard from '../components/ListCard.tick'
+import Meter from '../components/Meter.tick'
+import IconBadge from '../components/IconBadge.tick'
+import EquipmentSlot from '../components/EquipmentSlot.tick'
+import RarityFrame from '../components/RarityFrame.tick'
 const temper = useAction('forge.upgrade')
 </script>

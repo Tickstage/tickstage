@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { themes } from './themes/index.ts';
 import { z } from 'zod';
 import { directory, digest, requireStage, tree } from '../revisions.ts';
 import { EXIT, ensureDir, fileSha256, readJson, writeJson } from '../util.ts';
@@ -12,6 +13,7 @@ import type { Compilation, Screen } from './compiler.ts';
 
 export const projectId=z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/);
 const manifest=z.strictObject({
+  theme:z.enum(themes).optional(),
   version:z.literal(1), id:projectId, namespace:z.string().regex(/^[a-z0-9_]{2,32}$/),
   content:z.array(z.string().min(1)).min(1).max(128),assets:z.string().regex(/^[\w-]+$/).default('assets'),
   gameplay:z.string().regex(/^src\/.+\.ts$/).optional(),
@@ -51,6 +53,8 @@ function capabilities(compiled:Compiled[],assets:string[],skills:boolean,tests:b
   add(compiled.some(c=>c.screen.inventory!==null),12,'CONTAINER_UI','服务端权威容器和强化','不开放自定义容器和强化按钮');
   add(compiled.some(c=>c.screen.version===2),16,'RICH_UI_V2','响应式控件和覆盖层','不开放富界面及其动作');
   add(tests,17,'UI_INSPECTOR','仅开发服测试时按 id 查询','不能执行自动化交互测试');
+  add(compiled.some(c=>c.screen.widgets.some(w=>w.kind==='RING'||w.style?.nineSlice||w.style?.repeat||
+    w.style?.textOverflow && w.style.textOverflow!=='CLIP')),18,'UI_NINE_SLICE','九宫格、平铺、冷却环和文本换行','不开放使用扩展样式的界面');
   return {version:1,capabilities,requiredMask:capabilities.filter(c=>c.name!=='UI_INSPECTOR').reduce((v,c)=>v|c.mask,0),
     testMask:tests?2**17:0,server:'技能、库存、货币与掉落由服务端插件控制。离线工程和测试不会部署到服务器。'};
 }

@@ -1,0 +1,4 @@
+<template><Screen version="2"><slot /></Screen></template>
+<style scoped>
+Screen { background-image: url("theme/window"); border-image-slice: 10; color: var(--on-window); }
+</style>

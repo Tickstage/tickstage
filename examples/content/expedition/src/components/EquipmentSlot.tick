@@ -1,0 +1,4 @@
+<template><ItemSlot /></template>
+<style scoped>
+ItemSlot { color: var(--headline); }
+</style>

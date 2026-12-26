@@ -9,6 +9,7 @@ import type { Definition, Binding } from './reactive.ts';
 
 const common = ['id','class','style','v-if','v-show','v-for',':key',':active'];
 export const COMPONENTS: Record<string,string[]> = {
+  CooldownRing: [...common,':progress','progress','ring-color','ring-color-argb','track-color','track-color-argb','text','thickness',':text','texture-id','src',':texture'],
   Image: [...common,':texture','src','texture-asset-id','fit','tint'],
   TextInput: [...common,'v-model','placeholder','value','max-length','focused-color'],
   ScrollList: [...common,'content-height','scroll-bar-color'],
@@ -164,7 +165,7 @@ export function expand(file: Source, read: Reader) {
     const positions=new Map<string,Where>();
     for (const p of el.props) if (p.type===NodeTypes.DIRECTIVE && p.exp)
       positions.set(p.exp.loc.source.trim(),at(u.source,p.exp.loc.start,attrs.id));
-    for (const p of el.props) if (p.type===NodeTypes.ATTRIBUTE && p.value && ['src','texture-asset-id','model-id','textureAssetId','modelId'].includes(p.name)) {
+    for (const p of el.props) if (p.type===NodeTypes.ATTRIBUTE && p.value && ['src','texture-asset-id','model-id','texture-id','textureAssetId','textureId','modelId'].includes(p.name)) {
       const pos=at(u.source,p.value.loc.start,attrs.id);
       positions.set('asset:'+p.value.content,{...pos,column:pos.column+Number(/^["']/.test(p.value.loc.source))});
     }
@@ -197,9 +198,13 @@ export function expand(file: Source, read: Reader) {
     view.text = view.text.trim();
     if (caller && (caller.text || caller.children.length) && !hasSlot) fail(loc,'UI_SLOT','组件没有 <slot /> 接收内容');
     if (imported) return unit(imported,view);
+    if (view.tag==='CooldownRing' && 'text' in attrs) {
+      if (view.text || ':text' in attrs) fail(loc,'UI_TEXT','不能同时设置 text 和其他文字');
+      view.text=attrs.text;
+    }
     if (view.children.length && !['Screen','Hud','Tooltip','div','Panel','ScrollList'].includes(view.tag))
       fail(loc,'UI_CHILDREN',view.tag + ' 不能包含控件');
-    if (view.text && !['Label','Button'].includes(view.tag)) fail(loc,'UI_TEXT',view.tag + ' 不能包含文字');
+    if (view.text && !['Label','Button','CooldownRing'].includes(view.tag)) fail(loc,'UI_TEXT',view.tag + ' 不能包含文字');
     return view;
   }
 

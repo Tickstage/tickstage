@@ -1,0 +1,4 @@
+<template><Panel><slot /></Panel></template>
+<style scoped>
+Panel { background-image: url("theme/rarity_frame"); border-image-slice: 9; }
+</style>

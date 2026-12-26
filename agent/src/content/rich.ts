@@ -30,6 +30,17 @@ export function rich(view:View,css:Declarations,w:Widget) {
   };
   w.style = visual(css);
   switch (w.kind) {
+    case 'RING':
+      const ringColor=(key:string,fallback:string)=>{
+        if (key in a && key+'-argb' in a) error(key);
+        return color(key in a?key:key+'-argb',fallback);
+      };
+      w.thickness=num('thickness',1,256,3);
+      if (!Number.isInteger(w.thickness)) error('thickness');
+      w.ringColorArgb=ringColor('ring-color',css.get('color')?.value??'#72EBCC');
+      w.trackColorArgb=ringColor('track-color','#34425B');
+      if ('src' in a || 'texture-id' in a) w.textureId=asset('texture-id');
+      break;
     case 'IMAGE':
       w.textureAssetId = asset('texture-asset-id');
       w.fit = (a.fit ?? 'contain').toUpperCase();

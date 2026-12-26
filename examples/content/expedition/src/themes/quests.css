@@ -1,0 +1,21 @@
+Window { width: 416px; height: 254px; }
+#heading { left: 18px; top: 10px; width: 280px; height: 16px; color: var(--headline); }
+#purse { left: 324px; top: 9px; }
+#walletTotal { left: 350px; top: 10px; width: 56px; height: 16px; color: var(--headline); }
+#roster { left: 13px; top: 34px; width: 208px; height: 208px; display: flex; flex-direction: column; gap: 5px; }
+#mission { width: 208px; height: 66px; }
+#missionName { left: 12px; top: 7px; width: 182px; height: 13px; text-overflow: ellipsis; white-space: nowrap; }
+#description { left: 12px; top: 21px; width: 178px; height: 28px; white-space: normal; color: var(--muted); }
+#advance { left: 12px; top: 54px; width: 182px; }
+#side { left: 229px; top: 34px; width: 174px; height: 208px; background-image: url("theme/slot"); border-image-slice: 10; }
+#countdown { left: 57px; top: 12px; }
+#reset { top: 78px; width: 100%; height: 14px; text-align: center; color: var(--ink); }
+#reward { top: 97px; width: 100%; height: 16px; text-align: center; color: var(--on-accent); }
+#options { left: 18px; top: 126px; width: 138px; height: 70px; display: flex; flex-direction: column; gap: var(--gap); }
+#claim, #abandon { width: 138px; height: 30px; }
+#confirmDialog { left: 223px; top: 150px; width: 184px; height: 94px; }
+#prompt { top: 12px; width: 100%; height: 15px; text-align: center; color: var(--headline); }
+#details { top: 30px; width: 100%; height: 14px; text-align: center; }
+#cancel, #confirm { top: 54px; width: 76px; height: 27px; }
+#cancel { left: 12px; }
+#confirm { left: 96px; }

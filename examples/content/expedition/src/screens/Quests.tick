@@ -1,0 +1,41 @@
+<template>
+  <Window id="expedition.quests" title="Expedition Quests" modal provider="quest">
+    <Label id="heading">EXPEDITION    /    QUESTS     ·     远征任务</Label>
+    <IconBadge id="purse" src="coin" />
+    <Label id="walletTotal" :text="gold + ' gold'" />
+    <div id="roster">
+      <ListCard id="mission" v-for="quest in quests" :key="quest.id">
+        <Label id="missionName" :text="quest.name" />
+        <Label id="description" :text="quest.description" />
+        <Meter id="advance" :progress="quest.progress" />
+      </ListCard>
+    </div>
+    <Panel id="side">
+      <DailyRing id="countdown" :progress="remaining" :text="timer" />
+      <Label id="reset">DAILY RESET    /    UTC</Label>
+      <Label id="reward" :text="status + '   ·   12 gold'" />
+      <div id="options" v-if="decision === ''">
+        <RpgButton id="claim" :enabled="available" @click="decision = 'claim'">Claim Reward</RpgButton>
+        <RpgButton id="abandon" :enabled="available" @click="decision = 'abandon'">Abandon</RpgButton>
+      </div>
+    </Panel>
+    <ConfirmDialog id="confirmDialog" v-if="decision !== ''">
+      <Label id="prompt" :text="decision === 'claim' ? '领取今日奖励？' : '放弃今日任务？'" />
+      <Label id="details" :text="decision === 'claim' ? 'Claim 12 gold ingots?' : 'Skip until tomorrow?'" />
+      <RpgButton id="cancel" @click="decision = ''">Cancel</RpgButton>
+      <RpgButton id="confirm" @click="resolve.execute({decision: decision}, {onSuccess: [setRef(decision, ''), toast()], onFailure: [setRef(decision, ''), toast()]})">Confirm</RpgButton>
+    </ConfirmDialog>
+  </Window>
+</template>
+<style scoped src="../themes/quests.css" />
+<script setup lang="ts">
+import Window from '../components/Window.tick'
+import ListCard from '../components/ListCard.tick'
+import RpgButton from '../components/RpgButton.tick'
+import Meter from '../components/Meter.tick'
+import IconBadge from '../components/IconBadge.tick'
+import DailyRing from '../components/DailyRing.tick'
+import ConfirmDialog from '../components/ConfirmDialog.tick'
+const decision = ref('')
+const resolve = useAction('quest.resolve')
+</script>

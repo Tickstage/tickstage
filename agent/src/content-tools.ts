@@ -1,3 +1,4 @@
+import { previewBounds } from './content/preview-layout.ts';
 import { compileArt, artGuide } from './content/art.ts';
 import type { Art } from './content/art.ts';
 import { CompileError } from './content/source.ts';
@@ -22,7 +23,7 @@ function schema(properties: Record<string, unknown>, required = ['project']) {
   return { type: 'object', additionalProperties: false, properties, required };
 }
 
-type View = { sizes?:string; screen?: string; state?: State };
+type View = { guiScale?:number; sizes?:string; screen?: string; state?: State };
 type Args = View & { project: string; preview?: View };
 type Compiled = ReturnType<typeof compileScreen> & { screen: Screen; provider: Provider; entry: string };
 
@@ -132,10 +133,11 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
       throw new ToolError('invalid_sizes','最多六组 64..4096 像素宽高，如 1280x720,1920x1080',EXIT.INVALID);
     const previews=sizes.map(size=>{
       const [width,height]=size.split('x').map(Number);
-      const bytes=renderLayout(bound,root,{width,height},generated);
+      const viewport={width,height,guiScale:view.guiScale};
+      const bytes=renderLayout(bound,root,viewport,generated);
       const image='out/content-preview/'+screen.id+'/'+sha256(bytes)+'.png';
       writeAtomic(path.join(root,image),bytes);
-      return {width,height,image,bytes};
+      return {width,height,image,bytes,guiScale:view.guiScale??3,bounds:previewBounds(bound,viewport)};
     });
     if (previews.length) return {image:previews[0].image,screen:bound,bytes:previews[0].bytes,previews};
     const bytes=renderLayout(bound,root,undefined,generated);
@@ -225,7 +227,7 @@ const upgrade = useAction('forge.upgrade')
         commands: [
           'w=$(mktemp -d)',
           './stage init "$w"',
-          'cp -R examples/content/expedition/src examples/content/expedition/providers examples/content/expedition/assets "$w"',
+          'cp -R examples/content/expedition/src examples/content/expedition/providers examples/content/expedition/assets examples/content/expedition/tickstage.content.json "$w"',
           './stage make "$w/src/main.ts" --repro --check --targets studio-combat --emit',
           'node agent/src/cli.ts content_build --root "$w" --project .',
         ],
@@ -255,6 +257,7 @@ export const CONTENT_TOOLS: ToolDef[] = [
     handler: ({ topic, component }) => ({ exitCode: EXIT.OK, data: {
       ...(topic === 'art' ? {art:artGuide} : topic === 'guide' ? guide() : topic === 'bundle' ? {bundle:bundleGuide} : {}),
       ok: true, version: 2, versions: [1,2], richExample: "examples/content/armory", components: component ? { [component]: COMPONENTS[component] } : COMPONENTS,
+      themes:{names:['fantasy','pixel','modern'],usage:'在 tickstage.content.json 设置 theme，使用 theme/window、theme/panel、theme/slot、theme/rarity_frame、theme/btn_normal、theme/btn_hover 和 theme/btn_disabled。参考 expedition/src/components。',slice:'border-image-slice 支持一个或上右下左四个整数。background-repeat 支持 repeat 和 stretch。单控件超过 4096 块时退回拉伸。',text:'white-space: normal 启用换行，nowrap 可配 text-overflow: clip 或 ellipsis。guiScale 1–4 配合 sizes 输出预览 GUI 坐标。'},
       css: { properties: CSS_PROPERTIES, selectors: ['tag', '.class', '#id', ':root', '*', ':hover', ':active', ':disabled'],
         layout: ['flex','grid'], units: '整数 GUI px，子节点宽度可用 %', color: '#RRGGBB 或 #AARRGGBB 背景和边框',
         gradient: 'linear-gradient(to bottom, #112233, #445566)', keyframes: ['fade-in','slide-up','scale-in','pulse'],
@@ -263,7 +266,7 @@ export const CONTENT_TOOLS: ToolDef[] = [
       rich: { root:'<Screen version="2" modal>', limits:{widgets:64, inputs:16, inputBytes:256, models:8},
         image:'assets/textures/<src>.png', model:'assets/blueprints/<model-id>.bbmodel',
         scroll:'content-height 单位为 px，子节点坐标相对内容区，禁止嵌套滚动区',
-        deployment:'content_build 生成屏幕 JSON 和 out/art 贴图。使用 content_bundle 打包屏幕、生成贴图和本地资源，再用 content_deploy 部署。' },
+        deployment:'content_build 生成屏幕 JSON 和 out/art 和 out/theme 贴图。使用 content_bundle 打包屏幕、生成贴图和本地资源，再用 content_deploy 部署。' },
       reactive: {
         example:'examples/content/market', script:["const tab = ref('all')","const visible = computed(() => items.filter(i => tab === 'all' || i.category === tab))","const buy = useAction('market.buy')"],
         states:{items:{type:'list',item:{type:'object',fields:{id:'string',category:'string',cost:'number'}}}},
@@ -271,7 +274,7 @@ export const CONTENT_TOOLS: ToolDef[] = [
         directives:['v-if','v-show','v-for="item in visible" :key="item.id"','v-model="query"',':text',':enabled',':disabled',':model',':texture',':progress',':active'],
         events:["@click=\"tab = 'blades'\"","@click=\"buy.execute({id: item.id}, {onSuccess: [audio.play('minecraft:entity.player.levelup'), effects.play('burst'), camera.shake(0.4), toast(), setRef(tab, 'all'), close()], onFailure: [toast()]})\""],
         feedback:'execute 的第二个参数或 useAction 的第二个参数声明 onSuccess/onFailure，支持调用数组和无参箭头函数。toast() 使用提供方的返回消息。setRef 仅接受 ref 名和同类型字面量。',
-        layout:'循环支持 Panel、div、Button、Label、Image、ProgressBar、ModelView，展开后最多 8 个模型。flex 和 grid 按编译尺寸重新排列。v-if 移除位置，v-show 保留位置。输入框绑定字符串 ref。',
+        layout:'循环支持 Panel、div、Button、Label、Image、ProgressBar、CooldownRing、ModelView，展开后最多 8 个模型。flex 和 grid 按编译尺寸重新排列。v-if 移除位置，v-show 保留位置。输入框绑定字符串 ref。',
         preview:'在 state 中同时传 provider 数据和可选 ref 覆盖值。真实扣费、库存与动作授权由服务器复核。',
       },
       overlays:{entries:['src/hud','src/tooltips'],anchors,rarities,tooltipProvider,offsets:'相对锚点的有符号 GUI px，向右、向下为正',sizes:'1280x720,1920x1080'},
@@ -295,7 +298,7 @@ export const CONTENT_TOOLS: ToolDef[] = [
     handler: (args, env) => run('inspect', args, env),
   },
   {
-    name: 'content_preview', title: '按状态预览 .tick 布局', writes: 'outputs', inputSchema: schema({ project, screen, state, sizes:{type:'string'} }),
+    name: 'content_preview', title: '按状态预览 .tick 布局', writes: 'outputs', inputSchema: schema({ project, screen, state, sizes:{type:'string'},guiScale:{type:'integer',minimum:1,maximum:4} }),
     description: '代入 state，返回绑定后布局和离线 PNG，输出到项目 out/content-preview。不运行游戏。',
     handler: (args, env) => run('preview', args, env),
   },

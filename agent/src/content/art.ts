@@ -8,6 +8,7 @@ import { digest } from '../revisions.ts';
 import { fileSha256, readJson, sha256, writeAtomic, writeJson } from '../util.ts';
 import { at, fail, projectReader } from './source.ts';
 import type { Source, Where } from './source.ts';
+import { projectTheme, themeArt, tokens as tokensFor } from './themes/index.ts';
 import { parseCss } from './style.ts';
 
 const entry=z.strictObject({
@@ -87,10 +88,17 @@ export function compileArt(root:string,write:boolean):Art[] {
       fail({...origin,file},'ART_PATH','不允许链接或特殊文件','使用项目内的普通文件和目录');
     return info;
   };
-  if (!local('assets',true) || !local('assets/art',true) || !local(origin.file)) return [];
+  const builtin=projectTheme(root);
+  const hasArt=local('assets',true) && local('assets/art',true) && local(origin.file);
+  if (!builtin && !hasArt) return [];
   const read=projectReader(root);
-  const items=parseManifest(read('art.json',origin));
-  const theme=new Map<string,string>();
+  const items=hasArt?parseManifest(read('art.json',origin)):[];
+  const generated=new Map<string,string>();
+  if (builtin) for (const {id,svg} of themeArt(builtin)) {
+    generated.set(id,svg);
+    items.push({id,source:id+'.svg',width:40,height:40,scale:1,pos:()=>({...origin,file:'tickstage.content.json'})});
+  }
+  const theme=new Map<string,string>(builtin?Object.entries(tokensFor(builtin)):[]);
   if (local('src',true) && local('src/themes',true)) {
     for (const name of readdirSync(path.join(root,'src/themes')).sort().filter(n=>n.endsWith('.css'))) {
       const src=read('src/themes/'+name,{...origin,file:'.'});
@@ -102,6 +110,10 @@ export function compileArt(root:string,write:boolean):Art[] {
   local('out/art',true);
   local('assets/textures',true);
   local('assets/textures/art',true);
+  if (builtin) {
+    local('out/theme',true);
+    local('assets/textures/theme',true);
+  }
   const cache='out/.art-cache.json';
   let previous:Record<string,Cached>={};
   if (local(cache)) {
@@ -120,11 +132,12 @@ export function compileArt(root:string,write:boolean):Art[] {
       fail(pos(scale===2?'scale':width>height?'width':'height'),'ART_SIZE','超出纹理预算','单边最多 2048，项目美术总计最多 16M 像素');
     const file='out/'+id+'.png', dest=path.join(root,file);
     const input='assets/art/'+source;
-    const info=local(input);
+    const inline=generated.get(id);
+    const info=inline?{size:inline.length}:local(input);
     if (!info) fail(pos('source'),'ART_SOURCE','找不到 '+input,'检查本地 SVG 文件名和大小写');
     if (info.size>512*1024)
       fail({...origin,file:input},'CONTENT_LIMIT','SVG 超过 512 KiB','精简路径或拆分图层');
-    const bytes=readFileSync(path.join(root,input));
+    const bytes=inline?Buffer.from(inline):readFileSync(path.join(root,input));
     const svg={...origin,file:input,text:bytes.toString('utf8')};
     if (!isUtf8(bytes)) fail(location(svg,svg.text.indexOf('\uFFFD')),'ART_ENCODING','SVG 编码无效','请使用 UTF-8');
     safeSvg(svg);

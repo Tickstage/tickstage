@@ -12,7 +12,7 @@ const cmd=z.string().min(1).max(2048).regex(/^[^\r\n\0]+$/);
 const step=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('open'),screen:name}),
   z.strictObject({action:z.literal('showHud'),hud:name}),
-  z.strictObject({action:z.enum(['click','hover','clearInput','expectVisible','expectHidden','expectNotClipped','expectEnabled','expectDisabled']),id}),
+  z.strictObject({action:z.enum(['click','hover','clearInput','expectVisible','expectHidden','expectNotClipped','expectEnabled','expectDisabled','expectFocused','backspace']),id}),
   z.strictObject({action:z.literal('type'),id,text:z.string().max(256)}),
   z.strictObject({action:z.literal('scroll'),id,delta:z.number().min(-100).max(100)}),
   z.strictObject({action:z.literal('waitTicks'),n:z.int().min(0).max(1200)}),
@@ -31,7 +31,7 @@ const snapshot=z.object({
   guiScale:z.number().positive(),guiWidth:z.number().positive(),guiHeight:z.number().positive(),activeScreen:z.string(),
   nodes:z.array(z.object({
     id:z.string(),layer:z.string(),kind:z.string(),text:z.string(),value:z.unknown(),visible:z.boolean(),
-    clipped:z.boolean(),enabled:z.boolean(),owner:z.string().optional(),bounds:z.tuple([z.number(),z.number(),z.number(),z.number()]),
+    clipped:z.boolean(),lineCount:z.number().optional(),focused:z.boolean().optional(),enabled:z.boolean(),owner:z.string().optional(),bounds:z.tuple([z.number(),z.number(),z.number(),z.number()]),
   })),
 });
 export interface Driver {
@@ -76,7 +76,8 @@ export function runContentTest(raw:unknown,driver:Driver,player:string) {
             const matches=frame.nodes.filter(n=>n.id===s.id.slice(1) && (action!=='expectHudNode'||n.layer==='hud'));
             if (matches.length>1) throw Error('选择器不唯一 '+s.id);
             const n=matches[0];
-            Object.assign(result,{id:s.id,guiScale:frame.guiScale,activeScreen:frame.activeScreen,bounds:n?.bounds,text:n?.text,value:n?.value});
+            Object.assign(result,{id:s.id,guiScale:frame.guiScale,activeScreen:frame.activeScreen,bounds:n?.bounds,text:n?.text,value:n?.value,
+              clipped:n?.clipped,focused:n?.focused,lineCount:n?.lineCount});
             if (n?.owner) result.source=frame.sourceMap?.[n.owner]?.[n.id.split(':')[0]];
             return n;
           };
@@ -84,6 +85,7 @@ export function runContentTest(raw:unknown,driver:Driver,player:string) {
             if (s.action==='expectHidden') return !n?.visible;
             if (!n?.visible) return false;
             switch (s.action) {
+              case 'expectFocused': return n.focused===true;
               case 'expectEnabled': return n.enabled;
               case 'expectDisabled': return !n.enabled;
               case 'expectNotClipped': return !n.clipped;
@@ -101,6 +103,11 @@ export function runContentTest(raw:unknown,driver:Driver,player:string) {
           if (!check(node)) throw Error('未满足 '+JSON.stringify(s)+'，实际 '+JSON.stringify(node));
           if (action.startsWith('expect')) break;
           if (node.clipped || !node.enabled && action!=='hover') throw Error('控件被裁剪或禁用 '+s.id);
+          if (s.action==='backspace') {
+            if (node.kind!=='INPUT' || !node.focused) throw Error('需要已聚焦的输入框 '+s.id);
+            driver.input('key','press','backspace');
+            break;
+          }
           const [x,y,w,h]=node.bounds;
           const point=[String(Math.floor(x+w/2)),String(Math.floor(y+h/2))];
           if (s.action==='scroll') driver.input('scroll',...point,'--delta',String(s.delta));

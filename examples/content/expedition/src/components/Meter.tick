@@ -1,0 +1,4 @@
+<template><ProgressBar /></template>
+<style scoped>
+ProgressBar { height: 3px; background: var(--edge); color: var(--on-accent); }
+</style>

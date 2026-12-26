@@ -1,3 +1,5 @@
+import { patches, placement, textLines } from './content/preview-layout.ts';
+import type { Viewport } from './content/preview-layout.ts';
 import { lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -31,7 +33,7 @@ export function bindScreen(screen: Screen, types: Record<string, Shape>, state: 
     const text = w.text.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, key) => String(get(key)));
     if (Buffer.byteLength(text) > 512) errors.set(w.id, '替换后文字超过 512 字节');
     if (w.kind === 'BUTTON') return { ...w, text, enabled: w.enabled ? get(w.enabled) === true : true };
-    if (w.kind === 'BAR') {
+    if (w.kind === 'BAR' || w.kind === 'RING') {
       const progress = typeof w.progress === 'string' ? Number(get(w.progress)) : w.progress!;
       if (!(progress >= 0 && progress <= 1)) errors.set(w.id, '进度应在 0 到 1 之间');
       return { ...w, text, progress };
@@ -69,7 +71,7 @@ function cssColor(value:string) {
   return value.length===9 ? '#'+value.slice(3)+value.slice(1,3) : value;
 }
 
-export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,viewport?:{width:number;height:number},
+export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,viewport?:Viewport,
     generated:ReadonlySet<string>=new Set()): Buffer {
   const { width, height, inventory } = screen;
   const parts: string[] = [];
@@ -82,12 +84,9 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
     parts.push(`<text x="${x}" y="${y + 8}" fill="${color}" text-anchor="${center ? 'middle' : 'start'}">${escapeXml(value)}</text>`);
   }
   if (viewport) {
-    const scale=Math.min(3,viewport.width/width,viewport.height/height);
-    const dx=viewport.width-width*scale, dy=viewport.height-height*scale;
-    const x=(screen.anchor?.endsWith('left')?0:screen.anchor?.endsWith('right')?dx:dx/2)+(screen.offsetX??0)*scale;
-    const y=(screen.anchor?screen.anchor.startsWith('top')?0:dy:dy/2)+(screen.offsetY??0)*scale;
+    const {x,y,scale,guiScale}=placement(screen,viewport);
     rect(0,0,viewport.width,viewport.height,'#172636');
-    parts.push(`<g transform="translate(${Math.max(0,Math.min(dx,x))} ${Math.max(0,Math.min(dy,y))}) scale(${scale})">`);
+    parts.push(`<g transform="scale(${guiScale}) translate(${x} ${y}) scale(${scale})">`);
   }
   if (!screen.anchor && !screen.matchRarity) {
     rect(0, 0, width, height, '#0c1221', '#b49262');
@@ -121,7 +120,7 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
       parts.push('<rect x="'+(x+b/2)+'" y="'+(y+b/2)+'" width="'+Math.max(0,width-b)+'" height="'+Math.max(0,height-b)+
         '" rx="'+Math.max(0,s.borderRadius-b/2)+'" fill="'+fill+'" stroke="'+cssColor(s.borderArgb ?? '#445570')+'" stroke-width="'+b+'"/>');
       const background=w.enabled===false?s.disabledTexture??s.bgTexture:s.bgTexture;
-      const image=w.kind==='IMAGE'?w.textureAssetId:background;
+      const image=w.kind==='IMAGE'?w.textureAssetId:w.kind==='RING'?w.textureId:background;
       if (image) {
         if (root && !images.has(image)) images.set(image,texture(root,image,generated.has(image)));
         const data = images.get(image);
@@ -133,9 +132,25 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
           const [r,g,b,a] = (tint.slice(1)+(tint.length===7?'FF':'')).match(/../g)!.map(v=>parseInt(v,16)/255);
           if (tint!=='#FFFFFF') parts.push('<filter id="tint-'+id+'" color-interpolation-filters="sRGB"><feColorMatrix values="'+
             [r,0,0,0,0,0,g,0,0,0,0,0,b,0,0,0,0,0,a,0].join(' ')+'"/></filter>');
-          parts.push('<image x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'" preserveAspectRatio="'+aspect+'" '+
-            (tint!=='#FFFFFF'?'filter="url(#tint-'+id+')" ':'')+'xlink:href="data:image/png;base64,'+data+'"/>');
+          const filter=tint!=='#FFFFFF'?'filter="url(#tint-'+id+')" ':'';
+          if (s.nineSlice || s.repeat) {
+            const png=Buffer.from(data.slice(0,32),'base64');
+            const sw=png.readUInt32BE(16),sh=png.readUInt32BE(20);
+            parts.push(`<defs><image id="tex-${id}" width="${sw}" height="${sh}" ${filter}xlink:href="data:image/png;base64,${data}"/></defs>`);
+            for (const p of patches(width,height,sw,sh,s.nineSlice,s.repeat)) {
+              const key=id+'-'+p.x+'-'+p.y;
+              parts.push(`<g transform="translate(${x+p.x} ${y+p.y})"><pattern id="p-${key}" patternUnits="userSpaceOnUse" width="${p.tw}" height="${p.th}"><use xlink:href="#tex-${id}" transform="scale(${p.tw/p.sw} ${p.th/p.sh}) translate(${-p.u} ${-p.v})"/></pattern><rect width="${p.w}" height="${p.h}" fill="url(#p-${key})"/></g>`);
+            }
+          } else {
+            const size=w.kind==='RING'?Math.max(0,Math.min(width,height)-2*w.thickness!-4):undefined;
+            const dw=size??width,dh=size??height;
+            parts.push(`<image x="${x+(width-dw)/2}" y="${y+(height-dh)/2}" width="${dw}" height="${dh}" preserveAspectRatio="${aspect}" ${filter}xlink:href="data:image/png;base64,${data}"/>`);
+          }
         } else label(x+width/2,y+(height-9)/2,image,'#91C0CE',true);
+      }
+      if (w.kind==='RING') {
+        const d=Math.min(width,height),t=Math.min(d/2,w.thickness!),r=(d-t)/2,c=2*Math.PI*r;
+        parts.push(`<g transform="translate(${x+width/2} ${y+height/2}) rotate(-90)" fill="none" stroke-width="${t}"><circle r="${r}" stroke="${cssColor(w.trackColorArgb!)}"/><circle r="${r}" stroke="${cssColor(w.ringColorArgb!)}" stroke-dasharray="${c*Number(w.progress)} ${c}"/></g>`);
       }
       if (w.kind==='MODEL_VIEW') {
         parts.push('<g transform="translate('+(x+width/2)+' '+(y+height/2)+')" stroke="#A2F7ED" fill="#163649" stroke-width="1">'+
@@ -144,14 +159,15 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
       } else if (w.kind==='SCROLL' && w.contentHeight!>height) {
         rect(x+width-4,y,2,Math.max(8,Math.floor(height*height/w.contentHeight!)),cssColor(w.scrollBarColorArgb!));
       } else if (w.kind==='BAR') rect(x+b,y+b,(width-2*b)*Number(w.progress),height-2*b,w.color);
-      else if (w.kind==='LABEL' || w.kind==='BUTTON' || w.kind==='INPUT') {
-        const align = s.textAlign ?? (w.kind==='BUTTON'?'CENTER':'LEFT');
-        const pad = w.kind==='LABEL'?b:5;
+      else if (w.kind==='RING' || w.kind==='LABEL' || w.kind==='BUTTON' || w.kind==='INPUT') {
+        const align = s.textAlign ?? (w.kind==='BUTTON'||w.kind==='RING'?'CENTER':'LEFT');
+        const pad = w.kind==='LABEL'||w.kind==='RING'?b:5;
         const anchor = align==='CENTER'?'middle':align==='RIGHT'?'end':'start';
         const tx = x+(align==='CENTER'?width/2:align==='RIGHT'?width-pad:pad);
         const value = w.kind==='INPUT'?w.value||w.placeholder||'':w.text;
-        parts.push('<text x="'+tx+'" y="'+(y+(height+7)/2)+'" fill="'+w.color+'" opacity="'+(w.kind==='INPUT'&&!w.value ? .55 : 1)+
-          '" text-anchor="'+anchor+'">'+escapeXml(value)+'</text>');
+        const lines=textLines(value,width-pad*2,height,s.textOverflow);
+        lines.forEach((line,i)=>parts.push('<text x="'+tx+'" y="'+(y+(height+7)/2+(i-(lines.length-1)/2)*9)+'" fill="'+w.color+'" opacity="'+(w.kind==='INPUT'&&!w.value ? .55 : 1)+
+          '" text-anchor="'+anchor+'">'+escapeXml(line)+'</text>'));
       }
       parts.push('</g>');
       if (parent) parts.push('</g>');
@@ -184,7 +200,7 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
   }
   if (viewport) parts.push('</g>');
   const zoom = viewport?1:Math.min(3, 2048 / Math.max(width, height));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${viewport?.width??width}" height="${viewport?.height??height}" font-family="Arial,DejaVu Sans,sans-serif" font-size="10">${parts.join('')}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${viewport?.width??width}" height="${viewport?.height??height}" font-family="Arial,PingFang SC,DejaVu Sans,sans-serif" font-size="9">${parts.join('')}</svg>`;
   let renderer: typeof import('@resvg/resvg-js');
   try { renderer = createRequire(import.meta.url)('@resvg/resvg-js'); }
   catch { throw new ToolError('renderer_unavailable', '请在 agent 安装适配本机的 @resvg/resvg-js 可选依赖', EXIT.RUNTIME); }

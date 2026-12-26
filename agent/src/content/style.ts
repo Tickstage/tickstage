@@ -4,7 +4,7 @@ import type { Source, Where } from './source.ts';
 
 export const CSS_PROPERTIES = ['left','top','width','height','color','position','display','flex-direction','gap',
   'justify-content','align-items','padding','margin','flex-grow','grid-template-columns','background-image','background','background-color',
-  'border','border-width','border-color','border-radius','opacity','text-align','transform','transition','animation'];
+  'border-image-slice','background-repeat','text-overflow','white-space','border','border-width','border-color','border-radius','opacity','text-align','transform','transition','animation'];
 export const ANIMATIONS = ['fade-in','slide-up','scale-in','pulse'];
 type Value = { value: string; loc: Where };
 export type Declarations = Map<string, Value>;
@@ -20,6 +20,7 @@ export function textureId(v:string) {
 const gradient = /^linear-gradient\(\s*(?:(?:to bottom|180deg)\s*,\s*)?(#[a-f\d]{6}(?:[a-f\d]{2})?)\s*,\s*(#[a-f\d]{6}(?:[a-f\d]{2})?)\s*\)$/i;
 const scale = /^scale\((\d*\.?\d+)\)$/;
 const choices: Record<string,string[]> = {
+  'background-repeat':['repeat','stretch'],'text-overflow':['ellipsis','clip'],'white-space':['normal','nowrap'],
   display:['flex','grid'], 'flex-direction':['row','column'], position:['absolute','relative'],
   'justify-content':['start','end','flex-start','flex-end','center','space-between','space-evenly','space-around'],
   'align-items':['start','end','flex-start','flex-end','center','stretch'], 'text-align':['left','center','right'],
@@ -44,6 +45,7 @@ function valid(key:string,v:string):boolean {
     }
     case 'color': return /^#[a-f\d]{6}$/i.test(v);
     case 'border-color': case 'background-color': return color.test(v);
+    case 'border-image-slice': return /^(?:\d+|\d+(?:\s+\d+){3})$/.test(v) && v.split(/\s+/).every(n=>+n<=4096);
     case 'background-image': return !!textureId(v);
     case 'background': return color.test(v) || gradient.test(v);
     case 'border-width': return length(v,32);
@@ -187,7 +189,11 @@ export function visual(css:Declarations) {
     return bgArgb || borderArgb || textColorArgb || transform ?
       {bgArgb,borderArgb,textColorArgb,scale:transform ? +scale.exec(transform)![1] : 1} : undefined;
   };
+  const slice=v('border-image-slice')?.split(/\s+/).map(Number);
   return {
+    nineSlice:slice?.length===1?Array<number>(4).fill(slice[0]):slice,
+    repeat:v('background-repeat')==='repeat'||undefined,
+    textOverflow:v('white-space')==='normal'?'WRAP':v('text-overflow')?.toUpperCase(),
     bgTexture:image(''),hoverTexture:image('hover:'),disabledTexture:image('disabled:'),
     bgArgb:colors?.[1] ?? background,bgGradientEndArgb:colors?.[2],borderArgb:v('border-color'),
     borderWidth:parseInt(v('border-width') ?? '0'),borderRadius:parseInt(v('border-radius') ?? '0'),
@@ -198,6 +204,7 @@ export function visual(css:Declarations) {
 }
 type Interaction = {bgArgb?:string; borderArgb?:string; textColorArgb?:string; scale:number};
 export interface Visual {
+  nineSlice?:number[]; repeat?:boolean; textOverflow?:string;
   bgTexture?:string; hoverTexture?:string; disabledTexture?:string;
   hoverStyle?:Interaction; activeStyle?:Interaction;
   bgArgb?:string; bgGradientEndArgb?:string; borderArgb?:string; borderWidth:number; borderRadius:number;

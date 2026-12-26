@@ -1,0 +1,4 @@
+<template><Image /></template>
+<style scoped>
+Image { width: 18px; height: 18px; }
+</style>

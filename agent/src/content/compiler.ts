@@ -1,5 +1,6 @@
 import { CompileError, fail, projectReader } from './source.ts';
 import type { Diagnostic, Source, Where } from './source.ts';
+import { projectTheme, tokens } from './themes/index.ts';
 import { expand } from './template.ts';
 import type { View } from './template.ts';
 import { children } from './layout.ts';
@@ -24,9 +25,10 @@ export interface Slot {
   id: string; index: number; x: number; y: number; label: string; color: string; locked: boolean;
 }
 export interface Widget {
-  id: string; kind: 'BUTTON'|'LABEL'|'BAR'|'PANEL'|'IMAGE'|'INPUT'|'SCROLL'|'MODEL_VIEW'; x: number; y: number;
+  id: string; kind: 'BUTTON'|'LABEL'|'BAR'|'RING'|'PANEL'|'IMAGE'|'INPUT'|'SCROLL'|'MODEL_VIEW'; x: number; y: number;
   width: number; height: number; text: string; color: string;
   style?:Visual; scrollParentId?:string;
+  ringColorArgb?:string; trackColorArgb?:string; thickness?:number; textureId?:string;
   textureAssetId?:string; fit?:string; tintArgb?:string;
   placeholder?:string; value?:string; maxLength?:number; focusedColorArgb?:string;
   contentHeight?:number; scrollBarColorArgb?:string;
@@ -92,10 +94,15 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
   if (!['1','2'].includes(version) || modal && version==='1') fail(root.loc,'UI_VERSION','请使用 version="2" 启用富控件');
   const inventory = modal ? null : { x:integer(root,'inventory-x'), y:integer(root,'inventory-y') };
   const indexes = new Set<number>();
-  const hits = inventory ? [{ ...inventory, width:162, height:76, name:'背包', parent:'' }] : [];
+  const hits = inventory ? [{ ...inventory, width:162, height:76, name:'背包', parent:'', guards:new Map<string,boolean>() }] : [];
   let inputs = 0, models = 0;
 
-  function place(view: View, x: number, y: number, css = resolveStyle(view.style), parent='', box?:{width:number;height:number}) {
+  function place(view: View, x: number, y: number, css = resolveStyle(view.style), parent='', box?:{width:number;height:number},guards=new Map<string,boolean>()) {
+    const condition=view.binding?.visibleExpr;
+    if (template && Array.isArray(condition) && (condition[0]==='==' || condition[0]==='!=') && Array.isArray(condition[1]) &&
+        condition[1][0]==='get' && Object.hasOwn(template.refs,String(condition[1][1])) && !Array.isArray(condition[2])) {
+      guards=new Map(guards).set(JSON.stringify(condition.slice(1)),condition[0]==='==');
+    }
     const { tag, attrs, loc, text } = view;
     const { id } = attrs;
     if (view!==root && ['Hud','Tooltip'].includes(tag)) fail(loc,'UI_ROOT','Hud 和 Tooltip 只能用于根节点');
@@ -105,7 +112,7 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
     sourceMap[id] = loc;
     const value = (k:string) => css.get(k)?.value;
     const px = (k:string) => parseInt(value(k) ?? '0',10);
-    if (version==='1' && (['Image','TextInput','ScrollList','ModelView'].includes(tag) ||
+    if (version==='1' && (['CooldownRing','Image','TextInput','ScrollList','ModelView'].includes(tag) ||
         [...css.keys()].some(k=>!k.startsWith('--') && !['left','top','width','height','gap','color','position','display','flex-direction'].includes(k))
         || value('display')==='grid' || value('width')?.endsWith('%')))
       fail(loc,'UI_VERSION','富控件和扩展样式需要 version="2"');
@@ -127,6 +134,8 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
       if (!['Screen','Panel','Button'].includes(tag)) fail(decl.loc,'CSS_TEXTURE','仅支持 Screen、Panel 和 Button 背景贴图');
       assets.push({...decl.loc,node:id,kind:'textures',id:textureId(decl.value),background:true});
     }
+    if ((css.has('border-image-slice') || value('background-repeat')==='repeat') && tag!=='Image' && !css.has('background-image'))
+      fail(loc,'CSS_TEXTURE','切片和平铺需要背景贴图或 Image');
     let contentHeight = height;
     if (tag === 'Screen') {
       const style=visual(css);
@@ -149,7 +158,7 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
       if (provider.slots && provider.slots[index] !== locked) fail(loc,'UI_SLOT_CONTRACT','槽位未注册或锁定状态不一致');
       slots.push({ id,index,x,y,label:bounded(attrs.label ?? '',128,loc,'槽位名称'),color,locked });
     } else if (tag !== 'div') {
-      const kinds:Record<string,Widget['kind']> = {Label:'LABEL',Button:'BUTTON',ProgressBar:'BAR',Panel:'PANEL',
+      const kinds:Record<string,Widget['kind']> = {Label:'LABEL',Button:'BUTTON',ProgressBar:'BAR',CooldownRing:'RING',Panel:'PANEL',
         ScrollList:'SCROLL',Image:'IMAGE',TextInput:'INPUT',ModelView:'MODEL_VIEW',Hud:'PANEL',Tooltip:'PANEL'};
       const kind = kinds[tag];
       const widget: Widget = { id,kind,x,y,width,height,text:bounded(text,512,loc,'组件文本'),color };
@@ -160,7 +169,7 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
         widget.action = view.action;
         if (!template && ':enabled' in attrs) widget.enabled = state(attrs[':enabled'],'boolean');
       }
-      if (kind === 'BAR') {
+      if (kind === 'BAR' || kind === 'RING') {
         if (template && ':progress' in attrs && !('progress' in attrs)) widget.progress=0;
         else if (':progress' in attrs && !('progress' in attrs)) widget.progress = state(attrs[':progress'],'number');
         else if (!(':progress' in attrs) && /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/.test(attrs.progress)) widget.progress = +attrs.progress;
@@ -178,11 +187,12 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
     }
 
     if (['ItemSlot','Button','TextInput','ScrollList'].includes(tag)) {
-      const overlap = hits.find(h=>h.parent===parent && x < h.x+h.width && x+width > h.x && y < h.y+h.height && y+height > h.y);
+      const overlap = hits.find(h=>h.parent===parent && x < h.x+h.width && x+width > h.x && y < h.y+h.height && y+height > h.y
+        && ![...guards].some(([key,value])=>h.guards.get(key)===!value));
       if (overlap) fail(loc,'UI_OVERLAP','交互区域与 ' + overlap.name + ' 重叠');
-      hits.push({x,y,width,height,name:id,parent});
+      hits.push({x,y,width,height,name:id,parent,guards});
     }
-    if (!overlay && tag !== 'Screen' && tag !== 'div' && !parent && y < 25)
+    if (!overlay && tag !== 'Screen' && tag !== 'div' && !parent && y < 25 && !root.style.has('background-image'))
       diagnostics.push({...loc,severity:'warning',code:'UI_HEADER',message:'控件进入标题栏区域',hint:'建议移到 y ≥ 25'});
     for (const c of children(view,css,width,contentHeight)) {
       const {child,s,dx,dy,m} = c;
@@ -191,7 +201,7 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
       const scroll = tag==='ScrollList';
       if (dx<0 || dy<0 || dx+c.width+m.r>c.limitX || dy+c.height+m.b>c.limitY)
         fail(child.loc,'UI_BOUNDS','控件超出父容器 '+id,'检查尺寸、位置、间距与滚动内容高度');
-      place(child,(scroll?0:x)+dx,(scroll?0:y)+dy,s,scroll?id:parent,c);
+      place(child,(scroll?0:x)+dx,(scroll?0:y)+dy,s,scroll?id:parent,c,guards);
     }
     return {width,height};
   }
@@ -223,6 +233,10 @@ export function compileScreen(root: string, entry: string): Compilation {
   try {
     const read = projectReader(root);
     const {view,actions,defs} = expand(read(entry,start),read);
+    const theme=projectTheme(root);
+    if (theme) for (const [key,value] of Object.entries(tokens(theme))) {
+      if (!view.style.has('--'+key)) view.style.set('--'+key,{value,loc:view.loc});
+    }
     if (!['Screen','Hud','Tooltip'].includes(view.tag)) fail(view.loc,'UI_ROOT','入口模板需要 Screen、Hud 或 Tooltip 根节点');
     if (view.tag!=='Screen') {
       view.attrs.version ??= '2';
@@ -237,9 +251,9 @@ export function compileScreen(root: string, entry: string): Compilation {
     }
     const assets:AssetRef[]=[];
     function collect(v:View) {
-      if (v.tag==='Image' || v.tag==='ModelView') {
-        const image=v.tag==='Image', kind=image?'textures':'blueprints';
-        const id=v.attrs.src??v.attrs[image?'texture-asset-id':'model-id'];
+      if (v.tag==='Image' || v.tag==='ModelView' || v.tag==='CooldownRing') {
+        const image=v.tag!=='ModelView', kind=image?'textures':'blueprints';
+        const id=v.attrs.src??v.attrs['texture-id']??v.attrs[image?'texture-asset-id':'model-id'];
         if (id) assets.push({...(v.positions.get('asset:'+id)??v.loc),kind,id});
         const binding=v.attrs[image?':texture':':model'];
         if (binding) {

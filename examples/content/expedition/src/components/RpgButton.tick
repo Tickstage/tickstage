@@ -1,0 +1,7 @@
+<template><Button><slot /></Button></template>
+<style scoped>
+Button { width: 48px; height: 21px; background-image: url("theme/btn_normal"); border-image-slice: 7; color: var(--on-button); transition: all 100ms; text-overflow: ellipsis; }
+Button:hover { background-image: url("theme/btn_hover"); color: #FFFFFF; }
+Button:active { color: var(--accent); }
+Button:disabled { background-image: url("theme/btn_disabled"); opacity: var(--disabled-opacity); }
+</style>

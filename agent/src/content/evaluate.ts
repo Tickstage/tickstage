@@ -128,7 +128,8 @@ export function expandWidgets(screen:Screen,state:Record<string,unknown>) {
             enabled:w.kind==='BUTTON'?(n.enabled===undefined||!!run(n.enabled)):undefined,
             text:n.text===undefined?w.text:String(run(n.text)??''),
             modelId:n.modelId===undefined?w.modelId:run(n.modelId),
-            textureAssetId:n.textureId===undefined?w.textureAssetId:run(n.textureId),
+            textureId:n.textureId!==undefined && w.kind==='RING'?run(n.textureId):w.textureId,
+            textureAssetId:n.textureId===undefined || w.kind==='RING'?w.textureAssetId:run(n.textureId),
             progress:n.progress===undefined?w.progress:Math.max(0,Math.min(1,run(n.progress)))});
         }
         const scroll=w?.kind==='SCROLL';

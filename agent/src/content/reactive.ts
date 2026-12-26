@@ -136,7 +136,7 @@ export function reactive(root:View,defs:Definition[],provider:Provider,assets:As
     if (':active' in a) node.active=expect(expr(a[':active']),'boolean');
     if (':progress' in a) node.progress=expect(expr(a[':progress']),'number');
     if (':model' in a) { node.modelId=expect(expr(a[':model']),'string'); a['model-id']??='dynamic'; }
-    if (':texture' in a) { node.textureId=expect(expr(a[':texture']),'string'); a['texture-asset-id']??='dynamic'; }
+    if (':texture' in a) { node.textureId=expect(expr(a[':texture']),'string'); a[v.tag==='CooldownRing'?'texture-id':'texture-asset-id']??='dynamic'; }
     if (':text' in a && v.text) fail(loc,'UI_TEXT','不能同时设置 :text 和子文本');
     if (':text' in a) node.text=expect(expr(a[':text']));
     if (v.text.includes('{{')) {
