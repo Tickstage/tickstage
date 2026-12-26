@@ -65,7 +65,7 @@ export function reactive(root:View,defs:Definition[],provider:Provider):Template
         [':enabled',':progress'].some(k=>k in v.attrs && !Object.hasOwn(provider.states,v.attrs[k])) ||
         [...v.text.matchAll(/\{\{(.*?)\}\}/gs)].some(m=>!Object.hasOwn(provider.states,m[1]))) || v.children.some(uses);
   }
-  if (!defs.length && !uses(root)) return;
+  if (root.tag==='Screen' && !defs.length && !uses(root)) return;
   if (!rich) fail(root.loc,defs.length?'UI_VERSION':'UI_ATTRIBUTE','响应式模板需要 version="2"');
   for (const name of Object.keys(provider.states)) if (!identifier(name)) fail(root.loc,'UI_STATE','响应式变量需要合法标识符 '+name);
   const env = new Map(Object.entries(provider.states));
@@ -105,6 +105,7 @@ export function reactive(root:View,defs:Definition[],provider:Provider):Template
     if (depth>16) fail(loc,'CONTENT_LIMIT','模板嵌套过深');
     if ('v-for' in a) {
       const match=/^([a-zA-Z_]\w{0,47})\s+in\s+(.+)$/.exec(a['v-for']);
+      if (match && root.tag==='Tooltip' && match[2]==='item.stats') a[':key'] ??= match[1];
       if (!match || scope.has(match[1]) || !a[':key']) fail(loc,'UI_LIST','请使用 v-for="item in items" 和 :key="item.id"');
       const list=expr(match[2]);
       if (typeof list.type!=='object' || list.type.type!=='list') fail(loc,'UI_LIST','v-for 需要 list');

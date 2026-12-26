@@ -69,7 +69,7 @@ function cssColor(value:string) {
   return value.length===9 ? '#'+value.slice(3)+value.slice(1,3) : value;
 }
 
-export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string): Buffer {
+export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,viewport?:{width:number;height:number}): Buffer {
   const { width, height, inventory } = screen;
   const parts: string[] = [];
   function rect(x: number, y: number, w: number, h: number, fill: string, edge?: string) {
@@ -80,12 +80,22 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string)
   function label(x: number, y: number, value: string, color: string, center = false) {
     parts.push(`<text x="${x}" y="${y + 8}" fill="${color}" text-anchor="${center ? 'middle' : 'start'}">${escapeXml(value)}</text>`);
   }
-  rect(0, 0, width, height, '#0c1221', '#b49262');
-  rect(1, 1, width - 2, 24, '#251f32');
-  parts.push('<path fill="#ffce85" d="M16 8l6 6-6 6-6-6Z"/><path fill="#0c1221" d="M16 11l3 3-3 3-3-3Z"/>');
-  label(29, 10, screen.title, '#fff2d5');
-  label(width - 22, 10, 'ESC', '#abb8d5', true);
-  rect(12, 24, width - 24, 1, '#76544a');
+  if (viewport) {
+    const scale=Math.min(3,viewport.width/width,viewport.height/height);
+    const dx=viewport.width-width*scale, dy=viewport.height-height*scale;
+    const x=(screen.anchor?.endsWith('left')?0:screen.anchor?.endsWith('right')?dx:dx/2)+(screen.offsetX??0)*scale;
+    const y=(screen.anchor?screen.anchor.startsWith('top')?0:dy:dy/2)+(screen.offsetY??0)*scale;
+    rect(0,0,viewport.width,viewport.height,'#172636');
+    parts.push(`<g transform="translate(${Math.max(0,Math.min(dx,x))} ${Math.max(0,Math.min(dy,y))}) scale(${scale})">`);
+  }
+  if (!screen.anchor && !screen.matchRarity) {
+    rect(0, 0, width, height, '#0c1221', '#b49262');
+    rect(1, 1, width - 2, 24, '#251f32');
+    parts.push('<path fill="#ffce85" d="M16 8l6 6-6 6-6-6Z"/><path fill="#0c1221" d="M16 11l3 3-3 3-3-3Z"/>');
+    label(29, 10, screen.title, '#fff2d5');
+    label(width - 22, 10, 'ESC', '#abb8d5', true);
+    rect(12, 24, width - 24, 1, '#76544a');
+  }
   const images = new Map<string,string|undefined>();
   let embedded = 0;
   const parents = new Map(screen.widgets.map(w=>[w.id,w]));
@@ -168,8 +178,9 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string)
     const x = inventory.x + i % 9 * 18, y = inventory.y + Math.floor(i / 9) * 18 + (i >= 27 ? 4 : 0);
     rect(x - 1, y - 1, 18, 18, '#111c30', i >= 27 ? '#655548' : '#34425b');
   }
-  const zoom = Math.min(3, 2048 / Math.max(width, height));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" font-family="Arial,DejaVu Sans,sans-serif" font-size="10">${parts.join('')}</svg>`;
+  if (viewport) parts.push('</g>');
+  const zoom = viewport?1:Math.min(3, 2048 / Math.max(width, height));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${viewport?.width??width}" height="${viewport?.height??height}" font-family="Arial,DejaVu Sans,sans-serif" font-size="10">${parts.join('')}</svg>`;
   let renderer: typeof import('@resvg/resvg-js');
   try { renderer = createRequire(import.meta.url)('@resvg/resvg-js'); }
   catch { throw new ToolError('renderer_unavailable', '请在 agent 安装适配本机的 @resvg/resvg-js 可选依赖', EXIT.RUNTIME); }

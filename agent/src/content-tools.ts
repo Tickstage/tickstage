@@ -1,14 +1,14 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { compileScreen, COMPONENTS, CSS_PROPERTIES } from './content/compiler.ts';
+import { anchors, rarities, tooltipProvider, compileScreen, COMPONENTS, CSS_PROPERTIES } from './content/compiler.ts';
 import type { Diagnostic, Screen, Provider } from './content/compiler.ts';
 import { bindScreen, renderLayout } from './content-preview.ts';
 import type { State } from './content-preview.ts';
 import type { ToolDef, ToolEnv, ToolOutput } from './tools.ts';
 import { EXIT, ToolError, keyOf, realish, sha256, writeAtomic, writeJson } from './util.ts';
 
-const project = { type: 'string', minLength: 1, description: '含 src/screens 和 providers 的内容工程，路径须位于工作区内' };
-const screen = { type: 'string', description: 'Screen 的 id。单屏项目可省略' };
+const project = { type: 'string', minLength: 1, description: '含 src/screens、src/hud 或 src/tooltips 的内容工程，路径须位于工作区内' };
+const screen = { type: 'string', description: 'Screen、Hud 或 Tooltip 的 id。仅有一个 Screen 时默认选择它' };
 const state = {
   type: 'object', maxProperties: 128, additionalProperties: { type: ['string','boolean','number','array','object'], maxLength: 512, maxItems:256 },
   description: '预览数据，例 {"status":"LEGENDARY +10","progress":0.72,"canUpgrade":true}。状态名见 content_inspect 的 provider.states',
@@ -17,31 +17,35 @@ function schema(properties: Record<string, unknown>, required = ['project']) {
   return { type: 'object', additionalProperties: false, properties, required };
 }
 
-type View = { screen?: string; state?: State };
+type View = { sizes?:string; screen?: string; state?: State };
 type Args = View & { project: string; preview?: View };
 type Compiled = ReturnType<typeof compileScreen> & { screen: Screen; provider: Provider; entry: string };
 
 function entries(root: string) {
   const files: string[] = [];
-  for (const name of ['src', 'src/screens']) {
-    if (!lstatSync(path.join(root, name), { throwIfNoEntry: false })?.isDirectory())
-      throw new ToolError('missing_screens', '需要项目内普通目录 ' + name, EXIT.INVALID);
-  }
+  if (!lstatSync(path.join(root, 'src'), { throwIfNoEntry: false })?.isDirectory())
+    throw new ToolError('missing_screens', '需要项目内普通目录 src', EXIT.INVALID);
   let count = 0;
   function walk(dir: string, depth: number) {
-    if (depth > 16) throw new ToolError('content_limit', 'src/screens 最多嵌套 16 层', EXIT.INVALID);
-    for (const e of readdirSync(path.join(root, dir), { withFileTypes: true })) {
+    if (depth > 16) throw new ToolError('content_limit', '内容目录最多嵌套 16 层', EXIT.INVALID);
+    const entries=readdirSync(path.join(root,dir),{withFileTypes:true});
+    for (const e of entries.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)) {
       if (e.name.startsWith('.')) continue;
-      if (++count > 4096) throw new ToolError('content_limit', 'src/screens 最多 4096 项', EXIT.INVALID);
+      if (++count > 4096) throw new ToolError('content_limit', '内容目录最多 4096 项', EXIT.INVALID);
       const entry = dir + '/' + e.name;
       if (e.isDirectory()) walk(entry, depth + 1);
       else if (!e.isFile()) throw new ToolError('unsafe_entry', '不允许链接或特殊文件 ' + entry, EXIT.INVALID);
       else if (entry.endsWith('.tick')) files.push(entry);
     }
   }
-  walk('src/screens', 0);
-  if (!files.length || files.length > 128) throw new ToolError('screen_count', 'src/screens 下应有 1–128 个 .tick 入口', EXIT.INVALID);
-  return files.sort();
+  for (const dir of ['src/screens','src/hud','src/tooltips']) {
+    const stat=lstatSync(path.join(root,dir),{throwIfNoEntry:false});
+    if (!stat) continue;
+    if (!stat.isDirectory()) throw new ToolError('unsafe_entry','需要普通目录 '+dir,EXIT.INVALID);
+    walk(dir,0);
+  }
+  if (!files.length || files.length > 128) throw new ToolError('screen_count', '内容目录下应有 1–128 个 .tick 入口', EXIT.INVALID);
+  return files;
 }
 
 function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: ToolEnv): ToolOutput {
@@ -58,6 +62,8 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
       continue;
     }
     const id = result.screen.id;
+    if (result.screen.matchRarity && compiled.some(c=>c.screen.matchRarity===result.screen!.matchRarity))
+      diagnostics.push({code:'DUPLICATE_TOOLTIP',severity:'error',file:entry,line:1,column:1,message:'稀有度模板重复'});
     const normalized = id.toLowerCase();
     if (names.has(normalized)) {
       diagnostics.push({ code: 'DUPLICATE_SCREEN', severity: 'error', file: entry, line: 1, column: 1, node: id,
@@ -66,41 +72,58 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
     names.set(normalized, entry);
     compiled.push({ ...result, screen: result.screen, provider: result.provider, entry });
   }
-  const screens = compiled.map(({ screen, entry }) => ({ id: screen.id, provider: screen.provider, entry }));
+  const screens = compiled.map(({ screen, entry }) => ({ id: screen.id, provider: screen.provider, entry,
+    kind:screen.anchor?'hud':screen.matchRarity?'tooltip':'screen' }));
   const base = { screens, diagnostics, inGameVerified: false };
   if (diagnostics.some(d => d.severity === 'error')) return { exitCode: EXIT.INVALID, data: { ok: false, status: 'invalid', ...base } };
   const success = (extra: Record<string, unknown>): ToolOutput => ({ exitCode: EXIT.OK, data: { ok: true, ...base, ...extra } });
   if (mode === 'check') return success({ status: 'checked' });
   function select(view: View) {
-    const selected = view.screen === undefined && compiled.length === 1 ? compiled[0] : compiled.find(c => c.screen.id === view.screen);
+    const defaults=compiled.filter(c=>!c.screen.anchor && !c.screen.matchRarity);
+    const selected = view.screen === undefined && (compiled.length===1 || defaults.length===1) ? defaults[0] ?? compiled[0] : compiled.find(c => c.screen.id === view.screen);
     if (!selected) throw new ToolError('select_screen', '请指定有效的 screen id', EXIT.USAGE, { screens });
     return selected;
   }
   function preview(view: View) {
     const { screen, provider } = select(view);
     const bound = bindScreen(screen, provider.states, view.state ?? {});
-    const bytes = renderLayout(bound,root);
+    const sizes=view.sizes?.split(',') ?? [];
+    if (sizes.length>6 || sizes.some(s=>!/^\d{2,4}x\d{2,4}$/.test(s) || s.split('x').some(n=>+n<64 || +n>4096)))
+      throw new ToolError('invalid_sizes','最多六组 64..4096 像素宽高，如 1280x720,1920x1080',EXIT.INVALID);
+    const previews=sizes.map(size=>{
+      const [width,height]=size.split('x').map(Number);
+      const bytes=renderLayout(bound,root,{width,height});
+      const image='out/content-preview/'+screen.id+'/'+sha256(bytes)+'.png';
+      writeAtomic(path.join(root,image),bytes);
+      return {width,height,image,bytes};
+    });
+    if (previews.length) return {image:previews[0].image,screen:bound,bytes:previews[0].bytes,previews};
+    const bytes=renderLayout(bound,root);
     const image = `out/content-preview/${screen.id}/${sha256(bytes)}.png`;
     writeAtomic(path.join(root, image), bytes);
-    return { image, screen: bound, bytes };
+    return { image, screen: bound, bytes, previews };
   }
   if (mode === 'build') {
     const image = args.preview ? preview(args.preview).image : undefined;
-    const revision = keyOf({ screens: compiled.map(c => c.screen) });
-    const files = compiled.map(({ screen }) => {
-      const file = `out/content/${revision}/${screen.id}.screen.json`;
+    const revision = keyOf({ screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
+    const sourceMaps:string[]=[];
+    const files = compiled.map(({ screen, sourceMap }) => {
+      const file = `out/content/${revision}/${screen.id}.${screen.anchor?'hud':screen.matchRarity?'tooltip':'screen'}.json`;
       writeJson(path.join(root, file), screen);
+      const map=file+'.map.json';
+      writeJson(path.join(root,map),{sha256:sha256(JSON.stringify(screen,null,2)+'\n'),nodes:sourceMap});
+      sourceMaps.push(map);
       return file;
     });
-    return success({ status: 'built', revision, files, ...(image ? { image } : {}) });
+    return success({ status: 'built', revision, files, sourceMaps, ...(image ? { image } : {}) });
   }
   if (mode === 'inspect') {
     const { screen, provider, sourceMap } = select(args);
     return success({ status: 'inspected', provider, sourceMap, screen });
   }
-  const { image, screen, bytes } = preview(args);
-  return { ...success({ status: 'previewed', screen, image,
-    note: '离线布局预览使用系统字体和空槽，无法验证游戏字体、物品、交互和服务端授权。' }), imageBytes: [bytes] };
+  const { image, screen, bytes, previews } = preview(args);
+  return { ...success({ status: 'previewed', screen, image, previews:previews.map(({bytes,...p})=>p),
+    note: '离线布局预览使用系统字体和空槽，无法验证游戏字体、物品、交互和服务端授权。' }), imageBytes: previews.length?previews.map(p=>p.bytes):[bytes] };
 }
 
 function guide() {
@@ -199,10 +222,14 @@ export const CONTENT_TOOLS: ToolDef[] = [
         layout:'循环支持 Panel、div、Button、Label、Image、ProgressBar、ModelView，展开后最多 8 个模型。flex 和 grid 按编译尺寸重新排列。v-if 移除位置，v-show 保留位置。输入框绑定字符串 ref。',
         preview:'在 state 中同时传 provider 数据和可选 ref 覆盖值。真实扣费、库存与动作授权由服务器复核。',
       },
+      overlays:{entries:['src/hud','src/tooltips'],anchors,rarities,tooltipProvider,offsets:'相对锚点的有符号 GUI px，向右、向下为正',sizes:'1280x720,1920x1080'},
       entry: 'src/screens/**/*.tick', example: 'examples/content/forge',
       provider: { path: 'providers/<provider>.json', example: { states: { canUpgrade: 'boolean' }, actions: ['forge.upgrade'] } },
       bindings: { script: "const upgrade = useAction('forge.upgrade')", button: '<Button id="upgrade" @click="upgrade" :enabled="canUpgrade">Forge</Button>' },
-      workflow: ['content_check', 'content_inspect', 'content_preview', 'content_build'],
+      liveTest:{example:'examples/content/market/tests/market.test.json',selectors:'使用 #id，循环实例使用 #id:键长度:键。inventory.0 到 inventory.8 对应快捷栏。',
+        setup:'将 content_build 的 sourceMaps 选配复制到 content 目录以定位源码。在隔离服开启 inspector.enabled，使用新角色并准备 20 个金锭。测试文件可包含控制台命令，请先核对内容。',
+        command:'node agent/src/cli.ts content_test --project examples/content/market --test tests/market.test.json --mct-project <目录> --player <玩家>'},
+      workflow: ['content_check', 'content_inspect', 'content_preview', 'content_build','content_test'],
     } }),
   },
   {
@@ -216,13 +243,13 @@ export const CONTENT_TOOLS: ToolDef[] = [
     handler: (args, env) => run('inspect', args, env),
   },
   {
-    name: 'content_preview', title: '按状态预览 .tick 布局', writes: 'outputs', inputSchema: schema({ project, screen, state }),
+    name: 'content_preview', title: '按状态预览 .tick 布局', writes: 'outputs', inputSchema: schema({ project, screen, state, sizes:{type:'string'} }),
     description: '代入 state，返回绑定后布局和离线 PNG，输出到项目 out/content-preview。不运行游戏。',
     handler: (args, env) => run('preview', args, env),
   },
   {
     name: 'content_build', title: '构建 .tick 内容包', writes: 'outputs', inputSchema: schema({ project, preview: schema({ screen, state }, []) }),
-    description: '全项目通过后输出 out/content/<revision>/*.screen.json。仅复制返回的 files 列表，工具不部署。',
+    description: '全项目通过后输出 out/content/<revision>/*.{screen,hud,tooltip}.json。部署时复制 files，调试时可另复制 sourceMaps。工具不部署。',
     handler: (args, env) => run('build', args, env),
   },
 ];

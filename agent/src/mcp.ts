@@ -17,7 +17,7 @@ const INSTRUCTIONS = [
 ].join('\n');
 
 const exposed = new Set([
-  'content_schema', 'content_check', 'content_inspect', 'content_preview', 'content_build',
+  'content_schema', 'content_check', 'content_inspect', 'content_preview', 'content_build', 'content_test',
   'project_schema', 'project_validate', 'render', 'encounter_simulate',
   'encounter_query', 'encounter_direct', 'project_balance', 'project_compile',
 ]);
@@ -33,7 +33,7 @@ export function createServer(argv: string[] = process.argv.slice(2), table = reg
     else if (argv[i] === '--root') roots.push(argv[++i]);
     else if (argv[i] === '--trust-scripts') trusted.push(argv[++i]);
   }
-  const env = toolEnv(process.cwd(), roots, trusted);
+  const env = {...toolEnv(process.cwd(), roots, trusted),mcp:true};
   const cwd = env.cwd;
   const server = new Server({ name, version: AGENT_VERSION }, { capabilities: { tools: {} }, instructions });
 
@@ -43,7 +43,7 @@ export function createServer(argv: string[] = process.argv.slice(2), table = reg
       title: t.title,
       description: t.description,
       inputSchema: t.inputSchema as any,
-      annotations: { title: t.title, readOnlyHint: t.writes === 'none', destructiveHint: false, idempotentHint: t.idempotent ?? (t.writes !== 'project'), openWorldHint: false },
+      annotations: { title: t.title, readOnlyHint: t.writes === 'none', destructiveHint: t.name === 'content_test', idempotentHint: t.idempotent ?? (t.writes !== 'project'), openWorldHint: t.name === 'content_test' },
     })),
   }));
 

@@ -33,7 +33,13 @@ export interface Widget {
   modelId?:string; animClip?:string; autoRotate?:boolean; yaw?:number; pitch?:number; scale?:number;
   action?: string; enabled?: string; progress?: number|string;
 }
+export const anchors = ['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right'];
+export const rarities = ['MYTHIC','LEGENDARY','EPIC','RARE','*'];
+export const tooltipProvider: Provider = { actions:[], states:{ item:{ type:'object', fields:{
+  title:'string', subtitle:'string', rarity:'string', badge:'string', flavor:'string', stats:{type:'list',item:'string'},
+} } } };
 export interface Screen {
+  anchor?:string; offsetX?:number; offsetY?:number; matchRarity?:string;
   reactive?:Template; version: 1|2; modal?:boolean; id: string; provider: string; title: string; width: number; height: number;
   inventory: { x: number; y: number }|null; slots: Slot[]; widgets: Widget[];
 }
@@ -76,7 +82,8 @@ function layout(root: View, provider: Provider, template?:Template): Compilation
   const sourceMap: Record<string,Where> = Object.create(null);
   const slots: Slot[] = [];
   const widgets: Widget[] = [];
-  const modal = 'modal' in root.attrs && root.attrs.modal!=='false';
+  const overlay = root.tag !== 'Screen';
+  const modal = overlay || 'modal' in root.attrs && root.attrs.modal!=='false';
   if ('modal' in root.attrs && !['','true','false'].includes(root.attrs.modal)
       || modal && ('inventory-x' in root.attrs || 'inventory-y' in root.attrs))
     fail(root.loc,'UI_INVENTORY','modal 弹窗不能显示背包');
@@ -90,6 +97,8 @@ function layout(root: View, provider: Provider, template?:Template): Compilation
   function place(view: View, x: number, y: number, css = resolveStyle(view.style), parent='', box?:{width:number;height:number}) {
     const { tag, attrs, loc, text } = view;
     const { id } = attrs;
+    if (view!==root && ['Hud','Tooltip'].includes(tag)) fail(loc,'UI_ROOT','Hud 和 Tooltip 只能用于根节点');
+    if (overlay && ['Button','ItemSlot','TextInput','ScrollList'].includes(tag)) fail(loc,'UI_CONTROL','常驻显示层不接受输入控件');
     if (!validId(id)) fail(loc,'UI_ID','每个节点都需要稳定 ID','字母或下划线开头，允许字母、数字、_、.、-，最长 48 位');
     if (Object.hasOwn(sourceMap,id)) fail(loc,'UI_DUPLICATE_ID','重复 ID ' + id);
     sourceMap[id] = loc;
@@ -129,7 +138,7 @@ function layout(root: View, provider: Provider, template?:Template): Compilation
       slots.push({ id,index,x,y,label:bounded(attrs.label ?? '',128,loc,'槽位名称'),color,locked });
     } else if (tag !== 'div') {
       const kinds:Record<string,Widget['kind']> = {Label:'LABEL',Button:'BUTTON',ProgressBar:'BAR',Panel:'PANEL',
-        ScrollList:'SCROLL',Image:'IMAGE',TextInput:'INPUT',ModelView:'MODEL_VIEW'};
+        ScrollList:'SCROLL',Image:'IMAGE',TextInput:'INPUT',ModelView:'MODEL_VIEW',Hud:'PANEL',Tooltip:'PANEL'};
       const kind = kinds[tag];
       const widget: Widget = { id,kind,x,y,width,height,text:bounded(text,512,loc,'组件文本'),color };
       const literal = text.replace(/\{\{([^{}]*)\}\}/g,(_,key)=>{ state(key); return ''; });
@@ -161,7 +170,7 @@ function layout(root: View, provider: Provider, template?:Template): Compilation
       if (overlap) fail(loc,'UI_OVERLAP','交互区域与 ' + overlap.name + ' 重叠');
       hits.push({x,y,width,height,name:id,parent});
     }
-    if (tag !== 'Screen' && tag !== 'div' && !parent && y < 25)
+    if (!overlay && tag !== 'Screen' && tag !== 'div' && !parent && y < 25)
       diagnostics.push({...loc,severity:'warning',code:'UI_HEADER',message:'控件进入标题栏区域',hint:'建议移到 y ≥ 25'});
     for (const c of children(view,css,width,contentHeight)) {
       const {child,s,dx,dy,m} = c;
@@ -180,6 +189,18 @@ function layout(root: View, provider: Provider, template?:Template): Compilation
     fail(root.loc,'UI_SLOT_CONTRACT','界面缺少契约中声明的槽位');
   const screen: Screen = { version:version==='2'?2:1, ...(modal?{modal:true}:{}), id:root.attrs.id, provider:root.attrs.provider,
     title:bounded(root.attrs.title,256,root.loc,'标题'),width,height,inventory,slots,widgets,...(template?{reactive:template}:{}) };
+  if (root.tag==='Hud') {
+    const offset = (key:string) => {
+      const raw=root.attrs[key] ?? '0';
+      if (!/^-?\d+$/.test(raw) || Math.abs(+raw)>4096) fail(root.loc,'UI_OFFSET','偏移量必须是 -4096..4096 的整数');
+      return +raw;
+    };
+    if (!anchors.includes(root.attrs.anchor)) fail(root.loc,'UI_ANCHOR','无效锚点，可选 '+anchors.join(', '));
+    Object.assign(screen,{anchor:root.attrs.anchor,offsetX:offset('offset-x'),offsetY:offset('offset-y')});
+  } else if (root.tag==='Tooltip') {
+    if (!rarities.includes(root.attrs['match-rarity'])) fail(root.loc,'UI_RARITY','无效稀有度，可选 '+rarities.join(', '));
+    screen.matchRarity=root.attrs['match-rarity'];
+  }
   if (Buffer.byteLength(JSON.stringify(screen,null,2)) >= 128*1024)
     fail(root.loc,'CONTENT_LIMIT','屏幕文件超过 128 KiB','减少节点数量或缩短文本');
   return {screen,diagnostics,provider,sourceMap};
@@ -190,9 +211,14 @@ export function compileScreen(root: string, entry: string): Compilation {
   try {
     const read = projectReader(root);
     const {view,actions,defs} = expand(read(entry,start),read);
-    if (view.tag !== 'Screen') fail(view.loc,'UI_ROOT','入口模板必须以 Screen 为根节点');
+    if (!['Screen','Hud','Tooltip'].includes(view.tag)) fail(view.loc,'UI_ROOT','入口模板需要 Screen、Hud 或 Tooltip 根节点');
+    if (view.tag!=='Screen') {
+      view.attrs.version ??= '2';
+      view.attrs.title = '';
+      if (view.tag==='Tooltip') view.attrs.provider='tooltip';
+    }
     if (!validId(view.attrs.provider)) fail(view.loc,'UI_PROVIDER','需要有效的 provider 标识');
-    const provider = contract(read('providers/' + view.attrs.provider + '.json',start));
+    const provider = view.tag==='Tooltip' ? tooltipProvider : contract(read('providers/' + view.attrs.provider + '.json',start));
     for (const action of actions) {
       if (!provider.actions.includes(action.id))
         fail(action.loc,'UI_ACTION','契约未声明动作 ' + action.id, '可用动作：' + provider.actions.join(', '));

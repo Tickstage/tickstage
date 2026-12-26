@@ -13,6 +13,8 @@ export const COMPONENTS: Record<string,string[]> = {
   TextInput: [...common,'v-model','placeholder','value','max-length','focused-color'],
   ScrollList: [...common,'content-height','scroll-bar-color'],
   ModelView: [...common,':model','src','model-id','anim-clip','auto-rotate','yaw','pitch','scale'],
+  Hud: ['id','class','style','version','provider','anchor','offset-x','offset-y'],
+  Tooltip: ['id','class','style','version','match-rarity'],
   Screen: ['id','class','style','version','modal','provider','title','inventory-x','inventory-y'],
   ItemSlot: ['id','class','style','index','label','locked'],
   Label: [...common,':text'], Panel: common, div: common,
@@ -190,7 +192,7 @@ export function expand(file: Source, read: Reader) {
     view.text = view.text.trim();
     if (caller && (caller.text || caller.children.length) && !hasSlot) fail(loc,'UI_SLOT','组件没有 <slot /> 接收内容');
     if (imported) return unit(imported,view);
-    if (view.children.length && !['Screen','div','Panel','ScrollList'].includes(view.tag))
+    if (view.children.length && !['Screen','Hud','Tooltip','div','Panel','ScrollList'].includes(view.tag))
       fail(loc,'UI_CHILDREN',view.tag + ' 不能包含控件');
     if (view.text && !['Label','Button'].includes(view.tag)) fail(loc,'UI_TEXT',view.tag + ' 不能包含文字');
     return view;
