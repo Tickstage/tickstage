@@ -73,7 +73,7 @@ test('裸 JSON-RPC：initialize → initialized → tools/list → tools/call', 
   assert.match(byId[1].result.instructions, /project_schema/);
   const list = byId[2].result.tools;
   assert.deepEqual(list.map((t: any) => t.name).sort(), [
-    'content_build', 'content_check', 'content_inspect', 'content_preview', 'content_schema', 'content_test',
+    'content_build', 'content_bundle', 'content_check', 'content_deploy', 'content_inspect', 'content_preview', 'content_schema', 'content_test',
     'encounter_direct', 'encounter_query', 'encounter_simulate', 'project_balance',
     'project_compile', 'project_schema', 'project_validate', 'render',
   ]);

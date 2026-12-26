@@ -1,0 +1,22 @@
+<template>
+  <Tooltip id="mythic.tooltip" match-rarity="*">
+    <Label id="itemTitle" :text="item.title" />
+    <Label id="badge" :text="item.badge" />
+    <Label id="subtitle" :text="item.subtitle" />
+    <Panel id="rule" />
+    <div id="stats">
+      <Label id="bonus" v-for="stat in item.stats" :key="stat" :text="stat" />
+    </div>
+    <Label id="flavor" v-if="item.flavor !== ''" :text="item.flavor" />
+  </Tooltip>
+</template>
+<style scoped>
+Tooltip { width: 184px; height: 116px; background: linear-gradient(#FF213D53, #FF0C1428); border: 1px solid #76E2D9; border-radius: 6px; }
+Label { left: 12px; top: 8px; width: 105px; height: 14px; color: #FFE4AF; }
+#badge { left: 111px; width: 61px; background: #78EAD2; color: #0A2336; border-radius: 3px; text-align: center; }
+#subtitle { top: 24px; width: 160px; color: #B6D0E9; }
+#rule { left: 12px; top: 42px; width: 160px; height: 1px; background: #467589; }
+#stats { left: 12px; top: 48px; width: 160px; height: 45px; display: flex; flex-direction: column; gap: 2px; }
+#bonus { left: 0px; top: 0px; width: 160px; height: 13px; color: #8BF0D3; }
+#flavor { top: 94px; width: 160px; color: #E4C999; }
+</style>

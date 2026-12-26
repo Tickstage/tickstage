@@ -1,0 +1,53 @@
+<template>
+  <Screen id="market.main" provider="market" version="2" title="ASTRAL   /   MARKET" modal>
+    <div id="tabs">
+      <Button id="all" :active="tab === 'all'" @click="tab = 'all'">All</Button>
+      <Button id="blades" :active="tab === 'blades'" @click="tab = 'blades'">Blades</Button>
+      <Button id="relics" :active="tab === 'relics'" @click="tab = 'relics'">Relics</Button>
+    </div>
+    <TextInput id="search" v-model="query" placeholder="Search items..." max-length="24" focused-color="#86EED7" />
+    <Image id="coin" src="coin" />
+    <Label id="balance" :text="gold + ' gold'" />
+    <Panel id="catalog">
+      <Label id="count" class="caption" :text="'CATALOG    /    ' + visible.length" />
+      <ScrollList id="list" scroll-bar-color="#64DCC1">
+        <Button id="card" v-for="item in visible" :key="item.id" :active="item.id === selected"
+          :text="item.name + (item.owned ? '   *' : '   /  ' + item.cost)" @click="selected = item.id" />
+      </ScrollList>
+      <Label id="empty" v-if="visible.length === 0">No matching items</Label>
+    </Panel>
+    <Panel id="display">
+      <Image id="orbit" src="orbit" />
+      <ModelView id="preview" :model="chosen.model.toLowerCase()" auto-rotate yaw="20" pitch="-12" scale="1.06" />
+      <Label id="title" :text="chosen.name" />
+      <Label id="tier" :text="chosen.rarity" />
+    </Panel>
+    <Panel id="order">
+      <Label id="desc" :text="chosen.description" />
+      <div id="attributes">
+        <div id="stat" v-for="stat in chosen.stats" :key="stat.label">
+          <Label id="attribute" :text="stat.label" />
+          <Label id="amount" :text="'+' + stat.value" />
+          <ProgressBar id="meter" :progress="clamp(stat.value / 64, 0, 1)" />
+        </div>
+      </div>
+      <Label id="cost" :text="'Price    /    ' + chosen.cost + ' gold'" />
+      <Label id="owned" v-show="chosen.owned">OWNED</Label>
+      <Button id="purchase" :disabled="!affordable" :text="price"
+        @click="buy.execute({id: chosen.id}, {onSuccess: [audio.play('coin_chime'), effects.play('bedrock:embers'), camera.shake(0.45), toast()], onFailure: [audio.play('minecraft:block.note_block.bass'), toast()]})" />
+    </Panel>
+  </Screen>
+</template>
+<style scoped src="../themes/market.css" />
+<script setup lang="ts">
+const tab = ref('all')
+const query = ref('')
+const selected = ref('aurora')
+const needle = computed(() => query.trim().toLowerCase())
+const visible = computed(() => items.filter(item =>
+  (tab === 'all' || item.category === tab) && item.name.toLowerCase().includes(needle)))
+const chosen = computed(() => items.find(item => item.id === selected))
+const affordable = computed(() => gold >= chosen.cost && !chosen.owned)
+const price = computed(() => chosen.owned ? 'Owned' : affordable ? 'Purchase' : 'Not enough gold')
+const buy = useAction('market.buy')
+</script>

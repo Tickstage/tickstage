@@ -1,3 +1,5 @@
+import { bundle, bundleGuide } from './content/bundle.ts';
+import { deploy } from './content/deploy.ts';
 import { lstatSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { anchors, rarities, tooltipProvider, compileScreen, COMPONENTS, CSS_PROPERTIES } from './content/compiler.ts';
@@ -48,12 +50,17 @@ function entries(root: string) {
   return files;
 }
 
-function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: ToolEnv): ToolOutput {
-  const root = realish(path.resolve(env.cwd, args.project));
+function compileEntries(root:string, patterns?:string[]) {
   const diagnostics: Diagnostic[] = [];
   const compiled: Compiled[] = [];
   const names = new Map<string, string>();
-  for (const entry of entries(root)) {
+  const all=entries(root);
+  const selected=patterns ? [...new Set(patterns.flatMap(pattern=>{
+    const matches=all.filter(entry=>path.matchesGlob(entry,pattern));
+    if (!matches.length) throw new ToolError('content_entry','没有匹配的入口 '+pattern,EXIT.INVALID);
+    return matches;
+  }))].sort() : all;
+  for (const entry of selected) {
     const result = compileScreen(root, entry);
     diagnostics.push(...result.diagnostics);
     if (!result.screen || !result.provider) {
@@ -72,6 +79,12 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
     names.set(normalized, entry);
     compiled.push({ ...result, screen: result.screen, provider: result.provider, entry });
   }
+  return { compiled, diagnostics };
+}
+
+function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: ToolEnv): ToolOutput {
+  const root = realish(path.resolve(env.cwd, args.project));
+  const {compiled,diagnostics}=compileEntries(root);
   const screens = compiled.map(({ screen, entry }) => ({ id: screen.id, provider: screen.provider, entry,
     kind:screen.anchor?'hud':screen.matchRarity?'tooltip':'screen' }));
   const base = { screens, diagnostics, inGameVerified: false };
@@ -181,7 +194,7 @@ const upgrade = useAction('forge.upgrade')
         deployment: '复制 屏幕 JSON、blueprints、textures、sounds 到测试服对应目录，安装注册 market 的 TickstageForge 插件。',
       },
       expedition: {
-        trust: '仅在确认可信后执行 stage make，它以本机权限运行 TypeScript。stage 输出离线战斗工程，content_build 独立编译容器，不部署。需要安装本地 SDK 依赖并准备战斗编译后端。',
+        trust: '仅在确认可信后执行 stage make，它以本机权限运行 TypeScript。统一静态编译使用 content_bundle，详见 content_schema --topic bundle。需要安装本地 SDK 依赖并准备战斗编译后端。',
         commands: [
           'w=$(mktemp -d)',
           './stage init "$w"',
@@ -195,13 +208,25 @@ const upgrade = useAction('forge.upgrade')
   };
 }
 
+const buildBundle:ToolDef['handler']=(args,env)=>bundle(realish(path.resolve(env.cwd,args.project)),compileEntries);
 export const CONTENT_TOOLS: ToolDef[] = [
+  {
+    name:'content_bundle', title:'统一编译 RPG 工程', writes:'outputs', inputSchema:schema({project}),
+    description:'读取 tickstage.content.json，静态编译界面、资源和声明式玩法，生成 dist/bundle 与能力降级报告。',
+    handler:buildBundle,
+  },
+  {
+    name:'content_deploy', title:'部署受管内容包', writes:'outputs', idempotent:false,
+    inputSchema:schema({project,server:{type:'string',minLength:1},dryRun:{type:'boolean'},mctProject:{type:'string',minLength:1}},['project','server']),
+    description:'校验并安装已构建的 dist/bundle，仅更新本项目未被修改的文件。dryRun 预演，mctProject 触发测试服重载。',
+    handler:deploy,
+  },
   {
     name: 'content_schema', title: '查询 .tick 组件和样式', writes: 'none',
     description: '查看屏幕模板支持的标签、属性、CSS 子集、类型契约和开发步骤。可指定单个 component 或使用 topic=guide 获取可运行的文件和预览状态。',
-    inputSchema: schema({ topic: { enum: ['guide', 'schema'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
+    inputSchema: schema({ topic: { enum: ['guide', 'schema','bundle'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
     handler: ({ topic, component }) => ({ exitCode: EXIT.OK, data: {
-      ...(topic === 'guide' ? guide() : {}),
+      ...(topic === 'guide' ? guide() : topic === 'bundle' ? {bundle:bundleGuide} : {}),
       ok: true, version: 2, versions: [1,2], richExample: "examples/content/armory", components: component ? { [component]: COMPONENTS[component] } : COMPONENTS,
       css: { properties: CSS_PROPERTIES, selectors: ['tag', '.class', '#id', ':root', '*', ':hover', ':active', ':disabled'],
         layout: ['flex','grid'], units: '整数 GUI px，子节点宽度可用 %', color: '#RRGGBB 或 #AARRGGBB 背景和边框',
@@ -248,8 +273,8 @@ export const CONTENT_TOOLS: ToolDef[] = [
     handler: (args, env) => run('preview', args, env),
   },
   {
-    name: 'content_build', title: '构建 .tick 内容包', writes: 'outputs', inputSchema: schema({ project, preview: schema({ screen, state }, []) }),
+    name: 'content_build', title: '构建 .tick 内容包', writes: 'outputs', inputSchema: schema({ project, bundle:{type:'boolean'}, preview: schema({ screen, state }, []) }),
     description: '全项目通过后输出 out/content/<revision>/*.{screen,hud,tooltip}.json。部署时复制 files，调试时可另复制 sourceMaps。工具不部署。',
-    handler: (args, env) => run('build', args, env),
+    handler: (args, env) => args.bundle ? buildBundle(args,env) : run('build', args, env),
   },
 ];

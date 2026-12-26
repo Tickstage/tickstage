@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "expedition",
+  "namespace": "expedition",
+  "content": ["src/screens/**/*.tick", "src/hud/**/*.tick", "src/tooltips/**/*.tick"],
+  "assets": "assets",
+  "dynamicAssets": {
+    "market.main.preview": ["aurora", "ember", "pedestal_cyan", "pedestal_dusk", "pedestal_solar"]
+  },
+  "gameplay": "src/main.ts",
+  "tests": ["tests/expedition.test.json"]
+}

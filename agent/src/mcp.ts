@@ -17,7 +17,7 @@ const INSTRUCTIONS = [
 ].join('\n');
 
 const exposed = new Set([
-  'content_schema', 'content_check', 'content_inspect', 'content_preview', 'content_build', 'content_test',
+  'content_schema', 'content_check', 'content_inspect', 'content_preview', 'content_build', 'content_bundle', 'content_deploy', 'content_test',
   'project_schema', 'project_validate', 'render', 'encounter_simulate',
   'encounter_query', 'encounter_direct', 'project_balance', 'project_compile',
 ]);
@@ -43,7 +43,7 @@ export function createServer(argv: string[] = process.argv.slice(2), table = reg
       title: t.title,
       description: t.description,
       inputSchema: t.inputSchema as any,
-      annotations: { title: t.title, readOnlyHint: t.writes === 'none', destructiveHint: t.name === 'content_test', idempotentHint: t.idempotent ?? (t.writes !== 'project'), openWorldHint: t.name === 'content_test' },
+      annotations: { title: t.title, readOnlyHint: t.writes === 'none', destructiveHint: ['content_test','content_deploy'].includes(t.name), idempotentHint: t.idempotent ?? (t.writes !== 'project'), openWorldHint: ['content_test','content_deploy'].includes(t.name) },
     })),
   }));
 

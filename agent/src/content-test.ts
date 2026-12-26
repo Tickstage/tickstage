@@ -25,7 +25,7 @@ const step=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('expectHudNode'),id,contains:z.string()}),
   z.strictObject({action:z.enum(['close','inventory'])}),
 ]);
-const spec=z.strictObject({steps:z.array(step).min(1).max(512)});
+export const spec=z.strictObject({steps:z.array(step).min(1).max(512)});
 const snapshot=z.object({
   sourceMap:z.record(z.string(),z.record(z.string(),z.unknown())).optional(),
   guiScale:z.number().positive(),guiWidth:z.number().positive(),guiHeight:z.number().positive(),activeScreen:z.string(),

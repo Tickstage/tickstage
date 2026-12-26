@@ -1,5 +1,5 @@
 import type { Node } from '@babel/types';
-import { fail } from './source.ts';
+import { fail, scriptPosition } from './source.ts';
 import type { Where, Source } from './source.ts';
 import type { Provider } from './compiler.ts';
 import type { View } from './template.ts';
@@ -7,6 +7,7 @@ import { compileExpr, literal, parse, pathOf, identifier } from './expr.ts';
 import type { Expr, Scalar, Shape, Typed } from './expr.ts';
 
 export type Definition = {name:string;kind:string;init:Node;loc:Where;source:Source};
+export type AssetRef = Where & {kind:'sounds'|'particles'|'textures'|'blueprints';id?:string};
 export type Step = {kind:string;name?:string;value?:Scalar};
 export type Binding = {
   id:string; children?:Binding[]; group?:boolean; flow?:boolean; x?:number;y?:number;width?:number;height?:number;
@@ -28,7 +29,7 @@ function properties(n:Node,loc:Where) {
   return props;
 }
 
-function feedback(n:Node,loc:Where,refs:Template['refs']) {
+function feedback(n:Node,loc:Where,refs:Template['refs'],assets:AssetRef[]) {
   const chain:Record<string,Step[]> = Object.create(null);
   for (const [branch,handler] of properties(n,loc)) {
     if (!['onSuccess','onFailure'].includes(branch)) fail(loc,'UI_CHAIN','未知分支 '+branch);
@@ -48,6 +49,10 @@ function feedback(n:Node,loc:Where,refs:Template['refs']) {
       }
       if (!kind || n.arguments.length!==1) fail(loc,'UI_CHAIN','不支持的反馈动作或参数');
       const value=literal(n.arguments[0],loc);
+      if ((kind==='sound'||kind==='particles') && typeof value==='string') {
+        const at=scriptPosition(loc,n.arguments[0].loc!.start);
+        assets.push({...at,column:at.column+1,kind:kind==='sound'?'sounds':'particles',id:value});
+      }
       if (kind==='shake' && typeof value==='number' && value>=0 && value<=1 ||
           kind==='toast' && typeof value==='string' && value.length<=128 ||
           ['sound','particles'].includes(kind) && typeof value==='string' && /^[\w./:-]{1,128}$/.test(value)) return {kind,value};
@@ -57,7 +62,7 @@ function feedback(n:Node,loc:Where,refs:Template['refs']) {
   return chain;
 }
 
-export function reactive(root:View,defs:Definition[],provider:Provider):Template|undefined {
+export function reactive(root:View,defs:Definition[],provider:Provider,assets:AssetRef[]):Template|undefined {
   const rich=(root.attrs.version??('modal' in root.attrs?'2':'1'))==='2';
   function uses(v:View):boolean {
     return Object.keys(v.attrs).some(k=>k.startsWith('v-') || [':text',':model',':texture',':active',':disabled',':key'].includes(k)) ||
@@ -73,7 +78,7 @@ export function reactive(root:View,defs:Definition[],provider:Provider):Template
   for (const {name,kind,init,loc,source} of defs) {
     if (kind==='chain') {
       if (actionChains[name]) fail(loc,'UI_CHAIN','同一动作只能声明一条反馈链');
-      actionChains[name]=feedback(init,loc,refs);
+      actionChains[name]=feedback(init,source,refs,assets);
       continue;
     }
     if (!identifier(name) || env.has(name)) fail(loc,'UI_STATE','重复或非法变量 '+name);
@@ -158,7 +163,7 @@ export function reactive(root:View,defs:Definition[],provider:Provider):Template
         }
         if (h.arguments[1]) {
           if (actionChains[action]) fail(loc,'UI_CHAIN','同一动作只能声明一条反馈链');
-          actionChains[action]=feedback(h.arguments[1],pos,refs);
+          actionChains[action]=feedback(h.arguments[1],pos,refs,assets);
         }
       } else fail(loc,'UI_HANDLER','需要 ref 赋值或已注册动作的 execute 调用');
     }

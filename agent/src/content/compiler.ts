@@ -6,8 +6,8 @@ import { children } from './layout.ts';
 import { rich } from './rich.ts';
 import type { Visual } from './style.ts';
 import { reactive } from './reactive.ts';
-import type { Template } from './reactive.ts';
-import { validShape } from './expr.ts';
+import type { Template, AssetRef } from './reactive.ts';
+import { validShape, parse } from './expr.ts';
 import type { Shape } from './expr.ts';
 import { resolveStyle, flowStyle } from './style.ts';
 
@@ -45,6 +45,7 @@ export interface Screen {
 }
 export interface Compilation {
   diagnostics: Diagnostic[];
+  assets?: AssetRef[];
   screen?: Screen;
   provider?: Provider;
   sourceMap?: Record<string,Where>;
@@ -223,7 +224,24 @@ export function compileScreen(root: string, entry: string): Compilation {
       if (!provider.actions.includes(action.id))
         fail(action.loc,'UI_ACTION','契约未声明动作 ' + action.id, '可用动作：' + provider.actions.join(', '));
     }
-    return layout(view,provider,reactive(view,defs,provider));
+    const assets:AssetRef[]=[];
+    function collect(v:View) {
+      if (v.tag==='Image' || v.tag==='ModelView') {
+        const image=v.tag==='Image', kind=image?'textures':'blueprints';
+        const id=v.attrs.src??v.attrs[image?'texture-asset-id':'model-id'];
+        if (id) assets.push({...(v.positions.get('asset:'+id)??v.loc),kind,id});
+        const binding=v.attrs[image?':texture':':model'];
+        if (binding) {
+          const pos=v.positions.get(binding)??v.loc;
+          const expr=parse(binding,pos);
+          if (expr.type==='StringLiteral') assets.push({...pos,column:pos.column+1,kind,id:expr.value});
+          else assets.push({...pos,kind});
+        }
+      }
+      v.children.forEach(collect);
+    }
+    collect(view);
+    return {...layout(view,provider,reactive(view,defs,provider,assets)),assets};
   } catch (e) {
     if (e instanceof CompileError) return { diagnostics:[e.diagnostic] };
     if (e instanceof Error && 'code' in e && e.code === 'ENOENT')

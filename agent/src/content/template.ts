@@ -164,6 +164,11 @@ export function expand(file: Source, read: Reader) {
     const positions=new Map<string,Where>();
     for (const p of el.props) if (p.type===NodeTypes.DIRECTIVE && p.exp)
       positions.set(p.exp.loc.source.trim(),at(u.source,p.exp.loc.start,attrs.id));
+    for (const p of el.props) if (p.type===NodeTypes.ATTRIBUTE && p.value && ['src','texture-asset-id','model-id','textureAssetId','modelId'].includes(p.name)) {
+      const pos=at(u.source,p.value.loc.start,attrs.id);
+      positions.set('asset:'+p.value.content,{...pos,column:pos.column+Number(/^["']/.test(p.value.loc.source))});
+    }
+    if (caller) for (const [key,pos] of caller.positions) positions.set(key,pos);
     const view: View = { tag:el.tag, attrs, loc, style, positions, actions:caller?.actions??u.actions, text:'', children:[] };
     const imported = u.imports.get(el.tag);
     if (!imported && !Object.hasOwn(COMPONENTS,el.tag))

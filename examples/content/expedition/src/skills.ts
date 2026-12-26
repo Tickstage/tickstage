@@ -10,12 +10,33 @@ type Strike = {
   fx: { release: keyof typeof fx }
 }
 
+const hammerPower = 10
+const ripostePower = 6
+
 export const hammer = {
-  id: 'hammer', target: 'enemy', range: 6, cooldownTicks: 50, windupTicks: 18,
-  effects: [{ type: 'damage', amount: 10 }], fx: { release: 'cinder' },
+  id: 'hammer', target: 'enemy', range: 9, cooldownTicks: 50, windupTicks: 38,
+  effects: [{ type: 'damage', amount: hammerPower }], fx: { release: 'cinder' },
 } satisfies Strike
 
 export const riposte = {
-  id: 'riposte', target: 'enemy', range: 5, cooldownTicks: 18, windupTicks: 4,
-  effects: [{ type: 'damage', amount: 6 }], fx: { release: 'steel' },
+  id: 'riposte', target: 'enemy', range: 9, cooldownTicks: 18, windupTicks: 4,
+  effects: [{ type: 'damage', amount: ripostePower }], fx: { release: 'steel' },
 } satisfies Strike
+
+export const liveHammer = {
+  id: 'expedition:hammer', name: 'Crucible', target: 'aim',
+  cast: { duration: '38t', interruptible: true }, cooldown: '50t',
+  release: [
+    { area: { at: 'caster', target: 'mob_players', shape: 'sector', radius: hammer.range, angle: 118, height: 8,
+      effects: [{ damage: { type: 'magic', amount: hammerPower } }] } },
+  ],
+}
+
+export const liveRiposte = {
+  id: 'expedition:riposte', name: 'Riposte', target: 'aim',
+  cast: { duration: '4t', interruptible: true }, cooldown: '18t',
+  release: [
+    { area: { at: 'caster', shape: 'sector', radius: riposte.range, angle: 92, height: 8,
+      effects: [{ damage: { type: 'physical', amount: ripostePower } }] } },
+  ],
+}

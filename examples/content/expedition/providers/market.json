@@ -1,0 +1,34 @@
+{
+  "states": {
+    "gold": "number",
+    "items": {
+      "type": "list",
+      "item": {
+        "type": "object",
+        "fields": {
+          "id": "string",
+          "name": "string",
+          "category": "string",
+          "model": "string",
+          "description": "string",
+          "rarity": "string",
+          "cost": "number",
+          "owned": "boolean",
+          "stats": {
+            "type": "list",
+            "item": {
+              "type": "object",
+              "fields": {
+                "label": "string",
+                "value": "number"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "actions": [
+    "market.buy"
+  ]
+}

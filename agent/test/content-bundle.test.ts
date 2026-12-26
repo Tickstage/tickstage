@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { toolchain } from '../src/backend.ts';
+import { combatToolchain } from '../src/combat-backend.ts';
+import { digest, tree } from '../src/revisions.ts';
+import { readJson, writeJson } from '../src/util.ts';
+import { STUDIO, openMcp, tmpWorkspace, tool } from './helpers.ts';
+
+function fixture(full=false) {
+  const root=tmpWorkspace('bundle-');
+  cpSync(path.join(STUDIO,'examples/content/expedition'),root,{
+    recursive:true,filter:f=>!['dist','out'].includes(path.basename(f)),
+  });
+  const config=path.join(root,'tickstage.content.json');
+  const project=readJson<any>(config);
+  if (!full) delete project.gameplay;
+  writeJson(config,project);
+  const build=()=>tool(root,'content_bundle',{project:'.'}).data;
+  const server=path.join(root,'paper');
+  mkdirSync(server);
+  const deploy=(dryRun=false)=>tool(root,'content_deploy',{project:'.',server,dryRun}).data;
+  return {root,build,server,deploy,config,project,dir:path.join(root,'dist/bundle')};
+}
+
+const native=toolchain(),combat=combatToolchain();
+test('expedition reproducibly emits verified offline gameplay, standalone packs and capability bits',
+  {skip:!(native.project.available && native.compiler.available && combat.java.available && combat.core.available)},()=>{
+  const {root,build,dir,deploy,server}=fixture(true);
+  const first=build();
+  assert.ok(first.ok,JSON.stringify(first));
+  const second=tool(root,'content_build',{project:'.',bundle:true}).data;
+  assert.equal(first.bundleSha256,second.bundleSha256);
+  const {bundleSha256,...info}=readJson<any>(path.join(dir,'bundle-manifest.json'));
+  assert.equal(digest(info),bundleSha256);
+  const hashes=tree(dir);
+  delete hashes['bundle-manifest.json'];
+  assert.deepEqual(info.files,Object.keys(hashes).sort().map(path=>({path,sha256:hashes[path]})));
+  assert.equal(readdirSync(path.join(dir,'content')).length,4);
+  assert.equal(readdirSync(path.join(dir,'sourcemaps')).length,4);
+  assert.ok(hashes['gameplay/offline/combat/mobs/smith.json']);
+  assert.ok(hashes['gameplay/delivery/expedition/studio-combat/compile-report.json']);
+  const report=readJson<any>(path.join(dir,'capabilities.json'));
+  assert.deepEqual(report.capabilities.map((c:any)=>[c.name,c.bit]),[
+    ['MODELS',0],['PARTICLES',1],['SPATIAL_FX',2],['CAMERA_SCREEN',3],['HUD_UI',5],['CUSTOM_AUDIO',7],
+    ['WORLD_OVERLAYS',8],['BEDROCK_PARTICLES',9],['CONTAINER_UI',12],['RICH_UI_V2',16],['UI_INSPECTOR',17],
+  ]);
+  for (const c of report.capabilities) assert.ok(c.mod && c.vanilla && (c.mask & (report.requiredMask|report.testMask)));
+  assert.ok(deploy().ok);
+  const installed=tree(server);
+  assert.equal(installed['plugins/TickstageSkill/skills/expedition-hammer.yml'],hashes['gameplay/skills/expedition-hammer.yml']);
+  assert.equal(installed['plugins/TickstageMobs/mobs/expedition.yml'],hashes['gameplay/mobs/expedition.yml']);
+  assert.ok(!Object.keys(installed).some(f=>f.includes('offline')||f.includes('sourcemaps')||f.includes('TickstageModel')));
+});
+
+test('asset diagnostics point at exact attribute and feedback values, preserving last good output',()=>{
+  const {root,build,dir}=fixture();
+  assert.ok(build().ok);
+  const before=tree(dir);
+  for (const file of ['textures/orbit.png','sounds/coin_chime.ogg','particles/embers.particle.json','blueprints/aurora.bbmodel'])
+    rmSync(path.join(root,'assets',file));
+  const result=build();
+  assert.equal(result.ok,false);
+  assert.equal(result.diagnostics.length,4);
+  const values:Record<string,string>={orbit:'orbit',preview:'chosen.model',purchase:'coin_chime'};
+  for (const d of result.diagnostics) {
+    assert.equal(d.code,'MISSING_ASSET');
+    assert.equal(d.file,'src/screens/Market.tick');
+    const line=readFileSync(path.join(root,d.file),'utf8').split('\n')[d.line-1];
+    assert.ok(line.slice(d.column-1).startsWith(d.message.includes('embers')?'bedrock:embers':values[d.node]),JSON.stringify(d));
+  }
+  assert.deepEqual(tree(dir),before);
+});
+
+test('no author code execution, no symlinks, no deployment of a corrupt bundle',()=>{
+  const {root,config,project,build,deploy,dir,server}=fixture(true);
+  writeFileSync(path.join(root,'src/main.ts'),'throw Error("never execute");');
+  assert.equal(build().diagnostics[0].code,'GAMEPLAY_STATIC');
+  delete project.gameplay;
+  writeJson(config,project);
+  assert.ok(build().ok);
+  symlinkSync(root,path.join(server,'plugins'));
+  assert.equal(deploy().errors[0].code,'unsafe_entry');
+  rmSync(path.join(server,'plugins'));
+  writeFileSync(path.join(dir,'content/market.main.screen.json'),'{}');
+  assert.equal(deploy().errors[0].code,'bundle_integrity');
+  assert.deepEqual(readdirSync(server),[]);
+});
+
+test('dry run matches real deploy and only unmodified project files can be updated or pruned',()=>{
+  const {root,config,project,server,build,deploy}=fixture();
+  const other=path.join(server,'plugins/TickstageModel/config.yml');
+  writeJson(other,{untouched:true});
+  const before=tree(server);
+  assert.ok(build().ok);
+  const plan=deploy(true);
+  assert.deepEqual(before,tree(server));
+  assert.deepEqual(plan.operations,deploy().operations);
+  assert.deepEqual(deploy().operations,[]);
+  const link=path.join(server,'plugins/TickstageLink');
+  const hud=path.join(link,'content/expedition.hud.hud.json');
+  const model=path.join(server,'plugins/TickstageModel/blueprints/kiln.bbmodel');
+  assert.ok(existsSync(hud)&&existsSync(model));
+  writeJson(path.join(link,'content/unrelated.screen.json'),{other:true});
+  project.content=project.content.filter((x:string)=>!x.includes('/hud/'));
+  writeJson(config,project);
+  rmSync(path.join(root,'assets/blueprints/kiln.bbmodel'));
+  assert.ok(build().ok);
+  const stale=deploy(true);
+  assert.equal(stale.operations.filter((o:any)=>o.action==='delete').length,3);
+  assert.ok(existsSync(hud)&&existsSync(model));
+  assert.deepEqual(deploy().operations,stale.operations);
+  assert.ok(!existsSync(hud)&&!existsSync(model));
+  assert.deepEqual(readJson(other),{untouched:true});
+  assert.deepEqual(readJson(path.join(link,'content/unrelated.screen.json')),{other:true});
+  writeFileSync(path.join(link,'textures/coin.png'),'manual');
+  const modified=tree(server);
+  assert.equal(deploy().errors[0].code,'deploy_conflict');
+  assert.deepEqual(tree(server),modified);
+  project.id='another';
+  writeJson(config,project);
+  rmSync(path.join(root,'dist'),{recursive:true});
+  assert.ok(build().ok);
+  assert.equal(deploy().errors[0].code,'deploy_conflict');
+  assert.deepEqual(tree(server),modified);
+});
+
+test('MCP exposes both bundle tools and limits deployments to authorized roots',async t=>{
+  const {root,server}=fixture();
+  const {client}=await openMcp(t,{root,cwd:root,name:'bundle'});
+  const call=async(name:string,args:Record<string,unknown>)=>(await client.callTool({name,arguments:args})).structuredContent as any;
+  assert.ok((await call('content_schema',{topic:'bundle'})).bundle.schema);
+  assert.ok((await call('content_bundle',{project:'.'})).ok);
+  assert.equal((await call('content_deploy',{project:'.',server:'..'})).errors[0].code,'outside_workspace');
+  assert.equal((await call('content_deploy',{project:'.',server,dryRun:true})).status,'planned');
+  assert.deepEqual(readdirSync(server),[]);
+});
+
+test('a busy server, malformed receipt or forged path cannot authorize unrelated writes',()=>{
+  const {server,build,deploy}=fixture();
+  assert.ok(build().ok);
+  const lock=path.join(server,'.tickstage-deploy.lock');
+  mkdirSync(lock);
+  assert.equal(deploy().errors[0].code,'deploy_busy');
+  assert.deepEqual(readdirSync(server),['.tickstage-deploy.lock']);
+  rmSync(lock,{recursive:true});
+  assert.ok(deploy().ok);
+  const file=path.join(server,'.tickstage-deployed-expedition.json');
+  const receipt=readJson<any>(file);
+  const f=receipt.files[0];
+  const other=path.join(server,'plugins/Other/config.yml');
+  cpSync(path.join(server,f.path),other);
+  f.path='plugins/Other/config.yml';
+  writeJson(file,receipt);
+  const before=tree(server);
+  assert.equal(deploy().ok,false);
+  assert.deepEqual(tree(server),before);
+  writeFileSync(file,'{');
+  assert.equal(deploy().errors[0].code,'deploy_state');
+  assert.ok(existsSync(other));
+});
+
+test('bare particle references and constant model bindings resolve against the correct asset kind',()=>{
+  const {root,build,dir}=fixture();
+  const file=path.join(root,'src/screens/Market.tick');
+  const src=readFileSync(file,'utf8').replace('bedrock:embers','embers').replace('chosen.model.toLowerCase()',"'aurora'");
+  writeFileSync(file,src);
+  assert.ok(build().ok);
+  const screen=readJson<any>(path.join(dir,'content/market.main.screen.json'));
+  assert.equal(screen.reactive.actionChains['market.buy'].onSuccess[1].value,'bedrock:embers');
+  rmSync(path.join(root,'assets/blueprints/aurora.bbmodel'));
+  const d=build().diagnostics[0];
+  assert.equal(d.code,'MISSING_ASSET');
+  assert.equal(src.split('\n')[d.line-1].slice(d.column-1,d.column+5),'aurora');
+});

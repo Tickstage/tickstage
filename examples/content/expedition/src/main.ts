@@ -1,7 +1,7 @@
 import { project } from '#stage'
 import { fx } from './effects.ts'
-import { hammer, riposte } from './skills.ts'
-import { smith } from './mobs.ts'
+import { hammer, riposte, liveHammer, liveRiposte } from './skills.ts'
+import { smith, liveSmith } from './mobs.ts'
 
 export default project({
   id: 'expedition', namespace: 'expedition', title: '烬炉远征',
@@ -30,3 +30,8 @@ export default project({
     },
   },
 })
+
+export const packs = {
+  skills: { hammer: liveHammer, riposte: liveRiposte },
+  mobs: { expedition_smith: liveSmith },
+}
