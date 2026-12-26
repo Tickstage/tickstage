@@ -2,6 +2,9 @@ import { CompileError, fail, projectReader } from './source.ts';
 import type { Diagnostic, Source, Where } from './source.ts';
 import { expand } from './template.ts';
 import type { View } from './template.ts';
+import { children } from './layout.ts';
+import { rich } from './rich.ts';
+import type { Visual } from './style.ts';
 import { resolveStyle } from './style.ts';
 
 export { COMPONENTS } from './template.ts';
@@ -17,13 +20,18 @@ export interface Slot {
   id: string; index: number; x: number; y: number; label: string; color: string; locked: boolean;
 }
 export interface Widget {
-  id: string; kind: 'BUTTON'|'LABEL'|'BAR'|'PANEL'; x: number; y: number;
+  id: string; kind: 'BUTTON'|'LABEL'|'BAR'|'PANEL'|'IMAGE'|'INPUT'|'SCROLL'|'MODEL_VIEW'; x: number; y: number;
   width: number; height: number; text: string; color: string;
+  style?:Visual; scrollParentId?:string;
+  textureAssetId?:string; fit?:string; tintArgb?:string;
+  placeholder?:string; value?:string; maxLength?:number; focusedColorArgb?:string;
+  contentHeight?:number; scrollBarColorArgb?:string;
+  modelId?:string; animClip?:string; autoRotate?:boolean; yaw?:number; pitch?:number; scale?:number;
   action?: string; enabled?: string; progress?: number|string;
 }
 export interface Screen {
-  version: 1; id: string; provider: string; title: string; width: number; height: number;
-  inventory: { x: number; y: number }; slots: Slot[]; widgets: Widget[];
+  version: 1|2; modal?:boolean; id: string; provider: string; title: string; width: number; height: number;
+  inventory: { x: number; y: number }|null; slots: Slot[]; widgets: Widget[];
 }
 export interface Compilation {
   diagnostics: Diagnostic[];
@@ -64,11 +72,18 @@ function layout(root: View, provider: Provider): Compilation {
   const sourceMap: Record<string,Where> = Object.create(null);
   const slots: Slot[] = [];
   const widgets: Widget[] = [];
-  const inventory = { x:integer(root,'inventory-x'), y:integer(root,'inventory-y') };
+  const modal = 'modal' in root.attrs && root.attrs.modal!=='false';
+  if ('modal' in root.attrs && !['','true','false'].includes(root.attrs.modal)
+      || modal && ('inventory-x' in root.attrs || 'inventory-y' in root.attrs))
+    fail(root.loc,'UI_INVENTORY','modal 弹窗不能显示背包');
+  const version = root.attrs.version ?? (modal?'2':'1');
+  if (!['1','2'].includes(version) || modal && version==='1') fail(root.loc,'UI_VERSION','请使用 version="2" 启用富控件');
+  const inventory = modal ? null : { x:integer(root,'inventory-x'), y:integer(root,'inventory-y') };
   const indexes = new Set<number>();
-  const hits = [{ ...inventory, width:162, height:76, name:'背包' }];
+  const hits = inventory ? [{ ...inventory, width:162, height:76, name:'背包', parent:'' }] : [];
+  let inputs = 0, models = 0;
 
-  function place(view: View, x: number, y: number, css = resolveStyle(view.style)) {
+  function place(view: View, x: number, y: number, css = resolveStyle(view.style), parent='', box?:{width:number;height:number}) {
     const { tag, attrs, loc, text } = view;
     const { id } = attrs;
     if (!validId(id)) fail(loc,'UI_ID','每个节点都需要稳定 ID','字母或下划线开头，允许字母、数字、_、.、-，最长 48 位');
@@ -76,19 +91,26 @@ function layout(root: View, provider: Provider): Compilation {
     sourceMap[id] = loc;
     const value = (k:string) => css.get(k)?.value;
     const px = (k:string) => parseInt(value(k) ?? '0',10);
-    const width = px('width') || (tag === 'ItemSlot' && !css.has('width') ? 18 : 0);
-    const height = px('height') || (tag === 'ItemSlot' && !css.has('height') ? 18 : 0);
-    if (!width || !height) fail(loc,'UI_SIZE','需要正整数 width 和 height','在样式中设置宽高，如 width: 72px; height: 23px');
+    if (version==='1' && (['Image','TextInput','ScrollList','ModelView'].includes(tag) ||
+        [...css.keys()].some(k=>!k.startsWith('--') && !['left','top','width','height','gap','color','position','display','flex-direction'].includes(k))
+        || value('display')==='grid' || value('width')?.endsWith('%')))
+      fail(loc,'UI_VERSION','富控件和扩展样式需要 version="2"');
+    if (view===root && value('width')?.endsWith('%')) fail(loc,'UI_SIZE','根节点必须指定整数 px 尺寸');
+    const width = box?.width ?? (px('width') || (tag === 'ItemSlot' && !css.has('width') ? 18 : 0));
+    const height = box?.height ?? (px('height') || (tag === 'ItemSlot' && !css.has('height') ? 18 : 0));
+    if (width<=0 || height<=0 || width>4096 || height>4096) fail(loc,'UI_SIZE','需要正整数 width 和 height','在样式中设置宽高，如 width: 72px; height: 23px');
     const color = (value('color') ?? '#FFFFFF').toUpperCase();
     const state = (key:string, type?:string) => {
       if (!Object.hasOwn(provider.states,key) || (type && provider.states[key] !== type))
         fail(loc,'UI_STATE','未声明状态或类型不匹配：' + key, '需要 ' + (type ?? '已声明的') + ' 状态');
       return key;
     };
+    let contentHeight = height;
     if (tag === 'Screen') {
       if (view !== root || px('left') || px('top')) fail(loc,'UI_ROOT','Screen 只能作为原点处的根节点');
-      if (inventory.x + 162 > width || inventory.y + 76 > height) fail(loc,'UI_INVENTORY','玩家背包超出界面','背包需要 162×76 GUI px');
+      if (inventory && (inventory.x + 162 > width || inventory.y + 76 > height)) fail(loc,'UI_INVENTORY','玩家背包超出界面','背包需要 162×76 GUI px');
     } else if (tag === 'ItemSlot') {
+      if (modal || parent) fail(loc,'UI_SLOT','弹窗或滚动区中不允许物品槽');
       const index = integer(view,'index',53);
       if (indexes.has(index)) fail(loc,'UI_DUPLICATE_SLOT','槽位索引重复 ' + index);
       indexes.add(index);
@@ -98,7 +120,9 @@ function layout(root: View, provider: Provider): Compilation {
       if (provider.slots && provider.slots[index] !== locked) fail(loc,'UI_SLOT_CONTRACT','槽位未注册或锁定状态不一致');
       slots.push({ id,index,x,y,label:bounded(attrs.label ?? '',128,loc,'槽位名称'),color,locked });
     } else if (tag !== 'div') {
-      const kind = tag === 'Label' ? 'LABEL' : tag === 'Button' ? 'BUTTON' : tag === 'ProgressBar' ? 'BAR' : 'PANEL';
+      const kinds:Record<string,Widget['kind']> = {Label:'LABEL',Button:'BUTTON',ProgressBar:'BAR',Panel:'PANEL',
+        ScrollList:'SCROLL',Image:'IMAGE',TextInput:'INPUT',ModelView:'MODEL_VIEW'};
+      const kind = kinds[tag];
       const widget: Widget = { id,kind,x,y,width,height,text:bounded(text,512,loc,'组件文本'),color };
       const literal = text.replace(/\{\{([^{}]*)\}\}/g,(_,key)=>{ state(key); return ''; });
       if (/\{\{|\}\}/.test(literal)) fail(loc,'UI_BINDING','无法解析状态引用');
@@ -112,29 +136,30 @@ function layout(root: View, provider: Provider): Compilation {
         else if (!(':progress' in attrs) && /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/.test(attrs.progress)) widget.progress = +attrs.progress;
         else fail(loc,'UI_PROGRESS','progress 必须为 0..1 的常量或 :progress 数值状态');
       }
+      if (version==='2') {
+        if (parent && tag==='ScrollList') fail(loc,'UI_SCROLL','不允许嵌套滚动区');
+        if (parent) widget.scrollParentId = parent;
+        if (tag==='TextInput' && ++inputs>16 || tag==='ModelView' && ++models>8)
+          fail(loc,'UI_LIMIT','每屏最多 16 个输入框和 8 个模型');
+        rich(view,css,widget);
+        contentHeight = widget.contentHeight ?? height;
+      }
       if (widgets.push(widget) > 64) fail(loc,'UI_LIMIT','单屏最多支持 64 个控件');
     }
 
-    if (tag === 'ItemSlot' || tag === 'Button') {
-      const overlap = hits.find(h=>x < h.x+h.width && x+width > h.x && y < h.y+h.height && y+height > h.y);
+    if (['ItemSlot','Button','TextInput','ScrollList'].includes(tag)) {
+      const overlap = hits.find(h=>h.parent===parent && x < h.x+h.width && x+width > h.x && y < h.y+h.height && y+height > h.y);
       if (overlap) fail(loc,'UI_OVERLAP','交互区域与 ' + overlap.name + ' 重叠');
-      hits.push({x,y,width,height,name:id});
+      hits.push({x,y,width,height,name:id,parent});
     }
-    if (tag !== 'Screen' && tag !== 'div' && y < 25)
+    if (tag !== 'Screen' && tag !== 'div' && !parent && y < 25)
       diagnostics.push({...loc,severity:'warning',code:'UI_HEADER',message:'控件进入标题栏区域',hint:'建议移到 y ≥ 25'});
-    const flex = value('display') === 'flex';
-    const row = value('flex-direction') !== 'column';
-    let cursor = 0;
-    for (const child of view.children) {
-      const childStyle = resolveStyle(child.style,css);
-      const flowing = flex && childStyle.get('position')?.value !== 'absolute';
-      const offset = (key: string) => parseInt(childStyle.get(key)?.value ?? '0',10);
-      const dx = offset('left') + (flowing && row ? cursor : 0);
-      const dy = offset('top') + (flowing && !row ? cursor : 0);
-      const size = place(child,x+dx,y+dy,childStyle);
-      if (dx+size.width > width || dy+size.height > height)
-        fail(child.loc,'UI_BOUNDS','控件超出父容器 ' + id,'检查宽高、位置及 flex gap');
-      if (flowing) cursor += (row ? size.width : size.height) + px('gap');
+    for (const c of children(view,css,width,contentHeight)) {
+      const {child,s,dx,dy,m} = c;
+      const scroll = tag==='ScrollList';
+      if (dx<0 || dy<0 || dx+c.width+m.r>c.limitX || dy+c.height+m.b>c.limitY)
+        fail(child.loc,'UI_BOUNDS','控件超出父容器 '+id,'检查尺寸、位置、间距与滚动内容高度');
+      place(child,(scroll?0:x)+dx,(scroll?0:y)+dy,s,scroll?id:parent,c);
     }
     return {width,height};
   }
@@ -142,8 +167,10 @@ function layout(root: View, provider: Provider): Compilation {
   const {width,height} = place(root,0,0);
   if (provider.slots && Object.keys(provider.slots).length !== slots.length)
     fail(root.loc,'UI_SLOT_CONTRACT','界面缺少契约中声明的槽位');
-  const screen: Screen = { version:1, id:root.attrs.id, provider:root.attrs.provider,
+  const screen: Screen = { version:version==='2'?2:1, ...(modal?{modal:true}:{}), id:root.attrs.id, provider:root.attrs.provider,
     title:bounded(root.attrs.title,256,root.loc,'标题'),width,height,inventory,slots,widgets };
+  if (Buffer.byteLength(JSON.stringify(screen,null,2)) >= 128*1024)
+    fail(root.loc,'CONTENT_LIMIT','屏幕文件超过 128 KiB','减少节点数量或缩短文本');
   return {screen,diagnostics,provider,sourceMap};
 }
 

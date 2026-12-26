@@ -118,3 +118,66 @@ test('unknown useAction is diagnosed at declaration even when no control uses it
   const d = external.diagnostics[0];
   assert.deepEqual([d.code,d.file,d.line,d.column],['UI_ACTION','bindings.ts',3,3]);
 });
+
+test('v2 modal emits clipped children, CSS states, preset animation and exact grid positions',t=>{
+  const {compile} = fixture(t);
+  const source = `<template>
+    <Screen modal id="shop" provider="forge" title="Shop">
+      <ScrollList id="list" content-height="90">
+        <Button id="pick" @click="go">Pick</Button>
+        <TextInput id="name" placeholder="Name" max-length="6"/>
+      </ScrollList>
+      <Panel id="preview"><ModelView id="blade" model-id="Aurora" auto-rotate/><Image id="coin" src="gold" fit="cover"/></Panel>
+    </Screen>
+  </template>
+  <style scoped>
+    @keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+    Screen { width: 222px; height: 100px; padding: 30px 8px 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px }
+    ScrollList { height: 60px; display: flex; flex-direction: column; gap: 4px }
+    Button { width: 100%; height: 40px; background: linear-gradient(#112233,#445566); transition: all 180ms; animation: fade-in .5s }
+    Button:hover { background: #556677; transform: scale(1.05) }
+    Button:active { color: #123456 }
+    Button:disabled { opacity: .35 }
+    TextInput { width: 90%; height: 44px }
+    Panel { height: 60px; display: flex; align-items: center; border: 1px solid #FFFFFF; border-radius: 3px }
+    ModelView { width: 55px; height: 60px }
+    Image { flex-grow: 1; margin: 5px; height: 20px }
+  </style>
+  <script setup lang="ts">const go = useAction('forge.upgrade')</script>`;
+  const result = compile(source);
+  assert.deepEqual(result.diagnostics,[]);
+  const screen = result.screen!;
+  assert.equal(screen.version,2);
+  assert.equal(screen.inventory,null);
+  assert.deepEqual(screen.widgets.map(w=>[w.id,w.x,w.y,w.width,w.height]),[
+    ['list',8,30,100,60],['pick',0,0,100,40],['name',0,44,90,44],
+    ['preview',114,30,100,60],['blade',114,30,55,60],['coin',174,50,35,20]
+  ]);
+  assert.equal(screen.widgets[2].scrollParentId,'list');
+  const style = screen.widgets[1].style!;
+  assert.equal(style.bgGradientEndArgb,'#445566');
+  assert.equal(style.hoverStyle?.scale,1.05);
+  assert.equal(style.activeStyle?.textColorArgb,'#123456');
+  assert.equal(style.disabledOpacity,.35);
+  assert.equal(style.animDurationMs,500);
+  for (const [before,after,code] of [
+    ['max-length="6"','max-length="257"','UI_ATTRIBUTE'],['height: 44px','height: 55px','UI_BOUNDS'],
+    ['opacity: 1','opacity: .5','CSS_KEYFRAMES'],['border-radius','border-radios','CSS_PROPERTY'],
+    ['scale(1.05)','scale(9)','CSS_VALUE'],['repeat(2, 1fr)','180px 180px','UI_BOUNDS'],
+  ]) {
+    const error = compile(source.replace(before,after)).diagnostics[0];
+    assert.equal(error.code,code);
+    assert.ok(error.file==='Main.tick' && error.line>1 && error.column>0 && error.hint);
+  }
+});
+
+test('v2 armory has a static asset-backed preview and server-owned action bindings',()=>{
+  const root = path.resolve(import.meta.dirname,'../../examples/content/armory');
+  const result = compileScreen(root,'src/screens/armory.tick');
+  assert.deepEqual(result.diagnostics,[]);
+  const {widgets} = result.screen!;
+  assert.equal(widgets.find(w=>w.id==='blade')?.animClip,'idle');
+  assert.equal(widgets.find(w=>w.id==='engraving')?.maxLength,16);
+  assert.equal(widgets.filter(w=>w.scrollParentId==='list').length,10);
+  assert.equal(widgets.find(w=>w.id==='purchase')?.action,'buy');
+});

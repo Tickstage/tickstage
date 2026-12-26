@@ -142,3 +142,36 @@ test('local watcher preserves current.json through a broken edit and recovers on
   assert.notEqual(fixed.image, first.image);
   assert.deepEqual(json(file), fixed);
 });
+
+test('rich preview uses local PNGs, clips scroll children, and skips linked textures', () => {
+  const root = tmpWorkspace('armory-');
+  cpSync(path.join(STUDIO,'examples/content/armory'),root,{recursive:true,filter:f=>path.basename(f)!=='out'});
+  const schema = tool(root,'content_schema',{}).data;
+  assert.deepEqual(schema.versions,[1,2]);
+  assert.ok(schema.components.TextInput.includes('max-length'));
+  assert.ok(schema.css.selectors.includes(':active'));
+  const args = {project:'.',...json(path.join(root,'tests/ready.json'))};
+  const render = () => tool(root,'content_preview',args).data;
+  const first = render();
+  const png = readPng(path.join(root,first.image));
+  assert.equal(png.width,first.screen.width*3);
+  const pixel = (x:number,y:number) => {
+    const i = (y*png.width+x)*12;
+    return Array.from(png.rgba.slice(i,i+3));
+  };
+  assert.ok(pixel(294,58)[0]>220);
+  assert.notDeepEqual(pixel(320,184),pixel(320,205));
+  const screen = path.join(root,'src/screens/armory.tick');
+  const original = readFileSync(screen,'utf8');
+  writeFileSync(screen,original.replace('10   Nova','10   Hidden'));
+  assert.equal(render().image,first.image);
+  writeFileSync(screen,original.replace('01   Aurora','01   Visible'));
+  assert.notEqual(render().image,first.image);
+  writeFileSync(screen,original);
+  const coin = path.join(root,'assets/textures/coin.png');
+  renameSync(coin,coin+'.old');
+  const missing = render();
+  assert.notEqual(missing.image,first.image);
+  symlinkSync(coin+'.old',coin);
+  assert.equal(render().image,missing.image);
+});

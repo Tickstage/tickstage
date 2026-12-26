@@ -1,3 +1,5 @@
+import { lstatSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Screen } from './content/compiler.ts';
 import { EXIT, ToolError } from './util.ts';
@@ -35,7 +37,28 @@ function escapeXml(text: string) {
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-export function renderLayout(screen: ReturnType<typeof bindScreen>): Buffer {
+function texture(root:string,id:string) {
+  const names = ['assets','textures',...id.split('/')];
+  names[names.length-1] += '.png';
+  let file = root;
+  for (const name of names) {
+    if (!name || name==='.' || name==='..' || !/^[\w.:-]+$/.test(name)) return;
+    file = path.join(file,name);
+    const stat = lstatSync(file,{throwIfNoEntry:false});
+    if (!stat || stat.isSymbolicLink()) return;
+  }
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.size>4194304 || stat.size<24) return;
+  const bytes = readFileSync(file);
+  if (bytes.readUInt32BE(0)!==0x89504e47 || bytes.readUInt32BE(16)*bytes.readUInt32BE(20)>4194304) return;
+  return bytes.toString('base64');
+}
+
+function cssColor(value:string) {
+  return value.length===9 ? '#'+value.slice(3)+value.slice(1,3) : value;
+}
+
+export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string): Buffer {
   const { width, height, inventory } = screen;
   const parts: string[] = [];
   function rect(x: number, y: number, w: number, h: number, fill: string, edge?: string) {
@@ -52,7 +75,61 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>): Buffer {
   label(29, 10, screen.title, '#fff2d5');
   label(width - 22, 10, 'ESC', '#abb8d5', true);
   rect(12, 24, width - 24, 1, '#76544a');
+  const images = new Map<string,string|undefined>();
+  let embedded = 0;
+  const parents = new Map(screen.widgets.map(w=>[w.id,w]));
   for (const w of screen.widgets) {
+    if (w.style) {
+      const s = w.style, width = w.width, height = w.height, b = s.borderWidth;
+      const parent = w.scrollParentId && parents.get(w.scrollParentId);
+      const x = w.x+(parent ? parent.x : 0), y = w.y+(parent ? parent.y : 0);
+      const id = 'widget-'+w.id;
+      const opacity = s.opacity*(w.enabled===false?s.disabledOpacity:1);
+      if (parent) parts.push('<g clip-path="url(#clip-'+parent.id+')">');
+      parts.push('<clipPath id="clip-'+w.id+'"><rect x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'"/></clipPath>');
+      parts.push('<g opacity="'+opacity+'" clip-path="url(#clip-'+w.id+')">');
+      let fill = cssColor(s.bgArgb ?? (['PANEL','BUTTON'].includes(w.kind)?'#1B273D':
+        ['BAR','INPUT','SCROLL'].includes(w.kind)?'#080D19':'#00000000'));
+      if (s.bgGradientEndArgb) {
+        parts.push('<linearGradient id="'+id+'" x2="0%" y2="100%"><stop stop-color="'+fill+'"/><stop offset="1" stop-color="'+cssColor(s.bgGradientEndArgb)+'"/></linearGradient>');
+        fill = 'url(#'+id+')';
+      }
+      parts.push('<rect x="'+(x+b/2)+'" y="'+(y+b/2)+'" width="'+Math.max(0,width-b)+'" height="'+Math.max(0,height-b)+
+        '" rx="'+Math.max(0,s.borderRadius-b/2)+'" fill="'+fill+'" stroke="'+cssColor(s.borderArgb ?? '#445570')+'" stroke-width="'+b+'"/>');
+      if (w.kind==='IMAGE') {
+        if (root && !images.has(w.textureAssetId!)) images.set(w.textureAssetId!,texture(root,w.textureAssetId!));
+        const data = images.get(w.textureAssetId!);
+        if (data) {
+          embedded += data.length;
+          if (embedded>32*1024*1024) throw new ToolError('content_limit','单屏预览嵌入的图片超过 32 MiB',EXIT.INVALID);
+          const aspect = w.fit==='STRETCH'?'none':w.fit==='COVER'?'xMidYMid slice':'xMidYMid meet';
+          const tint = cssColor(w.tintArgb ?? '#FFFFFF');
+          const [r,g,b,a] = (tint.slice(1)+(tint.length===7?'FF':'')).match(/../g)!.map(v=>parseInt(v,16)/255);
+          if (tint!=='#FFFFFF') parts.push('<filter id="tint-'+id+'" color-interpolation-filters="sRGB"><feColorMatrix values="'+
+            [r,0,0,0,0,0,g,0,0,0,0,0,b,0,0,0,0,0,a,0].join(' ')+'"/></filter>');
+          parts.push('<image x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'" preserveAspectRatio="'+aspect+'" '+
+            (tint!=='#FFFFFF'?'filter="url(#tint-'+id+')" ':'')+'xlink:href="data:image/png;base64,'+data+'"/>');
+        } else label(x+width/2,y+(height-9)/2,w.textureAssetId!,'#91C0CE',true);
+      } else if (w.kind==='MODEL_VIEW') {
+        parts.push('<g transform="translate('+(x+width/2)+' '+(y+height/2)+')" stroke="#A2F7ED" fill="#163649" stroke-width="1">'+
+          '<path d="M0 -18L17 -8V10L0 20L-17 10V-8Z M-17 -8L0 2L17 -8 M0 2V20"/></g>');
+        label(x+width/2,y+height/2+23,w.modelId!+' / 3D','#ABCFDB',true);
+      } else if (w.kind==='SCROLL' && w.contentHeight!>height) {
+        rect(x+width-4,y,2,Math.max(8,Math.floor(height*height/w.contentHeight!)),cssColor(w.scrollBarColorArgb!));
+      } else if (w.kind==='BAR') rect(x+b,y+b,(width-2*b)*Number(w.progress),height-2*b,w.color);
+      else if (w.kind==='LABEL' || w.kind==='BUTTON' || w.kind==='INPUT') {
+        const align = s.textAlign ?? (w.kind==='BUTTON'?'CENTER':'LEFT');
+        const pad = w.kind==='LABEL'?b:5;
+        const anchor = align==='CENTER'?'middle':align==='RIGHT'?'end':'start';
+        const tx = x+(align==='CENTER'?width/2:align==='RIGHT'?width-pad:pad);
+        const value = w.kind==='INPUT'?w.value||w.placeholder||'':w.text;
+        parts.push('<text x="'+tx+'" y="'+(y+(height+7)/2)+'" fill="'+w.color+'" opacity="'+(w.kind==='INPUT'&&!w.value ? .55 : 1)+
+          '" text-anchor="'+anchor+'">'+escapeXml(value)+'</text>');
+      }
+      parts.push('</g>');
+      if (parent) parts.push('</g>');
+      continue;
+    }
     const { x, y, width: ww, height: hh, color } = w;
     switch (w.kind) {
       case 'PANEL': rect(x, y, ww, hh, '#1b273d', color); break;
@@ -74,12 +151,12 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>): Buffer {
     if (locked) rect(x + 17, y - 3, 7, 5, color);
     label(x + 8, y + 25, name, color, true);
   }
-  for (let i = 0; i < 36; i++) {
+  if (inventory) for (let i = 0; i < 36; i++) {
     const x = inventory.x + i % 9 * 18, y = inventory.y + Math.floor(i / 9) * 18 + (i >= 27 ? 4 : 0);
     rect(x - 1, y - 1, 18, 18, '#111c30', i >= 27 ? '#655548' : '#34425b');
   }
   const zoom = Math.min(3, 2048 / Math.max(width, height));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" font-family="Arial,DejaVu Sans,sans-serif" font-size="10">${parts.join('')}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" font-family="Arial,DejaVu Sans,sans-serif" font-size="10">${parts.join('')}</svg>`;
   let renderer: typeof import('@resvg/resvg-js');
   try { renderer = createRequire(import.meta.url)('@resvg/resvg-js'); }
   catch { throw new ToolError('renderer_unavailable', '请在 agent 安装适配本机的 @resvg/resvg-js 可选依赖', EXIT.RUNTIME); }

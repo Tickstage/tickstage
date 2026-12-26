@@ -7,7 +7,11 @@ import { parseCss, select } from './style.ts';
 
 const common = ['id','class','style'];
 export const COMPONENTS: Record<string,string[]> = {
-  Screen: [...common,'provider','title','inventory-x','inventory-y'],
+  Image: [...common,'src','texture-asset-id','fit','tint'],
+  TextInput: [...common,'placeholder','value','max-length','focused-color'],
+  ScrollList: [...common,'content-height','scroll-bar-color'],
+  ModelView: [...common,'src','model-id','anim-clip','auto-rotate','yaw','pitch','scale'],
+  Screen: [...common,'version','modal','provider','title','inventory-x','inventory-y'],
   ItemSlot: [...common,'index','label','locked'],
   Label: common, Panel: common, div: common,
   Button: [...common,'@click',':enabled'],
@@ -128,10 +132,20 @@ export function expand(file: Source, read: Reader) {
 
   function element(el: ElementNode, u: Unit, caller?: View): View {
     const attrs = attrsOf(el);
+    for (const key of Object.keys(attrs)) {
+      const normalized = key.replace(/[A-Z]/g,c=>'-'+c.toLowerCase());
+      if (normalized!==key && COMPONENTS[el.tag]?.includes(normalized)) {
+        if (normalized in attrs) fail(at(u.source,el.loc.start),'UI_ATTRIBUTE','属性重复 '+normalized);
+        attrs[normalized] = attrs[key];
+        delete attrs[key];
+      }
+    }
     if (caller) Object.assign(attrs,caller.attrs);
     const loc = caller?.loc ?? at(u.source,el.loc.start,attrs.id);
     if (++count > 512) fail(loc,'CONTENT_LIMIT','展开后组件数量超过 512');
-    const style = select(u.sheet,el.tag,attrs,loc,el === u.root);
+    const inline = el.props.find(p=>p.type===NodeTypes.ATTRIBUTE && p.name==='style');
+    const origin = inline?.type===NodeTypes.ATTRIBUTE && inline.value ? at(u.source,inline.value.loc.start,attrs.id) : loc;
+    const style = select(u.sheet,el.tag,attrs,origin,el === u.root);
     if (caller) for (const [k,d] of caller.style) style.set(k,d);
     const view: View = { tag:el.tag, attrs, loc, style, text:'', children:[] };
     const imported = u.imports.get(el.tag);
@@ -161,7 +175,7 @@ export function expand(file: Source, read: Reader) {
     view.text = view.text.trim();
     if (caller && (caller.text || caller.children.length) && !hasSlot) fail(loc,'UI_SLOT','组件没有 <slot /> 接收内容');
     if (imported) return unit(imported,view);
-    if (view.children.length && !['Screen','div','Panel'].includes(view.tag))
+    if (view.children.length && !['Screen','div','Panel','ScrollList'].includes(view.tag))
       fail(loc,'UI_CHILDREN',view.tag + ' 不能包含控件');
     if (view.text && !['Label','Button'].includes(view.tag)) fail(loc,'UI_TEXT',view.tag + ' 不能包含文字');
     return view;

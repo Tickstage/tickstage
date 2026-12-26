@@ -1,0 +1,48 @@
+@keyframes fade-in {
+  from { opacity: 0 }
+  to { opacity: 1 }
+}
+Screen { width: 416px; height: 234px; --gold: #FFDB96; --mint: #88F6DB; }
+#columns {
+  left: 12px; top: 34px; width: 392px; height: 188px;
+  display: grid; grid-template-columns: 108px 136px 1fr; gap: 8px;
+}
+Panel {
+  width: 100%; height: 188px; background: linear-gradient(#1D2B40, #101829);
+  border: 1px solid #344761; border-radius: 7px;
+}
+Panel, Label, Button, Image, TextInput, ScrollList { animation: fade-in 900ms ease-out; }
+.caption { color: #A1B9D6; height: 12px; width: 90px; }
+#collection { top: 10px; left: 10px; }
+#list {
+  top: 28px; left: 6px; width: 98px; height: 150px;
+  display: flex; flex-direction: column; gap: 5px; padding: 0 7px 0 1px; background: #00000000;
+}
+Button { border-radius: 4px; transition: all 180ms ease-in-out; }
+.entry {
+  height: 26px; width: 100%; text-align: left;
+  color: #D0DEEF; background: #213149; border: 1px solid #354960;
+}
+.entry:hover { color: #A5FFEB; background: #205555; border-color: #66DAC5; transform: scale(1.02); }
+Button:active { transform: scale(0.96); background: #24616C; }
+Button:disabled { opacity: 0.42; }
+#display { background: linear-gradient(to bottom, #112B3C, #172037); border-color: #367076; }
+#orbit { top: 9px; left: 4px; width: 128px; height: 128px; opacity: 0.88; }
+#blade { top: 4px; left: 3px; width: 130px; height: 134px; animation: scale-in 560ms ease-out; }
+#name { top: 145px; width: 100%; height: 14px; color: var(--gold); text-align: center; }
+#tier { top: 163px; width: 100%; height: 10px; color: #79C6C9; text-align: center; }
+#order { padding: 10px; }
+#wallet { width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; }
+#coin { width: 24px; height: 24px; }
+#balance { flex-grow: 1; height: 12px; color: var(--gold); }
+#inscription { top: 48px; }
+#engraving {
+  top: 65px; width: 100%; height: 24px; background: #0B1221;
+  border: 1px solid #51728E; border-radius: 4px; color: #D9EEFF;
+}
+#result { top: 101px; width: 100%; height: 14px; color: var(--mint); }
+#purchase {
+  top: 136px; width: 100%; height: 30px; text-align: center;
+  background: linear-gradient(#FFE1A1, #DE9D4C); color: #231A22; border: 1px solid #FFF2C9;
+}
+#purchase:hover { background: #A0FADE; border-color: #CEFFF4; transform: scale(1.04); }

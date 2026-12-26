@@ -2,83 +2,189 @@ import postcss from 'postcss';
 import { at, fail } from './source.ts';
 import type { Source, Where } from './source.ts';
 
-export const CSS_PROPERTIES = ['left', 'top', 'width', 'height', 'color', 'position', 'display', 'flex-direction', 'gap'];
+export const CSS_PROPERTIES = ['left','top','width','height','color','position','display','flex-direction','gap',
+  'justify-content','align-items','padding','margin','flex-grow','grid-template-columns','background','background-color',
+  'border','border-width','border-color','border-radius','opacity','text-align','transform','transition','animation'];
+export const ANIMATIONS = ['fade-in','slide-up','scale-in','pulse'];
 type Value = { value: string; loc: Where };
-type Declarations = Map<string, Value>;
-type Rule = { selector: string; rank: number; declarations: Declarations };
+export type Declarations = Map<string, Value>;
+type Rule = { selector: string; rank: number; declarations: Declarations; state: string };
 export type Stylesheet = Rule[];
-
-function validate(key: string, value: string, loc: Where) {
+const color = /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i;
+const length = (v:string, max=4096) => /^(0|\d+px)$/.test(v) && parseInt(v) <= max;
+const gradient = /^linear-gradient\(\s*(?:(?:to bottom|180deg)\s*,\s*)?(#[a-f\d]{6}(?:[a-f\d]{2})?)\s*,\s*(#[a-f\d]{6}(?:[a-f\d]{2})?)\s*\)$/i;
+const scale = /^scale\((\d*\.?\d+)\)$/;
+const choices: Record<string,string[]> = {
+  display:['flex','grid'], 'flex-direction':['row','column'], position:['absolute','relative'],
+  'justify-content':['start','end','flex-start','flex-end','center','space-between','space-evenly','space-around'],
+  'align-items':['start','end','flex-start','flex-end','center','stretch'], 'text-align':['left','center','right'],
+};
+export function tracks(value:string) {
+  const repeat = /^repeat\((\d+),\s*(1fr|\d+px)\)$/.exec(value);
+  return repeat ? +repeat[1] <= 64 ? Array<string>(+repeat[1]).fill(repeat[2]) : [] : value.split(/\s+/);
+}
+function duration(value:string) {
+  const m = /(?:^|\s)(\d*\.?\d+)(ms|s)(?:\s|$)/.exec(value);
+  return m ? Math.round(+m[1]*(m[2] === 's' ? 1000 : 1)) : -1;
+}
+function valid(key:string,v:string):boolean {
+  if (Object.hasOwn(choices,key)) return choices[key].includes(v);
+  switch (key) {
+    case 'width': return length(v) || /^\d*\.?\d+%$/.test(v) && parseFloat(v) <= 100;
+    case 'padding': case 'margin': return v.split(/\s+/).length <= 4 && v.split(/\s+/).every(s=>length(s));
+    case 'flex-grow': return /^\d*\.?\d+$/.test(v) && +v <= 4096;
+    case 'grid-template-columns': {
+      const cols = tracks(v);
+      return cols.length > 0 && cols.length <= 64 && cols.every(s=>s === '1fr' || length(s) && parseInt(s)>0);
+    }
+    case 'color': return /^#[a-f\d]{6}$/i.test(v);
+    case 'border-color': case 'background-color': return color.test(v);
+    case 'background': return color.test(v) || gradient.test(v);
+    case 'border-width': return length(v,32);
+    case 'border-radius': return length(v,256);
+    case 'border': {
+      const [w,style,c,...extra] = v.split(/\s+/);
+      return length(w,32) && style === 'solid' && color.test(c) && !extra.length;
+    }
+    case 'transform': return scale.test(v) && +scale.exec(v)![1]>=.25 && +scale.exec(v)![1]<=4;
+    case 'opacity': return /^\d*\.?\d+$/.test(v) && +v <= 1;
+    case 'transition': return /^(?:(?:all|background(?:-color)?|color|border-color|transform)\s+)?\d*\.?\d+(?:ms|s)(?:\s+ease-in-out)?$/.test(v)
+      && duration(v) <= 10000;
+    case 'animation': return ANIMATIONS.includes(v.split(/\s+/)[0]) && /^\S+\s+\d*\.?\d+(?:ms|s)(?:\s+ease-out)?(?:\s+(?:both|forwards|infinite))?$/.test(v)
+      && duration(v)>0 && duration(v)<=60000 && (!v.endsWith('infinite') || v.startsWith('pulse '));
+    default: return length(v);
+  }
+}
+function validate(key:string,value:string,loc:Where) {
   if (/^--[\w-]+$/.test(key)) return;
-  if (!CSS_PROPERTIES.includes(key)) fail(loc, 'CSS_PROPERTY', '未知样式属性 ' + key, CSS_PROPERTIES.join(', '));
-  if (/^var\(--[\w-]+\)$/.test(value)) return;
-  const ok = key === 'color' ? /^#[0-9a-fA-F]{6}$/.test(value)
-    : key === 'display' ? value === 'flex'
-    : key === 'flex-direction' ? ['row','column'].includes(value)
-    : key === 'position' ? ['absolute','relative'].includes(value)
-    : /^(0|\d+px)$/.test(value) && parseInt(value) <= 4096;
-  if (!ok) fail(loc, 'CSS_VALUE', '不支持的样式值 ' + key + ': ' + value,
-    '颜色使用 #RRGGBB，长度为非负整数 px，布局为 flex 行或列');
+  if (!CSS_PROPERTIES.includes(key)) fail(loc,'CSS_PROPERTY','未知样式属性 ' + key,CSS_PROPERTIES.join(', '));
+  if (!/^var\(--[\w-]+\)$/.test(value) && !valid(key,value))
+    fail(loc,'CSS_VALUE','不支持的样式值 ' + key + ': ' + value,'检查属性值、单位和范围，参见 content_schema');
+}
+
+function keyframes(rule:postcss.AtRule, src:Source) {
+  const name = rule.params;
+  const frames:Record<string,string[]> = {
+    'fade-in':['opacity:0','opacity:1'], 'slide-up':['transform:translateY(12px)','transform:translateY(0)'],
+    'scale-in':['transform:scale(0.75)','transform:scale(1)'], pulse:['transform:scale(1)','transform:scale(1.035)','transform:scale(1)']
+  };
+  const loc = at(src,rule.source!.start!);
+  if (rule.name !== 'keyframes' || !Object.hasOwn(frames,name) || !rule.nodes)
+    fail(loc,'CSS_RULE','只支持预设 @keyframes',ANIMATIONS.join(', '));
+  const expected = frames[name];
+  const steps = rule.nodes.filter(n=>n.type!=='comment');
+  if (steps.length !== expected.length) fail(loc,'CSS_KEYFRAMES','关键帧数量不匹配',expected.join(' → '));
+  steps.forEach((step,i)=>{
+    const position = i===0 ? ['0%','from'] : i===steps.length-1 ? ['100%','to'] : ['50%'];
+    const d = step.type==='rule' ? step.nodes.filter(n=>n.type!=='comment') : [];
+    if (step.type!=='rule' || !position.includes(step.selector) || d.length!==1 || d[0].type!=='decl' || d[0].important ||
+        d[0].prop+':'+d[0].value !== expected[i])
+      fail(at(src,step.source!.start!),'CSS_KEYFRAMES','关键帧与预设不一致',position[0]+' { '+expected[i]+' }');
+  });
 }
 
 export function parseCss(src: Source, inline = false): Stylesheet {
   let root;
   try {
+    if (inline) src = {...src,column:src.column-1};
     root = postcss.parse(inline ? '*{' + src.text + '}' : src.text, { from: undefined });
   } catch (e) {
     if (e instanceof postcss.CssSyntaxError) fail(at(src, { line: e.line ?? 1, column: e.column ?? 1 }), 'CSS_PARSE', e.reason);
     throw e;
   }
-  const rules: Stylesheet = [];
+  const rules:Stylesheet = [];
   for (const rule of root.nodes) {
     if (rule.type === 'comment') continue;
-    const origin = at(src, rule.source!.start!);
-    if (rule.type !== 'rule') fail(origin, 'CSS_RULE', '只允许 CSS 规则，不能使用 @ 指令');
-    const declarations: Declarations = new Map();
+    const origin = at(src,rule.source!.start!);
+    if (rule.type === 'atrule' && !inline) { keyframes(rule,src); continue; }
+    if (rule.type !== 'rule') fail(origin,'CSS_RULE','仅支持普通 CSS 规则与预设关键帧');
+    const declarations:Declarations = new Map();
     for (const d of rule.nodes) {
       if (d.type === 'comment') continue;
-      const loc = at(src, d.source!.start!);
-      if (d.type !== 'decl' || d.important) fail(loc, 'CSS_RULE', '仅支持普通属性声明');
-      validate(d.prop, d.value, loc);
-      declarations.set(d.prop, { value: d.value, loc });
+      const loc = at(src,d.source!.start!);
+      if (d.type !== 'decl' || d.important) fail(loc,'CSS_RULE','仅支持普通属性声明');
+      validate(d.prop,d.value,loc);
+      if (d.prop==='border' && !d.value.startsWith('var(')) {
+        const [width,,color] = d.value.split(/\s+/);
+        declarations.set('border-width',{value:width,loc});
+        declarations.set('border-color',{value:color,loc});
+      } else declarations.set(d.prop==='background-color' ? 'background' : d.prop,{value:d.value,loc});
     }
-    for (const selector of rule.selectors) {
-      if (!/^(?:[.#]?[a-zA-Z_][\w-]*|:root|\*)$/.test(selector))
-        fail(origin, 'CSS_SELECTOR', '不支持的选择器 ' + selector, '使用组件名、.class、#id、* 或 :root');
-      rules.push({ selector, rank: selector === '*' ? 0 : selector[0] === '#' ? 3 : /^[.:]/.test(selector) ? 2 : 1, declarations });
+    for (const raw of rule.selectors) {
+      const m = /^([.#]?[a-zA-Z_][\w-]*|:root|\*)(?::(hover|active|disabled))?$/.exec(raw);
+      if (!m) fail(origin,'CSS_SELECTOR','不支持的选择器 '+raw,'使用标签、.class、#id、* 或 :root');
+      const [,selector,state=''] = m;
+      for (const [key,d] of declarations) {
+        if (state && !(state==='disabled' ? key==='opacity' : ['background','border-color','color','transform'].includes(key))
+            || !state && key==='transform')
+          fail(d.loc,'CSS_STATE','此状态不支持 '+key,'hover/active 支持颜色和 scale，disabled 支持 opacity');
+      }
+      rules.push({selector,state,rank:selector==='*'?0:selector[0]==='#'?3:/^[.:]/.test(selector)?2:1,declarations});
     }
   }
-  return rules.sort((a,b) => a.rank - b.rank);
+  return rules.sort((a,b)=>a.rank-b.rank);
 }
 
 export function select(sheet: Stylesheet, tag: string, attrs: Record<string,string>, loc: Where, root: boolean) {
-  const matches = new Set(['*', tag, ...(attrs.class ?? '').split(/\s+/).map(c => '.' + c)]);
-  if (attrs.id) matches.add('#' + attrs.id);
+  const matches = new Set(['*',tag,...(attrs.class ?? '').split(/\s+/).map(c=>'.'+c)]);
+  if (attrs.id) matches.add('#'+attrs.id);
   if (root) matches.add(':root');
-  const style: Declarations = new Map();
+  const style:Declarations = new Map();
   for (const rule of sheet) if (matches.has(rule.selector))
-    for (const [key, decl] of rule.declarations) style.set(key, decl);
-  if (attrs.style) for (const rule of parseCss({ ...loc, text: attrs.style }, true))
-    for (const [key, decl] of rule.declarations) style.set(key, decl);
+    for (const [key,decl] of rule.declarations) style.set(rule.state ? rule.state+':'+key : key,decl);
+  if (attrs.style) for (const rule of parseCss({...loc,text:attrs.style},true))
+    for (const [key,decl] of rule.declarations) style.set(key,decl);
   return style;
 }
 
-export function resolveStyle(decls: Declarations, parent?: Declarations) {
-  const resolved: Declarations = new Map();
-  for (const [key, decl] of parent ?? []) if (key.startsWith('--') || key === 'color') resolved.set(key, decl);
-  for (const [key, decl] of decls) resolved.set(key, decl);
-  for (const [key, decl] of resolved) {
+export function resolveStyle(decls:Declarations,parent?:Declarations) {
+  const resolved:Declarations = new Map();
+  for (const [key,decl] of parent ?? []) if (key.startsWith('--') || key==='color') resolved.set(key,decl);
+  for (const [key,decl] of decls) resolved.set(key,decl);
+  for (const [key,decl] of resolved) {
     if (key.startsWith('--')) continue;
     let target = decl;
     const seen = new Set<string>();
     while (target.value.startsWith('var(')) {
       const name = /^var\((--[\w-]+)\)$/.exec(target.value)?.[1];
-      if (!name || !resolved.has(name) || seen.has(name)) fail(target.loc, 'CSS_VARIABLE', '变量未定义或循环引用：' + target.value);
+      if (!name || !resolved.has(name) || seen.has(name)) fail(target.loc,'CSS_VARIABLE','变量未定义或循环引用：'+target.value);
       seen.add(name);
       target = resolved.get(name)!;
     }
-    validate(key, target.value, target.loc);
-    resolved.set(key, target);
+    validate(key.split(':').at(-1)!,target.value,target.loc);
+    if (key.includes(':') && gradient.test(target.value)) fail(target.loc,'CSS_STATE','状态背景只支持纯色');
+    if (key==='border') {
+      const [width,,color] = target.value.split(/\s+/);
+      resolved.set('border-width',{...target,value:width});
+      resolved.set('border-color',{...target,value:color});
+    }
+    resolved.set(key,target);
   }
   return resolved;
+}
+
+export function visual(css:Declarations) {
+  const v = (k:string) => css.get(k)?.value;
+  const background = v('background');
+  const colors = gradient.exec(background ?? '');
+  const animation = v('animation');
+  const state = (name:string) => {
+    const bgArgb = v(name+':background'), borderArgb = v(name+':border-color'), textColorArgb = v(name+':color');
+    const transform = v(name+':transform');
+    return bgArgb || borderArgb || textColorArgb || transform ?
+      {bgArgb,borderArgb,textColorArgb,scale:transform ? +scale.exec(transform)![1] : 1} : undefined;
+  };
+  return {
+    bgArgb:colors?.[1] ?? background,bgGradientEndArgb:colors?.[2],borderArgb:v('border-color'),
+    borderWidth:parseInt(v('border-width') ?? '0'),borderRadius:parseInt(v('border-radius') ?? '0'),
+    opacity:Number(v('opacity') ?? 1),textAlign:v('text-align')?.toUpperCase(),hoverStyle:state('hover'),activeStyle:state('active'),
+    disabledOpacity:Number(v('disabled:opacity') ?? .45),transitionMs:duration(v('transition') ?? '0ms'),
+    animation:animation?.split(/\s+/)[0].toUpperCase().replace('-','_'),animDurationMs:animation ? duration(animation) : 0,
+  } satisfies Visual;
+}
+type Interaction = {bgArgb?:string; borderArgb?:string; textColorArgb?:string; scale:number};
+export interface Visual {
+  hoverStyle?:Interaction; activeStyle?:Interaction;
+  bgArgb?:string; bgGradientEndArgb?:string; borderArgb?:string; borderWidth:number; borderRadius:number;
+  opacity:number; textAlign?:string; disabledOpacity:number; transitionMs:number; animation?:string; animDurationMs:number;
 }

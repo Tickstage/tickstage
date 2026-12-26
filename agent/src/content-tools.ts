@@ -79,7 +79,7 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
   function preview(view: View) {
     const { screen, provider } = select(view);
     const bound = bindScreen(screen, provider.states, view.state ?? {});
-    const bytes = renderLayout(bound);
+    const bytes = renderLayout(bound,root);
     const image = `out/content-preview/${screen.id}/${sha256(bytes)}.png`;
     writeAtomic(path.join(root, image), bytes);
     return { image, screen: bound, bytes };
@@ -173,8 +173,16 @@ export const CONTENT_TOOLS: ToolDef[] = [
     inputSchema: schema({ topic: { enum: ['guide', 'schema'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
     handler: ({ topic, component }) => ({ exitCode: EXIT.OK, data: {
       ...(topic === 'guide' ? guide() : {}),
-      ok: true, version: 1, components: component ? { [component]: COMPONENTS[component] } : COMPONENTS,
-      css: { properties: CSS_PROPERTIES, selectors: ['tag', '.class', '#id', ':root', '*'], units: '整数 GUI px', color: '#RRGGBB', variables: 'var(--accent)' },
+      ok: true, version: 2, versions: [1,2], richExample: "examples/content/armory", components: component ? { [component]: COMPONENTS[component] } : COMPONENTS,
+      css: { properties: CSS_PROPERTIES, selectors: ['tag', '.class', '#id', ':root', '*', ':hover', ':active', ':disabled'],
+        layout: ['flex','grid'], units: '整数 GUI px，子节点宽度可用 %', color: '#RRGGBB 或 #AARRGGBB 背景和边框',
+        gradient: 'linear-gradient(to bottom, #112233, #445566)', keyframes: ['fade-in','slide-up','scale-in','pulse'],
+        states: {hover:['background','color','border-color','transform: scale()'],active:'同 hover',disabled:'opacity'},
+        transition:'all 160ms ease-in-out', animation:'fade-in 500ms ease-out', variables: 'var(--accent)' },
+      rich: { root:'<Screen version="2" modal>', limits:{widgets:64, inputs:16, inputBytes:256, models:8},
+        image:'assets/textures/<src>.png', model:'assets/blueprints/<model-id>.bbmodel',
+        scroll:'content-height 单位为 px，子节点坐标相对内容区，禁止嵌套滚动区',
+        deployment:'content_build 只生成屏幕 JSON，textures 和 blueprints 需分别复制到 TickstageLink 同名目录' },
       entry: 'src/screens/**/*.tick', example: 'examples/content/forge',
       provider: { path: 'providers/<provider>.json', example: { states: { canUpgrade: 'boolean' }, actions: ['forge.upgrade'] } },
       bindings: { script: "const upgrade = useAction('forge.upgrade')", button: '<Button id="upgrade" @click="upgrade" :enabled="canUpgrade">Forge</Button>' },

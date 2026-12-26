@@ -1,0 +1,39 @@
+<template>
+  <Screen id="armory.main" provider="armory" version="2" title="ASTRAL   /   ARMORY" modal>
+    <div id="columns">
+      <Panel id="catalog">
+        <Label id="collection" class="caption">BLADES   /   10</Label>
+        <ScrollList id="list" content-height="305" scroll-bar-color="#78D3D1">
+          <Button id="aurora" class="entry" @click="aurora">01   Aurora</Button>
+          <Button id="dawn" class="entry" @click="dawn">02   Dawn</Button>
+          <Button id="solstice" class="entry" @click="solstice">03   Solstice</Button>
+          <Button id="aether" class="entry" @click="aether">04   Aether</Button>
+          <Button id="dusk" class="entry" @click="dusk">05   Dusk</Button>
+          <Button id="ember" class="entry" @click="ember">06   Ember</Button>
+          <Button id="zephyr" class="entry" @click="zephyr">07   Zephyr</Button>
+          <Button id="eclipse" class="entry" @click="eclipse">08   Eclipse</Button>
+          <Button id="frost" class="entry" @click="frost">09   Frost</Button>
+          <Button id="nova" class="entry" @click="nova">10   Nova</Button>
+        </ScrollList>
+      </Panel>
+      <Panel id="display">
+        <Image id="orbit" src="orbit" fit="contain" />
+        <ModelView id="blade" model-id="Aurora" anim-clip="idle" auto-rotate yaw="26" pitch="-9" scale="1.03" />
+        <Label id="name">{{selected}}</Label>
+        <Label id="tier">CELESTIAL   SERIES</Label>
+      </Panel>
+      <Panel id="order">
+        <div id="wallet">
+          <Image id="coin" src="coin" fit="contain" />
+          <Label id="balance">{{gold}} gold</Label>
+        </div>
+        <Label id="inscription" class="caption">ENGRAVING</Label>
+        <TextInput id="engraving" placeholder="Name your blade" max-length="16" focused-color="#72F3D7" />
+        <Label id="result">{{status}}</Label>
+        <Button id="purchase" :enabled="canBuy" @click="buy">Forge   /   {{price}} gold</Button>
+      </Panel>
+    </div>
+  </Screen>
+</template>
+<style scoped src="../themes/armory.css" />
+<script setup lang="ts" src="./armory.ts" />

@@ -21,7 +21,7 @@ export class CompileError extends Error {
   diagnostic: Diagnostic;
   constructor(loc: Where, code: string, message: string, hint?: string) {
     super(message);
-    this.diagnostic = { ...at(loc, {line: 1, column: 1}, loc.node), severity: 'error', code, message, hint };
+    this.diagnostic = { ...at(loc, {line: 1, column: 1}, loc.node), severity: 'error', code, message, hint:hint ?? '检查此处的节点属性和 content_schema' };
   }
 }
 
