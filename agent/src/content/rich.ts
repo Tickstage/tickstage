@@ -44,7 +44,7 @@ export function rich(view:View,css:Declarations,w:Widget) {
       w.focusedColorArgb = color('focused-color','#FFCC66');
       break;
     case 'SCROLL':
-      w.contentHeight = num('content-height',w.height,65535);
+      w.contentHeight = num('content-height',w.height,65535,view.binding?w.height:undefined);
       if (!Number.isInteger(w.contentHeight)) error('content-height');
       w.scrollBarColorArgb = color('scroll-bar-color','#B49262');
       break;

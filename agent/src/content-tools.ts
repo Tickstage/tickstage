@@ -10,7 +10,7 @@ import { EXIT, ToolError, keyOf, realish, sha256, writeAtomic, writeJson } from 
 const project = { type: 'string', minLength: 1, description: '含 src/screens 和 providers 的内容工程，路径须位于工作区内' };
 const screen = { type: 'string', description: 'Screen 的 id。单屏项目可省略' };
 const state = {
-  type: 'object', maxProperties: 128, additionalProperties: { type: ['string','boolean','number'], maxLength: 512 },
+  type: 'object', maxProperties: 128, additionalProperties: { type: ['string','boolean','number','array','object'], maxLength: 512, maxItems:256 },
   description: '预览数据，例 {"status":"LEGENDARY +10","progress":0.72,"canUpgrade":true}。状态名见 content_inspect 的 provider.states',
 };
 function schema(properties: Record<string, unknown>, required = ['project']) {
@@ -151,6 +151,12 @@ const upgrade = useAction('forge.upgrade')
           'node agent/src/cli.ts content_build --root "$w" --project .',
         ],
       },
+      market: {
+        commands: ['node agent/src/cli.ts content_build --project examples/content/market',
+          'node agent/src/cli.ts content_preview --project examples/content/market --input examples/content/market/tests/catalog.json'],
+        previews: ['catalog','filtered','empty','unaffordable','purchased'],
+        deployment: '复制 屏幕 JSON、blueprints、textures、sounds 到测试服对应目录，安装注册 market 的 TickstageForge 插件。',
+      },
       expedition: {
         trust: '仅在确认可信后执行 stage make，它以本机权限运行 TypeScript。stage 输出离线战斗工程，content_build 独立编译容器，不部署。需要安装本地 SDK 依赖并准备战斗编译后端。',
         commands: [
@@ -183,6 +189,16 @@ export const CONTENT_TOOLS: ToolDef[] = [
         image:'assets/textures/<src>.png', model:'assets/blueprints/<model-id>.bbmodel',
         scroll:'content-height 单位为 px，子节点坐标相对内容区，禁止嵌套滚动区',
         deployment:'content_build 只生成屏幕 JSON，textures 和 blueprints 需分别复制到 TickstageLink 同名目录' },
+      reactive: {
+        example:'examples/content/market', script:["const tab = ref('all')","const visible = computed(() => items.filter(i => tab === 'all' || i.category === tab))","const buy = useAction('market.buy')"],
+        states:{items:{type:'list',item:{type:'object',fields:{id:'string',category:'string',cost:'number'}}}},
+        expressions:'只解析 AST。按声明顺序计算 computed，支持点访问、!、负号、算术、比较、&&、||、三目、lower/trim/contains/len、Math.min/max/floor/round、clamp、filter/find/count、includes/toLowerCase。列表最多 256 项，表达式深度 24，除零返回 0。',
+        directives:['v-if','v-show','v-for="item in visible" :key="item.id"','v-model="query"',':text',':enabled',':disabled',':model',':texture',':progress',':active'],
+        events:["@click=\"tab = 'blades'\"","@click=\"buy.execute({id: item.id}, {onSuccess: [audio.play('minecraft:entity.player.levelup'), effects.play('burst'), camera.shake(0.4), toast(), setRef(tab, 'all'), close()], onFailure: [toast()]})\""],
+        feedback:'execute 的第二个参数或 useAction 的第二个参数声明 onSuccess/onFailure，支持调用数组和无参箭头函数。toast() 使用提供方的返回消息。setRef 仅接受 ref 名和同类型字面量。',
+        layout:'循环支持 Panel、div、Button、Label、Image、ProgressBar、ModelView，展开后最多 8 个模型。flex 和 grid 按编译尺寸重新排列。v-if 移除位置，v-show 保留位置。输入框绑定字符串 ref。',
+        preview:'在 state 中同时传 provider 数据和可选 ref 覆盖值。真实扣费、库存与动作授权由服务器复核。',
+      },
       entry: 'src/screens/**/*.tick', example: 'examples/content/forge',
       provider: { path: 'providers/<provider>.json', example: { states: { canUpgrade: 'boolean' }, actions: ['forge.upgrade'] } },
       bindings: { script: "const upgrade = useAction('forge.upgrade')", button: '<Button id="upgrade" @click="upgrade" :enabled="canUpgrade">Forge</Button>' },

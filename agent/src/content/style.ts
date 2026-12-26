@@ -188,3 +188,13 @@ export interface Visual {
   bgArgb?:string; bgGradientEndArgb?:string; borderArgb?:string; borderWidth:number; borderRadius:number;
   opacity:number; textAlign?:string; disabledOpacity:number; transitionMs:number; animation?:string; animDurationMs:number;
 }
+
+export function flowStyle(css:Declarations) {
+  const value=(key:string)=>css.get(key)?.value;
+  const grid=value('display')==='grid';
+  return {
+    direction:grid?'grid':value('display')==='flex'?value('flex-direction')??'row':undefined,
+    gap:parseInt(value('gap')??'0'),
+    gridCols:grid?tracks(value('grid-template-columns')??'1fr').length:undefined,
+  };
+}

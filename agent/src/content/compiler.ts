@@ -5,14 +5,18 @@ import type { View } from './template.ts';
 import { children } from './layout.ts';
 import { rich } from './rich.ts';
 import type { Visual } from './style.ts';
-import { resolveStyle } from './style.ts';
+import { reactive } from './reactive.ts';
+import type { Template } from './reactive.ts';
+import { validShape } from './expr.ts';
+import type { Shape } from './expr.ts';
+import { resolveStyle, flowStyle } from './style.ts';
 
 export { COMPONENTS } from './template.ts';
 export { CSS_PROPERTIES } from './style.ts';
 export type { Diagnostic } from './source.ts';
 
 export interface Provider {
-  states: Record<string, 'string'|'number'|'boolean'>;
+  states: Record<string, Shape>;
   actions: string[];
   slots?: Record<string,boolean>;
 }
@@ -30,7 +34,7 @@ export interface Widget {
   action?: string; enabled?: string; progress?: number|string;
 }
 export interface Screen {
-  version: 1|2; modal?:boolean; id: string; provider: string; title: string; width: number; height: number;
+  reactive?:Template; version: 1|2; modal?:boolean; id: string; provider: string; title: string; width: number; height: number;
   inventory: { x: number; y: number }|null; slots: Slot[]; widgets: Widget[];
 }
 export interface Compilation {
@@ -48,7 +52,7 @@ function contract(source: Source): Provider {
   catch { fail(source, 'PROVIDER_JSON', '无法解析 provider 的 JSON'); }
   const record = (v: unknown) => v !== null && typeof v === 'object' && !Array.isArray(v);
   if (!record(value) || Object.keys(value).some(k=>!['states','actions','slots'].includes(k)) ||
-      !record(value.states) || !Object.entries(value.states).every(([k,t])=>validId(k) && ['string','boolean','number'].includes(String(t)) && typeof t === 'string') ||
+      !record(value.states) || !Object.entries(value.states).every(([k,t])=>validId(k) && validShape(t)) ||
       !Array.isArray(value.actions) || !value.actions.every(validId) || new Set(value.actions).size !== value.actions.length ||
       ('slots' in value && (!record(value.slots) || !Object.entries(value.slots).every(([i,locked])=>/^(?:0|[1-9]\d?)$/.test(i) && +i <= 53 && typeof locked === 'boolean'))))
     fail(source,'PROVIDER_CONTRACT','契约需要 states 类型表、actions 名称数组及可选的 slots 索引到锁定状态的映射');
@@ -67,7 +71,7 @@ function integer(view: View, key: string, max = 4096) {
   return +text;
 }
 
-function layout(root: View, provider: Provider): Compilation {
+function layout(root: View, provider: Provider, template?:Template): Compilation {
   const diagnostics: Diagnostic[] = [];
   const sourceMap: Record<string,Where> = Object.create(null);
   const slots: Slot[] = [];
@@ -99,6 +103,10 @@ function layout(root: View, provider: Provider): Compilation {
     const width = box?.width ?? (px('width') || (tag === 'ItemSlot' && !css.has('width') ? 18 : 0));
     const height = box?.height ?? (px('height') || (tag === 'ItemSlot' && !css.has('height') ? 18 : 0));
     if (width<=0 || height<=0 || width>4096 || height>4096) fail(loc,'UI_SIZE','需要正整数 width 和 height','在样式中设置宽高，如 width: 72px; height: 23px');
+    if (view.binding) {
+      Object.assign(view.binding,flowStyle(css));
+      if (tag==='div'||tag==='Screen') Object.assign(view.binding,{group:true,x,y,width,height});
+    }
     const color = (value('color') ?? '#FFFFFF').toUpperCase();
     const state = (key:string, type?:string) => {
       if (!Object.hasOwn(provider.states,key) || (type && provider.states[key] !== type))
@@ -127,12 +135,13 @@ function layout(root: View, provider: Provider): Compilation {
       const literal = text.replace(/\{\{([^{}]*)\}\}/g,(_,key)=>{ state(key); return ''; });
       if (/\{\{|\}\}/.test(literal)) fail(loc,'UI_BINDING','无法解析状态引用');
       if (kind === 'BUTTON') {
-        if (!view.action || !provider.actions.includes(view.action)) fail(loc,'UI_ACTION','按钮必须绑定已注册动作',provider.actions.join(', '));
+        if (!view.action || !view.binding?.setRef && !provider.actions.includes(view.action)) fail(loc,'UI_ACTION','按钮必须绑定已注册动作',provider.actions.join(', '));
         widget.action = view.action;
-        if (':enabled' in attrs) widget.enabled = state(attrs[':enabled'],'boolean');
+        if (!template && ':enabled' in attrs) widget.enabled = state(attrs[':enabled'],'boolean');
       }
       if (kind === 'BAR') {
-        if (':progress' in attrs && !('progress' in attrs)) widget.progress = state(attrs[':progress'],'number');
+        if (template && ':progress' in attrs && !('progress' in attrs)) widget.progress=0;
+        else if (':progress' in attrs && !('progress' in attrs)) widget.progress = state(attrs[':progress'],'number');
         else if (!(':progress' in attrs) && /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/.test(attrs.progress)) widget.progress = +attrs.progress;
         else fail(loc,'UI_PROGRESS','progress 必须为 0..1 的常量或 :progress 数值状态');
       }
@@ -156,6 +165,8 @@ function layout(root: View, provider: Provider): Compilation {
       diagnostics.push({...loc,severity:'warning',code:'UI_HEADER',message:'控件进入标题栏区域',hint:'建议移到 y ≥ 25'});
     for (const c of children(view,css,width,contentHeight)) {
       const {child,s,dx,dy,m} = c;
+      if (child.binding && c.flow && view.binding?.children?.some(n=>n.listExpr!==undefined||n.visibleExpr!==undefined))
+        child.binding.flow=true;
       const scroll = tag==='ScrollList';
       if (dx<0 || dy<0 || dx+c.width+m.r>c.limitX || dy+c.height+m.b>c.limitY)
         fail(child.loc,'UI_BOUNDS','控件超出父容器 '+id,'检查尺寸、位置、间距与滚动内容高度');
@@ -168,7 +179,7 @@ function layout(root: View, provider: Provider): Compilation {
   if (provider.slots && Object.keys(provider.slots).length !== slots.length)
     fail(root.loc,'UI_SLOT_CONTRACT','界面缺少契约中声明的槽位');
   const screen: Screen = { version:version==='2'?2:1, ...(modal?{modal:true}:{}), id:root.attrs.id, provider:root.attrs.provider,
-    title:bounded(root.attrs.title,256,root.loc,'标题'),width,height,inventory,slots,widgets };
+    title:bounded(root.attrs.title,256,root.loc,'标题'),width,height,inventory,slots,widgets,...(template?{reactive:template}:{}) };
   if (Buffer.byteLength(JSON.stringify(screen,null,2)) >= 128*1024)
     fail(root.loc,'CONTENT_LIMIT','屏幕文件超过 128 KiB','减少节点数量或缩短文本');
   return {screen,diagnostics,provider,sourceMap};
@@ -178,7 +189,7 @@ export function compileScreen(root: string, entry: string): Compilation {
   const start = { file:'.',line:1,column:1 };
   try {
     const read = projectReader(root);
-    const {view,actions} = expand(read(entry,start),read);
+    const {view,actions,defs} = expand(read(entry,start),read);
     if (view.tag !== 'Screen') fail(view.loc,'UI_ROOT','入口模板必须以 Screen 为根节点');
     if (!validId(view.attrs.provider)) fail(view.loc,'UI_PROVIDER','需要有效的 provider 标识');
     const provider = contract(read('providers/' + view.attrs.provider + '.json',start));
@@ -186,7 +197,7 @@ export function compileScreen(root: string, entry: string): Compilation {
       if (!provider.actions.includes(action.id))
         fail(action.loc,'UI_ACTION','契约未声明动作 ' + action.id, '可用动作：' + provider.actions.join(', '));
     }
-    return layout(view,provider);
+    return layout(view,provider,reactive(view,defs,provider));
   } catch (e) {
     if (e instanceof CompileError) return { diagnostics:[e.diagnostic] };
     if (e instanceof Error && 'code' in e && e.code === 'ENOENT')

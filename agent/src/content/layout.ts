@@ -25,6 +25,7 @@ export function children(view:View,css:Declarations,width:number,height:number) 
   const fractions = cols.filter(c=>c==='1fr').length;
   let fraction = 0, index = 0;
   const sizes = cols.map(c=>c==='1fr'?split(free,fractions,fraction++):parseInt(c));
+  if (grid && view.binding) view.binding.columns=sizes;
   const widthLimit = width-padding.r, heightLimit = height-padding.b;
   const items = view.children.map(child=>{
     const s = resolveStyle(child.style,css);

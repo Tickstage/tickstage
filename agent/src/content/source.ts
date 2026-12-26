@@ -62,3 +62,7 @@ export function projectReader(project: string) {
 }
 
 export type Reader = ReturnType<typeof projectReader>;
+
+export function scriptPosition(source:Where,pos:{line:number;column:number}) {
+  return at(source,{line:pos.line,column:pos.column+1},source.node);
+}

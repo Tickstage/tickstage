@@ -1,0 +1,200 @@
+{
+  "state": {
+    "items": [
+      {
+        "id": "aurora",
+        "name": "Aurora",
+        "category": "blades",
+        "model": "Aurora",
+        "cost": 8,
+        "rarity": "EPIC",
+        "description": "Edge of the dawn",
+        "owned": false,
+        "stats": [
+          {
+            "label": "Power",
+            "value": 34
+          },
+          {
+            "label": "Speed",
+            "value": 18
+          },
+          {
+            "label": "Luck",
+            "value": 6
+          }
+        ]
+      },
+      {
+        "id": "tide",
+        "name": "Tide Prism",
+        "category": "relics",
+        "model": "pedestal_cyan",
+        "cost": 6,
+        "rarity": "RARE",
+        "description": "Holds a frozen tide",
+        "owned": false,
+        "stats": [
+          {
+            "label": "Power",
+            "value": 12
+          },
+          {
+            "label": "Speed",
+            "value": 24
+          },
+          {
+            "label": "Luck",
+            "value": 28
+          }
+        ]
+      },
+      {
+        "id": "solar",
+        "name": "Solar Crown",
+        "category": "relics",
+        "model": "pedestal_solar",
+        "cost": 48,
+        "rarity": "LEGENDARY",
+        "description": "A captive sun",
+        "owned": false,
+        "stats": [
+          {
+            "label": "Power",
+            "value": 64
+          },
+          {
+            "label": "Speed",
+            "value": 40
+          },
+          {
+            "label": "Luck",
+            "value": 32
+          }
+        ]
+      },
+      {
+        "id": "ember",
+        "name": "Ember Fang",
+        "category": "blades",
+        "model": "ember",
+        "cost": 12,
+        "rarity": "EPIC",
+        "description": "Tempered in flame",
+        "owned": false,
+        "stats": [
+          {
+            "label": "Power",
+            "value": 40
+          },
+          {
+            "label": "Speed",
+            "value": 12
+          },
+          {
+            "label": "Luck",
+            "value": 10
+          }
+        ]
+      },
+      {
+        "id": "dusk",
+        "name": "Dusk Star",
+        "category": "relics",
+        "model": "pedestal_dusk",
+        "cost": 15,
+        "rarity": "EPIC",
+        "description": "Last light of dusk",
+        "owned": false,
+        "stats": [
+          {
+            "label": "Power",
+            "value": 16
+          },
+          {
+            "label": "Speed",
+            "value": 28
+          },
+          {
+            "label": "Luck",
+            "value": 30
+          }
+        ]
+      },
+      {
+        "id": "nova",
+        "name": "Nova",
+        "category": "blades",
+        "model": "Aurora",
+        "cost": 36,
+        "rarity": "LEGENDARY",
+        "description": "A star in steel",
+        "owned": false,
+        "stats": [
+          {
+            "label": "Power",
+            "value": 58
+          },
+          {
+            "label": "Speed",
+            "value": 32
+          },
+          {
+            "label": "Luck",
+            "value": 15
+          }
+        ]
+      },
+      {
+        "id": "cinder",
+        "name": "Cinder",
+        "category": "blades",
+        "model": "ember",
+        "cost": 10,
+        "rarity": "RARE",
+        "description": "Ash and steel",
+        "owned": false,
+        "stats": [
+          {
+            "label": "Power",
+            "value": 26
+          },
+          {
+            "label": "Speed",
+            "value": 22
+          },
+          {
+            "label": "Luck",
+            "value": 8
+          }
+        ]
+      },
+      {
+        "id": "glacier",
+        "name": "Glacier Heart",
+        "category": "relics",
+        "model": "pedestal_cyan",
+        "cost": 18,
+        "rarity": "EPIC",
+        "description": "Eternal winter",
+        "owned": false,
+        "stats": [
+          {
+            "label": "Power",
+            "value": 24
+          },
+          {
+            "label": "Speed",
+            "value": 20
+          },
+          {
+            "label": "Luck",
+            "value": 36
+          }
+        ]
+      }
+    ],
+    "gold": 20,
+    "query": "ti"
+  }
+}

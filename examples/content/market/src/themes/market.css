@@ -1,0 +1,32 @@
+Screen { width: 448px; height: 244px; --mint: #8CF3DC; --gold: #FFDC95; color: #DBE9FA; }
+#tabs { left: 10px; top: 32px; width: 147px; height: 21px; display: flex; gap: 4px; }
+Button { width: 48px; height: 21px; background: #1D2A42; border: 1px solid #384C67; border-radius: 4px; color: #B8CEE5; transition: all 120ms ease-in-out; }
+#all { width: 40px; }
+Button:hover { background: #2A465A; border-color: #76C7BD; color: #FFFFFF; }
+Button:active { background: #164B50; border-color: #65D8C0; color: var(--mint); }
+Button:disabled { opacity: 0.54; }
+#search { left: 161px; top: 32px; width: 147px; height: 21px; background: #080F1D; border: 1px solid #405472; border-radius: 4px; }
+#coin { left: 343px; top: 33px; width: 19px; height: 19px; }
+#balance { left: 370px; top: 32px; width: 65px; height: 21px; color: var(--gold); }
+Panel { top: 61px; height: 173px; background: linear-gradient(#1B2B42, #111C30); border: 1px solid #354864; border-radius: 6px; }
+#catalog { left: 10px; width: 142px; }
+#count { top: 7px; left: 10px; width: 120px; height: 12px; color: #91B1D1; }
+#list { top: 25px; left: 6px; width: 132px; height: 141px; background: #00000000; display: flex; flex-direction: column; gap: 4px; }
+#card { width: 125px; height: 25px; text-align: left; color: #D6E2F0; }
+#empty { left: 3px; top: 78px; height: 13px; width: 136px; text-align: center; color: #F2BF96; }
+#display { left: 160px; width: 149px; background: linear-gradient(#112E40, #142137); border-color: #33757A; }
+#orbit { top: 4px; left: 10px; width: 129px; height: 129px; opacity: 0.86; }
+#preview { top: 4px; left: 10px; width: 129px; height: 129px; }
+#title { top: 134px; width: 100%; height: 14px; color: var(--gold); text-align: center; }
+#tier { top: 151px; width: 100%; height: 12px; color: var(--mint); text-align: center; }
+#order { left: 317px; width: 121px; }
+#desc { left: 8px; top: 8px; width: 105px; height: 13px; color: var(--gold); text-align: center; }
+#attributes { top: 29px; left: 10px; width: 101px; height: 73px; display: flex; flex-direction: column; gap: 6px; }
+#stat { width: 101px; height: 19px; }
+#attribute { width: 62px; height: 11px; }
+#amount { left: 62px; width: 39px; height: 11px; text-align: right; color: var(--mint); }
+#meter { top: 15px; width: 101px; height: 3px; background: #30445A; color: #62D3C6; }
+#cost { left: 6px; top: 112px; width: 109px; height: 13px; text-align: center; color: var(--gold); }
+#owned { left: 8px; top: 99px; width: 105px; height: 11px; text-align: center; color: var(--mint); }
+#purchase { left: 9px; top: 135px; width: 103px; height: 28px; color: #291F21; background: linear-gradient(#FFE2A9, #E1A95C); border-color: #FFEDC4; }
+#purchase:hover { background: #93F5D7; color: #112626; border-color: #C1FFEF; }

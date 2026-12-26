@@ -5,16 +5,18 @@ import { at, fail } from './source.ts';
 import type { Where, Source, Reader } from './source.ts';
 import { parseCss, select } from './style.ts';
 
-const common = ['id','class','style'];
+import type { Definition, Binding } from './reactive.ts';
+
+const common = ['id','class','style','v-if','v-show','v-for',':key',':active'];
 export const COMPONENTS: Record<string,string[]> = {
-  Image: [...common,'src','texture-asset-id','fit','tint'],
-  TextInput: [...common,'placeholder','value','max-length','focused-color'],
+  Image: [...common,':texture','src','texture-asset-id','fit','tint'],
+  TextInput: [...common,'v-model','placeholder','value','max-length','focused-color'],
   ScrollList: [...common,'content-height','scroll-bar-color'],
-  ModelView: [...common,'src','model-id','anim-clip','auto-rotate','yaw','pitch','scale'],
-  Screen: [...common,'version','modal','provider','title','inventory-x','inventory-y'],
-  ItemSlot: [...common,'index','label','locked'],
-  Label: common, Panel: common, div: common,
-  Button: [...common,'@click',':enabled'],
+  ModelView: [...common,':model','src','model-id','anim-clip','auto-rotate','yaw','pitch','scale'],
+  Screen: ['id','class','style','version','modal','provider','title','inventory-x','inventory-y'],
+  ItemSlot: ['id','class','style','index','label','locked'],
+  Label: [...common,':text'], Panel: common, div: common,
+  Button: [...common,':disabled',':text','@click',':enabled'],
   ProgressBar: [...common,':progress','progress'],
 };
 
@@ -26,6 +28,9 @@ export type View = {
   children: View[];
   text: string;
   action?: string;
+  actions:Map<string,{id:string;loc:Where}>;
+  binding?:Binding;
+  positions:Map<string,Where>;
 };
 
 function parse(source: Source, sfc: boolean) {
@@ -61,6 +66,7 @@ function bindings(source: Source, read: Reader) {
     fail(at(source,{line:e.loc.line,column:e.loc.column + 1}), 'TS_PARSE', e.message);
   }
   const actions = new Map<string,{ id:string; loc:Where }>();
+  const defs:Definition[]=[];
   const imports = new Map<string,Source>();
   for (const s of ast.program.body) {
     const loc = at(source,{ line:s.loc!.start.line, column:s.loc!.start.column + 1 });
@@ -75,17 +81,23 @@ function bindings(source: Source, read: Reader) {
     }
     if (s.type === 'VariableDeclaration' && s.kind === 'const' && s.declarations.length === 1) {
       const { id,init } = s.declarations[0];
+      if (id.type==='Identifier' && !id.typeAnnotation && init?.type==='CallExpression' && init.callee.type==='Identifier' &&
+          ['ref','computed'].includes(init.callee.name) && !init.typeParameters && init.arguments.length===1) {
+        defs.push({name:id.name,kind:init.callee.name,init:init.arguments[0],loc,source});
+        continue;
+      }
       if (id.type === 'Identifier' && !id.typeAnnotation && id.name !== 'useAction' &&
           init?.type === 'CallExpression' && init.callee.type === 'Identifier' &&
-          init.callee.name === 'useAction' && !init.typeParameters && init.arguments.length === 1 &&
+          init.callee.name === 'useAction' && !init.typeParameters && [1,2].includes(init.arguments.length) &&
           init.arguments[0].type === 'StringLiteral') {
+        if (init.arguments[1]) defs.push({name:init.arguments[0].value,kind:'chain',init:init.arguments[1],loc,source});
         actions.set(id.name,{ id:init.arguments[0].value,loc });
         continue;
       }
     }
-    fail(loc, 'TS_UNSUPPORTED', '不允许执行动态脚本', "仅支持 import Name from './Name.tick' 和 const fn = useAction('provider.action')");
+    fail(loc, 'TS_UNSUPPORTED', '不允许执行动态脚本', "仅支持组件导入及 ref、computed、useAction 的 const 声明");
   }
-  return { actions, imports };
+  return { actions, imports, defs };
 }
 
 function readUnit(file: Source, read: Reader) {
@@ -147,7 +159,10 @@ export function expand(file: Source, read: Reader) {
     const origin = inline?.type===NodeTypes.ATTRIBUTE && inline.value ? at(u.source,inline.value.loc.start,attrs.id) : loc;
     const style = select(u.sheet,el.tag,attrs,origin,el === u.root);
     if (caller) for (const [k,d] of caller.style) style.set(k,d);
-    const view: View = { tag:el.tag, attrs, loc, style, text:'', children:[] };
+    const positions=new Map<string,Where>();
+    for (const p of el.props) if (p.type===NodeTypes.DIRECTIVE && p.exp)
+      positions.set(p.exp.loc.source.trim(),at(u.source,p.exp.loc.start,attrs.id));
+    const view: View = { tag:el.tag, attrs, loc, style, positions, actions:caller?.actions??u.actions, text:'', children:[] };
     const imported = u.imports.get(el.tag);
     if (!imported && !Object.hasOwn(COMPONENTS,el.tag))
       fail(loc,'UI_COMPONENT','未识别的组件 ' + el.tag,'检查组件名和 import 语句');
@@ -156,7 +171,7 @@ export function expand(file: Source, read: Reader) {
     }
     if ('@click' in attrs) {
       view.action = caller?.action ?? u.actions.get(attrs['@click'])?.id;
-      if (!view.action) fail(loc,'UI_HANDLER','未声明动作 ' + attrs['@click'],'在 script 中用 const 声明 useAction 绑定');
+      if (!view.action && /^[\w$]+$/.test(attrs['@click'])) fail(loc,'UI_HANDLER','未声明动作 ' + attrs['@click'],'在 script 中用 const 声明 useAction 绑定');
     }
     let hasSlot = false;
     for (const child of el.children) {
@@ -183,5 +198,5 @@ export function expand(file: Source, read: Reader) {
 
   const view = unit(file);
   const actions = [...units.values()].flatMap(u => [...u.actions.values()]);
-  return {view,actions};
+  return {view,actions,defs:[...units.values()].flatMap(u=>u.defs)};
 }

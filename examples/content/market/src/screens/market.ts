@@ -1,0 +1,10 @@
+const tab = ref('all')
+const query = ref('')
+const selected = ref('aurora')
+const needle = computed(() => query.trim().toLowerCase())
+const visible = computed(() => items.filter(item =>
+  (tab === 'all' || item.category === tab) && item.name.toLowerCase().includes(needle)))
+const chosen = computed(() => items.find(item => item.id === selected))
+const affordable = computed(() => gold >= chosen.cost && !chosen.owned)
+const price = computed(() => chosen.owned ? 'Owned' : affordable ? 'Purchase' : 'Not enough gold')
+const buy = useAction('market.buy')

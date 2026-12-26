@@ -4,17 +4,28 @@ import { createRequire } from 'node:module';
 import type { Screen } from './content/compiler.ts';
 import { EXIT, ToolError } from './util.ts';
 
-export type State = Record<string, string | number | boolean>;
+import type { Shape } from './content/expr.ts';
+import { expandWidgets, matches } from './content/evaluate.ts';
 
-export function bindScreen(screen: Screen, types: Record<string, string>, state: State) {
+export type State = Record<string, unknown>;
+
+export function bindScreen(screen: Screen, types: Record<string, Shape>, state: State) {
+  if (screen.reactive) {
+    types={...types,...Object.fromEntries(Object.entries(screen.reactive.refs).map(([k,v])=>[k,typeof v as Shape]))};
+    state={...screen.reactive.refs,...state};
+  }
   const errors = new Map<string, string>();
   for (const [key, value] of Object.entries(state)) {
     if (!Object.hasOwn(types, key)) errors.set(key, '未知状态');
-    else if (types[key] !== typeof value) errors.set(key, '应为 ' + types[key]);
+    else if (!matches(types[key],value)) errors.set(key, '应为 ' + types[key]);
   }
   function get(key: string) {
     if (!Object.hasOwn(state, key)) errors.set(key, '缺少 ' + types[key] + ' 状态');
     return state[key];
+  }
+  if (screen.reactive) {
+    for (const key of Object.keys(types)) get(key);
+    if (!errors.size) return {...screen,widgets:expandWidgets(screen,state)};
   }
   const widgets = screen.widgets.map(w => {
     const text = w.text.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, key) => String(get(key)));
@@ -78,16 +89,18 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string)
   const images = new Map<string,string|undefined>();
   let embedded = 0;
   const parents = new Map(screen.widgets.map(w=>[w.id,w]));
+  let serial=0;
   for (const w of screen.widgets) {
     if (w.style) {
       const s = w.style, width = w.width, height = w.height, b = s.borderWidth;
       const parent = w.scrollParentId && parents.get(w.scrollParentId);
       const x = w.x+(parent ? parent.x : 0), y = w.y+(parent ? parent.y : 0);
-      const id = 'widget-'+w.id;
+      const id = 'widget-'+(++serial);
+      const clipId = w.kind==='SCROLL'?w.id:id;
       const opacity = s.opacity*(w.enabled===false?s.disabledOpacity:1);
       if (parent) parts.push('<g clip-path="url(#clip-'+parent.id+')">');
-      parts.push('<clipPath id="clip-'+w.id+'"><rect x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'"/></clipPath>');
-      parts.push('<g opacity="'+opacity+'" clip-path="url(#clip-'+w.id+')">');
+      parts.push('<clipPath id="clip-'+clipId+'"><rect x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'"/></clipPath>');
+      parts.push('<g opacity="'+opacity+'" clip-path="url(#clip-'+clipId+')">');
       let fill = cssColor(s.bgArgb ?? (['PANEL','BUTTON'].includes(w.kind)?'#1B273D':
         ['BAR','INPUT','SCROLL'].includes(w.kind)?'#080D19':'#00000000'));
       if (s.bgGradientEndArgb) {
