@@ -9,7 +9,7 @@ import { reactive } from './reactive.ts';
 import type { Template, AssetRef } from './reactive.ts';
 import { validShape, parse } from './expr.ts';
 import type { Shape } from './expr.ts';
-import { resolveStyle, flowStyle } from './style.ts';
+import { resolveStyle, flowStyle, textureId, visual } from './style.ts';
 
 export { COMPONENTS } from './template.ts';
 export { CSS_PROPERTIES } from './style.ts';
@@ -78,7 +78,7 @@ function integer(view: View, key: string, max = 4096) {
   return +text;
 }
 
-function layout(root: View, provider: Provider, template?:Template): Compilation {
+function layout(root: View, provider: Provider, assets:AssetRef[], template?:Template): Compilation {
   const diagnostics: Diagnostic[] = [];
   const sourceMap: Record<string,Where> = Object.create(null);
   const slots: Slot[] = [];
@@ -123,8 +123,19 @@ function layout(root: View, provider: Provider, template?:Template): Compilation
         fail(loc,'UI_STATE','未声明状态或类型不匹配：' + key, '需要 ' + (type ?? '已声明的') + ' 状态');
       return key;
     };
+    for (const [key,decl] of css) if (key==='background-image' || key.endsWith(':background-image')) {
+      if (!['Screen','Panel','Button'].includes(tag)) fail(decl.loc,'CSS_TEXTURE','仅支持 Screen、Panel 和 Button 背景贴图');
+      assets.push({...decl.loc,node:id,kind:'textures',id:textureId(decl.value),background:true});
+    }
     let contentHeight = height;
     if (tag === 'Screen') {
+      const style=visual(css);
+      if (style.bgTexture || style.hoverTexture || style.disabledTexture) {
+        const backdrop='_screenBackground';
+        sourceMap[backdrop]=loc;
+        widgets.push({id:backdrop,kind:'PANEL',x:0,y:0,width,height,text:'',color,style});
+        template?.nodes.unshift({id:backdrop});
+      }
       if (view !== root || px('left') || px('top')) fail(loc,'UI_ROOT','Screen 只能作为原点处的根节点');
       if (inventory && (inventory.x + 162 > width || inventory.y + 76 > height)) fail(loc,'UI_INVENTORY','玩家背包超出界面','背包需要 162×76 GUI px');
     } else if (tag === 'ItemSlot') {
@@ -241,7 +252,7 @@ export function compileScreen(root: string, entry: string): Compilation {
       v.children.forEach(collect);
     }
     collect(view);
-    return {...layout(view,provider,reactive(view,defs,provider,assets)),assets};
+    return {...layout(view,provider,assets,reactive(view,defs,provider,assets)),assets};
   } catch (e) {
     if (e instanceof CompileError) return { diagnostics:[e.diagnostic] };
     if (e instanceof Error && 'code' in e && e.code === 'ENOENT')

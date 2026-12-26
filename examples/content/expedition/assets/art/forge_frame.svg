@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 352 294">
+  <defs>
+    <linearGradient id="metal" x2="0" y2="1">
+      <stop stop-color="#fff0bd"/><stop offset=".13" stop-color="var(--gold)"/><stop offset=".35" stop-color="#6e4229"/>
+      <stop offset=".5" stop-color="#e5ab66"/><stop offset=".76" stop-color="#795033"/><stop offset="1" stop-color="#ffd99f"/>
+    </linearGradient>
+    <radialGradient id="night"><stop stop-color="#1a3843"/><stop offset="1" stop-color="#090e1b"/></radialGradient>
+    <linearGradient id="slate" x2="0" y2="1"><stop stop-color="#253046"/><stop offset="1" stop-color="#101423"/></linearGradient>
+    <pattern id="weave" width="12" height="12" patternUnits="userSpaceOnUse">
+      <path d="M0 6 6 0 12 6 6 12Z" fill="none" stroke="#8395bc" stroke-width=".45" opacity=".15"/>
+    </pattern>
+    <g id="wing" fill="none" stroke="url(#metal)">
+      <path d="M7 26H63L74 37H108L119 26H154M7 28H62L73 39H103M7 137H64L73 128H105L116 139H153"/>
+      <path d="M15 36V124L24 133H47L37 123V45L47 35Z" fill="url(#slate)"/>
+      <path d="M23 42 28 49V69L34 80 28 91V109L23 118M43 54 57 68H73L89 84 73 100H57L43 114"/>
+      <path d="M18 80 26 67 34 80 26 93Z M49 84 65 73 81 84 65 95Z" fill="#0c1320"/>
+      <path d="M24 80 26 74 28 80 26 86Z M55 84 65 80 75 84 65 88Z" fill="var(--spark)" stroke="none"/>
+      <path d="M85 84H109M46 84H36M55 51 73 51 89 67H106M55 117H73L89 101H106"/>
+      <path d="M10 194H65L83 212V266L65 284H10M16 201H59L72 214V264L59 277H16" fill="url(#slate)"/>
+      <path d="M28 239 44 207 60 239 44 271Z M23 239 44 221 65 239 44 257Z" fill="#101827"/>
+      <path d="M44 226 48 239 44 252 40 239Z" fill="var(--gold)"/>
+    </g>
+    <g id="corner" stroke="#503420" stroke-width=".7" fill="url(#metal)">
+      <path d="M1 1H49L38 5H18L5 18V38L1 49Z M6 6H24L13 13 6 24Z"/>
+      <path d="M4 4 11 7 7 11Z" fill="var(--spark)"/>
+    </g>
+  </defs>
+  <path d="M2 25H350V292H2Z" fill="url(#night)"/>
+  <path d="M3 26H349V291H3Z" fill="url(#weave)"/>
+  <path d="M2 2H350V292H2ZM6 25V287H346V25" stroke="url(#metal)" stroke-width="1.5" fill="none"/>
+  <use xlink:href="#wing"/><use xlink:href="#wing" transform="translate(352 0) scale(-1 1)"/>
+  <path d="M17 164 33 143H155L162 149H190L197 143H319L335 164 319 185H33Z" fill="url(#slate)" stroke="url(#metal)"/>
+  <path d="M39 188H151L158 193H194L201 188H313M88 197H264V282H88Z" fill="none" stroke="#996c46"/>
+  <path d="M169 190 176 186 183 190 176 194Z" fill="var(--gold)"/>
+  <use xlink:href="#corner"/><use xlink:href="#corner" transform="translate(352 0) scale(-1 1)"/>
+  <use xlink:href="#corner" transform="translate(0 294) scale(1 -1)"/><use xlink:href="#corner" transform="translate(352 294) scale(-1)"/>
+</svg>

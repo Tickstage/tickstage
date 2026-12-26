@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+  <defs>
+    <linearGradient id="bronze" x2="0" y2="1"><stop stop-color="#fff3cc"/><stop offset=".55" stop-color="{{theme.gold}}"/><stop offset="1" stop-color="#995121"/></linearGradient>
+    <linearGradient id="gem" x2="0" y2="1"><stop stop-color="#ffc9ed"/><stop offset=".5" stop-color="#cd63fc"/><stop offset="1" stop-color="#491486"/></linearGradient>
+  </defs>
+  <path d="M20 1 26 10 36 6 32 15 39 13 33 23 27 26 20 39 13 26 7 23 1 13 8 15 4 6 14 10Z" fill="url(#bronze)"/>
+  <path d="M6 16 14 19 8 10 16 15 20 6 24 15 32 10 26 19 34 16 24 26 20 34 16 26Z" fill="#271c32"/>
+  <path d="M20 9 27 19 20 30 13 19Z" fill="url(#gem)" stroke="#ffd799"/>
+  <path d="M13 19H27L20 30Z" fill="#721baf" opacity=".6"/>
+  <path d="M20 11 21 17 25 19 21 20 20 26 19 20 15 19 19 17Z" fill="#fff8ee"/>
+</svg>

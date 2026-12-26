@@ -1,0 +1,12 @@
+:root { --gold: #F8BF68; --spark: #58F7DF; --ivory: #FFF1CA; }
+Screen { width: 352px; height: 294px; background-image: url("art/forge_frame"); color: var(--gold); }
+#band { top: 26px; width: 352px; height: 118px; background: #00000000; }
+#sigil { left: 117px; width: 118px; height: 118px; }
+#weapon { left: 99px; top: 51px; }
+#core { left: 237px; top: 51px; color: var(--spark); }
+#crest { left: 31px; top: 144px; width: 40px; height: 40px; }
+#rank { left: 78px; top: 151px; width: 112px; height: 15px; color: var(--ivory); }
+#heat { left: 78px; top: 171px; width: 108px; height: 3px; background: #3A3231; }
+#temper { left: 210px; top: 148px; width: 112px; height: 32px; background-image: url("art/forge_btn_normal"); color: var(--ivory); transition: all 120ms; }
+#temper:hover { background-image: url("art/forge_btn_hover"); color: #FFFFFF; transform: scale(1.035); }
+#temper:disabled { background-image: url("art/forge_btn_disabled"); opacity: 1; }

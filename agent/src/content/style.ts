@@ -3,7 +3,7 @@ import { at, fail } from './source.ts';
 import type { Source, Where } from './source.ts';
 
 export const CSS_PROPERTIES = ['left','top','width','height','color','position','display','flex-direction','gap',
-  'justify-content','align-items','padding','margin','flex-grow','grid-template-columns','background','background-color',
+  'justify-content','align-items','padding','margin','flex-grow','grid-template-columns','background-image','background','background-color',
   'border','border-width','border-color','border-radius','opacity','text-align','transform','transition','animation'];
 export const ANIMATIONS = ['fade-in','slide-up','scale-in','pulse'];
 type Value = { value: string; loc: Where };
@@ -12,6 +12,11 @@ type Rule = { selector: string; rank: number; declarations: Declarations; state:
 export type Stylesheet = Rule[];
 const color = /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i;
 const length = (v:string, max=4096) => /^(0|\d+px)$/.test(v) && parseInt(v) <= max;
+const url = /^url\(\s*(["']?)((?:[\w-][\w.-]*\/){0,7}[\w-][\w.-]*)\1\s*\)$/;
+export function textureId(v:string) {
+  const id=url.exec(v)?.[2];
+  return id && id.length<=256 && !id.includes('..') ? id : undefined;
+}
 const gradient = /^linear-gradient\(\s*(?:(?:to bottom|180deg)\s*,\s*)?(#[a-f\d]{6}(?:[a-f\d]{2})?)\s*,\s*(#[a-f\d]{6}(?:[a-f\d]{2})?)\s*\)$/i;
 const scale = /^scale\((\d*\.?\d+)\)$/;
 const choices: Record<string,string[]> = {
@@ -39,6 +44,7 @@ function valid(key:string,v:string):boolean {
     }
     case 'color': return /^#[a-f\d]{6}$/i.test(v);
     case 'border-color': case 'background-color': return color.test(v);
+    case 'background-image': return !!textureId(v);
     case 'background': return color.test(v) || gradient.test(v);
     case 'border-width': return length(v,32);
     case 'border-radius': return length(v,256);
@@ -104,6 +110,12 @@ export function parseCss(src: Source, inline = false): Stylesheet {
       const loc = at(src,d.source!.start!);
       if (d.type !== 'decl' || d.important) fail(loc,'CSS_RULE','仅支持普通属性声明');
       validate(d.prop,d.value,loc);
+      const image=textureId(d.value);
+      if (image && (d.prop==='background-image' || d.prop.startsWith('--'))) {
+        const prefix=(d.prop+(d.raws.between??':')+d.value.slice(0,d.value.indexOf(image,4))).split('\n');
+        loc.line+=prefix.length-1;
+        loc.column=(prefix.length===1?loc.column:1)+prefix.at(-1)!.length;
+      }
       if (d.prop==='border' && !d.value.startsWith('var(')) {
         const [width,,color] = d.value.split(/\s+/);
         declarations.set('border-width',{value:width,loc});
@@ -115,9 +127,9 @@ export function parseCss(src: Source, inline = false): Stylesheet {
       if (!m) fail(origin,'CSS_SELECTOR','不支持的选择器 '+raw,'使用标签、.class、#id、* 或 :root');
       const [,selector,state=''] = m;
       for (const [key,d] of declarations) {
-        if (state && !(state==='disabled' ? key==='opacity' : ['background','border-color','color','transform'].includes(key))
+        if (state && !(key==='background-image' && state!=='active') && !(state==='disabled' ? key==='opacity' : ['background','border-color','color','transform'].includes(key))
             || !state && key==='transform')
-          fail(d.loc,'CSS_STATE','此状态不支持 '+key,'hover/active 支持颜色和 scale，disabled 支持 opacity');
+          fail(d.loc,'CSS_STATE','此状态不支持 '+key,'hover/active 支持颜色和 scale，disabled 支持 opacity，hover/disabled 支持背景贴图');
       }
       rules.push({selector,state,rank:selector==='*'?0:selector[0]==='#'?3:/^[.:]/.test(selector)?2:1,declarations});
     }
@@ -166,6 +178,7 @@ export function resolveStyle(decls:Declarations,parent?:Declarations) {
 export function visual(css:Declarations) {
   const v = (k:string) => css.get(k)?.value;
   const background = v('background');
+  const image=(key:string)=>textureId(v(key+'background-image')??'');
   const colors = gradient.exec(background ?? '');
   const animation = v('animation');
   const state = (name:string) => {
@@ -175,6 +188,7 @@ export function visual(css:Declarations) {
       {bgArgb,borderArgb,textColorArgb,scale:transform ? +scale.exec(transform)![1] : 1} : undefined;
   };
   return {
+    bgTexture:image(''),hoverTexture:image('hover:'),disabledTexture:image('disabled:'),
     bgArgb:colors?.[1] ?? background,bgGradientEndArgb:colors?.[2],borderArgb:v('border-color'),
     borderWidth:parseInt(v('border-width') ?? '0'),borderRadius:parseInt(v('border-radius') ?? '0'),
     opacity:Number(v('opacity') ?? 1),textAlign:v('text-align')?.toUpperCase(),hoverStyle:state('hover'),activeStyle:state('active'),
@@ -184,6 +198,7 @@ export function visual(css:Declarations) {
 }
 type Interaction = {bgArgb?:string; borderArgb?:string; textColorArgb?:string; scale:number};
 export interface Visual {
+  bgTexture?:string; hoverTexture?:string; disabledTexture?:string;
   hoverStyle?:Interaction; activeStyle?:Interaction;
   bgArgb?:string; bgGradientEndArgb?:string; borderArgb?:string; borderWidth:number; borderRadius:number;
   opacity:number; textAlign?:string; disabledOpacity:number; transitionMs:number; animation?:string; animDurationMs:number;

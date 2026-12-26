@@ -1,0 +1,44 @@
+[
+  {
+    "id": "art/forge_frame",
+    "source": "forge_frame.svg",
+    "width": 352,
+    "height": 294,
+    "scale": 2
+  },
+  {
+    "id": "art/forge_btn_normal",
+    "source": "forge_btn_normal.svg",
+    "width": 112,
+    "height": 32,
+    "scale": 2
+  },
+  {
+    "id": "art/forge_btn_hover",
+    "source": "forge_btn_hover.svg",
+    "width": 112,
+    "height": 32,
+    "scale": 2
+  },
+  {
+    "id": "art/forge_btn_disabled",
+    "source": "forge_btn_disabled.svg",
+    "width": 112,
+    "height": 32,
+    "scale": 2
+  },
+  {
+    "id": "art/rarity_mythic",
+    "source": "rarity_mythic.svg",
+    "width": 40,
+    "height": 40,
+    "scale": 2
+  },
+  {
+    "id": "art/forge_circle",
+    "source": "forge_circle.svg",
+    "width": 118,
+    "height": 118,
+    "scale": 2
+  }
+]

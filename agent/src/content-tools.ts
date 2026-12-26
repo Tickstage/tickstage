@@ -1,3 +1,6 @@
+import { compileArt, artGuide } from './content/art.ts';
+import type { Art } from './content/art.ts';
+import { CompileError } from './content/source.ts';
 import { bundle, bundleGuide } from './content/bundle.ts';
 import { deploy } from './content/deploy.ts';
 import { lstatSync, readdirSync } from 'node:fs';
@@ -50,7 +53,7 @@ function entries(root: string) {
   return files;
 }
 
-function compileEntries(root:string, patterns?:string[]) {
+function compileEntries(root:string, patterns?:string[], write=true) {
   const diagnostics: Diagnostic[] = [];
   const compiled: Compiled[] = [];
   const names = new Map<string, string>();
@@ -79,15 +82,38 @@ function compileEntries(root:string, patterns?:string[]) {
     names.set(normalized, entry);
     compiled.push({ ...result, screen: result.screen, provider: result.provider, entry });
   }
-  return { compiled, diagnostics };
+  let art:Art[]=[];
+  try { art=compileArt(root,write); }
+  catch (e) {
+    if (!(e instanceof CompileError)) throw e;
+    diagnostics.push(e.diagnostic);
+  }
+  if (!patterns && !diagnostics.some(d=>d.severity==='error')) {
+    const generated=new Set(art.map(a=>a.id));
+    for (const c of compiled) for (const ref of c.assets??[]) {
+      if (!ref.id || !(ref.background || ref.kind==='textures' && ref.id.startsWith('art/')) || generated.has(ref.id)) continue;
+      let file=root;
+      const parts=['assets','textures',...ref.id.split('/')];
+      const valid=parts.every((part,i)=>{
+        if (!part || part==='.' || part==='..') return false;
+        const last=i===parts.length-1;
+        file=path.join(file,part+(last?'.png':''));
+        const info=lstatSync(file,{throwIfNoEntry:false});
+        return last?info?.isFile():info?.isDirectory();
+      });
+      if (!valid) diagnostics.push({...ref,severity:'error',code:'MISSING_ASSET',message:'缺少贴图 '+ref.id,
+        hint:'检查 assets/textures 或 assets/art/art.json'});
+    }
+  }
+  return { compiled, diagnostics, art };
 }
 
 function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: ToolEnv): ToolOutput {
   const root = realish(path.resolve(env.cwd, args.project));
-  const {compiled,diagnostics}=compileEntries(root);
+  const {compiled,diagnostics,art}=compileEntries(root,undefined,mode==='preview'||mode==='build');
   const screens = compiled.map(({ screen, entry }) => ({ id: screen.id, provider: screen.provider, entry,
     kind:screen.anchor?'hud':screen.matchRarity?'tooltip':'screen' }));
-  const base = { screens, diagnostics, inGameVerified: false };
+  const base = { screens, diagnostics, ...(art.length?{art}:{}), inGameVerified: false };
   if (diagnostics.some(d => d.severity === 'error')) return { exitCode: EXIT.INVALID, data: { ok: false, status: 'invalid', ...base } };
   const success = (extra: Record<string, unknown>): ToolOutput => ({ exitCode: EXIT.OK, data: { ok: true, ...base, ...extra } });
   if (mode === 'check') return success({ status: 'checked' });
@@ -100,25 +126,26 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
   function preview(view: View) {
     const { screen, provider } = select(view);
     const bound = bindScreen(screen, provider.states, view.state ?? {});
+    const generated=new Set(art.map(a=>a.id));
     const sizes=view.sizes?.split(',') ?? [];
     if (sizes.length>6 || sizes.some(s=>!/^\d{2,4}x\d{2,4}$/.test(s) || s.split('x').some(n=>+n<64 || +n>4096)))
       throw new ToolError('invalid_sizes','最多六组 64..4096 像素宽高，如 1280x720,1920x1080',EXIT.INVALID);
     const previews=sizes.map(size=>{
       const [width,height]=size.split('x').map(Number);
-      const bytes=renderLayout(bound,root,{width,height});
+      const bytes=renderLayout(bound,root,{width,height},generated);
       const image='out/content-preview/'+screen.id+'/'+sha256(bytes)+'.png';
       writeAtomic(path.join(root,image),bytes);
       return {width,height,image,bytes};
     });
     if (previews.length) return {image:previews[0].image,screen:bound,bytes:previews[0].bytes,previews};
-    const bytes=renderLayout(bound,root);
+    const bytes=renderLayout(bound,root,undefined,generated);
     const image = `out/content-preview/${screen.id}/${sha256(bytes)}.png`;
     writeAtomic(path.join(root, image), bytes);
     return { image, screen: bound, bytes, previews };
   }
   if (mode === 'build') {
     const image = args.preview ? preview(args.preview).image : undefined;
-    const revision = keyOf({ screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
+    const revision = keyOf({ ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
     const sourceMaps:string[]=[];
     const files = compiled.map(({ screen, sourceMap }) => {
       const file = `out/content/${revision}/${screen.id}.${screen.anchor?'hud':screen.matchRarity?'tooltip':'screen'}.json`;
@@ -198,7 +225,7 @@ const upgrade = useAction('forge.upgrade')
         commands: [
           'w=$(mktemp -d)',
           './stage init "$w"',
-          'cp -R examples/content/expedition/src examples/content/expedition/providers "$w"',
+          'cp -R examples/content/expedition/src examples/content/expedition/providers examples/content/expedition/assets "$w"',
           './stage make "$w/src/main.ts" --repro --check --targets studio-combat --emit',
           'node agent/src/cli.ts content_build --root "$w" --project .',
         ],
@@ -224,19 +251,19 @@ export const CONTENT_TOOLS: ToolDef[] = [
   {
     name: 'content_schema', title: '查询 .tick 组件和样式', writes: 'none',
     description: '查看屏幕模板支持的标签、属性、CSS 子集、类型契约和开发步骤。可指定单个 component 或使用 topic=guide 获取可运行的文件和预览状态。',
-    inputSchema: schema({ topic: { enum: ['guide', 'schema','bundle'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
+    inputSchema: schema({ topic: { enum: ['guide', 'schema','bundle','art'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
     handler: ({ topic, component }) => ({ exitCode: EXIT.OK, data: {
-      ...(topic === 'guide' ? guide() : topic === 'bundle' ? {bundle:bundleGuide} : {}),
+      ...(topic === 'art' ? {art:artGuide} : topic === 'guide' ? guide() : topic === 'bundle' ? {bundle:bundleGuide} : {}),
       ok: true, version: 2, versions: [1,2], richExample: "examples/content/armory", components: component ? { [component]: COMPONENTS[component] } : COMPONENTS,
       css: { properties: CSS_PROPERTIES, selectors: ['tag', '.class', '#id', ':root', '*', ':hover', ':active', ':disabled'],
         layout: ['flex','grid'], units: '整数 GUI px，子节点宽度可用 %', color: '#RRGGBB 或 #AARRGGBB 背景和边框',
         gradient: 'linear-gradient(to bottom, #112233, #445566)', keyframes: ['fade-in','slide-up','scale-in','pulse'],
-        states: {hover:['background','color','border-color','transform: scale()'],active:'同 hover',disabled:'opacity'},
+        states: {hover:['background-image','background','color','border-color','transform: scale()'],active:'颜色和 scale',disabled:'opacity、background-image'},
         transition:'all 160ms ease-in-out', animation:'fade-in 500ms ease-out', variables: 'var(--accent)' },
       rich: { root:'<Screen version="2" modal>', limits:{widgets:64, inputs:16, inputBytes:256, models:8},
         image:'assets/textures/<src>.png', model:'assets/blueprints/<model-id>.bbmodel',
         scroll:'content-height 单位为 px，子节点坐标相对内容区，禁止嵌套滚动区',
-        deployment:'content_build 只生成屏幕 JSON，textures 和 blueprints 需分别复制到 TickstageLink 同名目录' },
+        deployment:'content_build 生成屏幕 JSON 和 out/art 贴图。使用 content_bundle 打包屏幕、生成贴图和本地资源，再用 content_deploy 部署。' },
       reactive: {
         example:'examples/content/market', script:["const tab = ref('all')","const visible = computed(() => items.filter(i => tab === 'all' || i.category === tab))","const buy = useAction('market.buy')"],
         states:{items:{type:'list',item:{type:'object',fields:{id:'string',category:'string',cost:'number'}}}},

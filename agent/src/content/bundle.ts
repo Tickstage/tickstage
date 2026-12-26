@@ -7,6 +7,7 @@ import { spec } from '../content-test.ts';
 import { gameplay } from './gameplay.ts';
 import { CompileError, projectReader } from './source.ts';
 import type { Diagnostic, Where } from './source.ts';
+import type { Art } from './art.ts';
 import type { Compilation, Screen } from './compiler.ts';
 
 export const projectId=z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/);
@@ -28,7 +29,7 @@ export const bundleGuide={
 };
 
 type Compiled=Compilation & {screen:Screen;entry:string};
-type Compile=(root:string,patterns:string[])=>{compiled:Compiled[];diagnostics:Diagnostic[]};
+type Compile=(root:string,patterns:string[])=>{compiled:Compiled[];diagnostics:Diagnostic[];art:Art[]};
 const suffix={textures:'.png',blueprints:'.bbmodel',particles:'.particle.json',sounds:'.ogg'};
 export const assetPath=/^(?:blueprints\/[\w.-]+\.bbmodel|sounds\/[\w.-]+\.ogg|particles\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.particle\.json|textures\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.png)$/;
 
@@ -61,9 +62,13 @@ export function bundle(root:string,compile:Compile) {
   try {
     const read=projectReader(root);
     const config=manifest.parse(JSON.parse(read(file,start).text));
-    const {compiled,diagnostics}=compile(root,config.content);
+    const {compiled,diagnostics,art}=compile(root,config.content);
+    if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
     const source=path.join(root,config.assets);
-    const assets=existsSync(source)?Object.keys(tree(source)).sort():[];
+    const raw=existsSync(source)?Object.keys(tree(source)).filter(k=>!(config.assets==='assets' && /^art\/(?:art\.json|[\w.-]+\.svg)$/.test(k))):[];
+    const generated=new Map(art.map(a=>['textures/'+a.id+'.png',a]));
+    for (const key of raw) requireStage(!generated.has(key.toLowerCase()),'asset_collision','重复纹理 '+key);
+    const assets=[...raw,...generated.keys()].sort();
     const available=new Set(assets);
     for (const key of assets) requireStage(assetPath.test(key),'asset_path','不支持的资源路径 '+key);
     const missing=(at:Where,key:string)=>{
@@ -102,7 +107,9 @@ export function bundle(root:string,compile:Compile) {
       for (const key of assets) {
         const dest=path.join(dir,'assets',key);
         ensureDir(path.dirname(dest));
-        copyFileSync(path.join(source,key),dest);
+        const png=generated.get(key);
+        copyFileSync(png?path.join(root,png.file):path.join(source,key),dest);
+        if (png) requireStage(fileSha256(dest)===png.sha256,'art_changed','美术文件已变动，请重新构建');
       }
       for (const test of config.tests) {
         const src=read(test,start);
@@ -131,7 +138,7 @@ export function bundle(root:string,compile:Compile) {
       }
       try { renameSync(dir,dest); }
       catch (e) { if (existsSync(previous)) renameSync(previous,dest); throw e; }
-      return {exitCode:EXIT.OK,data:{ok:true,status:'bundled',bundle:'dist/bundle',bundleSha256,files,warnings:game?.warnings??[],inGameVerified:false}};
+      return {exitCode:EXIT.OK,data:{ok:true,status:'bundled',...(art.length?{art}:{}),bundle:'dist/bundle',bundleSha256,files,warnings:game?.warnings??[],inGameVerified:false}};
     } finally { rmSync(scratch,{recursive:true,force:true}); }
   } catch (e) {
     if (e instanceof CompileError) return invalid([e.diagnostic]);

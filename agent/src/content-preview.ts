@@ -48,8 +48,8 @@ function escapeXml(text: string) {
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-function texture(root:string,id:string) {
-  const names = ['assets','textures',...id.split('/')];
+function texture(root:string,id:string,generated:boolean) {
+  const names = generated ? ['out',...id.split('/')] : ['assets','textures',...id.split('/')];
   names[names.length-1] += '.png';
   let file = root;
   for (const name of names) {
@@ -59,7 +59,7 @@ function texture(root:string,id:string) {
     if (!stat || stat.isSymbolicLink()) return;
   }
   const stat = lstatSync(file);
-  if (!stat.isFile() || stat.size>4194304 || stat.size<24) return;
+  if (!stat.isFile() || stat.size>(generated?16777216:4194304) || stat.size<24) return;
   const bytes = readFileSync(file);
   if (bytes.readUInt32BE(0)!==0x89504e47 || bytes.readUInt32BE(16)*bytes.readUInt32BE(20)>4194304) return;
   return bytes.toString('base64');
@@ -69,7 +69,8 @@ function cssColor(value:string) {
   return value.length===9 ? '#'+value.slice(3)+value.slice(1,3) : value;
 }
 
-export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,viewport?:{width:number;height:number}): Buffer {
+export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,viewport?:{width:number;height:number},
+    generated:ReadonlySet<string>=new Set()): Buffer {
   const { width, height, inventory } = screen;
   const parts: string[] = [];
   function rect(x: number, y: number, w: number, h: number, fill: string, edge?: string) {
@@ -111,7 +112,7 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
       if (parent) parts.push('<g clip-path="url(#clip-'+parent.id+')">');
       parts.push('<clipPath id="clip-'+clipId+'"><rect x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'"/></clipPath>');
       parts.push('<g opacity="'+opacity+'" clip-path="url(#clip-'+clipId+')">');
-      let fill = cssColor(s.bgArgb ?? (['PANEL','BUTTON'].includes(w.kind)?'#1B273D':
+      let fill = cssColor(s.bgArgb ?? (['PANEL','BUTTON'].includes(w.kind)&&!s.bgTexture?'#1B273D':
         ['BAR','INPUT','SCROLL'].includes(w.kind)?'#080D19':'#00000000'));
       if (s.bgGradientEndArgb) {
         parts.push('<linearGradient id="'+id+'" x2="0%" y2="100%"><stop stop-color="'+fill+'"/><stop offset="1" stop-color="'+cssColor(s.bgGradientEndArgb)+'"/></linearGradient>');
@@ -119,21 +120,24 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
       }
       parts.push('<rect x="'+(x+b/2)+'" y="'+(y+b/2)+'" width="'+Math.max(0,width-b)+'" height="'+Math.max(0,height-b)+
         '" rx="'+Math.max(0,s.borderRadius-b/2)+'" fill="'+fill+'" stroke="'+cssColor(s.borderArgb ?? '#445570')+'" stroke-width="'+b+'"/>');
-      if (w.kind==='IMAGE') {
-        if (root && !images.has(w.textureAssetId!)) images.set(w.textureAssetId!,texture(root,w.textureAssetId!));
-        const data = images.get(w.textureAssetId!);
+      const background=w.enabled===false?s.disabledTexture??s.bgTexture:s.bgTexture;
+      const image=w.kind==='IMAGE'?w.textureAssetId:background;
+      if (image) {
+        if (root && !images.has(image)) images.set(image,texture(root,image,generated.has(image)));
+        const data = images.get(image);
         if (data) {
           embedded += data.length;
           if (embedded>32*1024*1024) throw new ToolError('content_limit','单屏预览嵌入的图片超过 32 MiB',EXIT.INVALID);
-          const aspect = w.fit==='STRETCH'?'none':w.fit==='COVER'?'xMidYMid slice':'xMidYMid meet';
+          const aspect = background || w.fit==='STRETCH'?'none':w.fit==='COVER'?'xMidYMid slice':'xMidYMid meet';
           const tint = cssColor(w.tintArgb ?? '#FFFFFF');
           const [r,g,b,a] = (tint.slice(1)+(tint.length===7?'FF':'')).match(/../g)!.map(v=>parseInt(v,16)/255);
           if (tint!=='#FFFFFF') parts.push('<filter id="tint-'+id+'" color-interpolation-filters="sRGB"><feColorMatrix values="'+
             [r,0,0,0,0,0,g,0,0,0,0,0,b,0,0,0,0,0,a,0].join(' ')+'"/></filter>');
           parts.push('<image x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'" preserveAspectRatio="'+aspect+'" '+
             (tint!=='#FFFFFF'?'filter="url(#tint-'+id+')" ':'')+'xlink:href="data:image/png;base64,'+data+'"/>');
-        } else label(x+width/2,y+(height-9)/2,w.textureAssetId!,'#91C0CE',true);
-      } else if (w.kind==='MODEL_VIEW') {
+        } else label(x+width/2,y+(height-9)/2,image,'#91C0CE',true);
+      }
+      if (w.kind==='MODEL_VIEW') {
         parts.push('<g transform="translate('+(x+width/2)+' '+(y+height/2)+')" stroke="#A2F7ED" fill="#163649" stroke-width="1">'+
           '<path d="M0 -18L17 -8V10L0 20L-17 10V-8Z M-17 -8L0 2L17 -8 M0 2V20"/></g>');
         label(x+width/2,y+height/2+23,w.modelId!+' / 3D','#ABCFDB',true);
