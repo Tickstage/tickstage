@@ -25,7 +25,7 @@ export const riposte = {
 
 export const liveHammer = {
   id: 'expedition:hammer', name: 'Crucible', target: 'aim',
-  cast: { duration: '38t', interruptible: true }, cooldown: '50t',
+  cast: { animation: 'crucible', timeline: 'signature', interruptible: true }, cooldown: '62t',
   release: [
     { area: { at: 'caster', target: 'mob_players', shape: 'sector', radius: hammer.range, angle: 118, height: 8,
       effects: [{ damage: { type: 'magic', amount: hammerPower } }] } },

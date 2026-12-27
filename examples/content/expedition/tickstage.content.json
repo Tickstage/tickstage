@@ -9,5 +9,5 @@
     "market.main.preview": ["aurora", "ember", "pedestal_cyan", "pedestal_dusk", "pedestal_solar"]
   },
   "gameplay": "src/main.ts",
-  "tests": ["tests/expedition.test.json", "tests/quests.test.json", "tests/hosts.test.json", "tests/loadout.test.json"]
+  "tests": ["tests/expedition.test.json", "tests/quests.test.json", "tests/hosts.test.json", "tests/loadout.test.json", "tests/timeline.test.json"]
 }

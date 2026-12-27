@@ -20,5 +20,7 @@ export default defineRules({
   fallbacks:{'expedition.hud':{kind:'chat',text:'Expedition',options:[
   ]}},
   rules:[
+    {on:'admin',id:'previewStrike',actions:[{op:'timeline.play',id:'signature'}]},
+    {on:'admin',id:'stopStrike',actions:[{op:'timeline.stop',id:'signature'}]},
   ]
 })

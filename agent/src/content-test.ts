@@ -1,3 +1,4 @@
+import { compileTimelines } from './content/timeline.ts';
 import { compileModels } from './content/models.ts';
 import { CompileError } from './content/source.ts';
 import { execFileSync } from 'node:child_process';
@@ -20,6 +21,7 @@ const step=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('scroll'),id,delta:z.number().min(-100).max(100)}),
   z.strictObject({action:z.literal('waitTicks'),n:z.int().min(0).max(1200)}),
   z.strictObject({action:z.literal('serverCmd'),cmd}),
+  z.strictObject({action:z.enum(['playTimeline','stopTimeline','expectTimeline']),timeline:name}),
   z.strictObject({action:z.literal('runRule'),rule:name}),
   z.strictObject({action:z.literal('screenshot'),path:z.string().regex(/^[\w.-]+(?:\/[\w.-]+)*\.png$/).refine(p=>!p.split('/').includes('..'))}),
   z.strictObject({action:z.literal('expectServerOutput'),cmd,contains:z.string().min(1)}),
@@ -66,6 +68,15 @@ export function runContentTest(raw:unknown,driver:Driver,player:string) {
         }
         case 'close': case 'inventory': driver.input('key','press',s.action==='close'?'esc':'e'); break;
         case 'serverCmd': result.output=execute(s.cmd); break;
+        case 'playTimeline':
+        case 'stopTimeline':
+        case 'expectTimeline': {
+          const op=s.action==='playTimeline'?'play':s.action==='stopTimeline'?'stop':'status';
+          const out=execute('tlink timeline '+op+' '+player+(op==='status'?'':' '+s.timeline));
+          if (!out.includes(op==='status'?s.timeline+'@':(op==='play'?'Started ':'Stopped ')+s.timeline)) throw Error(out);
+          result.output=out;
+          break;
+        }
         case 'runRule': {
           const output=execute('tlink run '+player+' '+s.rule);
           if (!output.includes('Applied '+s.rule)) throw Error(output || '服务端未确认规则');
@@ -215,6 +226,7 @@ export const CONTENT_TEST:ToolDef={
       throw new ToolError('missing_bench','请指定 mct 工程目录',EXIT.INVALID);
     try {
       compileModels(root,false);
+      compileTimelines(root);
       const data=JSON.parse(projectReader(root)(file,{file:'.',line:1,column:1}).text);
       const {driver,player}=mctDriver(cwd,args.player);
       const result=runContentTest(data,driver,player);

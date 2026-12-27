@@ -1,0 +1,97 @@
+import { lstatSync,readdirSync } from 'node:fs';
+import path from 'node:path';
+import { Resvg } from '@resvg/resvg-js';
+import { z } from 'zod';
+import { definitions } from './gameplay.ts';
+import { fail,type Where } from './source.ts';
+
+const id=z.string().regex(/^[a-zA-Z_][\w.-]{0,47}$/);
+const point=z.tuple([z.number(),z.number(),z.number()]);
+const priority=z.int().min(0).max(255);
+const marker=z.enum(['release','hit','end']);
+const frame=z.strictObject({tick:z.int().min(0).max(72000),x:z.number(),y:z.number(),z:z.number(),
+  yaw:z.number(),pitch:z.number().min(-90).max(90),fov:z.number().min(1).max(170)});
+const track=z.strictObject({
+  kind:z.enum(['anim','state','event','hit','modelFx','bedrock','decal','ribbon','number','camera','shake','fov','flash','vignette','post','sfx','music','cue']),
+  tick:z.number().min(-72000).max(72000).default(0),marker:marker.optional(),anchor:z.enum(['caster','target','socket','world']).default('caster'),
+  socket:id.optional(),offset:point.default([0,0,0]),value:z.string().max(96).default(''),length:z.int().min(1).max(1200).default(10),
+  strength:z.number().min(0).max(30).default(1),fallback:z.string().min(1).max(96).optional(),channel:z.enum(['master','music','sfx','ambient','voice']).optional(),
+  loop:z.boolean().optional(),priority:priority.optional(),layer:z.enum(['ambient','region','combat','boss']).optional(),
+  fade:z.int().min(0).max(1200).default(20),duckDb:z.number().min(0).max(60).default(0),duckTicks:z.int().min(0).max(1200).default(0),
+  intro:id.optional(),outro:id.optional(),frames:z.array(frame).min(2).max(64).optional()
+});
+export const timelineSchema=z.strictObject({
+  id, group:id.default('action'),priority:priority.default(0),duration:z.int().min(0).max(72000),
+  resume:z.boolean().default(true),stopOnDeath:z.boolean().default(true),
+  region:z.strictObject({world:id,min:point,max:point}).optional(),
+  markers:z.partialRecord(marker,z.int().min(0).max(72000)).default({}),
+  tracks:z.array(track).min(1).max(256)
+}).superRefine((s,ctx)=>{
+  const issue=(path:(string|number)[],message:string)=>ctx.addIssue({code:'custom',path,message});
+  if (s.region && s.region.min.some((n,i)=>n>s.region!.max[i])) issue(['region'],'区域边界颠倒');
+  s.tracks.forEach((k,i)=>{
+    const bad=(field:string,msg:string)=>issue(['tracks',i,field],msg);
+    const at=k.tick+(k.marker?s.markers[k.marker]??NaN:0);
+    if (!Number.isFinite(at)) bad('marker','缺少离线标记时刻');
+    if (at<0 || at>72000 || s.duration && at>=s.duration) bad('tick','超出时间轴');
+    if (k.anchor==='socket' && !k.socket) bad('anchor','请指定挂点');
+    if (k.kind==='camera' && (!k.frames || k.frames.some((f,j)=>j>0 && f.tick<=k.frames![j-1].tick))) bad('frames','需要递增的镜头关键帧');
+    if (k.kind==='post' && !['BLOOM','CHROMATIC','COLOR_GRADE','RADIAL_BLUR'].includes(k.value)) bad('value','未知后处理');
+    if (['sfx','music','bedrock','anim','event','state','hit','cue'].includes(k.kind) && !/^[\w.:/-]+$/.test(k.value)) bad('value','需要有效资源或事件名');
+    if (['flash','post','vignette'].includes(k.kind) && k.strength>1 || ['sfx','music'].includes(k.kind) && k.strength>4) bad('strength','强度超限');
+    if (k.kind==='bedrock' && !/^[a-zA-Z0-9_./:-]+$/.test(k.value)) bad('value','无效粒子');
+    if ((k.kind==='music'||k.kind==='sfx') && !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(k.value)) bad('value','无效音频资源');
+    if (k.kind==='music' && !k.loop && k.loop!==undefined && !s.duration) bad('loop','一次性曲目需要结束时间');
+  });
+}).transform(s=>({...s,tracks:s.tracks.map(k=>({...k,channel:k.channel??(k.kind==='music'?'music':'sfx'),
+  loop:k.loop??k.kind==='music',priority:k.priority??(k.layer?{ambient:10,region:30,combat:60,boss:90}[k.layer]:s.priority)}))}));
+export const defineTimeline=(data:z.input<typeof timelineSchema>)=>timelineSchema.parse(data);
+type Timeline=ReturnType<typeof defineTimeline>;
+
+const positionsByKey=new WeakMap<object,Map<string,Where>>();
+export function assetPosition(key:object,field:string) {
+  return positionsByKey.get(key)!.get(field)!;
+}
+
+export function compileTimelines(root:string) {
+  const dir=path.join(root,'src/timelines');
+  const files=new Map<string,Timeline>();
+  const info=lstatSync(dir,{throwIfNoEntry:false});
+  if (!info) return files;
+  if (!info.isDirectory()) fail({file:'src/timelines',line:1,column:1},'TIMELINE_PATH','时间轴目录不能是链接');
+  for (const name of readdirSync(dir).filter(n=>n.endsWith('.ts')).sort()) {
+    const file='src/timelines/'+name;
+    const positions=new Map<object,Map<string,Where>>();
+    const data=definitions(root,file,positions,'defineTimeline').get('default');
+    let loc:Where={file,line:1,column:1};
+    const result=timelineSchema.safeParse(data);
+    if (!result.success) {
+      const issue=result.error.issues[0];
+      let obj:any=data;
+      for (const part of issue.path) {
+        loc=positions.get(obj)?.get(String(part))??loc;
+        obj=obj?.[part];
+      }
+      fail(loc,'TIMELINE_SCHEMA',issue.path.join('.')+' '+issue.message);
+    }
+    const t=result.data;
+    if (files.has(t.id) || files.size>=256 || Buffer.byteLength(JSON.stringify(t,null,2))>=262144)
+      fail(loc,'TIMELINE_LIMIT','重复或超限的时间轴 '+t.id);
+    const raw=data as {tracks:object[]};
+    t.tracks.forEach((k,i)=>positionsByKey.set(k,positions.get(raw.tracks[i])!));
+    files.set(t.id,t);
+  }
+  return files;
+}
+
+export function lanes(t:Timeline,tick:number) {
+  const end=t.duration||Math.max(80,...t.tracks.map(k=>k.tick+k.length));
+  const x=(n:number)=>176+748*n/end;
+  const height=110+t.tracks.length*44;
+  const rows=t.tracks.map((k,i)=>{
+    const at=k.tick+(k.marker?t.markers[k.marker]!:0),y=92+i*44;
+    const color=at<=tick?'#ffb25c':'#68d5d1';
+    return '<text x="28" y="'+(y+18)+'">'+k.kind+'</text><rect x="176" y="'+y+'" width="748" height="23" fill="#233344"/><rect x="'+x(at)+'" y="'+y+'" width="'+Math.max(5,x(Math.min(k.length,end-at))-176)+'" height="23" fill="'+color+'"/><text x="'+(x(at)-9)+'" y="'+(y+18)+'" text-anchor="end">'+at+'</text>';
+  });
+  return new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="'+height+'" font-family="Menlo" font-size="16" fill="#edf3f1"><rect width="100%" height="100%" fill="#101924"/><text x="28" y="46" font-size="24">'+t.id+'   /   '+tick+' T</text>'+rows.join('')+'<path d="M'+x(tick)+' 68V'+(height-16)+'" stroke="#fff" stroke-width="2"/></svg>').render().asPng();
+}

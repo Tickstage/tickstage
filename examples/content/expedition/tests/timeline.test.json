@@ -1,0 +1,10 @@
+{
+  "steps": [
+    {"action":"runRule","rule":"previewStrike"},
+    {"action":"expectTimeline","timeline":"signature"},
+    {"action":"runRule","rule":"stopStrike"},
+    {"action":"playTimeline","timeline":"signature"},
+    {"action":"expectTimeline","timeline":"signature"},
+    {"action":"stopTimeline","timeline":"signature"}
+  ]
+}

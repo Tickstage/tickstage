@@ -29,7 +29,7 @@ const action=z.discriminatedUnion('op',[
   z.strictObject({...base,op:z.enum(['give','take']),item:id,amount:amount.default(1),slot:slot.optional(),name:text.optional()}),
   z.strictObject({...base,op:z.enum(['credit','debit']),amount}),
   z.strictObject({...base,op:z.enum(['set','add']),target:key,value:scalar}),
-  z.strictObject({...base,op:z.enum(['open','hud','hide','start','advance','accept','equip','mount','custom','removeWaypoint']),id}),
+  z.strictObject({...base,op:z.enum(['open','hud','hide','start','advance','accept','equip','mount','custom','removeWaypoint','timeline.play','timeline.stop']),id}),
   z.strictObject({...base,op:z.enum(['close','patch','unequip','dismount'])}),
   z.strictObject({...base,op:z.enum(['toast','caption']),screen:id.optional(),text}),
   z.strictObject({...base,op:z.enum(['sound','particle','console']),value:text.min(1)}),

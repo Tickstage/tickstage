@@ -1,3 +1,4 @@
+import { compileTimelines, lanes } from './content/timeline.ts';
 import { compileRules } from './content/rules.ts';
 import { compilePlayers } from './content/players.ts';
 import { compileModels } from './content/models.ts';
@@ -26,11 +27,11 @@ function schema(properties: Record<string, unknown>, required = ['project']) {
   return { type: 'object', additionalProperties: false, properties, required };
 }
 
-type View = { guiScale?:number; sizes?:string; screen?: string; state?: State };
+type View = { timeline?:string; tick?:number; guiScale?:number; sizes?:string; screen?: string; state?: State };
 type Args = View & { project: string; preview?: View };
 type Compiled = ReturnType<typeof compileScreen> & { screen: Screen; provider: Provider; entry: string };
 
-function entries(root: string) {
+function entries(root: string, timelines:boolean) {
   const files: string[] = [];
   if (!lstatSync(path.join(root, 'src'), { throwIfNoEntry: false })?.isDirectory())
     throw new ToolError('missing_screens', '需要项目内普通目录 src', EXIT.INVALID);
@@ -53,7 +54,7 @@ function entries(root: string) {
     if (!stat.isDirectory()) throw new ToolError('unsafe_entry','需要普通目录 '+dir,EXIT.INVALID);
     walk(dir,0);
   }
-  if (!files.length || files.length > 128) throw new ToolError('screen_count', '内容目录下应有 1–128 个 .tick 入口', EXIT.INVALID);
+  if (!files.length && !timelines || files.length > 128) throw new ToolError('screen_count', '内容目录下应有 1–128 个 .tick 入口', EXIT.INVALID);
   return files;
 }
 
@@ -62,12 +63,14 @@ function compileEntries(root:string, patterns?:string[], write=true) {
   const compiled: Compiled[] = [];
   const names = new Map<string, string>();
   let rules:ReturnType<typeof compileRules>=new Map();
-  try { rules=compileRules(root); }
+  let timelines:ReturnType<typeof compileTimelines>=new Map();
+  try { rules=compileRules(root); timelines=compileTimelines(root); }
   catch (e) {
     if (!(e instanceof CompileError)) throw e;
-    return {compiled,diagnostics:[e.diagnostic],art:[] as Art[],rules};
+    return {compiled,diagnostics:[e.diagnostic],art:[] as Art[],rules,timelines};
   }
-  const all=entries(root);
+  const all=entries(root,timelines.size>0);
+  if (patterns?.length===0 && !timelines.size) throw new ToolError("content_entry","需要界面或时间轴入口",EXIT.INVALID);
   const selected=patterns ? [...new Set(patterns.flatMap(pattern=>{
     const matches=all.filter(entry=>path.matchesGlob(entry,pattern));
     if (!matches.length) throw new ToolError('content_entry','没有匹配的入口 '+pattern,EXIT.INVALID);
@@ -115,17 +118,25 @@ function compileEntries(root:string, patterns?:string[], write=true) {
         hint:'检查 assets/textures 或 assets/art/art.json'});
     }
   }
-  return { compiled, diagnostics, art, rules };
+  return { compiled, diagnostics, art, rules, timelines };
 }
 
 function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: ToolEnv): ToolOutput {
   const root = realish(path.resolve(env.cwd, args.project));
-  const {compiled,diagnostics,art,rules}=compileEntries(root,undefined,mode==='preview'||mode==='build');
+  const {compiled,diagnostics,art,rules,timelines}=compileEntries(root,undefined,mode==='preview'||mode==='build');
   const screens = compiled.map(({ screen, entry }) => ({ id: screen.id, provider: screen.provider, entry,
     kind:screen.host?.kind??(screen.anchor?'hud':screen.matchRarity?'tooltip':'screen') }));
-  const base = { screens, diagnostics, ...(art.length?{art}:{}), inGameVerified: false };
+  const base = { timelines:[...timelines.keys()], screens, diagnostics, ...(art.length?{art}:{}), inGameVerified: false };
   if (diagnostics.some(d => d.severity === 'error')) return { exitCode: EXIT.INVALID, data: { ok: false, status: 'invalid', ...base } };
   const success = (extra: Record<string, unknown>): ToolOutput => ({ exitCode: EXIT.OK, data: { ok: true, ...base, ...extra } });
+  if (mode==='preview' && args.timeline) {
+    const timeline=timelines.get(args.timeline);
+    if (!timeline) throw new ToolError('timeline_id','未知时间轴 '+args.timeline,EXIT.INVALID);
+    const bytes=lanes(timeline,args.tick??0);
+    const image='out/content-preview/'+timeline.id+'/'+sha256(bytes)+'.png';
+    writeAtomic(path.join(root,image),bytes);
+    return {...success({status:'previewed',image,timeline}),imageBytes:[bytes]};
+  }
   if (mode === 'check') return success({ status: 'checked' });
   function select(view: View) {
     const defaults=compiled.filter(c=>!c.screen.anchor && !c.screen.matchRarity);
@@ -156,7 +167,7 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
   }
   if (mode === 'build') {
     const image = args.preview ? preview(args.preview).image : undefined;
-    const revision = keyOf({ rules:[...rules.values()].map(r=>r.pack), ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
+    const revision = keyOf({ timelines:[...timelines.values()], rules:[...rules.values()].map(r=>r.pack), ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
     const sourceMaps:string[]=[];
     const files = compiled.map(({ screen, sourceMap }) => {
       const file = `out/content/${revision}/${screen.id}.${screen.anchor?'hud':screen.matchRarity?'tooltip':'screen'}.json`;
@@ -171,7 +182,12 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
       writeJson(path.join(root,file),pack);
       return file;
     });
-    return success({ status: 'built', revision, files, ruleFiles, sourceMaps, ...(image ? { image } : {}) });
+    const timelineFiles=[...timelines.values()].map(t=>{
+      const file='out/content/'+revision+'/timelines/'+t.id+'.timeline.json';
+      writeJson(path.join(root,file),t);
+      return file;
+    });
+    return success({ status: 'built', revision, files, ruleFiles, timelineFiles, sourceMaps, ...(image ? { image } : {}) });
   }
   if (mode === 'inspect') {
     const { screen, provider, sourceMap } = select(args);
@@ -317,7 +333,7 @@ export const CONTENT_TOOLS: ToolDef[] = [
     handler: (args, env) => run('inspect', args, env),
   },
   {
-    name: 'content_preview', title: '按状态预览 .tick 布局', writes: 'outputs', inputSchema: schema({ project, screen, state, sizes:{type:'string'},guiScale:{type:'integer',minimum:1,maximum:4} }),
+    name: 'content_preview', title: '按状态预览 .tick 布局', writes: 'outputs', inputSchema: schema({ project, screen, state, timeline:{type:'string'},tick:{type:'number',minimum:0,maximum:72000},sizes:{type:'string'},guiScale:{type:'integer',minimum:1,maximum:4} }),
     description: '代入 state，返回绑定后布局和离线 PNG，输出到项目 out/content-preview。不运行游戏。',
     handler: (args, env) => run('preview', args, env),
   },

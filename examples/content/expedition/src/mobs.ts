@@ -14,5 +14,5 @@ export const liveSmith = {
   model: { provider: 'tickstage', id: 'kiln',
     animations: { idle: 'idle', walk: 'walk', castWindup: 'channel', cast: 'slam', hurt: 'flinch' } },
   weights: { cast: 10, approach: 0, wait: 0.1, melee: 0, retreat: 0 },
-  phases: [{ id: 'ignition', scale: 1.36, skills: [{ id: liveHammer.id, target: 'aim', range: hammer.range }] }],
+  phases: [{ id: 'ignition', timeline: 'encounter', victoryTimeline: 'victory', scale: 1.36, skills: [{ id: liveHammer.id, target: 'aim', range: hammer.range }] }],
 }

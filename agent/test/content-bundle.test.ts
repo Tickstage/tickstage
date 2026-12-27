@@ -44,8 +44,8 @@ test('expedition reproducibly emits verified offline gameplay, standalone packs 
   assert.ok(hashes['gameplay/delivery/expedition/studio-combat/compile-report.json']);
   const report=readJson<any>(path.join(dir,'capabilities.json'));
   assert.deepEqual(report.capabilities.map((c:any)=>[c.name,c.bit]),[
-    ['MODELS',0],['PARTICLES',1],['SPATIAL_FX',2],['CAMERA_SCREEN',3],['HUD_UI',5],['CUSTOM_AUDIO',7],
-    ['WORLD_OVERLAYS',8],['BEDROCK_PARTICLES',9],['PLAYER_HOST',11],['CONTAINER_UI',12],['ITEM_BLOCK_MODELS',15],['RICH_UI_V2',16],['UI_INSPECTOR',17],['UI_NINE_SLICE',18],['UI_WORLD_HOSTS',19],['MODEL_EXTENDED',20],['PLAYER_WEAPONS',21],
+    ['MODELS',0],['PARTICLES',1],['SPATIAL_FX',2],['CAMERA_SCREEN',3],['POST_PROCESS',4],['HUD_UI',5],['CUSTOM_AUDIO',7],
+    ['WORLD_OVERLAYS',8],['BEDROCK_PARTICLES',9],['PLAYER_HOST',11],['CONTAINER_UI',12],['ITEM_BLOCK_MODELS',15],['RICH_UI_V2',16],['UI_INSPECTOR',17],['UI_NINE_SLICE',18],['UI_WORLD_HOSTS',19],['MODEL_EXTENDED',20],['PLAYER_WEAPONS',21],['TIMELINE_AUDIO',22],
   ]);
   for (const c of report.capabilities) assert.ok(c.mod && c.vanilla && (c.mask & (report.requiredMask|report.testMask)));
   assert.ok(deploy().ok);
@@ -64,11 +64,16 @@ test('asset diagnostics point at exact attribute and feedback values, preserving
     rmSync(path.join(root,'assets',file));
   const result=build();
   assert.equal(result.ok,false);
-  assert.equal(result.diagnostics.length,6);
+  assert.equal(result.diagnostics.length,7);
   assert.equal(result.diagnostics.filter((d:any)=>d.file==='src/screens/Market.tick').length,4);
   const values:Record<string,string>={blade:'aurora',orbit:'orbit',preview:'chosen.model',purchase:'coin_chime'};
   for (const d of result.diagnostics) {
     assert.equal(d.code,'MISSING_ASSET');
+    if (d.file==='src/timelines/signature.ts') {
+      const line=readFileSync(path.join(root,d.file),'utf8').split('\n')[d.line-1];
+      assert.ok(line.slice(d.column-1).startsWith("'embers'"));
+      continue;
+    }
     assert.ok(['src/screens/Market.tick','src/screens/armory.tick'].includes(d.file));
     const line=readFileSync(path.join(root,d.file),'utf8').split('\n')[d.line-1];
     assert.ok(line.slice(d.column-1).startsWith(d.message.includes('embers')?'bedrock:embers':values[d.node]),JSON.stringify(d));

@@ -11,7 +11,7 @@ import { projectReader, fail, scriptPosition } from './source.ts';
 import type { Source } from './source.ts';
 import { literal } from './expr.ts';
 
-export function definitions(root:string,entry:string,locations?:Map<object,Map<string,Source | ReturnType<typeof scriptPosition>>>) {
+export function definitions(root:string,entry:string,locations?:Map<object,Map<string,Source | ReturnType<typeof scriptPosition>>>,author="defineRules") {
   const read=projectReader(root);
   const modules=new Map<string,Map<string,unknown>>();
   const active=new Set<string>();
@@ -60,7 +60,7 @@ export function definitions(root:string,entry:string,locations?:Map<object,Map<s
         if (statement.importKind==='type') continue;
         if (locations && statement.source.value==='#stage' && statement.specifiers.every(s=>s.type==='ImportSpecifier' &&
             s.imported.type==='Identifier' && s.local.name===s.imported.name &&
-            ['defineRules','defineQuest','defineMinigame'].includes(s.local.name))) continue;
+            [author,'defineQuest','defineMinigame'].includes(s.local.name))) continue;
         if (statement.source.value==='#stage' && statement.specifiers.length===1 && statement.specifiers[0].type==='ImportSpecifier' &&
             statement.specifiers[0].imported.type==='Identifier' && statement.specifiers[0].imported.name==='project' &&
             statement.specifiers[0].local.name==='project') {
@@ -90,7 +90,7 @@ export function definitions(root:string,entry:string,locations?:Map<object,Map<s
       }
       if (n?.type==='ExportDefaultDeclaration') {
         const c=n.declaration;
-        if (c.type==='CallExpression' && c.callee.type==='Identifier' && (locations?c.callee.name==='defineRules':c.callee.name==='project' && scope.get('project')===null) && c.arguments.length===1) {
+        if (c.type==='CallExpression' && c.callee.type==='Identifier' && (locations?c.callee.name===author:c.callee.name==='project' && scope.get('project')===null) && c.arguments.length===1) {
           exports.set('default',value(c.arguments[0]));
           continue;
         }
