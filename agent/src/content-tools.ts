@@ -267,6 +267,10 @@ const upgrade = useAction('forge.upgrade')
   };
 }
 
+export function validateBundle(root:string) {
+  return bundle(root,(dir,patterns)=>compileEntries(dir,patterns,false),true);
+}
+
 const buildBundle:ToolDef['handler']=(args,env)=>bundle(realish(path.resolve(env.cwd,args.project)),compileEntries);
 export const CONTENT_TOOLS: ToolDef[] = [
   {

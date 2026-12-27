@@ -191,3 +191,59 @@ export function deliveryBudget(deliveryDir: string) {
       + '资源包按各目标 ZIP 字节计。未测同屏峰值、多人负载或实机性能。',
   };
 }
+
+export function combatBudget(dir:string,files:string[],events:{tick:number;type:string;actor:string;value:string}[],actors:number) {
+  const input=reader(dir);
+  const timelines=new Map<string,Doc>();
+  const particles=new Map<string,number>();
+  let textures=0,bytes=0;
+  for (const file of files) {
+    bytes+=input.size(file);
+    if (file.startsWith('timelines/')) {
+      const t=input.json(file);
+      timelines.set(t.id,t);
+    }
+    if (file.endsWith('.particle.json')) {
+      const components=input.json(file).particle_effect?.components;
+      const limit=components?.['minecraft:emitter_rate_steady']?.max_particles??
+        components?.['minecraft:emitter_rate_instant']?.num_particles;
+      particles.set(file.slice('assets/particles/'.length,-'.particle.json'.length),
+        Number.isFinite(limit)?Math.ceil(limit):4096);
+    }
+    if (file.endsWith('.bbmodel')) textures+=input.json(file).textures?.length??0;
+    if (file.endsWith('.png')) textures++;
+  }
+  const limits={entities:64,summons:16,decals:16,ribbons:24,particleEmitters:64,particles:4096,textures:256,bytes:32*1024*1024,tickWork:500};
+  const peak={entities:actors,summons:0,decals:0,ribbons:0,particleEmitters:0,particles:0,textures,bytes,tickWork:0};
+  const cues:{actor:string;id:string;kind:string;start:number;end:number;particles:number}[]=[];
+  let summons=0,index=0;
+  for (let tick=0;tick<=(events.at(-1)?.tick??0);tick++) {
+    let count=0;
+    while (index<events.length && events[index].tick===tick) {
+      const e=events[index++];
+      count++;
+      if (e.type==='summon_spawn') summons++;
+      if (e.type==='summon_despawn') summons--;
+      if (e.type==='timeline_cancel') for (const c of cues) if (c.actor===e.actor && c.id===e.value) c.end=tick;
+      if (e.type!=='timeline_start') continue;
+      const t=timelines.get(e.value);
+      if (!t) continue;
+      for (const k of t.tracks) {
+        const start=tick+k.tick+(k.marker?t.markers[k.marker]:0);
+        cues.push({actor:e.actor,id:t.id,kind:k.kind,start,end:start+k.length,
+          particles:k.kind==='modelFx'?96:k.kind==='bedrock'?particles.get(k.value)??4096:0});
+      }
+    }
+    const active=cues.filter(c=>c.start<=tick && tick<c.end);
+    for (let i=cues.length-1;i>=0;i--) if (cues[i].end<=tick) cues.splice(i,1);
+    peak.summons=Math.max(peak.summons,summons);
+    peak.entities=Math.max(peak.entities,actors+summons);
+    peak.decals=Math.max(peak.decals,active.filter(c=>c.kind==='decal').length);
+    peak.ribbons=Math.max(peak.ribbons,active.filter(c=>c.kind==='ribbon').length);
+    peak.particleEmitters=Math.max(peak.particleEmitters,active.filter(c=>['bedrock','modelFx'].includes(c.kind)).length);
+    peak.particles=Math.max(peak.particles,active.reduce((sum,c)=>sum+c.particles,0));
+    peak.tickWork=Math.max(peak.tickWork,actors+summons+active.length+count);
+  }
+  const exceeded=(Object.keys(limits) as (keyof typeof limits)[]).filter(k=>peak[k]>limits[k]);
+  return {peak,limits,exceeded,ok:!exceeded.length,unit:'particles = emitter capacity upper bound, tickWork = actors + active timeline tracks + events per tick'};
+}

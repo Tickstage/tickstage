@@ -40,3 +40,37 @@ export const liveRiposte = {
       effects: [{ damage: { type: 'physical', amount: ripostePower } }] } },
   ],
 }
+
+export const cleave = {
+  id: 'expedition:cleave', name: 'Cleave', target: 'aim', cooldown: '12t',
+  context: { material: 'DIAMOND_SWORD', boss: 'expedition_smith', slot: 0 },
+  charge: { min: '2t', max: '36t', maxScale: 3, stationary: true, tiers: [
+    { at: '2t', scale: 1, radius: 0.74, timeline: 'spark' },
+    { at: '13t', scale: 2, radius: 0.87, timeline: 'spark' },
+    { at: '28t', scale: 3, radius: 1, timeline: 'rupture' },
+  ] },
+  release: [{ area: { at: 'caster', shape: 'sector', radius: 11, angle: 128, height: 8,
+    effects: [{ damage: { type: 'magic', amount: 14 } }] } }],
+}
+
+export const tide = {
+  id: 'expedition:tide', name: 'Tide', target: 'aim', cooldown: '15t',
+  context: { material: 'BOW', boss: 'expedition_smith', slot: 0 },
+  cast: { timeline: 'spark' },
+  release: [{ area: { at: 'caster', shape: 'sector', radius: 13, angle: 85, height: 8,
+    effects: [{ damage: { type: 'magic', amount: 12 } }] } }],
+}
+
+export const guardian = {
+  id: 'expedition:guardian', name: 'Warden', target: 'self', cooldown: '200t',
+  context: { boss: 'expedition_smith', slot: 1, summon: 'forge_warden' },
+  release: [{ heal: 2 }],
+}
+
+export const breaker = {
+  id: 'expedition:breaker', name: 'Break', target: 'aim', cooldown: '24t',
+  context: { boss: 'expedition_smith', phase: 'overheat', slot: 2 },
+  cast: { timeline: 'rupture' },
+  release: [{ area: { at: 'caster', shape: 'sector', radius: 13, angle: 110, height: 8,
+    effects: [{ damage: { type: 'magic', amount: 32 } }] } }],
+}

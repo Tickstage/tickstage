@@ -38,7 +38,7 @@ const players=z.strictObject({looks:z.record(id,look),weapons:z.record(id,z.stri
   mounts:z.record(id,z.strictObject({model:id,seat:id,clip:id.or(z.literal(''))}))});
 export const playerSchemas={players:z.toJSONSchema(players),weapon:z.toJSONSchema(weapon),actions:z.toJSONSchema(actions)};
 
-function where(src:Source,keys:PropertyKey[]) {
+export function where(src:Source,keys:PropertyKey[]) {
   let node:import('@babel/types').Node=parseExpression(src.text);
   for (const k of keys) {
     const next:import('@babel/types').Node|undefined=node.type==='ObjectExpression'?node.properties.find(p=>p.type==='ObjectProperty' && p.key.type==='StringLiteral' && p.key.value===k):undefined;
@@ -73,12 +73,12 @@ export function compilePlayers(root:string,assets='assets') {
   function model(src:Source,keys:PropertyKey[],name:string,clip='',seat='') {
     const base=assets+'/blueprints/'+name;
     const ext=['.bbmodel','.glb','.gltf','.tmdl'].find(e=>existsSync(path.join(root,base+e)));
-    if (!ext) fail(where(src,keys),'PLAYER_MODEL','找不到模型 '+name);
+    if (!ext) fail(where(src,seat?[...keys.slice(0,-1),'model']:keys),'PLAYER_MODEL','找不到模型 '+name,undefined,name);
     if (ext==='.bbmodel' && (clip || seat)) {
       const data=parse(source(base+ext),z.object({animations:z.array(z.object({name:z.string()})).optional(),
         elements:z.array(z.object({type:z.string().optional(),name:z.string().optional()}))}));
-      if (clip && !data.animations?.some(a=>a.name===clip)) fail(where(src,keys),'PLAYER_CLIP','找不到动作 '+clip);
-      if (seat && !data.elements.some(e=>e.type==='locator' && e.name===seat)) fail(where(src,keys),'PLAYER_SEAT','找不到座位 '+seat);
+      if (clip && !data.animations?.some(a=>a.name===clip)) fail(where(src,[...keys.slice(0,-1),seat?'clip':'idleClip']),'PLAYER_CLIP','找不到动作 '+clip,undefined,clip);
+      if (seat && !data.elements.some(e=>e.type==='locator' && e.name===seat)) fail(where(src,keys),'PLAYER_SEAT','找不到座位 '+seat,undefined,seat);
     }
   }
   const weapons=Object.fromEntries(Object.entries(config.weapons).map(([itemId,file])=>{
@@ -99,7 +99,7 @@ export function compilePlayers(root:string,assets='assets') {
     }
     for (const hand of ['HAND','OFF_HAND'] as const) {
       const weapon=v.equipment[hand];
-      if (weapon && !Object.hasOwn(weapons,weapon)) fail(where(input,[...at,'equipment',hand]),'PLAYER_HAND','未知武器 '+weapon);
+      if (weapon && !Object.hasOwn(weapons,weapon)) fail(where(input,[...at,'equipment',hand]),'PLAYER_HAND','未知武器 '+weapon,undefined,weapon);
     }
     const ids=new Set(v.parts.map(p=>p.id));
     v.parts.forEach((p,i)=>{

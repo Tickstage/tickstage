@@ -1,4 +1,5 @@
 import { compileTimelines,timelineSchema,assetPosition } from './timeline.ts';
+import { references } from './references.ts';
 import { ruleGuide } from './rules.ts';
 import type { compileRules } from './rules.ts';
 import { compilePlayers, playerSchemas } from './players.ts';
@@ -9,14 +10,15 @@ import { themes } from './themes/index.ts';
 import { z } from 'zod';
 import { directory, digest, requireStage, tree } from '../revisions.ts';
 import { EXIT, ensureDir, fileSha256, readJson, writeJson } from '../util.ts';
-import { spec } from '../content-test.ts';
+import { spec } from './test-schema.ts';
 import { gameplay } from './gameplay.ts';
 import { CompileError, projectReader } from './source.ts';
 import type { Diagnostic, Where } from './source.ts';
 import type { Art } from './art.ts';
 import type { Compilation, Screen } from './compiler.ts';
 
-export const projectId=z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/);
+import { projectId } from './integrity.ts';
+export { projectId };
 const manifest=z.strictObject({
   theme:z.enum(themes).optional(),
   version:z.literal(1), id:projectId, namespace:z.string().regex(/^[a-z0-9_]{2,32}$/),
@@ -74,7 +76,7 @@ function capabilities(compiled:Compiled[],assets:string[],skills:boolean,tests:b
     testMask:tests?2**17:0,server:'技能、库存、货币与掉落由服务端插件控制。离线工程和测试不会部署到服务器。'};
 }
 
-export function bundle(root:string,compile:Compile) {
+export function bundle(root:string,compile:Compile,validateOnly=false) {
   const file='tickstage.content.json';
   const start={file,line:1,column:1};
   const invalid=(diagnostics:Diagnostic[])=>({exitCode:EXIT.INVALID,data:{ok:false,status:'invalid',diagnostics}});
@@ -93,7 +95,7 @@ export function bundle(root:string,compile:Compile) {
     for (const key of assets) requireStage(assetPath.test(key),'asset_path','不支持的资源路径 '+key);
     const missing=(at:Where,key:string)=>{
       if (key.endsWith('.bbmodel') && ['.glb','.gltf','.tmdl'].some(ext=>available.has(key.slice(0,-8)+ext))) return;
-      if (!available.has(key)) diagnostics.push({...at,code:'MISSING_ASSET',severity:'error',message:'缺少资源 '+config.assets+'/'+key});
+      if (!available.has(key)) diagnostics.push({...at,code:'MISSING_ASSET',symbol:key,severity:'error',message:'缺少资源 '+config.assets+'/'+key});
     };
     for (const t of timelines.values()) for (const key of t.tracks) {
       const at=assetPosition(key,'value');
@@ -122,7 +124,11 @@ export function bundle(root:string,compile:Compile) {
     }
     if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
     const players=compilePlayers(root,config.assets);
-    art.push(...compileModels(root,true,config.assets,icons));
+    references(root,config,available,players,timelines,rules,new Set(compiled.map(c=>c.screen.id)),diagnostics);
+    if (diagnostics.length && diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
+    art.push(...compileModels(root,!validateOnly,config.assets,icons));
+    if (validateOnly) return {exitCode:EXIT.OK,data:{ok:true,status:'validated'}};
+
     const generated=new Map(art.map(a=>['textures/'+a.id+'.png',a]));
     const dist=directory(root,'dist');
     const scratch=mkdtempSync(path.join(dist,'.compile-'));

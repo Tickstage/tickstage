@@ -1,3 +1,4 @@
+import { COMBAT_TAPE } from "./combat-tape.ts";
 import { readFileSync, readdirSync, renameSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
@@ -728,6 +729,7 @@ const RUN_SEL = {
 const SAI_SET = { type: 'array', maxItems: 32, items: { type: 'string', minLength: 3 }, description: '只用于 studio-ai 策略：StudioAi --set，内存内修改档案/队伍/投影（<actor|template>[@phase].<path>=<json>、team:<team>.<path>=<json>、projection.<开关>=<bool>），不碰源文件，进缓存键' };
 
 export const COMBAT_TOOLS: ToolDef[] = [
+  COMBAT_TAPE,
   {
     name: 'encounter_simulate', title: '战斗：单局模拟', writes: 'outputs',
     description: '跑一局真实战斗：policy 为 builtin 时走 combat/core simulate，为 studio-ai 时走 StudioAi run（与 Paper 插件同一份 runtime 配置驱动小队/Boss 阶段/召唤物，core 结算，另出决策账本；可选 set）。输出标准 studio.replay，结果只返回胜负、digest、统计、性能、版本哈希、可重现命令与回放索引摘要。按（物化遭遇、种子、策略文件哈希、后端 jar 哈希）缓存，改规则或档案必然重算。',

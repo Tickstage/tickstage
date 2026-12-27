@@ -175,7 +175,7 @@ function compile(root:string,file:string) {
   for (const [id,f] of Object.entries(pack.fallbacks))
     f.text=expr(f.text,['fallbacks',id,'text'],'string').value;
   const contract={states,slots:pack.slots,actions:[...new Set(pack.rules.filter(r=>r.on==='ui').map(r=>r.id))]};
-  return {file,pack,contract,preview};
+  return {file,pack,contract,preview,at};
 }
 
 export function compileRules(root:string) {

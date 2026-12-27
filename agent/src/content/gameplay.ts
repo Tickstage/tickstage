@@ -58,7 +58,7 @@ export function definitions(root:string,entry:string,locations?:Map<object,Map<s
     for (const statement of body) {
       if (statement.type==='ImportDeclaration') {
         if (statement.importKind==='type') continue;
-        if (locations && statement.source.value==='#stage' && statement.specifiers.every(s=>s.type==='ImportSpecifier' &&
+        if (locations && author!=='project' && statement.source.value==='#stage' && statement.specifiers.every(s=>s.type==='ImportSpecifier' &&
             s.imported.type==='Identifier' && s.local.name===s.imported.name &&
             [author,'defineQuest','defineMinigame'].includes(s.local.name))) continue;
         if (statement.source.value==='#stage' && statement.specifiers.length===1 && statement.specifiers[0].type==='ImportSpecifier' &&
@@ -90,7 +90,7 @@ export function definitions(root:string,entry:string,locations?:Map<object,Map<s
       }
       if (n?.type==='ExportDefaultDeclaration') {
         const c=n.declaration;
-        if (c.type==='CallExpression' && c.callee.type==='Identifier' && (locations?c.callee.name===author:c.callee.name==='project' && scope.get('project')===null) && c.arguments.length===1) {
+        if (c.type==='CallExpression' && c.callee.type==='Identifier' && (locations && author!=='project'?c.callee.name===author:c.callee.name==='project' && scope.get('project')===null) && c.arguments.length===1) {
           exports.set('default',value(c.arguments[0]));
           continue;
         }

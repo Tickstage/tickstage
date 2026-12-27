@@ -64,12 +64,12 @@ test('asset diagnostics point at exact attribute and feedback values, preserving
     rmSync(path.join(root,'assets',file));
   const result=build();
   assert.equal(result.ok,false);
-  assert.equal(result.diagnostics.length,7);
+  assert.equal(result.diagnostics.length,8);
   assert.equal(result.diagnostics.filter((d:any)=>d.file==='src/screens/Market.tick').length,4);
   const values:Record<string,string>={blade:'aurora',orbit:'orbit',preview:'chosen.model',purchase:'coin_chime'};
   for (const d of result.diagnostics) {
     assert.equal(d.code,'MISSING_ASSET');
-    if (d.file==='src/timelines/signature.ts') {
+    if (['src/timelines/signature.ts','src/timelines/overheat.ts'].includes(d.file)) {
       const line=readFileSync(path.join(root,d.file),'utf8').split('\n')[d.line-1];
       assert.ok(line.slice(d.column-1).startsWith("'embers'"));
       continue;
@@ -113,6 +113,8 @@ test('dry run matches real deploy and only unmodified project files can be updat
   writeJson(path.join(link,'content/unrelated.screen.json'),{other:true});
   project.content=project.content.filter((x:string)=>!x.includes('/hud/'));
   writeJson(config,project);
+  const ruleFile=path.join(root,'src/rules/expedition.ts');
+  writeFileSync(ruleFile,readFileSync(ruleFile,'utf8').replace(/fallbacks:[\s\S]*?rules:/,'rules:'));
   rmSync(path.join(root,'assets/blueprints/kiln.bbmodel'));
   rmSync(path.join(root,'assets/blueprints/kiln.motion.json'));
   rmSync(path.join(root,'src/screens/Bestiary.tick'));
@@ -240,4 +242,57 @@ test('unknown weapon and missing socket fail before deployment',()=>{
   config.mounts.fire_drake.seat='missing';
   writeJson(file,config);
   assert.equal(build().diagnostics[0].code,'PLAYER_SEAT');
+});
+
+test('combat links report the originating symbol before either bundle or client actions',()=>{
+  const {root,build}=fixture(true);
+  writeJson(path.join(root,'mct.json'),{});
+  const file=path.join(root,'src/mobs.ts');
+  writeFileSync(file,readFileSync(file,'utf8').replace("mob: 'forge_ember'","mob: 'missing_wave'")
+    .replace("timeline: 'overheat'","timeline: 'missing_music'").replace('id: liveHammer.id',"id: 'bad:strike'")
+    .replace("enemies: ['player_ally']","enemies: ['boss_enemy']"));
+  const lines=readFileSync(file,'utf8').split('\n');
+  for (const result of [build(),tool(root,'content_test',{project:'.',test:'tests/expedition.test.json'}).data]) {
+    assert.equal(result.ok,false);
+    for (const symbol of ['missing_wave','missing_music','bad:strike','boss_enemy']) {
+      const d=result.diagnostics.find((x:any)=>x.symbol===symbol);
+      assert.ok(d,JSON.stringify(result.diagnostics));
+      assert.equal(d.file,'src/mobs.ts');
+      assert.ok(lines[d.line-1].slice(d.column-1).startsWith("'"+symbol+"'"));
+    }
+  }
+});
+
+test('fixed input replays use the compiled skills and preserve every judgment', {
+  skip:!existsSync(path.resolve(STUDIO,'../tickstage-skill/preview/target/skill-preview.jar')) || !combat.core.available
+},()=>{
+  const {root,build}=fixture(true);
+  assert.equal(build().ok,true);
+  const run=()=>tool(root,'combat_tape',{project:'.',tape:'tests/foundry.tape.json'}).data;
+  const report=run();
+  assert.equal(report.ok,true,JSON.stringify(report));
+  assert.deepEqual(run(),report);
+  assert.match(report.traceHash,/^[0-9a-f]{64}$/);
+  assert.equal(report.stats.friendlyDamage,0);
+  assert.equal(report.stats.bySkill['expedition:cleave'],56);
+  assert.equal(report.stats.interrupts,1);
+  assert.equal(report.stats.rejects,2);
+  assert.equal(report.budget.peak.summons,3);
+  assert.equal(report.events.at(-1).value,'defeated');
+});
+
+test('motion sockets and cast marker times identify the exact source token',()=>{
+  const {root,build}=fixture(true);
+  const motion=path.join(root,'assets/blueprints/kiln.motion.json');
+  const timeline=path.join(root,'src/timelines/signature.ts');
+  writeFileSync(motion,readFileSync(motion,'utf8').replace('"socket": "hand_r"','"socket": "broken_hand"'));
+  writeFileSync(timeline,readFileSync(timeline,'utf8').replace('hit:38','hit:39'));
+  const result=build();
+  assert.equal(result.ok,false);
+  for (const [code,token] of [['MODEL_SOCKET','"broken_hand"'],['COMBAT_MARKER',"'hit'"]]) {
+    const d=result.diagnostics.find((v:any)=>v.code===code);
+    assert.ok(d,JSON.stringify(result.diagnostics));
+    const line=readFileSync(path.join(root,d.file),'utf8').split('\n')[d.line-1];
+    assert.ok(line.slice(d.column-1).startsWith(token));
+  }
 });

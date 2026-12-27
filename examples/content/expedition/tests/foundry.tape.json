@@ -1,0 +1,33 @@
+{
+  "seed": 7,
+  "boss": "expedition_smith",
+  "ticks": 260,
+  "weapons": {"blade": "DIAMOND_SWORD", "archer": "BOW"},
+  "inputs": [
+    {"tick": 0, "actor": "boss", "op": "target", "value": "blade"},
+    {"tick": 0, "actor": "boss", "op": "press", "value": "expedition:hammer"},
+    {"tick": 15, "actor": "blade", "op": "press", "value": "expedition:cleave"},
+    {"tick": 23, "actor": "blade", "op": "release"},
+    {"tick": 38, "actor": "archer", "op": "press", "value": "expedition:tide"},
+    {"tick": 41, "actor": "blade", "op": "press", "value": "expedition:cleave"},
+    {"tick": 53, "actor": "blade", "op": "interrupt"},
+    {"tick": 70, "actor": "blade", "op": "swap", "value": "BOW"},
+    {"tick": 71, "actor": "blade", "op": "press", "value": "expedition:cleave"},
+    {"tick": 80, "actor": "blade", "op": "press", "value": "expedition:tide"},
+    {"tick": 96, "actor": "blade", "op": "swap", "value": "DIAMOND_SWORD"},
+    {"tick": 96, "actor": "boss", "op": "target", "value": "archer"},
+    {"tick": 96, "actor": "boss", "op": "press", "value": "expedition:hammer"},
+    {"tick": 102, "actor": "blade", "op": "press", "value": "expedition:guardian"},
+    {"tick": 113, "actor": "blade", "op": "press", "value": "expedition:cleave"},
+    {"tick": 133, "actor": "blade_ally", "op": "melee", "value": "boss"},
+    {"tick": 137, "actor": "blade", "op": "hold"},
+    {"tick": 145, "actor": "blade", "op": "release"},
+    {"tick": 168, "actor": "blade_ally", "op": "melee", "value": "boss"},
+    {"tick": 170, "actor": "archer", "op": "dodge", "value": "8"},
+    {"tick": 172, "actor": "forge_ember0", "op": "melee", "value": "archer"},
+    {"tick": 180, "actor": "forge_ember1", "op": "melee", "value": "blade_ally"},
+    {"tick": 193, "actor": "blade", "op": "target", "value": "forge_ember1"},
+    {"tick": 197, "actor": "blade", "op": "press", "value": "expedition:breaker"},
+    {"tick": 229, "actor": "blade", "op": "press", "value": "expedition:breaker"}
+  ]
+}

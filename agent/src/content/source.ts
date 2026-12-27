@@ -6,6 +6,7 @@ export type Where = { file: string; line: number; column: number; node?: string 
 export type Source = Where & { text: string };
 export interface Diagnostic extends Where {
   code: string;
+  symbol?: string;
   severity: 'error' | 'warning';
   message: string;
   hint?: string;
@@ -19,14 +20,14 @@ export function at(origin: Where, pos: { line: number; column: number }, node?: 
 
 export class CompileError extends Error {
   diagnostic: Diagnostic;
-  constructor(loc: Where, code: string, message: string, hint?: string) {
+  constructor(loc: Where, code: string, message: string, hint?: string, symbol?:string) {
     super(message);
-    this.diagnostic = { ...at(loc, {line: 1, column: 1}, loc.node), severity: 'error', code, message, hint:hint ?? '检查此处的节点属性和 content_schema' };
+    this.diagnostic = { ...at(loc, {line: 1, column: 1}, loc.node), severity: 'error', code, message, ...(symbol?{symbol}:{}), hint:hint ?? '检查此处的节点属性和 content_schema' };
   }
 }
 
-export function fail(loc: Where, code: string, message: string, hint?: string): never {
-  throw new CompileError(loc, code, message, hint);
+export function fail(loc: Where, code: string, message: string, hint?: string, symbol?:string): never {
+  throw new CompileError(loc, code, message, hint, symbol);
 }
 
 export function projectReader(project: string) {

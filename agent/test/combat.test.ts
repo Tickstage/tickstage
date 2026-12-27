@@ -26,7 +26,7 @@ before(() => {
 });
 
 test('战斗工具仅处理模拟、回放、查询、对比与导演', () => {
-  assert.deepEqual(COMBAT_TOOLS.map(t => t.name), ['encounter_simulate', 'encounter_sweep', 'encounter_replay', 'encounter_query', 'encounter_diff', 'encounter_direct']);
+  assert.deepEqual(COMBAT_TOOLS.map(t => t.name), ['combat_tape', 'encounter_simulate', 'encounter_sweep', 'encounter_replay', 'encounter_query', 'encounter_diff', 'encounter_direct']);
 });
 
 describe('回放索引（按字节偏移，不复制、不整体解析）', () => {
@@ -210,4 +210,22 @@ describe('模拟、批测、查询、diff、导演（真实后端）', () => {
     const runs = readdirSync(path.join(ws, 'damage/out/encounter/runs'));
     assert.ok(runs.some((n) => n.startsWith(`${r.data.runId}.damaged-`)), runs.join(','));
   });
+});
+
+test('Paper skill receipts annotate matching damage without double counting melee',async()=>{
+  const {paperJudgments}=await import('../src/combat-replay.ts');
+  const report=paperJudgments([
+    '[TickstageSkill] charge_start tick=1 player=A skill=cleave',
+    '[TickstageSkill] charge_release tick=9 player=A skill=cleave',
+    '[TickstageMobs] damage tick=9 from=a to=b sides=PLAYER_ALLY/BOSS_ENEMY amount=14',
+    '[TickstageSkill] hit_check tick=9 skill=cleave from=a to=b outcome=APPLIED amount=14 crit=false',
+    '[TickstageMobs] damage tick=11 from=guardian to=b sides=PLAYER_ALLY/BOSS_ENEMY amount=2',
+    '[TickstageMobs] faction_skip tick=12 from=a to=guardian sides=PLAYER_ALLY/PLAYER_ALLY',
+  ].join('\n'));
+  assert.equal(report.stats.hits,2);
+  assert.equal(report.stats.damage,16);
+  assert.equal(report.stats.bySkill.cleave,14);
+  assert.equal(report.stats.bySkill.melee,2);
+  assert.equal(report.stats.skips,1);
+  assert.equal(report.stats.friendlyDamage,0);
 });

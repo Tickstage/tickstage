@@ -229,3 +229,85 @@ export function eventMatches(e: any, reason: string): boolean {
   if (why && (why === reason || why.split(':')[1] === reason)) return true;
   return [e.reason, e.code, e.cause, e.choice].some((v) => typeof v === 'string' && (v === reason || v.includes(reason)));
 }
+
+export type Judgment={tick:number;type:string;actor:string;value:string;target?:string;amount:number;crit:boolean};
+
+export function judgmentReport(events:Judgment[],allies:string[]) {
+  const bySkill:Record<string,number>=Object.create(null);
+  const friendly=new Set(allies);
+  const ticks=Math.max(1,events.at(-1)?.tick??0);
+  let hits=0,misses=0,crits=0,damage=0,friendlyDamage=0,rejects=0,interrupts=0,skips=0;
+  const active=new Set<string>();
+  let uptimeTicks=0,previous=0;
+  for (const e of events) {
+    if (active.size) uptimeTicks+=e.tick-previous;
+    previous=e.tick;
+    if (e.type==='charge_start') active.add(e.actor);
+    if (e.type==='charge_release'||e.type==='charge_cancel') active.delete(e.actor);
+    if (e.type==='charge_cancel') interrupts++;
+    if (e.type==='cast_reject') rejects++;
+    if (e.type==='faction_skip') skips++;
+    if (!friendly.has(e.actor)) continue;
+    if (e.type==='hit_check') {
+      if (e.amount>0) hits++;
+      else misses++;
+      if (e.crit && e.amount>0) crits++;
+    }
+    if (e.type!=='damage') continue;
+    if (friendly.has(e.target??'')) friendlyDamage+=e.amount;
+    damage+=e.amount;
+    bySkill[e.value]=(bySkill[e.value]??0)+e.amount;
+  }
+  return {traceHash:sha256(JSON.stringify(events)),events,stats:{ticks,damage,dps:damage*20/ticks,bySkill,
+    hits,misses,crits,interrupts,rejects,skips,friendlyDamage,chargeUptime:uptimeTicks/ticks}};
+}
+
+export function paperJudgments(log:string) {
+  const events:Judgment[]=[];
+  const allies=new Set<string>();
+  const instances=new Map<string,string>();
+  const pending=new Map<string,Judgment>();
+  let first=-1,end=-1;
+  for (const line of log.split('\n')) {
+    const match=line.match(/\[Tickstage(Skill|Mobs|Link)\] (?:(?:Timeline (start|stop) ([\w.-]+))|([a-z_]+)) tick=(\d+) (.*)/);
+    if (!match) continue;
+    const [,plugin,action,timeline,kind,time,detail]=match;
+    const fields=Object.fromEntries([...detail.matchAll(/(\w+)=(\S+)/g)].map(m=>[m[1],m[2]]));
+    const tick=Number(time);
+    if (!Number.isSafeInteger(tick)) throw new Error('无效的战斗 tick');
+    if (first<0) first=tick;
+    if (tick<first || tick-first>72000) throw new Error('战斗日志超过回放范围');
+    if (end>=0 && tick>end) break;
+    let actor=fields.from??fields.actor??fields.player??fields.id??fields.owner??'';
+    let type=kind,value=fields.skill??fields.phase??fields.template??fields.result??detail;
+    if (plugin==='Link') {
+      type=action==='start'?'timeline_start':'timeline_cancel';
+      value=timeline;
+      if (action==='start') instances.set(fields.instance,actor);
+      else actor=instances.get(fields.instance)??actor;
+    }
+    if (fields.sides?.startsWith('PLAYER_ALLY/')) allies.add(fields.from);
+    if (fields.sides?.endsWith('/PLAYER_ALLY')) allies.add(fields.to);
+    if (type==='bar_switch') value=detail.slice(detail.indexOf('slots=')+6);
+    const event={tick:tick-first,type,actor,value,target:fields.to,amount:Number(fields.amount)||0,crit:fields.crit==='true'};
+    const key=[tick,actor,fields.to].join('/');
+    if (type==='damage') {
+      event.value='melee';
+      pending.set(key,event);
+    }
+    if (type==='hit_check') {
+      const damage=pending.get(key);
+      if (damage) {
+        damage.value=value;
+        damage.crit=event.crit;
+        pending.delete(key);
+      }
+    }
+    if (type==='summon_despawn' && fields.reason==='owner_DEATH') end=tick;
+    events.push(event);
+  }
+  if (!events.length) throw new Error('缺少战斗事件');
+  for (const event of pending.values()) events.push({...event,type:'hit_check'});
+  events.sort((a,b)=>a.tick-b.tick);
+  return judgmentReport(events,[...allies]);
+}
