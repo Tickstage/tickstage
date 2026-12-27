@@ -15,7 +15,7 @@ const track=z.strictObject({
   kind:z.enum(['anim','state','event','hit','modelFx','bedrock','decal','ribbon','number','camera','shake','fov','flash','vignette','post','sfx','music','cue']),
   tick:z.number().min(-72000).max(72000).default(0),marker:marker.optional(),anchor:z.enum(['caster','target','socket','world']).default('caster'),
   socket:id.optional(),offset:point.default([0,0,0]),value:z.string().max(96).default(''),length:z.int().min(1).max(1200).default(10),
-  strength:z.number().min(0).max(30).default(1),fallback:z.string().min(1).max(96).optional(),channel:z.enum(['master','music','sfx','ambient','voice']).optional(),
+  strength:z.number().min(0).max(30).default(1),channel:z.enum(['master','music','sfx','ambient','voice']).optional(),
   loop:z.boolean().optional(),priority:priority.optional(),layer:z.enum(['ambient','region','combat','boss']).optional(),
   fade:z.int().min(0).max(1200).default(20),duckDb:z.number().min(0).max(60).default(0),duckTicks:z.int().min(0).max(1200).default(0),
   intro:id.optional(),outro:id.optional(),frames:z.array(frame).min(2).max(64).optional()

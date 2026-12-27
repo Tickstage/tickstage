@@ -32,7 +32,6 @@ export function references(root:string, config:{assets:string;gameplay?:string},
       for (const [k,child] of Object.entries(row)) visit(child,[...p,k]);
     }
     visit(pack,[]);
-    for (const key of Object.keys(pack.fallbacks)) check(at(['fallbacks',key]),'RULE_SCREEN',key,screens.has(key));
   }
   const models=new Map<string,Row>();
   function model(name:string) {

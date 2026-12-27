@@ -43,11 +43,8 @@ test('expedition reproducibly emits verified offline gameplay, standalone packs 
   assert.ok(hashes['gameplay/offline/combat/mobs/smith.json']);
   assert.ok(hashes['gameplay/delivery/expedition/studio-combat/compile-report.json']);
   const report=readJson<any>(path.join(dir,'capabilities.json'));
-  assert.deepEqual(report.capabilities.map((c:any)=>[c.name,c.bit]),[
-    ['MODELS',0],['PARTICLES',1],['SPATIAL_FX',2],['CAMERA_SCREEN',3],['POST_PROCESS',4],['HUD_UI',5],['CUSTOM_AUDIO',7],
-    ['WORLD_OVERLAYS',8],['BEDROCK_PARTICLES',9],['PLAYER_HOST',11],['CONTAINER_UI',12],['ITEM_BLOCK_MODELS',15],['RICH_UI_V2',16],['UI_INSPECTOR',17],['UI_NINE_SLICE',18],['UI_WORLD_HOSTS',19],['MODEL_EXTENDED',20],['PLAYER_WEAPONS',21],['TIMELINE_AUDIO',22],
-  ]);
-  for (const c of report.capabilities) assert.ok(c.mod && c.vanilla && (c.mask & (report.requiredMask|report.testMask)));
+  assert.deepEqual(report,{protocolVersion:2,optionalMask:1,testMask:2,flags:{POST_PROCESS:1,UI_INSPECTOR:2}});
+  assert.equal(Object.keys(hashes).some(file=>file.startsWith('vanilla/')),false);
   assert.ok(deploy().ok);
   const installed=tree(server);
   assert.equal(installed['plugins/TickstageLink/rules/expedition.lagoon.json'],hashes['rules/expedition.lagoon.json']);
@@ -138,8 +135,6 @@ test('dry run matches real deploy and only unmodified project files can be updat
   writeJson(path.join(link,'content/unrelated.screen.json'),{other:true});
   project.content=project.content.filter((x:string)=>!x.includes('/hud/'));
   writeJson(config,project);
-  const ruleFile=path.join(root,'src/rules/expedition.ts');
-  writeFileSync(ruleFile,readFileSync(ruleFile,'utf8').replace(/fallbacks:[\s\S]*?rules:/,'rules:'));
   rmSync(path.join(root,'assets/blueprints/kiln.bbmodel'));
   rmSync(path.join(root,'assets/blueprints/kiln.motion.json'));
   rmSync(path.join(root,'src/screens/Bestiary.tick'));
@@ -319,5 +314,16 @@ test('motion sockets and cast marker times identify the exact source token',()=>
     assert.ok(d,JSON.stringify(result.diagnostics));
     const line=readFileSync(path.join(root,d.file),'utf8').split('\n')[d.line-1];
     assert.ok(line.slice(d.column-1).startsWith(token));
+  }
+});
+
+test('content sources cannot reintroduce optional admission or legacy rule and timeline outputs',()=>{
+  const dir=path.join(STUDIO,'agent/src/content');
+  for (const file of readdirSync(dir,{recursive:true})) {
+    if (!file.endsWith('.ts')) continue;
+    const source=readFileSync(path.join(dir,file),'utf8');
+    assert.doesNotMatch(source,/MOD_OPTIONAL|\bvanilla\b|\bfallbacks\b/);
+    if (['rules.ts','references.ts','timeline.ts','bundle.ts','deploy.ts'].includes(file))
+      assert.doesNotMatch(source,/\bfallback\b/);
   }
 });

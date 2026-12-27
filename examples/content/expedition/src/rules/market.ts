@@ -38,16 +38,6 @@ export default defineRules({
       {id:"glacier",name:"Glacier Heart",category:"relics",model:"pedestal_cyan",cost:18,rarity:"EPIC",description:"Eternal winter",owned:"=glacier",stats:[{label:"Power",value:24},{label:"Speed",value:20},{label:"Luck",value:36}]},
     ],
   },
-  fallbacks:{'market.main':{kind:'chat',text:'Market',options:[
-    {label:"Aurora / 8 gold",action:"market.buy",params:{id:"aurora"}},
-    {label:"Tide Prism / 6 gold",action:"market.buy",params:{id:"tide"}},
-    {label:"Solar Crown / 48 gold",action:"market.buy",params:{id:"solar"}},
-    {label:"Ember Fang / 12 gold",action:"market.buy",params:{id:"ember"}},
-    {label:"Dusk Star / 15 gold",action:"market.buy",params:{id:"dusk"}},
-    {label:"Nova / 36 gold",action:"market.buy",params:{id:"nova"}},
-    {label:"Cinder / 10 gold",action:"market.buy",params:{id:"cinder"}},
-    {label:"Glacier Heart / 18 gold",action:"market.buy",params:{id:"glacier"}},
-  ]}},
   rules:[
     {on:"command",id:"market",actions:[{op:"open",id:"market.main"}]},
     {on:"ui",id:"market.buy",params:{id:"aurora"},checks:[["!aurora","Already owned"],["gold>=8","Not enough gold"],["free>0","Inventory full"]],actions:[{op:"take",item:"gold",amount:8},{op:"give",item:"aurora"},{op:"set",target:"aurora",value:true}],message:"Aurora purchased"},

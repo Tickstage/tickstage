@@ -17,8 +17,6 @@ export default defineRules({
     relics:"=(tide?1:0)+(solar?1:0)+(dusk?1:0)+(glacier?1:0)",
     objective:"=(tide?1:0)+(solar?1:0)+(dusk?1:0)+(glacier?1:0)>=3?'Return to the archive':'Collect astral relics'",
   },
-  fallbacks:{'expedition.hud':{kind:'chat',text:'Expedition',options:[
-  ]}},
   rules:[
   ]
 })

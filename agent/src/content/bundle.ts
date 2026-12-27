@@ -44,36 +44,10 @@ type Compile=(root:string,patterns:string[])=>{compiled:Compiled[];diagnostics:D
 const suffix={textures:'.png',blueprints:'.bbmodel',particles:'.particle.json',sounds:'.ogg'};
 export const assetPath=/^(?:blueprints\/(?:[\w.-]+\.(?:bbmodel|glb|gltf|tmdl|motion\.json)|(?:[\w.-]+\/){0,7}[\w.-]+\.(?:png|jpe?g|bin))|(?:sounds|music)\/[\w.-]+\.ogg|particles\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.particle\.json|textures\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.png)$/;
 
-function capabilities(compiled:Compiled[],assets:string[],skills:boolean,tests:boolean,players:boolean,timelines:ReturnType<typeof compileTimelines>) {
-  const capabilities:{name:string;bit:number;mask:number;mod:string;vanilla:string}[]=[];
-  function add(needed:boolean,bit:number,name:string,mod:string,vanilla:string) {
-    if (needed) capabilities.push({name,bit,mask:2**bit,mod,vanilla});
-  }
-  const keys=new Set([...timelines.values()].flatMap(t=>t.tracks.map(k=>k.kind)));
-  const has=(kind:string)=>assets.some(a=>a.startsWith(kind+'/'));
-  const steps=compiled.flatMap(c=>Object.values(c.screen.reactive?.actionChains??{}).flatMap(chain=>Object.values(chain).flat()));
-  add(has('blueprints'),0,'MODELS','原生骨骼和界面模型','世界模型需 TickstageModel 资源包，否则显示原版宿主。无界面预览');
-  add(keys.has('modelFx')||steps.some(s=>s.kind==='particles'),1,'PARTICLES','粒子爆发和贴图反馈','不显示界面粒子');
-  add(skills||keys.has('decal')||keys.has('ribbon'),2,'SPATIAL_FX','地面范围预警','技能插件使用原版粒子预警');
-  add(keys.has('camera')||keys.has('shake')||keys.has('fov')||keys.has('flash')||keys.has('vignette')||steps.some(s=>s.kind==='shake'),3,'CAMERA_SCREEN','镜头震动','不震动');
-  add(keys.has('post'),4,'POST_PROCESS','后处理','跳过后处理');
-  add(compiled.some(c=>c.screen.modal),5,'HUD_UI','HUD、商城和物品提示','无常驻 HUD 和商城，保留原版物品提示');
-  add(has('sounds')||has('music'),7,'CUSTOM_AUDIO','同步并播放 Ogg 音效','无自定义音效，原版音效仍可用');
-  add(skills||keys.has('number'),8,'WORLD_OVERLAYS','战斗飘字','无三维飘字，伤害仍由服务端结算');
-  add(has('particles'),9,'BEDROCK_PARTICLES','Bedrock 粒子发射器','无发射器，支持基础粒子的旧客户端使用爆发效果');
-  add(players,11,'PLAYER_HOST','玩家分层挂件和战斗动作','保留原版玩家');
-  add(compiled.some(c=>c.screen.inventory!==null),12,'CONTAINER_UI','服务端权威容器和强化','不开放自定义容器和强化按钮');
-  add(players,15,'ITEM_BLOCK_MODELS','按物品数据选择武器皮肤','保留真实物品');
-  add(compiled.some(c=>c.screen.version===2),16,'RICH_UI_V2','响应式控件和覆盖层','不开放富界面及其动作');
-  add(tests,17,'UI_INSPECTOR','仅开发服测试时按 id 查询','不能执行自动化交互测试');
-  add(compiled.some(c=>c.screen.widgets.some(w=>w.kind==='RING'||w.style?.nineSlice||w.style?.repeat||
-    w.style?.textOverflow && w.style.textOverflow!=='CLIP')),18,'UI_NINE_SLICE','九宫格、平铺、冷却环和文本换行','不开放使用扩展样式的界面');
-  add(compiled.some(c=>!!c.screen.host),19,'UI_WORLD_HOSTS','世界面板、轮盘、通知、字幕与节奏条','由服务端提供聊天、标题和原版 BossBar');
-  add(assets.some(f=>/\.(glb|gltf|tmdl|motion\.json)$/.test(f)),20,'MODEL_EXTENDED','蒙皮、材质、弹簧和动画状态','使用资源包刚体部件或原版宿主');
-  add(players,21,'PLAYER_WEAPONS','化身、盔甲、武器动作和坐骑','保留皮肤、原版盔甲、手持物和真实载具');
-  add(timelines.size>0,22,'TIMELINE_AUDIO','时间轴与分轨混音','原版粒子、标题与音效');
-  return {version:1,capabilities,requiredMask:capabilities.filter(c=>c.name!=='UI_INSPECTOR').reduce((v,c)=>v|c.mask,0),
-    testMask:tests?2**17:0,server:'技能、库存、货币与掉落由服务端插件控制。离线工程和测试不会部署到服务器。'};
+function capabilities(tests:boolean,timelines:ReturnType<typeof compileTimelines>) {
+  const post=[...timelines.values()].some(t=>t.tracks.some(k=>k.kind==='post'));
+  return {protocolVersion:2,optionalMask:post?1:0,testMask:tests?2:0,
+    flags:{POST_PROCESS:1,UI_INSPECTOR:2}};
 }
 
 export function bundle(root:string,compile:Compile,validateOnly=false) {
@@ -150,20 +124,6 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
         copyFileSync(png?path.join(root,png.file):path.join(source,key),dest);
         if (png) requireStage(fileSha256(dest)===png.sha256,'art_changed','美术文件已变动，请重新构建');
       }
-      const fallbacks=new Map<string,string>();
-      for (const t of timelines.values()) for (const key of t.tracks) {
-        const event=key.fallback;
-        if (!event || event.startsWith('minecraft:') || !event.includes(':') || !['music','sfx'].includes(key.kind)) continue;
-        requireStage(/^[a-z0-9_][a-z0-9_.-]*:[a-z0-9_][a-z0-9_.-]*$/.test(event) && !event.includes('..'),'timeline_sound',event);
-        const src=(key.kind==='music'?'music/':'sounds/')+key.value+'.ogg';
-        requireStage(!fallbacks.has(event) || fallbacks.get(event)===src,'timeline_conflict',event);
-        fallbacks.set(event,src);
-      }
-      for (const [event,src] of fallbacks) {
-        const dest=path.join(dir,'vanilla',event.replace(':','/')+'.ogg');
-        ensureDir(path.dirname(dest));
-        copyFileSync(path.join(dir,'assets',src),dest);
-      }
       for (const test of config.tests) {
         const src=read(test,start);
         requireStage(src.file.startsWith('tests/'),'test_path','测试必须位于 tests/ 目录');
@@ -176,7 +136,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
       const game=config.gameplay?gameplay(root,dir,config,config.gameplay):undefined;
       for (const model of game?.models??[]) missing({...start,file:config.gameplay!},'blueprints/'+model+'.bbmodel');
       if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
-      writeJson(path.join(dir,'capabilities.json'),capabilities(compiled,assets,!!game?.skills,!!config.tests.length,!!players,timelines));
+      writeJson(path.join(dir,'capabilities.json'),capabilities(!!config.tests.length,timelines));
       const hashes=tree(dir);
       const files=Object.keys(hashes).sort().map(path=>({path,sha256:hashes[path]}));
       const info={version:1,id:config.id,namespace:config.namespace,files};

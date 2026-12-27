@@ -17,10 +17,6 @@ export default defineRules({
       {id:'vault',name:'03    The treasury',description:'Bring 48 gold ingots to the archive.',progress:'=min(1,gold/48)'}
     ]
   },
-  fallbacks:{'expedition.quests':{kind:'chat',text:'Daily dispatch',options:[
-    {label:'Claim 12 gold',action:'quest.resolve',params:{decision:'claim'}},
-    {label:'Abandon',action:'quest.resolve',params:{decision:'abandon'}}
-  ]}},
   rules:[
     {on:'command',id:'journal',actions:[{op:'open',id:'expedition.quests'}]},
     {on:'ui',id:'quest.resolve',params:{decision:'claim'},checks:[['last!=day','Already resolved']],actions:[

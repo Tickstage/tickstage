@@ -15,7 +15,6 @@ export default defineRules({
     status:"=done>0?'MYTHIC +16':blade==1 && ember>0?'LEGENDARY +10':'Insert items'",
     progress:'=done>0?1:blade==1 && ember>0?0.72:0',canUpgrade:'=blade==1 && ember>0'
   },
-  fallbacks:{'expedition.foundry':{kind:'chat',text:'Astral Foundry',options:[{label:'Temper',action:'forge.upgrade'}]}},
   rules:[
     {on:'admin',id:'forgekit',actions:[{op:'set',target:'kit',value:true}]},
     {on:'command',id:'foundry',actions:[{op:'open',id:'expedition.foundry'}]},
