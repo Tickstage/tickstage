@@ -1,3 +1,4 @@
+import { checkShaders } from './content/shader.ts';
 import { compileTimelines, lanes } from './content/timeline.ts';
 import { compileRules } from './content/rules.ts';
 import { compilePlayers } from './content/players.ts';
@@ -64,7 +65,7 @@ function compileEntries(root:string, patterns?:string[], write=true) {
   const names = new Map<string, string>();
   let rules:ReturnType<typeof compileRules>=new Map();
   let timelines:ReturnType<typeof compileTimelines>=new Map();
-  try { rules=compileRules(root); timelines=compileTimelines(root); }
+  try { if (!patterns) checkShaders(root); rules=compileRules(root); timelines=compileTimelines(root); }
   catch (e) {
     if (!(e instanceof CompileError)) throw e;
     return {compiled,diagnostics:[e.diagnostic],art:[] as Art[],rules,timelines};

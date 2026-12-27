@@ -29,6 +29,7 @@ export function rich(view:View,css:Declarations,w:Widget) {
     return v;
   };
   w.style = visual(css);
+  if (a.shader) w.style.shader=a.shader;
   switch (w.kind) {
     case 'RING':
       const ringColor=(key:string,fallback:string)=>{

@@ -13,7 +13,7 @@ const host = ['id','class','style','version','provider','ttl','priority'];
 const common = ['id','class','style','v-if','v-show','v-for',':key',':active'];
 export const COMPONENTS: Record<string,string[]> = {
   CooldownRing: [...common,':progress','progress','ring-color','ring-color-argb','track-color','track-color-argb','text','thickness',':text','texture-id','src',':texture'],
-  Image: [...common,':texture','src','texture-asset-id','fit','tint'],
+  Image: [...common,'shader',':texture','src','texture-asset-id','fit','tint'],
   TextInput: [...common,'v-model','placeholder','value','max-length','focused-color'],
   ScrollList: [...common,'content-height','scroll-bar-color'],
   ModelView: [...common,':model','src','model-id','anim-clip','auto-rotate','yaw','pitch','scale'],
@@ -27,8 +27,8 @@ export const COMPONENTS: Record<string,string[]> = {
   Container: ['id','class','style','version','provider','title','inventory-x','inventory-y','match-title','match-size','match-type'],
   Screen: ['id','class','style','version','modal','provider','title','inventory-x','inventory-y'],
   ItemSlot: ['slot','id','class','style','index','label','locked'],
-  Label: [...common,':text'], Panel: common, div: common,
-  Button: [...common,':disabled',':text','@click',':enabled'],
+  Label: [...common,':text'], Panel: [...common,'shader'], div: common,
+  Button: [...common,'shader',':disabled',':text','@click',':enabled'],
   ProgressBar: [...common,':progress','progress'],
 };
 

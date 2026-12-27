@@ -1,3 +1,4 @@
+import { checkShaders } from './shader.ts';
 import { compileTimelines,timelineSchema,assetPosition } from './timeline.ts';
 import { references } from './references.ts';
 import { ruleGuide } from './rules.ts';
@@ -42,11 +43,11 @@ export const bundleGuide={
 
 type Compiled=Compilation & {screen:Screen;entry:string};
 type Compile=(root:string,patterns:string[])=>{compiled:Compiled[];diagnostics:Diagnostic[];art:Art[];rules:ReturnType<typeof compileRules>;timelines:ReturnType<typeof compileTimelines>};
-const suffix={textures:'.png',blueprints:'.bbmodel',particles:'.particle.json',sounds:'.ogg'};
-export const assetPath=/^(?:blueprints\/(?:[\w.-]+\.(?:bbmodel|glb|gltf|tmdl|geo\.json|animation\.json|motion\.json)|(?:[\w.-]+\/){0,7}[\w.-]+\.(?:png|jpe?g|bin))|(?:sounds|music)\/[\w.-]+\.ogg|particles\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.particle\.json|textures\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.png)$/;
+const suffix={shaders:'.fsh',textures:'.png',blueprints:'.bbmodel',particles:'.particle.json',sounds:'.ogg'};
+export const assetPath=/^(?:shaders\/[A-Za-z_][\w.-]{0,47}\.fsh|blueprints\/(?:[\w.-]+\.(?:bbmodel|glb|gltf|tmdl|geo\.json|animation\.json|motion\.json)|(?:[\w.-]+\/){0,7}[\w.-]+\.(?:png|jpe?g|bin))|(?:sounds|music)\/[\w.-]+\.ogg|particles\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.particle\.json|textures\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.png)$/;
 
-function capabilities(tests:boolean,timelines:ReturnType<typeof compileTimelines>) {
-  const post=[...timelines.values()].some(t=>t.tracks.some(k=>k.kind==='post'));
+function capabilities(tests:boolean,shaders:boolean,timelines:ReturnType<typeof compileTimelines>) {
+  const post=shaders || [...timelines.values()].some(t=>t.tracks.some(k=>k.kind==='post'));
   return {protocolVersion:2,optionalMask:post?1:0,testMask:tests?2:0,
     flags:{POST_PROCESS:1,UI_INSPECTOR:2}};
 }
@@ -69,12 +70,14 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
     const assets=[...raw.filter(k=>!sheets.inputs.has(k)),...sheets.generated.keys(),...outputs].sort();
     const available=new Set(assets);
     for (const key of assets) requireStage(assetPath.test(key),'asset_path','不支持的资源路径 '+key);
+    checkShaders(root,config.assets);
     const missing=(at:Where,key:string)=>{
       if (key.endsWith('.bbmodel') && ['.geo.json','.glb','.gltf','.tmdl'].some(ext=>available.has(key.slice(0,-8)+ext))) return;
       if (!available.has(key)) diagnostics.push({...at,code:'MISSING_ASSET',symbol:key,severity:'error',message:'缺少资源 '+config.assets+'/'+key});
     };
     for (const t of timelines.values()) for (const key of t.tracks) {
       const at=assetPosition(key,'value');
+      if (key.kind==='model_shader') missing(at,'shaders/'+key.value+'.fsh');
       if (key.kind==='sfx') missing(at,'sounds/'+key.value+'.ogg');
       if (key.kind==='music') for (const field of ['value','intro','outro'] as const) if (key[field]) missing(assetPosition(key,field),'music/'+key[field]+'.ogg');
       if (key.kind==='bedrock') missing(at,'particles/'+key.value+'.particle.json');
@@ -142,7 +145,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
       const game=config.gameplay?gameplay(root,dir,config,config.gameplay):undefined;
       for (const model of game?.models??[]) missing({...start,file:config.gameplay!},'blueprints/'+model+'.bbmodel');
       if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
-      writeJson(path.join(dir,'capabilities.json'),capabilities(!!config.tests.length,timelines));
+      writeJson(path.join(dir,'capabilities.json'),capabilities(!!config.tests.length,assets.some(k=>k.startsWith('shaders/')),timelines));
       const hashes=tree(dir);
       const files=Object.keys(hashes).sort().map(path=>({path,sha256:hashes[path]}));
       const info={version:1,id:config.id,namespace:config.namespace,files};

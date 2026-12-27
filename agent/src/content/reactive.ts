@@ -7,7 +7,7 @@ import { compileExpr, literal, parse, pathOf, identifier } from './expr.ts';
 import type { Expr, Scalar, Shape, Typed } from './expr.ts';
 
 export type Definition = {name:string;kind:string;init:Node;loc:Where;source:Source};
-export type AssetRef = Where & {background?:boolean;kind:'sounds'|'particles'|'textures'|'blueprints';id?:string};
+export type AssetRef = Where & {background?:boolean;kind:'sounds'|'particles'|'textures'|'blueprints'|'shaders';id?:string};
 export type Step = {kind:string;name?:string;value?:Scalar};
 export type Binding = {
   id:string; children?:Binding[]; group?:boolean; flow?:boolean; x?:number;y?:number;width?:number;height?:number;

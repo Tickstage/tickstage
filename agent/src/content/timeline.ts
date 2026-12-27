@@ -12,7 +12,12 @@ const marker=z.enum(['release','hit','end']);
 const frame=z.strictObject({tick:z.int().min(0).max(72000),x:z.number(),y:z.number(),z:z.number(),
   yaw:z.number(),pitch:z.number().min(-90).max(90),fov:z.number().min(1).max(170)});
 const track=z.strictObject({
-  kind:z.enum(['anim','state','event','hit','modelFx','bedrock','decal','ribbon','number','camera','shake','fov','flash','vignette','post','sfx','music','cue']),
+  kind:z.enum(['anim','state','event','hit','modelFx','bedrock','decal','ribbon','number','camera','shake','fov','flash','vignette','post','sfx','music','cue','ground_shatter','hitstop','model_shader']),
+  at:z.number().min(0).max(72000).optional(),duration:z.int().min(1).max(1200).optional(),
+  radius:z.number().min(.1).max(32).optional(),count:z.int().min(1).max(256).optional(),
+  upward:z.number().min(0).max(3).optional(),spread:z.number().min(0).max(2).optional(),
+  gravity:z.number().min(.01).max(1).optional(),waveSpeed:z.number().min(.1).max(16).optional(),
+  tilt:z.number().min(0).max(90).optional(),shake:z.number().min(0).max(.5).optional(),shader:id.optional(),
   tick:z.number().min(-72000).max(72000).default(0),marker:marker.optional(),anchor:z.enum(['caster','target','socket','world']).default('caster'),
   socket:id.optional(),offset:point.default([0,0,0]),value:z.string().max(96).default(''),length:z.int().min(1).max(1200).default(10),
   strength:z.number().min(0).max(30).default(1),channel:z.enum(['master','music','sfx','ambient','voice']).optional(),
@@ -31,7 +36,10 @@ export const timelineSchema=z.strictObject({
   if (s.region && s.region.min.some((n,i)=>n>s.region!.max[i])) issue(['region'],'区域边界颠倒');
   s.tracks.forEach((k,i)=>{
     const bad=(field:string,msg:string)=>issue(['tracks',i,field],msg);
-    const at=k.tick+(k.marker?s.markers[k.marker]??NaN:0);
+    if (k.at!==undefined && (k.tick || k.marker)) bad('at','绝对时间与相对时间冲突');
+    if (k.kind==='hitstop' && (k.duration??4)>12) bad('duration','顿帧时长超限');
+    if (k.kind==='model_shader' && !id.safeParse(k.shader??k.value).success) bad('shader','需要着色器名称');
+    const at=(k.at??k.tick)+(k.marker?s.markers[k.marker]??NaN:0);
     if (!Number.isFinite(at)) bad('marker','缺少离线标记时刻');
     if (at<0 || at>72000 || s.duration && at>=s.duration) bad('tick','超出时间轴');
     if (k.anchor==='socket' && !k.socket) bad('anchor','请指定挂点');
@@ -43,14 +51,19 @@ export const timelineSchema=z.strictObject({
     if ((k.kind==='music'||k.kind==='sfx') && !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(k.value)) bad('value','无效音频资源');
     if (k.kind==='music' && !k.loop && k.loop!==undefined && !s.duration) bad('loop','一次性曲目需要结束时间');
   });
-}).transform(s=>({...s,tracks:s.tracks.map(k=>({...k,channel:k.channel??(k.kind==='music'?'music':'sfx'),
+}).transform(s=>({...s,tracks:s.tracks.map(({at,duration,shader,...k})=>({
+  ...k,tick:at??k.tick,length:duration??(k.kind==='hitstop'?4:k.length),value:shader??k.value,
+  ...(k.kind==='ground_shatter'?{radius:k.radius??4,count:k.count??48,upward:k.upward??.55,spread:k.spread??.17,
+    gravity:k.gravity??.07,waveSpeed:k.waveSpeed??1,tilt:k.tilt??28}:{}),
+  ...(k.kind==='hitstop'?{shake:k.shake??.035,radius:k.radius??16}:{}),
+  channel:k.channel??(k.kind==='music'?'music':'sfx'),
   loop:k.loop??k.kind==='music',priority:k.priority??(k.layer?{ambient:10,region:30,combat:60,boss:90}[k.layer]:s.priority)}))}));
 export const defineTimeline=(data:z.input<typeof timelineSchema>)=>timelineSchema.parse(data);
 type Timeline=ReturnType<typeof defineTimeline>;
 
 const positionsByKey=new WeakMap<object,Map<string,Where>>();
 export function assetPosition(key:object,field:string) {
-  return positionsByKey.get(key)!.get(field)!;
+  return positionsByKey.get(key)!.get(field)??positionsByKey.get(key)!.get(field==='value'?'shader':'kind')!;
 }
 
 export function compileTimelines(root:string) {

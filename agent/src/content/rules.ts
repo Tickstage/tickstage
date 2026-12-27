@@ -30,7 +30,8 @@ const action=z.discriminatedUnion('op',[
   z.strictObject({...base,op:z.literal('hud.vanilla'),hide:z.array(z.enum(hudElements)).max(13)}),
   z.strictObject({...base,op:z.enum(['wardrobe.unlock','wardrobe.equip','wardrobe.unequip']),id}),
   z.strictObject({...base,op:z.enum(['give','take']),item:id,amount:amount.default(1),slot:slot.optional(),name:text.optional()}),
-  z.strictObject({...base,op:z.enum(['credit','debit']),amount}),
+  z.strictObject({...base,op:z.enum(['credit','debit']),amount,currency:z.enum(['points','playerpoints','builtin','vault','auto']).optional()}),
+  z.strictObject({...base,op:z.literal('mm.cast'),skill:id,target:z.enum(['self','target'])}),
   z.strictObject({...base,op:z.enum(['set','add']),target:key,value:scalar}),
   z.strictObject({...base,op:z.enum(['open','hud','hide','start','advance','accept','equip','mount','custom','removeWaypoint','timeline.play','timeline.stop']),id}),
   z.strictObject({...base,op:z.enum(['close','patch','unequip','dismount'])}),
@@ -48,7 +49,7 @@ const quest=z.strictObject({
   id,repeatable:z.boolean().default(false),cooldown:z.int().nonnegative().default(0),hud:id.optional(),
   waypoint:z.strictObject({title:text,at:point}).optional(),
   steps:z.array(z.strictObject({on:z.enum(['deliver','kill','mob','region','block','entity','score','ui','custom']),
-    id,count:z.int().positive().default(1),center:point.optional(),radius:z.number().positive().optional()})).min(1).max(64),
+    id:id.optional(),mob:z.string().regex(/^mm:[a-zA-Z_][\w.-]{0,63}$/).optional(),count:z.int().positive().default(1),center:point.optional(),radius:z.number().positive().optional()}).refine(s=>s.mob!==undefined?s.id===undefined && s.on==='kill':s.id!==undefined,'需要目标 id 或击杀目标 mob')).min(1).max(64),
   rewards:chain
 });
 const grade=z.enum(['GOOD','PERFECT','MISS']);
@@ -168,7 +169,7 @@ function compile(root:string,file:string) {
       if ('slot' in a && a.slot!==undefined && !Object.hasOwn(pack.slots,a.slot)) error([...p,'slot'],'未声明槽位');
       if ('item' in a && !Object.hasOwn(pack.items,a.item)) error([...p,'item'],'未知物品 '+a.item);
       if ('amount' in a) a.amount=expr(a.amount,[...p,'amount'],'number').value;
-      if ('target' in a) {
+      if ('target' in a && a.op!=='mm.cast') {
         if (!['player','session','global'].includes(pack.sources[a.target]?.kind)) error([...p,'target'],'变量不可写');
         if (a.op==='add' && env.get(a.target)!=='number') error([...p,'target'],'只能累加数字');
         a.value=expr(a.value,[...p,'value'],a.op==='add'?'number':env.get(a.target)).value;

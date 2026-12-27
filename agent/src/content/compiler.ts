@@ -130,6 +130,10 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
       Object.assign(view.binding,flowStyle(css));
       if (tag==='div'||tag==='Screen') Object.assign(view.binding,{group:true,x,y,width,height});
     }
+    if ('shader' in attrs) {
+      if (version!=='2' || !validId(attrs.shader)) fail(loc,'UI_SHADER','需要 v2 和有效着色器名称');
+      assets.push({...loc,node:id,kind:'shaders',id:attrs.shader});
+    }
     const color = (value('color') ?? '#FFFFFF').toUpperCase();
     const state = (key:string, type?:string) => {
       if (!Object.hasOwn(provider.states,key) || (type && provider.states[key] !== type))

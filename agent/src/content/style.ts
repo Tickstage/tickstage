@@ -204,6 +204,7 @@ export function visual(css:Declarations) {
 }
 type Interaction = {bgArgb?:string; borderArgb?:string; textColorArgb?:string; scale:number};
 export interface Visual {
+  shader?:string;
   nineSlice?:number[]; repeat?:boolean; textOverflow?:string;
   bgTexture?:string; hoverTexture?:string; disabledTexture?:string;
   hoverStyle?:Interaction; activeStyle?:Interaction;
