@@ -1,0 +1,4 @@
+<template><Hud anchor="top-left" offset-x="10" offset-y="10"><slot /></Hud></template>
+<style scoped>
+Hud { width: 175px; height: 54px; background: var(--panel); border-width: 1px; border-color: var(--edge); border-radius: var(--radius); }
+</style>

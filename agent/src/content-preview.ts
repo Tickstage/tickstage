@@ -88,13 +88,24 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
     rect(0,0,viewport.width,viewport.height,'#172636');
     parts.push(`<g transform="scale(${guiScale}) translate(${x} ${y}) scale(${scale})">`);
   }
-  if (!screen.anchor && !screen.matchRarity) {
+  if (!screen.host && !screen.anchor && !screen.matchRarity) {
     rect(0, 0, width, height, '#0c1221', '#b49262');
     rect(1, 1, width - 2, 24, '#251f32');
     parts.push('<path fill="#ffce85" d="M16 8l6 6-6 6-6-6Z"/><path fill="#0c1221" d="M16 11l3 3-3 3-3-3Z"/>');
     label(29, 10, screen.title, '#fff2d5');
     label(width - 22, 10, 'ESC', '#abb8d5', true);
     rect(12, 24, width - 24, 1, '#76544a');
+  }
+  const toast=screen.host?.kind==='TOAST';
+  if (toast) parts.push('<g id="notice">');
+  const sectors=screen.host?.kind==='RADIAL'?screen.widgets.filter(w=>w.kind==='BUTTON'):[];
+  const r=Math.min(width,height)/2-4;
+  for (let i=0;i<sectors.length;i++) {
+    const step=Math.PI*2/sectors.length;
+    const a=(i-.5)*step+.015,b=(i+.5)*step-.015;
+    const point=(angle:number,d:number)=>[width/2+Math.sin(angle)*d,height/2-Math.cos(angle)*d].join(' ');
+    const arc=(d:number,dir:number)=>' A '+d+' '+d+' 0 '+(b-a>Math.PI?1:0)+' '+dir+' ';
+    parts.push('<path fill="'+(i?'#17263C':'#875021')+'" stroke="#DFAD6C" d="M '+point(a,r)+arc(r,1)+point(b,r)+' L '+point(b,24)+arc(24,0)+point(a,24)+' Z"/>');
   }
   const images = new Map<string,string|undefined>();
   let embedded = 0;
@@ -104,7 +115,10 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
     if (w.style) {
       const s = w.style, width = w.width, height = w.height, b = s.borderWidth;
       const parent = w.scrollParentId && parents.get(w.scrollParentId);
-      const x = w.x+(parent ? parent.x : 0), y = w.y+(parent ? parent.y : 0);
+      if (sectors.length && w.kind!=='BUTTON') continue;
+      const theta=sectors.indexOf(w)*Math.PI*2/sectors.length;
+      const x=sectors.length?screen.width/2+r*.69*Math.sin(theta)-width/2:w.x+(parent?parent.x:0);
+      const y=sectors.length?screen.height/2-r*.69*Math.cos(theta)-height/2:w.y+(parent?parent.y:0);
       const id = 'widget-'+(++serial);
       const clipId = w.kind==='SCROLL'?w.id:id;
       const opacity = s.opacity*(w.enabled===false?s.disabledOpacity:1);
@@ -158,6 +172,10 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
         label(x+width/2,y+height/2+23,w.modelId!+' / 3D','#ABCFDB',true);
       } else if (w.kind==='SCROLL' && w.contentHeight!>height) {
         rect(x+width-4,y,2,Math.max(8,Math.floor(height*height/w.contentHeight!)),cssColor(w.scrollBarColorArgb!));
+      } else if (w.id===screen.host?.timingId) {
+        rect(x+.23*width,y,.54*width,height,'#37BBAA');
+        rect(x+.41*width,y,.18*width,height,'#FFCB65');
+        rect(x+.46*width,y,3,height,'#FFFFFF');
       } else if (w.kind==='BAR') rect(x+b,y+b,(width-2*b)*Number(w.progress),height-2*b,w.color);
       else if (w.kind==='RING' || w.kind==='LABEL' || w.kind==='BUTTON' || w.kind==='INPUT') {
         const align = s.textAlign ?? (w.kind==='BUTTON'||w.kind==='RING'?'CENTER':'LEFT');
@@ -198,9 +216,14 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
     const x = inventory.x + i % 9 * 18, y = inventory.y + Math.floor(i / 9) * 18 + (i >= 27 ? 4 : 0);
     rect(x - 1, y - 1, 18, 18, '#111c30', i >= 27 ? '#655548' : '#34425b');
   }
+  if (toast) {
+    rect(4,height-3,width*.75,1,'#FFCB65');
+    parts.push('</g>');
+    for (let i=1;i<3;i++) parts.push('<use xlink:href="#notice" y="'+i*(height+4)+'"/>');
+  }
   if (viewport) parts.push('</g>');
   const zoom = viewport?1:Math.min(3, 2048 / Math.max(width, height));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${viewport?.width??width}" height="${viewport?.height??height}" font-family="Arial,PingFang SC,DejaVu Sans,sans-serif" font-size="9">${parts.join('')}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${viewport?.width??width}" height="${viewport?.height??(toast?height*3+8:height)}" font-family="Arial,PingFang SC,DejaVu Sans,sans-serif" font-size="9">${parts.join('')}</svg>`;
   let renderer: typeof import('@resvg/resvg-js');
   try { renderer = createRequire(import.meta.url)('@resvg/resvg-js'); }
   catch { throw new ToolError('renderer_unavailable', '请在 agent 安装适配本机的 @resvg/resvg-js 可选依赖', EXIT.RUNTIME); }

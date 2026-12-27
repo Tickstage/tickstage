@@ -1,0 +1,20 @@
+{
+  "steps": [
+    {"action":"serverCmd","cmd":"tp {player} 0.5 61 0.1 0 0.8"},
+    {"action":"open","screen":"trail.board"},
+    {"action":"open","screen":"trail.wheel"},
+    {"action":"expectText","id":"#take","contains":"Accept"},
+    {"action":"click","id":"#take"},
+    {"action":"expectHudNode","id":"#route","contains":"0 / 3"},
+    {"action":"radialSelect","id":"#guide"},
+    {"action":"expectText","id":"#subtitle","contains":"brass beacon"},
+    {"action":"radialSelect","id":"#forge"},
+    {"action":"expectVisible","id":"#hammer"},
+    {"action":"timingPress","id":"#hammer"},
+    {"action":"waitTicks","n":28},
+    {"action":"timingPress","id":"#hammer"},
+    {"action":"waitTicks","n":28},
+    {"action":"timingPress","id":"#hammer"},
+    {"action":"expectHudNode","id":"#route","contains":"complete"}
+  ]
+}

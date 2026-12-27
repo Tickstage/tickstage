@@ -7,6 +7,9 @@ import { parseCss, select } from './style.ts';
 
 import type { Definition, Binding } from './reactive.ts';
 
+import { hosts } from './hosts.ts';
+
+const host = ['id','class','style','version','provider','ttl','priority'];
 const common = ['id','class','style','v-if','v-show','v-for',':key',':active'];
 export const COMPONENTS: Record<string,string[]> = {
   CooldownRing: [...common,':progress','progress','ring-color','ring-color-argb','track-color','track-color-argb','text','thickness',':text','texture-id','src',':texture'],
@@ -14,6 +17,11 @@ export const COMPONENTS: Record<string,string[]> = {
   TextInput: [...common,'v-model','placeholder','value','max-length','focused-color'],
   ScrollList: [...common,'content-height','scroll-bar-color'],
   ModelView: [...common,':model','src','model-id','anim-clip','auto-rotate','yaw','pitch','scale'],
+  WorldPanel: [...host,'anchor','entity','yaw','scale','distance','interactive'],
+  Toast: [...host,'dedupe'],
+  Radial: [...host,'key'],
+  Overlay: [...host,'key'],
+  TimingBar: common,
   Hud: ['id','class','style','version','provider','anchor','offset-x','offset-y'],
   Tooltip: ['id','class','style','version','match-rarity'],
   Screen: ['id','class','style','version','modal','provider','title','inventory-x','inventory-y'],
@@ -202,7 +210,7 @@ export function expand(file: Source, read: Reader) {
       if (view.text || ':text' in attrs) fail(loc,'UI_TEXT','不能同时设置 text 和其他文字');
       view.text=attrs.text;
     }
-    if (view.children.length && !['Screen','Hud','Tooltip','div','Panel','ScrollList'].includes(view.tag))
+    if (view.children.length && ![...hosts,'Screen','Hud','Tooltip','div','Panel','ScrollList'].includes(view.tag))
       fail(loc,'UI_CHILDREN',view.tag + ' 不能包含控件');
     if (view.text && !['Label','Button','CooldownRing'].includes(view.tag)) fail(loc,'UI_TEXT',view.tag + ' 不能包含文字');
     return view;

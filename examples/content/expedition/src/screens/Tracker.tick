@@ -1,0 +1,20 @@
+<template>
+  <QuestTracker id="trail.tracker" provider="trail">
+    <SkillSlot id="strikes" :progress="progress" text="G" />
+    <Label id="questName">ASTRAL FOUNDRY</Label>
+    <WaypointTracker id="route" :text="objective" />
+    <ChargeBar id="done" :progress="progress" />
+  </QuestTracker>
+</template>
+<style scoped>
+#strikes { left: 9px; top: 11px; }
+#questName { left: 48px; top: 8px; width: 120px; height: 12px; color: var(--ink); }
+#route { left: 48px; top: 23px; width: 120px; }
+#done { left: 48px; top: 40px; width: 113px; }
+</style>
+<script setup lang="ts">
+import QuestTracker from '../components/QuestTracker.tick'
+import WaypointTracker from '../components/WaypointTracker.tick'
+import SkillSlot from '../components/SkillSlot.tick'
+import ChargeBar from '../components/ChargeBar.tick'
+</script>

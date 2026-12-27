@@ -1,0 +1,4 @@
+<template><Panel><slot /></Panel></template>
+<style scoped>
+Panel { background: var(--panel); border-width: 1px; border-color: var(--edge); color: var(--ink); }
+</style>

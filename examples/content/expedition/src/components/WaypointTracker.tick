@@ -1,0 +1,4 @@
+<template><Label><slot /></Label></template>
+<style scoped>
+Label { height: 12px; color: var(--on-accent); text-overflow: ellipsis; }
+</style>

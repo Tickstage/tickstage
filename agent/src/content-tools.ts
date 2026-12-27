@@ -14,7 +14,7 @@ import type { ToolDef, ToolEnv, ToolOutput } from './tools.ts';
 import { EXIT, ToolError, keyOf, realish, sha256, writeAtomic, writeJson } from './util.ts';
 
 const project = { type: 'string', minLength: 1, description: '含 src/screens、src/hud 或 src/tooltips 的内容工程，路径须位于工作区内' };
-const screen = { type: 'string', description: 'Screen、Hud 或 Tooltip 的 id。仅有一个 Screen 时默认选择它' };
+const screen = { type: 'string', description: 'Screen、Hud、Tooltip、WorldPanel、Radial、Toast 或 Overlay 的 id。仅有一个 Screen 时默认选择它' };
 const state = {
   type: 'object', maxProperties: 128, additionalProperties: { type: ['string','boolean','number','array','object'], maxLength: 512, maxItems:256 },
   description: '预览数据，例 {"status":"LEGENDARY +10","progress":0.72,"canUpgrade":true}。状态名见 content_inspect 的 provider.states',
@@ -113,7 +113,7 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
   const root = realish(path.resolve(env.cwd, args.project));
   const {compiled,diagnostics,art}=compileEntries(root,undefined,mode==='preview'||mode==='build');
   const screens = compiled.map(({ screen, entry }) => ({ id: screen.id, provider: screen.provider, entry,
-    kind:screen.anchor?'hud':screen.matchRarity?'tooltip':'screen' }));
+    kind:screen.host?.kind??(screen.anchor?'hud':screen.matchRarity?'tooltip':'screen') }));
   const base = { screens, diagnostics, ...(art.length?{art}:{}), inGameVerified: false };
   if (diagnostics.some(d => d.severity === 'error')) return { exitCode: EXIT.INVALID, data: { ok: false, status: 'invalid', ...base } };
   const success = (extra: Record<string, unknown>): ToolOutput => ({ exitCode: EXIT.OK, data: { ok: true, ...base, ...extra } });
@@ -277,6 +277,11 @@ export const CONTENT_TOOLS: ToolDef[] = [
         layout:'循环支持 Panel、div、Button、Label、Image、ProgressBar、CooldownRing、ModelView，展开后最多 8 个模型。flex 和 grid 按编译尺寸重新排列。v-if 移除位置，v-show 保留位置。输入框绑定字符串 ref。',
         preview:'在 state 中同时传 provider 数据和可选 ref 覆盖值。真实扣费、库存与动作授权由服务器复核。',
       },
+      hosts:{bit:19,entries:['WorldPanel','Radial','Toast','Overlay'],
+        anchor:'WorldPanel 使用 anchor="x y z" 或 entity 加相对偏移。默认朝向相机，yaw 固定角度，interactive 启用准星点击。',
+        input:'Radial 按住 V，释放确认，Esc 取消。Overlay 内可放一个 TimingBar，用 G 发起判定，key 可改为单个字母或数字。',
+        lifetime:'ttl 单位为 tick，Toast 默认 80，按 priority 降序显示三个，dedupe 相同则替换。',
+        example:'examples/content/expedition/src/screens/Board.tick',tests:['radialSelect','timingPress']},
       overlays:{entries:['src/hud','src/tooltips'],anchors,rarities,tooltipProvider,offsets:'相对锚点的有符号 GUI px，向右、向下为正',sizes:'1280x720,1920x1080'},
       entry: 'src/screens/**/*.tick', example: 'examples/content/forge',
       provider: { path: 'providers/<provider>.json', example: { states: { canUpgrade: 'boolean' }, actions: ['forge.upgrade'] } },

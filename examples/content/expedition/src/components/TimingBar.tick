@@ -1,0 +1,4 @@
+<template><TimingBar /></template>
+<style scoped>
+TimingBar { width: 240px; height: 10px; background: var(--well); color: var(--accent); }
+</style>

@@ -1,0 +1,26 @@
+<template>
+  <WorldPanel id="trail.board" provider="trail" anchor="0.5 63.10 4.5" scale="0.019" distance="28" interactive>
+    <Label id="banner">E X P E D I T I O N     /     01</Label>
+    <TargetCard id="order">
+      <Label id="brief">The Astral Foundry</Label>
+      <Label id="progressText" :text="objective" />
+      <ChargeBar id="trialProgress" :progress="progress" />
+    </TargetCard>
+    <Button id="take" :text="button" @click="track" />
+  </WorldPanel>
+</template>
+<style scoped>
+WorldPanel { width: 162px; height: 91px; background: var(--window); border-width: 1px; border-color: var(--headline); }
+Label { width: 100%; height: 12px; text-align: center; color: var(--headline); }
+#banner { top: 5px; }
+#order { left: 8px; top: 20px; width: 146px; height: 39px; }
+#brief { top: 4px; color: var(--ink); }
+#progressText { top: 17px; color: var(--muted); }
+#trialProgress { left: 10px; top: 31px; width: 126px; }
+#take { left: 21px; top: 64px; width: 120px; height: 20px; background: var(--button); border-width: 1px; border-color: var(--headline); color: var(--on-button); text-align: center; }
+</style>
+<script setup lang="ts">
+import TargetCard from '../components/TargetCard.tick'
+import ChargeBar from '../components/ChargeBar.tick'
+const track = useAction('trail.track')
+</script>

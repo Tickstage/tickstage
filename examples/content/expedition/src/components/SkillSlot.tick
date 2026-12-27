@@ -1,0 +1,4 @@
+<template><CooldownRing thickness="3" track-color="#493942"><slot /></CooldownRing></template>
+<style scoped>
+CooldownRing { width: 32px; height: 32px; color: var(--on-accent); text-align: center; }
+</style>

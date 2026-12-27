@@ -1,0 +1,23 @@
+<template>
+  <Radial id="trail.wheel" provider="trail" key="V">
+    <RpgButton id="forge" @click="forge">Forge</RpgButton>
+    <RpgButton id="guide" @click="guide">Guide</RpgButton>
+    <RpgButton id="journal" @click="journal">Quests</RpgButton>
+    <RpgButton id="market" @click="market">Market</RpgButton>
+  </Radial>
+</template>
+<style scoped>
+Radial { width: 220px; height: 220px; }
+RpgButton { width: 54px; height: 22px; text-align: center; }
+#forge { left: 83px; top: 26px; }
+#guide { left: 156px; top: 99px; }
+#journal { left: 83px; top: 172px; }
+#market { left: 10px; top: 99px; }
+</style>
+<script setup lang="ts">
+import RpgButton from '../components/RpgButton.tick'
+const forge = useAction('trail.forge')
+const guide = useAction('trail.guide')
+const journal = useAction('trail.journal')
+const market = useAction('trail.market')
+</script>

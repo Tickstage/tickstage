@@ -15,6 +15,8 @@ export function placement(screen:Screen|Bound,viewport:Viewport) {
     screen.inventory?gw/2+(Math.trunc((gw-screen.width)/2)-gw/2)*scale:Math.round(dx/2);
   const y=screen.anchor?clamp((screen.anchor.startsWith('top')?0:dy)+(screen.offsetY??0),dy):
     screen.inventory?gh/2+(Math.trunc((gh-screen.height)/2)-gh/2)*scale:Math.round(dy/2);
+  if (screen.host?.kind==='TOAST') return {x:clamp(dx-10,dx),y:10,scale,guiScale};
+  if (screen.host?.kind==='OVERLAY') return {x,y:clamp(screen.host.timingId?gh*.683-screen.height/2:dy-48,dy),scale,guiScale};
   return {x,y,scale,guiScale};
 }
 

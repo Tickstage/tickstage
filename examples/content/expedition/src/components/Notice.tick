@@ -1,0 +1,13 @@
+<template>
+  <Toast provider="trail" ttl="104">
+    <Image id="coin" src="coin" />
+    <Label id="dispatch">ASTRAL FOUNDRY</Label>
+    <Label id="message" :text="reward" />
+  </Toast>
+</template>
+<style scoped>
+Toast { width: 164px; height: 40px; background: var(--window); border-width: 1px; border-color: var(--edge); border-radius: var(--radius); }
+#coin { left: 7px; top: 9px; width: 22px; height: 22px; }
+Label { left: 34px; top: 6px; width: 126px; height: 12px; color: var(--headline); }
+#message { top: 20px; color: var(--on-window); }
+</style>

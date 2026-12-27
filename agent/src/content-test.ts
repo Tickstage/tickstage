@@ -10,6 +10,7 @@ const id=z.string().regex(/^#[^\r\n]+$/);
 const name=z.string().regex(/^[a-zA-Z_][\w.-]{0,47}$/);
 const cmd=z.string().min(1).max(2048).regex(/^[^\r\n\0]+$/);
 const step=z.discriminatedUnion('action',[
+  z.strictObject({action:z.enum(['radialSelect','timingPress']),id,key:z.string().regex(/^[a-zA-Z0-9]$/).optional()}),
   z.strictObject({action:z.literal('open'),screen:name}),
   z.strictObject({action:z.literal('showHud'),hud:name}),
   z.strictObject({action:z.enum(['click','hover','clearInput','expectVisible','expectHidden','expectNotClipped','expectEnabled','expectDisabled','expectFocused','backspace']),id}),
@@ -70,6 +71,21 @@ export function runContentTest(raw:unknown,driver:Driver,player:string) {
         }
         case 'waitTicks': driver.wait(s.n); break;
         case 'screenshot': result.path=driver.screenshot(s.path); break;
+        case 'radialSelect': {
+          const key=s.key??'v';
+          driver.input('key','down',key);
+          try {
+            const options=driver.inspect().nodes.filter(n=>n.layer==='radial' && n.kind==='BUTTON' && n.id===s.id.slice(1) && n.visible && n.enabled);
+            if (options.length!==1) throw Error('轮盘选项不可用 '+s.id);
+            const [x,y,w,h]=options[0].bounds;
+            driver.input('mouse-move',String(Math.floor(x+w/2)),String(Math.floor(y+h/2)));
+            driver.wait(2);
+          } catch (e) {
+            driver.input('key','press','esc');
+            throw e;
+          } finally { driver.input('key','up',key); }
+          break;
+        }
         default: {
           const inspect=()=>{
             const frame=driver.inspect();
@@ -103,6 +119,11 @@ export function runContentTest(raw:unknown,driver:Driver,player:string) {
           if (!check(node)) throw Error('未满足 '+JSON.stringify(s)+'，实际 '+JSON.stringify(node));
           if (action.startsWith('expect')) break;
           if (node.clipped || !node.enabled && action!=='hover') throw Error('控件被裁剪或禁用 '+s.id);
+          if (s.action==='timingPress') {
+            if (node.layer!=='overlay' || node.kind!=='TIMING_BAR') throw Error('需要节奏条 '+s.id);
+            driver.input('key','press',s.key??'g');
+            break;
+          }
           if (s.action==='backspace') {
             if (node.kind!=='INPUT' || !node.focused) throw Error('需要已聚焦的输入框 '+s.id);
             driver.input('key','press','backspace');

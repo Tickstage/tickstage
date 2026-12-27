@@ -55,6 +55,7 @@ function capabilities(compiled:Compiled[],assets:string[],skills:boolean,tests:b
   add(tests,17,'UI_INSPECTOR','仅开发服测试时按 id 查询','不能执行自动化交互测试');
   add(compiled.some(c=>c.screen.widgets.some(w=>w.kind==='RING'||w.style?.nineSlice||w.style?.repeat||
     w.style?.textOverflow && w.style.textOverflow!=='CLIP')),18,'UI_NINE_SLICE','九宫格、平铺、冷却环和文本换行','不开放使用扩展样式的界面');
+  add(compiled.some(c=>!!c.screen.host),19,'UI_WORLD_HOSTS','世界面板、轮盘、通知、字幕与节奏条','由服务端提供聊天、标题和原版 BossBar');
   return {version:1,capabilities,requiredMask:capabilities.filter(c=>c.name!=='UI_INSPECTOR').reduce((v,c)=>v|c.mask,0),
     testMask:tests?2**17:0,server:'技能、库存、货币与掉落由服务端插件控制。离线工程和测试不会部署到服务器。'};
 }

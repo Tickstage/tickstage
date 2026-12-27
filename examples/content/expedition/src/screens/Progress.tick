@@ -1,0 +1,4 @@
+<template><Notice id="trail.progress" priority="20" dedupe="progress" /></template>
+<script setup lang="ts">
+import Notice from '../components/Notice.tick'
+</script>

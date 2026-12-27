@@ -91,3 +91,40 @@ test('market builds all overlay kinds with separate maps, typed metadata and exa
     assert.equal(tool(root,'content_check',{project:'.'}).data.ok,anchor!=='bad');
   }
 });
+
+test('world hosts use rich IR and produce previews for each Expedition theme',()=>{
+  const root=tmpWorkspace('world-hosts-');
+  cpSync(path.join(STUDIO,'examples/content/expedition'),root,{recursive:true,filter:f=>!['out','dist'].includes(path.basename(f))});
+  const file=path.join(root,'tickstage.content.json');
+  const project=JSON.parse(readFileSync(file,'utf8'));
+  const state={objective:'Forge',progress:.33,grades:'PERFECT',reward:'Gold',button:'Track',caption:'Foundry'};
+  for (const theme of ['fantasy','pixel','modern']) {
+    writeFileSync(file,JSON.stringify({...project,theme}));
+    for (const [id,kind] of Object.entries({board:'WORLD_PANEL',wheel:'RADIAL',caption:'OVERLAY',reward:'TOAST',rhythm:'OVERLAY'})) {
+      const result=tool(root,'content_preview',{project:'.',screen:'trail.'+id,state,sizes:'1920x1080'}).data;
+      assert.equal(result.screen.host.kind,kind);
+      assert.equal(result.screen.host.timingId,id==='rhythm'?'hammer':'');
+      assert.ok(result.screen.reactive.nodes.length);
+      const image=readPng(path.join(root,result.image));
+      assert.deepEqual([image.width,image.height],[1920,1080]);
+    }
+  }
+  const board=path.join(root,'src/screens/Board.tick');
+  const source=readFileSync(board,'utf8');
+  for (const modified of [source.replace(' interactive',''),source.replace('0.5 63.10 4.5','0 NaN 0'),source.replace('distance="28"','distance="500"')]) {
+    writeFileSync(board,modified);
+    assert.equal(tool(root,'content_check',{project:'.'}).data.ok,false);
+  }
+});
+
+test('world host actions resolve the selected inspector id and release the wheel on failure',()=>{
+  const {calls,driver}=mock();
+  const frame=driver.inspect();
+  Object.assign(frame.nodes[0],{id:'guide',kind:'BUTTON',layer:'radial'});
+  Object.assign(frame.nodes[1],{id:'hammer',kind:'TIMING_BAR',layer:'overlay',enabled:true});
+  driver.inspect=()=>frame;
+  assert.ok(runContentTest({steps:[{action:'radialSelect',id:'#guide'},{action:'timingPress',id:'#hammer'}]},driver,'Tester').ok);
+  assert.deepEqual(calls,['key down v','mouse-move 20 16','wait 2','key up v','key press g']);
+  assert.ok(!runContentTest({steps:[{action:'radialSelect',id:'#unknown'}]},driver,'Tester').ok);
+  assert.ok(calls.includes('key press esc'));
+});

@@ -1,6 +1,7 @@
 import { CompileError, fail, projectReader } from './source.ts';
 import type { Diagnostic, Source, Where } from './source.ts';
 import { projectTheme, tokens } from './themes/index.ts';
+import { hosts, hostSpec } from './hosts.ts';
 import { expand } from './template.ts';
 import type { View } from './template.ts';
 import { children } from './layout.ts';
@@ -41,6 +42,7 @@ export const tooltipProvider: Provider = { actions:[], states:{ item:{ type:'obj
   title:'string', subtitle:'string', rarity:'string', badge:'string', flavor:'string', stats:{type:'list',item:'string'},
 } } } };
 export interface Screen {
+  host?: ReturnType<typeof hostSpec>;
   anchor?:string; offsetX?:number; offsetY?:number; matchRarity?:string;
   reactive?:Template; version: 1|2; modal?:boolean; id: string; provider: string; title: string; width: number; height: number;
   inventory: { x: number; y: number }|null; slots: Slot[]; widgets: Widget[];
@@ -85,6 +87,8 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
   const sourceMap: Record<string,Where> = Object.create(null);
   const slots: Slot[] = [];
   const widgets: Widget[] = [];
+  let timingId='';
+  const interactive=root.tag==='Radial' || root.tag==='WorldPanel' && 'interactive' in root.attrs && root.attrs.interactive!=='false';
   const overlay = root.tag !== 'Screen';
   const modal = overlay || 'modal' in root.attrs && root.attrs.modal!=='false';
   if ('modal' in root.attrs && !['','true','false'].includes(root.attrs.modal)
@@ -105,8 +109,8 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
     }
     const { tag, attrs, loc, text } = view;
     const { id } = attrs;
-    if (view!==root && ['Hud','Tooltip'].includes(tag)) fail(loc,'UI_ROOT','Hud 和 Tooltip 只能用于根节点');
-    if (overlay && ['Button','ItemSlot','TextInput','ScrollList'].includes(tag)) fail(loc,'UI_CONTROL','常驻显示层不接受输入控件');
+    if (view!==root && [...hosts,'Hud','Tooltip'].includes(tag)) fail(loc,'UI_ROOT','Hud 和 Tooltip 只能用于根节点');
+    if (overlay && !(interactive && tag==='Button') && ['Button','ItemSlot','TextInput','ScrollList'].includes(tag)) fail(loc,'UI_CONTROL','常驻显示层不接受输入控件');
     if (!validId(id)) fail(loc,'UI_ID','每个节点都需要稳定 ID','字母或下划线开头，允许字母、数字、_、.、-，最长 48 位');
     if (Object.hasOwn(sourceMap,id)) fail(loc,'UI_DUPLICATE_ID','重复 ID ' + id);
     sourceMap[id] = loc;
@@ -159,7 +163,7 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
       slots.push({ id,index,x,y,label:bounded(attrs.label ?? '',128,loc,'槽位名称'),color,locked });
     } else if (tag !== 'div') {
       const kinds:Record<string,Widget['kind']> = {Label:'LABEL',Button:'BUTTON',ProgressBar:'BAR',CooldownRing:'RING',Panel:'PANEL',
-        ScrollList:'SCROLL',Image:'IMAGE',TextInput:'INPUT',ModelView:'MODEL_VIEW',Hud:'PANEL',Tooltip:'PANEL'};
+        ScrollList:'SCROLL',Image:'IMAGE',TextInput:'INPUT',ModelView:'MODEL_VIEW',Hud:'PANEL',Tooltip:'PANEL',TimingBar:'BAR',WorldPanel:'PANEL',Toast:'PANEL',Overlay:'PANEL',Radial:'PANEL'};
       const kind = kinds[tag];
       const widget: Widget = { id,kind,x,y,width,height,text:bounded(text,512,loc,'组件文本'),color };
       const literal = text.replace(/\{\{([^{}]*)\}\}/g,(_,key)=>{ state(key); return ''; });
@@ -170,7 +174,11 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
         if (!template && ':enabled' in attrs) widget.enabled = state(attrs[':enabled'],'boolean');
       }
       if (kind === 'BAR' || kind === 'RING') {
-        if (template && ':progress' in attrs && !('progress' in attrs)) widget.progress=0;
+        if (tag==='TimingBar') {
+          if (timingId || root.tag!=='Overlay' || view.attrs['v-for']) fail(loc,'UI_HOST','每个 Overlay 只能包含一个 TimingBar');
+          timingId=id;
+          widget.progress=0;
+        } else if (template && ':progress' in attrs && !('progress' in attrs)) widget.progress=0;
         else if (':progress' in attrs && !('progress' in attrs)) widget.progress = state(attrs[':progress'],'number');
         else if (!(':progress' in attrs) && /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/.test(attrs.progress)) widget.progress = +attrs.progress;
         else fail(loc,'UI_PROGRESS','progress 必须为 0..1 的常量或 :progress 数值状态');
@@ -211,6 +219,10 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
     fail(root.loc,'UI_SLOT_CONTRACT','界面缺少契约中声明的槽位');
   const screen: Screen = { version:version==='2'?2:1, ...(modal?{modal:true}:{}), id:root.attrs.id, provider:root.attrs.provider,
     title:bounded(root.attrs.title,256,root.loc,'标题'),width,height,inventory,slots,widgets,...(template?{reactive:template}:{}) };
+  if (hosts.includes(root.tag)) {
+    if (root.tag==='Radial' && !widgets.some(w=>w.kind==='BUTTON')) fail(root.loc,'UI_HOST','轮盘需要选项按钮');
+    screen.host=hostSpec(root,timingId);
+  }
   if (root.tag==='Hud') {
     const offset = (key:string) => {
       const raw=root.attrs[key] ?? '0';
@@ -237,7 +249,7 @@ export function compileScreen(root: string, entry: string): Compilation {
     if (theme) for (const [key,value] of Object.entries(tokens(theme))) {
       if (!view.style.has('--'+key)) view.style.set('--'+key,{value,loc:view.loc});
     }
-    if (!['Screen','Hud','Tooltip'].includes(view.tag)) fail(view.loc,'UI_ROOT','入口模板需要 Screen、Hud 或 Tooltip 根节点');
+    if (![...hosts,'Screen','Hud','Tooltip'].includes(view.tag)) fail(view.loc,'UI_ROOT','入口模板需要 Screen、Hud、Tooltip、WorldPanel、Radial、Toast 或 Overlay 根节点');
     if (view.tag!=='Screen') {
       view.attrs.version ??= '2';
       view.attrs.title = '';

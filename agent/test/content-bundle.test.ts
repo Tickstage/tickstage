@@ -37,14 +37,14 @@ test('expedition reproducibly emits verified offline gameplay, standalone packs 
   const hashes=tree(dir);
   delete hashes['bundle-manifest.json'];
   assert.deepEqual(info.files,Object.keys(hashes).sort().map(path=>({path,sha256:hashes[path]})));
-  assert.equal(readdirSync(path.join(dir,'content')).length,5);
-  assert.equal(readdirSync(path.join(dir,'sourcemaps')).length,5);
+  assert.equal(readdirSync(path.join(dir,'content')).length,14);
+  assert.equal(readdirSync(path.join(dir,'sourcemaps')).length,14);
   assert.ok(hashes['gameplay/offline/combat/mobs/smith.json']);
   assert.ok(hashes['gameplay/delivery/expedition/studio-combat/compile-report.json']);
   const report=readJson<any>(path.join(dir,'capabilities.json'));
   assert.deepEqual(report.capabilities.map((c:any)=>[c.name,c.bit]),[
     ['MODELS',0],['PARTICLES',1],['SPATIAL_FX',2],['CAMERA_SCREEN',3],['HUD_UI',5],['CUSTOM_AUDIO',7],
-    ['WORLD_OVERLAYS',8],['BEDROCK_PARTICLES',9],['CONTAINER_UI',12],['RICH_UI_V2',16],['UI_INSPECTOR',17],['UI_NINE_SLICE',18],
+    ['WORLD_OVERLAYS',8],['BEDROCK_PARTICLES',9],['CONTAINER_UI',12],['RICH_UI_V2',16],['UI_INSPECTOR',17],['UI_NINE_SLICE',18],['UI_WORLD_HOSTS',19],
   ]);
   for (const c of report.capabilities) assert.ok(c.mod && c.vanilla && (c.mask & (report.requiredMask|report.testMask)));
   assert.ok(deploy().ok);

@@ -1,0 +1,21 @@
+<template>
+  <Overlay id="trail.rhythm" provider="trail" key="G" ttl="178">
+    <ListCard id="anvil">
+      <Label id="strike">FOUNDRY     /     G   TO STRIKE</Label>
+      <StrikeMeter id="hammer" />
+      <Label id="results" :text="grades" />
+    </ListCard>
+  </Overlay>
+</template>
+<style scoped>
+Overlay { width: 276px; height: 72px; background: #00000000; }
+#anvil { width: 276px; height: 72px; }
+Label { width: 100%; height: 14px; text-align: center; color: var(--ink); }
+#strike { top: 8px; }
+#hammer { left: 18px; top: 31px; }
+#results { top: 49px; color: var(--on-accent); }
+</style>
+<script setup lang="ts">
+import ListCard from '../components/ListCard.tick'
+import StrikeMeter from '../components/TimingBar.tick'
+</script>

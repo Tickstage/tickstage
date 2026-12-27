@@ -1,0 +1,9 @@
+<template>
+  <Overlay id="trail.caption" provider="trail" ttl="120">
+    <Label id="subtitle" :text="caption" />
+  </Overlay>
+</template>
+<style scoped>
+Overlay { width: 290px; height: 22px; background: #D5101020; border-radius: var(--radius); }
+Label { width: 100%; height: 22px; color: var(--on-window); text-align: center; }
+</style>
