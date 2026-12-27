@@ -37,14 +37,14 @@ test('expedition reproducibly emits verified offline gameplay, standalone packs 
   const hashes=tree(dir);
   delete hashes['bundle-manifest.json'];
   assert.deepEqual(info.files,Object.keys(hashes).sort().map(path=>({path,sha256:hashes[path]})));
-  assert.equal(readdirSync(path.join(dir,'content')).length,15);
+  assert.equal(readdirSync(path.join(dir,'content')).length,16);
   assert.equal(readdirSync(path.join(dir,'sourcemaps')).length,15);
   assert.ok(hashes['gameplay/offline/combat/mobs/smith.json']);
   assert.ok(hashes['gameplay/delivery/expedition/studio-combat/compile-report.json']);
   const report=readJson<any>(path.join(dir,'capabilities.json'));
   assert.deepEqual(report.capabilities.map((c:any)=>[c.name,c.bit]),[
     ['MODELS',0],['PARTICLES',1],['SPATIAL_FX',2],['CAMERA_SCREEN',3],['HUD_UI',5],['CUSTOM_AUDIO',7],
-    ['WORLD_OVERLAYS',8],['BEDROCK_PARTICLES',9],['CONTAINER_UI',12],['RICH_UI_V2',16],['UI_INSPECTOR',17],['UI_NINE_SLICE',18],['UI_WORLD_HOSTS',19],['MODEL_EXTENDED',20],
+    ['WORLD_OVERLAYS',8],['BEDROCK_PARTICLES',9],['PLAYER_HOST',11],['CONTAINER_UI',12],['ITEM_BLOCK_MODELS',15],['RICH_UI_V2',16],['UI_INSPECTOR',17],['UI_NINE_SLICE',18],['UI_WORLD_HOSTS',19],['MODEL_EXTENDED',20],['PLAYER_WEAPONS',21],
   ]);
   for (const c of report.capabilities) assert.ok(c.mod && c.vanilla && (c.mask & (report.requiredMask|report.testMask)));
   assert.ok(deploy().ok);
@@ -201,4 +201,35 @@ test('model diagnostics reject bad skin primitives before bundle or live actions
     assert.equal(d.code,'GLTF_NON_TRIANGLES');
     assert.match(d.message,/\/nodes\/\d+\/primitives\/0/);
   }
+});
+
+test('weapon action validation reports exact key and preserves the installed wardrobe',()=>{
+  const {root,build,dir,deploy,server}=fixture();
+  assert.ok(build().ok);
+  assert.ok(deploy().ok);
+  const installed=readJson<any>(path.join(server,'plugins/TickstageLink/content/expedition.players.json'));
+  assert.equal(installed.looks.ember_knight.avatar,'cinder');
+  assert.equal(installed.weapons.current.motion.actions.aim.layers[0].at(-1).pose[6],-24);
+  const old=tree(dir);
+  const file='anim/bow.anim.json',source=path.join(root,file);
+  const invalid=readFileSync(source,'utf8').replace('"tick": 18','"tick": -3');
+  writeFileSync(source,invalid);
+  const d=build().diagnostics[0];
+  assert.equal(d.code,'PLAYER_SCHEMA');
+  assert.equal(d.file,file);
+  assert.equal(d.line,invalid.slice(0,invalid.indexOf('-3')).split('\n').length);
+  assert.deepEqual(tree(dir),old);
+});
+
+test('unknown weapon and missing socket fail before deployment',()=>{
+  const {root,build}=fixture();
+  const file=path.join(root,'players/loadouts.json');
+  const config=readJson<any>(file);
+  config.looks.ember_knight.equipment.HAND='missing';
+  writeJson(file,config);
+  assert.equal(build().diagnostics[0].code,'PLAYER_HAND');
+  config.looks.ember_knight.equipment.HAND='solstice';
+  config.mounts.fire_drake.seat='missing';
+  writeJson(file,config);
+  assert.equal(build().diagnostics[0].code,'PLAYER_SEAT');
 });

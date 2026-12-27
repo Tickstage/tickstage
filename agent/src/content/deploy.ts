@@ -15,6 +15,7 @@ const link='plugins/TickstageLink/', model='plugins/TickstageModel/';
 const skill='plugins/TickstageSkill/', mobs='plugins/TickstageMobs/';
 
 function targets(source:string,id:string,hasModel:boolean) {
+  if (source==='content/'+id+'.players.json') return [link+source];
   if (/^content\/[a-zA-Z_][\w.-]*\.(screen|hud|tooltip)\.json$/.test(source)) return [link+source];
   if (source.startsWith('assets/') && assetPath.test(source.slice(7))) {
     const asset=source.slice(7);

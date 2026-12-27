@@ -1,0 +1,112 @@
+{
+  "initial": "rest",
+  "states": {
+    "rest": [
+      {
+        "clip": "breathe",
+        "mode": "LOOP"
+      }
+    ],
+    "walk": [
+      {
+        "clip": "stride",
+        "mode": "LOOP",
+        "group": "feet"
+      }
+    ],
+    "attack": [
+      {
+        "clip": "stride",
+        "mode": "LOOP",
+        "group": "feet"
+      },
+      {
+        "clip": "strike",
+        "slot": 1,
+        "mask": "body",
+        "mode": "HOLD",
+        "group": "combat"
+      }
+    ],
+    "seat": [
+      {
+        "clip": "ride",
+        "mode": "HOLD"
+      }
+    ]
+  },
+  "transitions": [
+    {
+      "from": "rest",
+      "to": "seat",
+      "param": "mounted",
+      "test": "GT",
+      "value": 0,
+      "fade": 2
+    },
+    {
+      "from": "walk",
+      "to": "seat",
+      "param": "mounted",
+      "test": "GT",
+      "value": 0,
+      "fade": 2
+    },
+    {
+      "from": "attack",
+      "to": "seat",
+      "param": "mounted",
+      "test": "GT",
+      "value": 0,
+      "fade": 2
+    },
+    {
+      "from": "seat",
+      "to": "rest",
+      "param": "mounted",
+      "test": "EQ",
+      "value": 0,
+      "fade": 2
+    },
+    {
+      "from": "rest",
+      "to": "attack",
+      "param": "attack",
+      "test": "GT",
+      "value": 0,
+      "fade": 2
+    },
+    {
+      "from": "walk",
+      "to": "attack",
+      "param": "attack",
+      "test": "GT",
+      "value": 0,
+      "fade": 2
+    },
+    {
+      "from": "attack",
+      "to": "rest",
+      "param": "attack",
+      "test": "EQ",
+      "value": 0,
+      "fade": 2
+    },
+    {
+      "from": "rest",
+      "to": "walk",
+      "param": "moving",
+      "test": "GT",
+      "value": 0,
+      "fade": 2
+    },
+    {
+      "from": "walk",
+      "to": "rest",
+      "param": "moving",
+      "test": "EQ",
+      "value": 0,
+      "fade": 2
+    }
+  ]
+}

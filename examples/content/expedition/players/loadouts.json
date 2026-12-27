@@ -1,0 +1,244 @@
+{
+  "looks": {
+    "ember_knight": {
+      "avatar": "cinder",
+      "parts": [
+        {
+          "id": "head_helm",
+          "priority": 1,
+          "armor": "HEAD",
+          "spec": {
+            "slot": "HEAD",
+            "modelId": "sun_helm",
+            "rotY": 180
+          }
+        },
+        {
+          "id": "torso_coat",
+          "priority": 2,
+          "armor": "CHEST",
+          "spec": {
+            "slot": "TORSO",
+            "modelId": "sun_coat",
+            "rotY": 180
+          }
+        },
+        {
+          "id": "back_mantle",
+          "priority": 3,
+          "armor": "NONE",
+          "spec": {
+            "slot": "BACK",
+            "modelId": "sun_mantle",
+            "idleClip": "wind",
+            "rotY": 180,
+            "offsetZ": -0.14
+          }
+        },
+        {
+          "id": "left_arm_pauldron",
+          "priority": 4,
+          "armor": "CHEST",
+          "spec": {
+            "slot": "LEFT_ARM",
+            "modelId": "sun_pauldron",
+            "offsetX": -0.07,
+            "rotY": 180
+          }
+        },
+        {
+          "id": "left_leg_greave",
+          "priority": 5,
+          "armor": "LEGS",
+          "spec": {
+            "slot": "LEFT_LEG",
+            "modelId": "sun_greave",
+            "rotY": 180
+          }
+        },
+        {
+          "id": "left_leg_boot",
+          "priority": 6,
+          "armor": "FEET",
+          "spec": {
+            "slot": "LEFT_LEG",
+            "modelId": "sun_boot",
+            "rotY": 180
+          }
+        },
+        {
+          "id": "right_arm_pauldron",
+          "priority": 7,
+          "armor": "CHEST",
+          "spec": {
+            "slot": "RIGHT_ARM",
+            "modelId": "sun_pauldron",
+            "offsetX": 0.07,
+            "rotY": 180
+          }
+        },
+        {
+          "id": "right_leg_greave",
+          "priority": 8,
+          "armor": "LEGS",
+          "spec": {
+            "slot": "RIGHT_LEG",
+            "modelId": "sun_greave",
+            "rotY": 180
+          }
+        },
+        {
+          "id": "right_leg_boot",
+          "priority": 9,
+          "armor": "FEET",
+          "spec": {
+            "slot": "RIGHT_LEG",
+            "modelId": "sun_boot",
+            "rotY": 180
+          }
+        }
+      ],
+      "equipment": {
+        "HAND": "solstice",
+        "OFF_HAND": "aurora",
+        "HEAD": "iron_helmet",
+        "CHEST": "iron_chestplate",
+        "LEGS": "iron_leggings",
+        "FEET": "iron_boots"
+      },
+      "attack": {
+        "preset": "SLASH_RIGHT",
+        "durationTicks": 12,
+        "blendTicks": 2,
+        "speed": 1,
+        "upperBodyOnly": true
+      }
+    },
+    "tide_ranger": {
+      "avatar": "",
+      "parts": [
+        {
+          "id": "head_helm",
+          "priority": 1,
+          "armor": "HEAD",
+          "spec": {
+            "slot": "HEAD",
+            "modelId": "surf_helm",
+            "rotY": 180
+          }
+        },
+        {
+          "id": "torso_coat",
+          "priority": 2,
+          "armor": "CHEST",
+          "spec": {
+            "slot": "TORSO",
+            "modelId": "surf_coat",
+            "rotY": 180
+          }
+        },
+        {
+          "id": "back_mantle",
+          "priority": 3,
+          "armor": "NONE",
+          "spec": {
+            "slot": "BACK",
+            "modelId": "surf_mantle",
+            "idleClip": "wind",
+            "rotY": 180,
+            "offsetZ": -0.14
+          }
+        },
+        {
+          "id": "left_arm_pauldron",
+          "priority": 4,
+          "armor": "CHEST",
+          "spec": {
+            "slot": "LEFT_ARM",
+            "modelId": "surf_pauldron",
+            "offsetX": -0.07,
+            "rotY": 180
+          }
+        },
+        {
+          "id": "left_leg_greave",
+          "priority": 5,
+          "armor": "LEGS",
+          "spec": {
+            "slot": "LEFT_LEG",
+            "modelId": "surf_greave",
+            "rotY": 180
+          }
+        },
+        {
+          "id": "left_leg_boot",
+          "priority": 6,
+          "armor": "FEET",
+          "spec": {
+            "slot": "LEFT_LEG",
+            "modelId": "surf_boot",
+            "rotY": 180
+          }
+        },
+        {
+          "id": "right_arm_pauldron",
+          "priority": 7,
+          "armor": "CHEST",
+          "spec": {
+            "slot": "RIGHT_ARM",
+            "modelId": "surf_pauldron",
+            "offsetX": 0.07,
+            "rotY": 180
+          }
+        },
+        {
+          "id": "right_leg_greave",
+          "priority": 8,
+          "armor": "LEGS",
+          "spec": {
+            "slot": "RIGHT_LEG",
+            "modelId": "surf_greave",
+            "rotY": 180
+          }
+        },
+        {
+          "id": "right_leg_boot",
+          "priority": 9,
+          "armor": "FEET",
+          "spec": {
+            "slot": "RIGHT_LEG",
+            "modelId": "surf_boot",
+            "rotY": 180
+          }
+        }
+      ],
+      "equipment": {
+        "HAND": "current",
+        "OFF_HAND": "aurora",
+        "HEAD": "iron_helmet",
+        "CHEST": "iron_chestplate",
+        "LEGS": "iron_leggings",
+        "FEET": "iron_boots"
+      },
+      "attack": {
+        "preset": "THRUST",
+        "durationTicks": 12,
+        "blendTicks": 2,
+        "speed": 1,
+        "upperBodyOnly": true
+      }
+    }
+  },
+  "weapons": {
+    "solstice": "weapons/solstice.json",
+    "aurora": "weapons/aurora.json",
+    "current": "weapons/current.json"
+  },
+  "mounts": {
+    "fire_drake": {
+      "model": "drake",
+      "seat": "saddle",
+      "clip": "hover"
+    }
+  }
+}
