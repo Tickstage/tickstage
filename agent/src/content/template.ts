@@ -13,6 +13,7 @@ const host = ['id','class','style','version','provider','ttl','priority'];
 const common = ['id','class','style','v-if','v-show','v-for',':key',':active'];
 export const COMPONENTS: Record<string,string[]> = {
   CooldownRing: [...common,':progress','progress','ring-color','ring-color-argb','track-color','track-color-argb','text','thickness',':text','texture-id','src',':texture'],
+  Clip: [...common,'src','audio','autoplay','loop','fit','tint'],
   Image: [...common,'shader',':texture','src','texture-asset-id','fit','tint'],
   TextInput: [...common,'v-model','placeholder','value','max-length','focused-color'],
   ScrollList: [...common,'content-height','scroll-bar-color'],
@@ -185,6 +186,13 @@ export function expand(file: Source, read: Reader) {
       fail(loc,'UI_COMPONENT','未识别的组件 ' + el.tag,'检查组件名和 import 语句');
     if (!imported) for (const key of Object.keys(attrs)) {
       if (!COMPONENTS[el.tag].includes(key)) fail(loc,'UI_ATTRIBUTE','不支持属性 ' + key,COMPONENTS[el.tag].join(', '));
+    }
+    if (el.tag==='Clip') {
+      if (!/^clip\/[\w-]{1,64}$/.test(attrs.src) || ('audio' in attrs && !/^sound\/[\w-]{1,64}$/.test(attrs.audio)))
+        fail(loc,'UI_ATTRIBUTE','Clip 需要 clip/名称 和可选的 sound/名称');
+      for (const name of ['autoplay','loop']) if (name in attrs && !['','true','false'].includes(attrs[name]))
+        fail(loc,'UI_ATTRIBUTE','无效的 '+name);
+      view.tag='Image';
     }
     if ('@click' in attrs) {
       view.action = caller?.action ?? u.actions.get(attrs['@click'])?.id;

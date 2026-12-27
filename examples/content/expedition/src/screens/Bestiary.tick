@@ -3,8 +3,8 @@
     <Label id="heading">FIELD GUIDE    /    远征图鉴</Label>
     <Label id="index">01    /    THE FOUNDRY</Label>
     <ListCard id="portrait">
-      <Image id="guardian" src="icons/kiln" />
-      <Label id="name">KILN    ·    熔炉守卫</Label>
+      <Clip id="guardian" src="clip/kiln" audio="sound/kiln_preview" autoplay loop />
+      <Label id="name">KILN    /    点击播放或暂停</Label>
     </ListCard>
     <Label id="lore">守卫举起战锤时，绕到盾牌一侧。</Label>
     <Label id="tell">锤头亮起后离开落点。第二阶段留意炉火。</Label>

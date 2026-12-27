@@ -31,6 +31,10 @@ const action=z.discriminatedUnion('op',[
   z.strictObject({...base,op:z.enum(['wardrobe.unlock','wardrobe.equip','wardrobe.unequip']),id}),
   z.strictObject({...base,op:z.enum(['give','take']),item:id,amount:amount.default(1),slot:slot.optional(),name:text.optional()}),
   z.strictObject({...base,op:z.enum(['credit','debit']),amount,currency:z.enum(['points','playerpoints','builtin','vault','auto']).optional()}),
+  z.strictObject({...base,op:z.literal('danmaku'),text:text.min(1).max(160),color:z.string().regex(/^#[a-fA-F0-9]{6}$/).default('#ffffff'),
+    speed:z.int().min(20).max(320).default(90),lane:z.int().min(0).max(11).optional(),icon:z.string().regex(/^[\w/-]{1,96}$/).optional()}),
+  z.strictObject({...base,op:z.literal('chat.card'),text:text.min(1).max(160),template:id,state:z.record(key,z.json())
+    .refine(v=>Buffer.byteLength(JSON.stringify(v))<=8192,'卡片状态超过 8 KiB'),clickAction:id.optional()}),
   z.strictObject({...base,op:z.literal('mm.cast'),skill:id,target:z.enum(['self','target'])}),
   z.strictObject({...base,op:z.enum(['set','add']),target:key,value:scalar}),
   z.strictObject({...base,op:z.enum(['open','hud','hide','start','advance','accept','equip','mount','custom','removeWaypoint','timeline.play','timeline.stop']),id}),

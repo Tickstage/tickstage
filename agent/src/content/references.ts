@@ -11,7 +11,7 @@ type Row=Record<string,any>;
 
 export function references(root:string, config:{assets:string;gameplay?:string}, assets:Set<string>,
   players:ReturnType<typeof compilePlayers>, timelines:ReturnType<typeof compileTimelines>,
-  rules:ReturnType<typeof compileRules>, screens:Set<string>, diagnostics:Diagnostic[]) {
+  rules:ReturnType<typeof compileRules>, screens:Set<string>, tooltips:Set<string>, diagnostics:Diagnostic[]) {
   function check(at:Where,code:string,symbol:string,ok:boolean) {
     if (!ok) diagnostics.push({...at,severity:'error',code,symbol,message:'引用无效 '+symbol});
   }
@@ -19,6 +19,12 @@ export function references(root:string, config:{assets:string;gameplay?:string},
     function visit(value:unknown,p:(string|number)[]) {
       if (!value || typeof value!=='object') return;
       const row=value as Row;
+      if (row.op==='chat.card') {
+        check(at([...p,'template']),'RULE_TOOLTIP',row.template,tooltips.has(row.template));
+        if (row.clickAction) check(at([...p,'clickAction']),'RULE_COMMAND',row.clickAction,
+          [...rules.values()].some(({pack})=>pack.rules.some(r=>r.on==='command' && r.id===row.clickAction)));
+      }
+      if (row.op==='danmaku' && row.icon) check(at([...p,'icon']),'RULE_ICON',row.icon,assets.has('textures/'+row.icon+'.png'));
       if (row.op==='timeline.play'||row.op==='timeline.stop')
         check(at([...p,'id']),'RULE_TIMELINE',row.id,timelines.has(row.id));
       if (['open','hud','hide'].includes(row.op)) check(at([...p,'id']),'RULE_SCREEN',row.id,screens.has(row.id));

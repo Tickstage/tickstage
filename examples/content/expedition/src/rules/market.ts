@@ -39,6 +39,19 @@ export default defineRules({
     ],
   },
   rules:[
+    {on:"command",id:"bestiary",actions:[{op:"open",id:"expedition.bestiary"}]},
+    {on:"command",id:"relic",actions:[
+      {op:"chat.card",text:"[Dawnpiercer · MYTHIC]",template:"mythic.tooltip",clickAction:"bestiary",
+        state:{item:{title:"Dawnpiercer +16",badge:"MYTHIC",subtitle:"破晓之锋   /   Solar blade",rarity:"MYTHIC",
+          stats:["Power    +186","Critical   +24%","Haste    +12%"],flavor:"黎明穿透熔炉的余烬。 Recover from the Kiln Guardian."}}}
+    ]},
+    {on:"command",id:"barrage",actions:[
+      {op:"danmaku",text:"FIRST CLEAR    /    熔炉守卫",icon:"icons/kiln",speed:112,color:"#FFC875"},
+      {op:"danmaku",text:"洛星    刚刚掉了神话武器！",icon:"icons/solstice",speed:76,color:"#8FFFF4"},
+      {op:"danmaku",text:"EMBER    ×  12    连击漂亮",icon:"icons/ember",speed:152,color:"#FF987E"},
+      {op:"danmaku",text:"Rin   /   破晓之锋 +16",icon:"icons/aurora",speed:95,color:"#FFE3AE"},
+      {op:"danmaku",text:"风行者    下一队准备出发",icon:"astral_badge",speed:132,color:"#96ECFF"}
+    ]},
     {on:"command",id:"market",actions:[{op:"open",id:"market.main"}]},
     {on:"ui",id:"market.buy",params:{id:"aurora"},checks:[["!aurora","Already owned"],["gold>=8","Not enough gold"],["free>0","Inventory full"]],actions:[{op:"take",item:"gold",amount:8},{op:"give",item:"aurora"},{op:"set",target:"aurora",value:true}],message:"Aurora purchased"},
     {on:"ui",id:"market.buy",params:{id:"tide"},checks:[["!tide","Already owned"],["gold>=6","Not enough gold"],["free>0","Inventory full"]],actions:[{op:"take",item:"gold",amount:6},{op:"give",item:"tide"},{op:"set",target:"tide",value:true}],message:"Tide Prism purchased"},

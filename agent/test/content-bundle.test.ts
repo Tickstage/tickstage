@@ -138,6 +138,8 @@ test('dry run matches real deploy and only unmodified project files can be updat
   rmSync(path.join(root,'assets/blueprints/kiln.bbmodel'));
   rmSync(path.join(root,'assets/blueprints/kiln.motion.json'));
   rmSync(path.join(root,'src/screens/Bestiary.tick'));
+  const market=path.join(root,'src/rules/market.ts');
+  writeFileSync(market,readFileSync(market,'utf8').replaceAll('expedition.bestiary','market.main').replaceAll('icons/kiln','icons/ember'));
   const iconFile=path.join(root,'assets/art/model-icons.json');
   writeJson(iconFile,readJson<any[]>(iconFile).filter(icon=>icon.source!=='kiln.bbmodel'));
   assert.ok(build().ok);

@@ -1,3 +1,4 @@
+import { clips } from "./clips.ts";
 import { checkShaders } from './shader.ts';
 import { compileTimelines,timelineSchema,assetPosition } from './timeline.ts';
 import { references } from './references.ts';
@@ -67,6 +68,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
     const outputs=[...art,...icons].map(a=>'textures/'+a.id+'.png');
     for (const key of raw) requireStage(!outputs.includes(key.toLowerCase()),'asset_collision','重复纹理 '+key);
     const sheets=sprites(source,raw);
+    clips(root,config.assets,raw,sheets,!validateOnly);
     const assets=[...raw.filter(k=>!sheets.inputs.has(k)),...sheets.generated.keys(),...outputs].sort();
     const available=new Set(assets);
     for (const key of assets) requireStage(assetPath.test(key),'asset_path','不支持的资源路径 '+key);
@@ -105,7 +107,8 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
     const players=compilePlayers(root,config.assets);
     for (const c of compiled) for (const slot of c.screen.slots) if (slot.wardrobe && !Object.hasOwn(players?.catalog?.slots??{},slot.wardrobe))
       diagnostics.push({...(c.sourceMap?.[slot.id]??start),code:'WARDROBE_SLOT',severity:'error',message:'未知衣柜槽 '+slot.wardrobe});
-    references(root,config,available,players,timelines,rules,new Set(compiled.map(c=>c.screen.id)),diagnostics);
+    references(root,config,available,players,timelines,rules,new Set(compiled.map(c=>c.screen.id)),
+      new Set(compiled.filter(c=>c.screen.matchRarity).map(c=>c.screen.id)),diagnostics);
     if (diagnostics.length && diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
     art.push(...compileModels(root,!validateOnly,config.assets,icons,sheets.generated));
     if (validateOnly) return {exitCode:EXIT.OK,data:{ok:true,status:'validated'}};

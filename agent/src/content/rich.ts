@@ -44,6 +44,11 @@ export function rich(view:View,css:Declarations,w:Widget) {
       break;
     case 'IMAGE':
       w.textureAssetId = asset('texture-asset-id');
+      if (a.src?.startsWith('clip/')) {
+        const play='autoplay' in a && a.autoplay!=='false';
+        const loop='loop' in a?Number(a.loop!=='false'):'auto';
+        w.textureAssetId+=':'+Number(play)+':'+loop+':'+(a.audio?.slice(6)??'');
+      }
       w.fit = (a.fit ?? 'contain').toUpperCase();
       if (!['CONTAIN','STRETCH','COVER'].includes(w.fit)) error('fit');
       w.tintArgb = color('tint','#FFFFFF');

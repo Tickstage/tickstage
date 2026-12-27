@@ -141,7 +141,7 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
       return key;
     };
     for (const [key,decl] of css) if (key==='background-image' || key.endsWith(':background-image')) {
-      if (!['Screen','Panel','Button'].includes(tag)) fail(decl.loc,'CSS_TEXTURE','仅支持 Screen、Panel 和 Button 背景贴图');
+      if (!['Screen','Tooltip','Panel','Button'].includes(tag)) fail(decl.loc,'CSS_TEXTURE','仅支持 Screen、Tooltip、Panel 和 Button 背景贴图');
       assets.push({...decl.loc,node:id,kind:'textures',id:textureId(decl.value),background:true});
     }
     if ((css.has('border-image-slice') || value('background-repeat')==='repeat') && tag!=='Image' && !css.has('background-image'))
@@ -301,6 +301,7 @@ export function compileScreen(root: string, entry: string, rules?:ReturnType<typ
       if (v.tag==='Image' || v.tag==='ModelView' || v.tag==='CooldownRing') {
         const image=v.tag!=='ModelView', kind=image?'textures':'blueprints';
         const id=v.attrs.src??v.attrs['texture-id']??v.attrs[image?'texture-asset-id':'model-id'];
+        if (v.attrs.audio) assets.push({...v.loc,kind:'sounds',id:v.attrs.audio.slice(6)});
         if (id) assets.push({...(v.positions.get('asset:'+id)??v.loc),kind,id});
         const binding=v.attrs[image?':texture':':model'];
         if (binding) {

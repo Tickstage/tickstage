@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {"action":"runRule","rule":"bestiary"},
+    {"action":"expectVisible","id":"#guardian"},
+    {"action":"click","id":"#guardian"},
+    {"action":"waitTicks","n":6},
+    {"action":"click","id":"#guardian"},
+    {"action":"expectNotClipped","id":"#guardian"},
+    {"action":"close"},
+    {"action":"runRule","rule":"barrage"},
+    {"action":"runRule","rule":"relic"},
+    {"action":"showHud","hud":"expedition.hud"},
+    {"action":"expectHudNode","id":"#wallet","contains":"gold"}
+  ]
+}
