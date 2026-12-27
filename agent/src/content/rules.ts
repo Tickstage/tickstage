@@ -20,12 +20,15 @@ const source=z.discriminatedUnion('kind',[
   z.strictObject({kind:z.literal('count'),item:id,slot:slot.optional()}),
   z.strictObject({kind:z.enum(['player','global','session','event','custom']),key:id,default:scalar}),
   z.strictObject({kind:z.literal('input'),key:id,default:text,format:z.literal('label').optional()}),
-  z.strictObject({kind:z.enum(['permission','placeholder']),key:text}),
+  z.strictObject({kind:z.enum(['permission','placeholder','wardrobe.unlocked','wardrobe.slot']),key:text}),
   z.strictObject({kind:z.enum(['currency','formatted','free','day','minutes','timer','playing','round','grades','score'])}),
   z.strictObject({kind:z.literal('quest'),key:id,field:z.enum(['active','step','count','ready','completed'])})
 ]);
+export const hudElements='health food armor air xp hotbar crosshair bossbar effects scoreboard chat subtitle player_list'.split(' ');
 const base={if:text.optional()};
 const action=z.discriminatedUnion('op',[
+  z.strictObject({...base,op:z.literal('hud.vanilla'),hide:z.array(z.enum(hudElements)).max(13)}),
+  z.strictObject({...base,op:z.enum(['wardrobe.unlock','wardrobe.equip','wardrobe.unequip']),id}),
   z.strictObject({...base,op:z.enum(['give','take']),item:id,amount:amount.default(1),slot:slot.optional(),name:text.optional()}),
   z.strictObject({...base,op:z.enum(['credit','debit']),amount}),
   z.strictObject({...base,op:z.enum(['set','add']),target:key,value:scalar}),
@@ -94,15 +97,38 @@ function compile(root:string,file:string) {
     if (s.kind==='quest' && !pack.quests.some(q=>q.id===s.key)) error(['sources',k,'key'],'未知任务');
     if (s.kind==='count' && s.slot!==undefined && !Object.hasOwn(pack.slots,s.slot)) error(['sources',k,'slot'],'未声明槽位');
     if (s.kind==='count' && !Object.hasOwn(pack.items,s.item)) error(['sources',k,'item'],'未知物品 '+s.item);
-    const value='default' in s?s.default:['playing','permission'].includes(s.kind) ||
-      s.kind==='quest' && !['count','step'].includes(s.field)?false:['grades','day','timer','formatted','placeholder'].includes(s.kind)?'':0;
+    const value='default' in s?s.default:['playing','permission','wardrobe.unlocked'].includes(s.kind) ||
+      s.kind==='quest' && !['count','step'].includes(s.field)?false:['wardrobe.slot','grades','day','timer','formatted','placeholder'].includes(s.kind)?'':0;
     defaults.set(k,value);
     env.set(k,typeof value as Shape);
+  }
+  function bindWardrobe(node:import('@babel/types').Node) {
+    if (node.type==='CallExpression' && node.callee.type==='MemberExpression' && !node.callee.computed &&
+        node.callee.object.type==='Identifier' && node.callee.object.name==='wardrobe' &&
+        node.callee.property.type==='Identifier' && node.arguments.length===1 && node.arguments[0].type==='StringLiteral') {
+      const method=node.callee.property.name;
+      if (method!=='slot' && method!=='unlocked') return;
+      const name=node.arguments[0].value;
+      if (!id.safeParse(name).success) error(['sources'],'无效的衣柜标识');
+      const key='_wardrobe'+env.size;
+      if (env.has(key)) error(['sources'],'衣柜内部变量名冲突');
+      pack.sources[key]={kind:method==='slot'?'wardrobe.slot':'wardrobe.unlocked',key:name};
+      env.set(key,method==='slot'?'string':'boolean');
+      defaults.set(key,method==='slot'?'':false);
+      Object.assign(node,{type:'Identifier',name:key});
+      return;
+    }
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) child.forEach(c=>{if(c?.type) bindWardrobe(c);});
+      else if (child && typeof child==='object' && 'type' in child) bindWardrobe(child as import('@babel/types').Node);
+    }
   }
   function expr(value:any,p:PropertyKey[],expected?:Shape) {
     const dynamic=typeof value==='string' && value.startsWith('=');
     const loc=at(p);
-    const typed=dynamic?compileExpr(parse(value.slice(1),loc),env,loc):{ir:value,type:typeof value as Shape};
+    const expression=dynamic?parse(value.slice(1),loc):undefined;
+    if (expression) bindWardrobe(expression);
+    const typed=expression?compileExpr(expression,env,loc):{ir:value,type:typeof value as Shape};
     if (expected && typed.type!==expected) error(p,'需要 '+expected);
     return {value:dynamic?{expr:typed.ir}:value,type:typed.type};
   }

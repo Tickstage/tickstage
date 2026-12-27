@@ -1,0 +1,40 @@
+<template>
+  <Container version="2" id="expedition.vault" title="GUILD   /   VAULT" match-title="^Guild Vault" match-size="27" match-type="CHEST" inventory-x="87" inventory-y="169">
+    <Label id="heading">GUILD   /   VAULT</Label>
+    <Image id="crest" src="astral_badge" />
+    <Panel id="bag" />
+    <ItemSlot id="chest0" index="0" style="left: 35px; top: 52px; color: #CDA765;" />
+    <ItemSlot id="chest1" index="1" style="left: 66px; top: 52px; color: #CDA765;" />
+    <ItemSlot id="chest2" index="2" style="left: 97px; top: 52px; color: #CDA765;" />
+    <ItemSlot id="chest3" index="3" style="left: 128px; top: 52px; color: #CDA765;" />
+    <ItemSlot id="chest4" index="4" style="left: 159px; top: 52px; color: #CDA765;" />
+    <ItemSlot id="chest5" index="5" style="left: 190px; top: 52px; color: #CDA765;" />
+    <ItemSlot id="chest6" index="6" style="left: 221px; top: 52px; color: #CDA765;" />
+    <ItemSlot id="chest7" index="7" style="left: 252px; top: 52px; color: #CDA765;" />
+    <ItemSlot id="chest8" index="8" style="left: 283px; top: 52px; color: #CDA765;" />
+    <ItemSlot id="chest9" index="9" style="left: 35px; top: 83px; color: #CDA765;" />
+    <ItemSlot id="chest10" index="10" style="left: 66px; top: 83px; color: #CDA765;" />
+    <ItemSlot id="chest11" index="11" style="left: 97px; top: 83px; color: #CDA765;" />
+    <ItemSlot id="chest12" index="12" style="left: 128px; top: 83px; color: #CDA765;" />
+    <ItemSlot id="chest13" index="13" style="left: 159px; top: 83px; color: #CDA765;" />
+    <ItemSlot id="chest14" index="14" style="left: 190px; top: 83px; color: #CDA765;" />
+    <ItemSlot id="chest15" index="15" style="left: 221px; top: 83px; color: #CDA765;" />
+    <ItemSlot id="chest16" index="16" style="left: 252px; top: 83px; color: #CDA765;" />
+    <ItemSlot id="chest17" index="17" style="left: 283px; top: 83px; color: #CDA765;" />
+    <ItemSlot id="chest18" index="18" style="left: 35px; top: 114px; color: #CDA765;" />
+    <ItemSlot id="chest19" index="19" style="left: 66px; top: 114px; color: #CDA765;" />
+    <ItemSlot id="chest20" index="20" style="left: 97px; top: 114px; color: #CDA765;" />
+    <ItemSlot id="chest21" index="21" style="left: 128px; top: 114px; color: #CDA765;" />
+    <ItemSlot id="chest22" index="22" style="left: 159px; top: 114px; color: #CDA765;" />
+    <ItemSlot id="chest23" index="23" style="left: 190px; top: 114px; color: #CDA765;" />
+    <ItemSlot id="chest24" index="24" style="left: 221px; top: 114px; color: #CDA765;" />
+    <ItemSlot id="chest25" index="25" style="left: 252px; top: 114px; color: #CDA765;" />
+    <ItemSlot id="chest26" index="26" style="left: 283px; top: 114px; color: #CDA765;" />
+  </Container>
+</template>
+<style scoped>
+Container { width: 336px; height: 258px; background-image: url("theme/window"); border-image-slice: 10; }
+#heading { left: 21px; top: 15px; width: 244px; height: 14px; color: #F6D288; }
+#crest { left: 281px; top: 6px; width: 34px; height: 34px; }
+#bag { left: 79px; top: 161px; width: 178px; height: 90px; background-image: url("theme/slot"); border-image-slice: 9; }
+</style>

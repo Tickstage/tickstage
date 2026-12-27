@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { mkdirSync,copyFileSync,writeFileSync,existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { directory, digest, tree } from '../revisions.ts';
@@ -11,7 +12,7 @@ const repo=path.resolve(import.meta.dirname,'../../..');
 const tools=process.env.TICKSTAGE_MODEL_TOOLS??path.resolve(repo,'../tickstage-link/link-paper/build/model-tools');
 const renderer=process.env.TICKSTAGE_MODEL_ICON??path.join(repo,'target/debug/model-icon');
 const icon=z.strictObject({
-  id:z.string().regex(/^icons\/[a-z0-9_-]+$/),source:z.string().regex(/^[\w-][\w.-]*\.(bbmodel|glb|gltf|tmdl)$/),
+  id:z.string().regex(/^icons\/[a-z0-9_-]+$/),source:z.string().regex(/^[\w-][\w.-]*\.(bbmodel|glb|gltf|geo\.json|tmdl)$/),
   clip:z.string().max(256).default(''),tick:z.int().min(0).max(6000).default(0),
   size:z.int().min(16).max(2048).default(128),camera:z.enum(['front','portrait','isometric']).default('portrait'),
   ambient:z.number().min(0).max(1).default(.65),outline:z.boolean().default(false),
@@ -24,6 +25,8 @@ function invoke(file:string,cmd:string,args:string[]) {
   if (result.status!==0) {
     const text=result.error?.message??result.stderr.trim().split('\n').find(s=>s.includes('Exception in thread'))??result.stderr.slice(0,500);
     const code=text.match(/\b(?:GLTF|MODEL|MOTION)_[A-Z_]+/)?.[0]??'MODEL_IMPORT';
+    const marker=text.match(/MODEL_BEDROCK ([\w.-]+\.animation\.json):/);
+    if (marker) file=path.join(path.dirname(file),marker[1]);
     fail(loc(file),code,text,'请构建 Link :link-paper:modelTools 和 studio-render 的 model-icon');
   }
 }
@@ -40,15 +43,35 @@ export function modelIcons(root:string,assets='assets') {
   return parsed.data;
 }
 
-export function compileModels(root:string,write:boolean,assets='assets',items=modelIcons(root,assets)):Art[] {
-  const base=path.join(root,assets), dir=path.join(base,'blueprints');
+export function compileModels(root:string,write:boolean,assets='assets',items=modelIcons(root,assets),sheets=new Map<string,Buffer>()):Art[] {
+  const generated=[...sheets].filter(([key])=>key.startsWith('blueprints/'));
+  if (!generated.length) return bakeModels(root,write,assets,items,path.join(root,assets,'blueprints'));
+  const source=path.join(root,assets,'blueprints');
+  const dir=mkdtempSync(path.join(tmpdir(),'tickstage-sprites-'));
+  try {
+    for (const key of Object.keys(tree(source))) {
+      if (sheets.has('blueprints/'+key) || /\.(gif|webp|sprite\.json)$/.test(key)) continue;
+      const dest=path.join(dir,key);
+      mkdirSync(path.dirname(dest),{recursive:true});
+      copyFileSync(path.join(source,key),dest);
+    }
+    for (const [key,data] of generated) {
+      const dest=path.join(dir,key.slice('blueprints/'.length));
+      mkdirSync(path.dirname(dest),{recursive:true});
+      writeFileSync(dest,data);
+    }
+    return bakeModels(root,write,assets,items,dir);
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+}
+
+function bakeModels(root:string,write:boolean,assets:string,items:ReturnType<typeof modelIcons>,dir:string):Art[] {
   const manifest=assets+'/art/model-icons.json';
   if (existsSync(dir) && !lstatSync(dir).isDirectory()) fail(loc(assets+'/blueprints'),'MODEL_PATH','模型必须位于工程内的普通目录');
   const files=existsSync(dir)?tree(dir):{};
-  const models=Object.keys(files).filter(f=>/\.(glb|gltf|tmdl)$/.test(f) || f.endsWith('.bbmodel') && files[f.slice(0,-8)+'.motion.json']);
+  const models=Object.keys(files).filter(f=>/\.(glb|gltf|geo\.json|tmdl)$/.test(f) || f.endsWith('.bbmodel') && files[f.slice(0,-8)+'.motion.json']);
   const ids=new Set<string>();
-  for (const file of Object.keys(files).filter(f=>/\.(bbmodel|glb|gltf|tmdl)$/.test(f))) {
-    const id=file.slice(0,file.lastIndexOf('.'));
+  for (const file of Object.keys(files).filter(f=>/\.(bbmodel|glb|gltf|geo\.json|tmdl)$/.test(f))) {
+    const id=file.replace(/\.(geo\.json|\w+)$/,'');
     if (ids.has(id)) fail(loc(assets+'/blueprints/'+file),'MODEL_DUPLICATE',id);
     ids.add(id);
   }
@@ -75,7 +98,7 @@ export function compileModels(root:string,write:boolean,assets='assets',items=mo
     if (!existsSync(renderer)) fail(loc(manifest),'MODEL_RENDERER','请运行 cargo build -p studio-render --bin model-icon');
     directory(out,'icons');
     const file='out/'+item.id+'.png', dest=path.join(root,file);
-    const dependencies=/\.(gltf|glb|tmdl)$/.test(item.source)?files:[files[item.source],files[item.source.slice(0,-8)+'.motion.json']??''];
+    const dependencies=/\.(gltf|glb|geo\.json|tmdl)$/.test(item.source)?files:[files[item.source],files[item.source.slice(0,-8)+'.motion.json']??''];
     const key=digest({item,dependencies,version,renderer:fileSha256(renderer)});
     const hit=previous[item.id]?.key===key && lstatSync(dest,{throwIfNoEntry:false})?.isFile()===true && fileSha256(dest)===previous[item.id].sha256;
     if (!hit) {

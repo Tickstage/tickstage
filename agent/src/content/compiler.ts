@@ -1,4 +1,4 @@
-import { compileRules } from './rules.ts';
+import { compileRules, hudElements } from './rules.ts';
 import { CompileError, fail, projectReader } from './source.ts';
 import type { Diagnostic, Source, Where } from './source.ts';
 import { projectTheme, tokens } from './themes/index.ts';
@@ -24,7 +24,7 @@ export interface Provider {
   slots?: Record<string,boolean>;
 }
 export interface Slot {
-  id: string; index: number; x: number; y: number; label: string; color: string; locked: boolean;
+  wardrobe?:string; id: string; index: number; x: number; y: number; label: string; color: string; locked: boolean;
 }
 export interface Widget {
   id: string; kind: 'BUTTON'|'LABEL'|'BAR'|'RING'|'PANEL'|'IMAGE'|'INPUT'|'SCROLL'|'MODEL_VIEW'; x: number; y: number;
@@ -43,6 +43,7 @@ export const tooltipProvider: Provider = { actions:[], states:{ item:{ type:'obj
   title:'string', subtitle:'string', rarity:'string', badge:'string', flavor:'string', stats:{type:'list',item:'string'},
 } } } };
 export interface Screen {
+  hide?:string[]; skin?:{title:string;sizes:number[];types:string[]};
   host?: ReturnType<typeof hostSpec>;
   anchor?:string; offsetX?:number; offsetY?:number; matchRarity?:string;
   reactive?:Template; version: 1|2; modal?:boolean; id: string; provider: string; title: string; width: number; height: number;
@@ -154,14 +155,18 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
       if (inventory && (inventory.x + 162 > width || inventory.y + 76 > height)) fail(loc,'UI_INVENTORY','玩家背包超出界面','背包需要 162×76 GUI px');
     } else if (tag === 'ItemSlot') {
       if (modal || parent) fail(loc,'UI_SLOT','弹窗或滚动区中不允许物品槽');
-      const index = integer(view,'index',53);
+      const wardrobe=attrs.slot?.match(/^wardrobe:([a-z][a-z0-9_]{0,47})$/)?.[1];
+      if ('slot' in attrs && (!wardrobe || slots.some(s=>s.wardrobe===wardrobe) || 'match-title' in root.attrs))
+        fail(loc,'UI_SLOT','衣柜槽位无效或重复');
+      const index = wardrobe && !('index' in attrs) ? indexes.size : integer(view,'index',53);
       if (indexes.has(index)) fail(loc,'UI_DUPLICATE_SLOT','槽位索引重复 ' + index);
       indexes.add(index);
       if (width !== 18 || height !== 18) fail(loc,'UI_SLOT_SIZE','物品槽尺寸固定为 18×18');
       if ('locked' in attrs && !['','true','false'].includes(attrs.locked)) fail(loc,'UI_LOCK','locked 必须为 true 或 false');
       const locked = 'locked' in attrs && attrs.locked !== 'false';
-      if (provider.slots && provider.slots[index] !== locked) fail(loc,'UI_SLOT_CONTRACT','槽位未注册或锁定状态不一致');
-      slots.push({ id,index,x,y,label:bounded(attrs.label ?? '',128,loc,'槽位名称'),color,locked });
+      if (wardrobe && locked) fail(loc,'UI_SLOT','衣柜槽不能锁定');
+      if (!wardrobe && provider.slots && provider.slots[index] !== locked) fail(loc,'UI_SLOT_CONTRACT','槽位未注册或锁定状态不一致');
+      slots.push({ ...(wardrobe?{wardrobe}:{}),id,index,x,y,label:bounded(attrs.label ?? '',128,loc,'槽位名称'),color,locked });
     } else if (tag !== 'div') {
       const kinds:Record<string,Widget['kind']> = {Label:'LABEL',Button:'BUTTON',ProgressBar:'BAR',CooldownRing:'RING',Panel:'PANEL',
         ScrollList:'SCROLL',Image:'IMAGE',TextInput:'INPUT',ModelView:'MODEL_VIEW',Hud:'PANEL',Tooltip:'PANEL',TimingBar:'BAR',WorldPanel:'PANEL',Toast:'PANEL',Overlay:'PANEL',Radial:'PANEL'};
@@ -216,7 +221,7 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
   }
 
   const {width,height} = place(root,0,0);
-  if (provider.slots && Object.keys(provider.slots).length !== slots.length)
+  if (provider.slots && Object.keys(provider.slots).length !== slots.filter(s=>!s.wardrobe).length)
     fail(root.loc,'UI_SLOT_CONTRACT','界面缺少契约中声明的槽位');
   const screen: Screen = { version:version==='2'?2:1, ...(modal?{modal:true}:{}), id:root.attrs.id, provider:root.attrs.provider,
     title:bounded(root.attrs.title,256,root.loc,'标题'),width,height,inventory,slots,widgets,...(template?{reactive:template}:{}) };
@@ -224,7 +229,23 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
     if (root.tag==='Radial' && !widgets.some(w=>w.kind==='BUTTON')) fail(root.loc,'UI_HOST','轮盘需要选项按钮');
     screen.host=hostSpec(root,timingId);
   }
+  if (Object.keys(root.attrs).some(k=>k.startsWith('match-')) && root.tag==='Screen') {
+    const title=root.attrs['match-title'];
+    const sizes=root.attrs['match-size']?.split('|').map(Number)??[];
+    const types=(root.attrs['match-type']??'CHEST').split('|');
+    if (!title || title.length>192 || sizes.some(n=>!Number.isInteger(n)||n<1||n>54) ||
+        types.some(t=>!['CHEST','HOPPER','DISPENSER','DROPPER','SHULKER_BOX','BARREL'].includes(t)))
+      fail(root.loc,'UI_MATCH','检查标题正则、容器类型和槽位数');
+    try { new RegExp(title,'u'); } catch { fail(root.loc,'UI_MATCH','无效的标题正则'); }
+    if (widgets.some(w=>w.kind==='BUTTON'||w.kind==='INPUT')) fail(root.loc,'UI_MATCH','换皮窗口不能添加业务输入控件');
+    if (sizes.some(size=>slots.filter(s=>s.index<size).length!==size)) fail(root.loc,'UI_MATCH','换皮窗口必须展示对应容器的全部槽位');
+    screen.skin={title,sizes,types};
+  }
   if (root.tag==='Hud') {
+    if ('hide' in root.attrs) {
+      screen.hide=root.attrs.hide.split(',').map(s=>s.trim().toLowerCase());
+      if (screen.hide.some(name=>!hudElements.includes(name))) fail(root.loc,'UI_HIDE','未知的原版 HUD 元素');
+    }
     const offset = (key:string) => {
       const raw=root.attrs[key] ?? '0';
       if (!/^-?\d+$/.test(raw) || Math.abs(+raw)>4096) fail(root.loc,'UI_OFFSET','偏移量必须是 -4096..4096 的整数');
@@ -251,6 +272,12 @@ export function compileScreen(root: string, entry: string, rules?:ReturnType<typ
       if (!view.style.has('--'+key)) view.style.set('--'+key,{value,loc:view.loc});
     }
     if (![...hosts,'Screen','Hud','Tooltip'].includes(view.tag)) fail(view.loc,'UI_ROOT','入口模板需要 Screen、Hud、Tooltip、WorldPanel、Radial、Toast 或 Overlay 根节点');
+    if ('match-title' in view.attrs) {
+      if (view.attrs.provider && view.attrs.provider!=='skin') fail(view.loc,'UI_MATCH','换皮窗口由原插件处理业务');
+      view.attrs.provider='skin';
+      view.attrs.title ??= '';
+      view.attrs.version ??= '2';
+    }
     if (view.tag!=='Screen') {
       view.attrs.version ??= '2';
       view.attrs.title = '';
@@ -260,7 +287,7 @@ export function compileScreen(root: string, entry: string, rules?:ReturnType<typ
     const rule=(rules??compileRules(root)).get(view.attrs.provider);
     const game=rule?.pack.games.find(g=>g.screen===view.attrs.id);
     if (game) view.attrs.key=game.key;
-    const provider = view.tag==='Tooltip' ? tooltipProvider : rule?.contract??contract(read('providers/' + view.attrs.provider + '.json',start));
+    const provider:Provider = view.attrs.provider==='skin' ? {actions:[],states:{}} : view.tag==='Tooltip' ? tooltipProvider : rule?.contract??contract(read('providers/' + view.attrs.provider + '.json',start));
     for (const action of actions) {
       if (!provider.actions.includes(action.id))
         fail(action.loc,'UI_ACTION','契约未声明动作 ' + action.id, '可用动作：' + provider.actions.join(', '));

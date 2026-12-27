@@ -4,7 +4,8 @@ import { ruleGuide } from './rules.ts';
 import type { compileRules } from './rules.ts';
 import { compilePlayers, playerSchemas } from './players.ts';
 import { compileModels, modelIcons } from './models.ts';
-import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { sprites } from "./sprites.ts";
+import { writeFileSync,copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { themes } from './themes/index.ts';
 import { z } from 'zod';
@@ -42,7 +43,7 @@ export const bundleGuide={
 type Compiled=Compilation & {screen:Screen;entry:string};
 type Compile=(root:string,patterns:string[])=>{compiled:Compiled[];diagnostics:Diagnostic[];art:Art[];rules:ReturnType<typeof compileRules>;timelines:ReturnType<typeof compileTimelines>};
 const suffix={textures:'.png',blueprints:'.bbmodel',particles:'.particle.json',sounds:'.ogg'};
-export const assetPath=/^(?:blueprints\/(?:[\w.-]+\.(?:bbmodel|glb|gltf|tmdl|motion\.json)|(?:[\w.-]+\/){0,7}[\w.-]+\.(?:png|jpe?g|bin))|(?:sounds|music)\/[\w.-]+\.ogg|particles\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.particle\.json|textures\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.png)$/;
+export const assetPath=/^(?:blueprints\/(?:[\w.-]+\.(?:bbmodel|glb|gltf|tmdl|geo\.json|animation\.json|motion\.json)|(?:[\w.-]+\/){0,7}[\w.-]+\.(?:png|jpe?g|bin))|(?:sounds|music)\/[\w.-]+\.ogg|particles\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.particle\.json|textures\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.png)$/;
 
 function capabilities(tests:boolean,timelines:ReturnType<typeof compileTimelines>) {
   const post=[...timelines.values()].some(t=>t.tracks.some(k=>k.kind==='post'));
@@ -64,11 +65,12 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
     const icons=modelIcons(root,config.assets);
     const outputs=[...art,...icons].map(a=>'textures/'+a.id+'.png');
     for (const key of raw) requireStage(!outputs.includes(key.toLowerCase()),'asset_collision','重复纹理 '+key);
-    const assets=[...raw,...outputs].sort();
+    const sheets=sprites(source,raw);
+    const assets=[...raw.filter(k=>!sheets.inputs.has(k)),...sheets.generated.keys(),...outputs].sort();
     const available=new Set(assets);
     for (const key of assets) requireStage(assetPath.test(key),'asset_path','不支持的资源路径 '+key);
     const missing=(at:Where,key:string)=>{
-      if (key.endsWith('.bbmodel') && ['.glb','.gltf','.tmdl'].some(ext=>available.has(key.slice(0,-8)+ext))) return;
+      if (key.endsWith('.bbmodel') && ['.geo.json','.glb','.gltf','.tmdl'].some(ext=>available.has(key.slice(0,-8)+ext))) return;
       if (!available.has(key)) diagnostics.push({...at,code:'MISSING_ASSET',symbol:key,severity:'error',message:'缺少资源 '+config.assets+'/'+key});
     };
     for (const t of timelines.values()) for (const key of t.tracks) {
@@ -98,9 +100,11 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
     }
     if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
     const players=compilePlayers(root,config.assets);
+    for (const c of compiled) for (const slot of c.screen.slots) if (slot.wardrobe && !Object.hasOwn(players?.catalog?.slots??{},slot.wardrobe))
+      diagnostics.push({...(c.sourceMap?.[slot.id]??start),code:'WARDROBE_SLOT',severity:'error',message:'未知衣柜槽 '+slot.wardrobe});
     references(root,config,available,players,timelines,rules,new Set(compiled.map(c=>c.screen.id)),diagnostics);
     if (diagnostics.length && diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
-    art.push(...compileModels(root,!validateOnly,config.assets,icons));
+    art.push(...compileModels(root,!validateOnly,config.assets,icons,sheets.generated));
     if (validateOnly) return {exitCode:EXIT.OK,data:{ok:true,status:'validated'}};
 
     const generated=new Map(art.map(a=>['textures/'+a.id+'.png',a]));
@@ -120,6 +124,8 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
       for (const key of assets) {
         const dest=path.join(dir,'assets',key);
         ensureDir(path.dirname(dest));
+        const sheet=sheets.generated.get(key);
+        if (sheet) { writeFileSync(dest,sheet); continue; }
         const png=generated.get(key);
         copyFileSync(png?path.join(root,png.file):path.join(source,key),dest);
         if (png) requireStage(fileSha256(dest)===png.sha256,'art_changed','美术文件已变动，请重新构建');

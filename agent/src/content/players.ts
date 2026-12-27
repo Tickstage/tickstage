@@ -1,3 +1,4 @@
+import { definitions } from './gameplay.ts';
 import { parseExpression } from '@babel/parser';
 import { z } from 'zod';
 import { existsSync } from 'node:fs';
@@ -34,9 +35,16 @@ const look=z.strictObject({avatar:id.or(z.literal('')).default(''),parts:z.array
   attack:z.strictObject({preset:z.enum(['SLASH_RIGHT','SLASH_LEFT','THRUST','CAST_CHANNEL','BLOCK_GUARD','SPIN_WHIRLWIND']),
     durationTicks:time.min(1),blendTicks:time,speed:z.number().min(.01).max(16),upperBodyOnly:z.boolean()})
     .refine(v=>v.blendTicks<=v.durationTicks).optional()});
+const extra=z.strictObject({materials:z.array(material).default([]),models:z.array(id).default([]),
+  tags:z.array(z.string().regex(/^[a-z0-9_.-]+:[a-z0-9_./-]+$/)).default([]),part:part.optional()})
+  .refine(s=>s.materials.length+s.models.length+s.tags.length>0);
+const entry=z.strictObject({category:id,unlocked:z.boolean().default(false),preview:id,
+  part:part.optional(),look:id.optional(),weapon:id.optional()}).refine(e=>e.part||e.look||e.weapon);
+const wardrobe=z.strictObject({slots:z.record(id,extra),catalog:z.record(id,entry)});
+export const defineWardrobe=(data:z.input<typeof wardrobe>)=>wardrobe.parse(data);
 const players=z.strictObject({looks:z.record(id,look),weapons:z.record(id,z.string().regex(/^weapons\/[\w.-]+\.json$/)),
   mounts:z.record(id,z.strictObject({model:id,seat:id,clip:id.or(z.literal(''))}))});
-export const playerSchemas={players:z.toJSONSchema(players),weapon:z.toJSONSchema(weapon),actions:z.toJSONSchema(actions)};
+export const playerSchemas={wardrobe:z.toJSONSchema(wardrobe),players:z.toJSONSchema(players),weapon:z.toJSONSchema(weapon),actions:z.toJSONSchema(actions)};
 
 export function where(src:Source,keys:PropertyKey[]) {
   let node:import('@babel/types').Node=parseExpression(src.text);
@@ -54,7 +62,12 @@ export function where(src:Source,keys:PropertyKey[]) {
 
 export function compilePlayers(root:string,assets='assets') {
   const file='players/loadouts.json';
-  if (!existsSync(path.join(root,file))) return;
+  const script=existsSync(path.join(root,'wardrobe.ts'));
+  const catalogFile=script?'wardrobe.ts':'wardrobe.json';
+  if (script && existsSync(path.join(root,'wardrobe.json')))
+    fail({file:catalogFile,line:1,column:1},'WARDROBE_DUPLICATE','衣柜配置只能选择一个入口');
+  const hasPlayers=existsSync(path.join(root,file));
+  if (!hasPlayers && !existsSync(path.join(root,catalogFile))) return;
   const read=projectReader(root);
   const source=(file:string)=>read(file,{file:'tickstage.content.json',line:1,column:1});
   function parse<T>(src:Source,schema:z.ZodType<T>):T {
@@ -69,10 +82,11 @@ export function compilePlayers(root:string,assets='assets') {
     const issue=result.error.issues[0];
     fail(where(src,issue.path),'PLAYER_SCHEMA',issue.path.join('.')+' '+issue.message);
   }
-  const input=source(file), config=parse(input,players);
+  const input=hasPlayers?source(file):{file,line:1,column:1,text:'{"looks":{},"weapons":{},"mounts":{}}'};
+  const config=parse(input,players);
   function model(src:Source,keys:PropertyKey[],name:string,clip='',seat='') {
     const base=assets+'/blueprints/'+name;
-    const ext=['.bbmodel','.glb','.gltf','.tmdl'].find(e=>existsSync(path.join(root,base+e)));
+    const ext=['.geo.json','.bbmodel','.glb','.gltf','.tmdl'].find(e=>existsSync(path.join(root,base+e)));
     if (!ext) fail(where(src,seat?[...keys.slice(0,-1),'model']:keys),'PLAYER_MODEL','找不到模型 '+name,undefined,name);
     if (ext==='.bbmodel' && (clip || seat)) {
       const data=parse(source(base+ext),z.object({animations:z.array(z.object({name:z.string()})).optional(),
@@ -110,5 +124,17 @@ export function compilePlayers(root:string,assets='assets') {
     });
   }
   for (const [name,m] of Object.entries(config.mounts)) model(input,['mounts',name,'seat'],m.model,m.clip,m.seat);
-  return {...config,weapons};
+  if (!existsSync(path.join(root,catalogFile))) return {...config,weapons,catalog:undefined};
+  const src=source(catalogFile);
+  if (script) src.text=JSON.stringify(definitions(root,catalogFile,new Map(),'defineWardrobe').get('default')??null);
+  const catalog=parse(src,wardrobe);
+  for (const [group,items] of Object.entries(catalog)) for (const [name,item] of Object.entries(items)) {
+    if (item.part) model(src,[group,name,'part','spec','modelId'],item.part.spec.modelId,item.part.spec.idleClip);
+    if ('preview' in item) {
+      model(src,[group,name,'preview'],item.preview);
+      if (item.look && !Object.hasOwn(config.looks,item.look) || item.weapon && !Object.hasOwn(weapons,item.weapon))
+        fail(where(src,[group,name]),'WARDROBE_REFERENCE','未知外观或武器');
+    }
+  }
+  return {...config,weapons,catalog};
 }

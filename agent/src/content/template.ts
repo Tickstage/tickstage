@@ -22,10 +22,11 @@ export const COMPONENTS: Record<string,string[]> = {
   Radial: [...host,'key'],
   Overlay: [...host,'key'],
   TimingBar: common,
-  Hud: ['id','class','style','version','provider','anchor','offset-x','offset-y'],
+  Hud: ['hide','id','class','style','version','provider','anchor','offset-x','offset-y'],
   Tooltip: ['id','class','style','version','match-rarity'],
+  Container: ['id','class','style','version','provider','title','inventory-x','inventory-y','match-title','match-size','match-type'],
   Screen: ['id','class','style','version','modal','provider','title','inventory-x','inventory-y'],
-  ItemSlot: ['id','class','style','index','label','locked'],
+  ItemSlot: ['slot','id','class','style','index','label','locked'],
   Label: [...common,':text'], Panel: common, div: common,
   Button: [...common,':disabled',':text','@click',':enabled'],
   ProgressBar: [...common,':progress','progress'],
@@ -178,7 +179,7 @@ export function expand(file: Source, read: Reader) {
       positions.set('asset:'+p.value.content,{...pos,column:pos.column+Number(/^["']/.test(p.value.loc.source))});
     }
     if (caller) for (const [key,pos] of caller.positions) positions.set(key,pos);
-    const view: View = { tag:el.tag, attrs, loc, style, positions, actions:caller?.actions??u.actions, text:'', children:[] };
+    const view: View = { tag:el.tag==='Container'?'Screen':el.tag, attrs, loc, style, positions, actions:caller?.actions??u.actions, text:'', children:[] };
     const imported = u.imports.get(el.tag);
     if (!imported && !Object.hasOwn(COMPONENTS,el.tag))
       fail(loc,'UI_COMPONENT','未识别的组件 ' + el.tag,'检查组件名和 import 语句');

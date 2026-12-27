@@ -1,0 +1,79 @@
+{
+  "slots": {
+    "amulet": {
+      "materials": [
+        "heart_of_the_sea"
+      ],
+      "tags": [
+        "expedition:relic"
+      ]
+    },
+    "ring_l": {
+      "materials": [
+        "gold_nugget"
+      ]
+    },
+    "wings": {
+      "materials": [
+        "feather"
+      ],
+      "models": [
+        "zephyr"
+      ],
+      "part": {
+        "id": "zephyr",
+        "priority": 20,
+        "spec": {
+          "slot": "BACK",
+          "modelId": "zephyr",
+          "idleClip": "hover",
+          "offsetY": -0.65,
+          "offsetZ": -0.21,
+          "rotY": 180,
+          "scale": 0.84
+        }
+      }
+    },
+    "cape": {
+      "materials": [
+        "phantom_membrane"
+      ],
+      "part": {
+        "id": "mantle",
+        "priority": 10,
+        "spec": {
+          "slot": "BACK",
+          "modelId": "sun_mantle",
+          "idleClip": "wind",
+          "rotY": 180
+        }
+      }
+    }
+  },
+  "catalog": {
+    "crown": {
+      "category": "head",
+      "preview": "sun_helm",
+      "part": {
+        "id": "crown",
+        "priority": 30,
+        "armor": "HEAD",
+        "spec": {
+          "slot": "HEAD",
+          "modelId": "sun_helm",
+          "rotY": 180
+        }
+      }
+    },
+    "dawn": {
+      "category": "armor",
+      "preview": "sun_coat",
+      "look": "ember_knight"
+    },
+    "frost": {
+      "category": "weapon",
+      "preview": "aurora",
+      "weapon": "aurora"
+    }
+  }
+}

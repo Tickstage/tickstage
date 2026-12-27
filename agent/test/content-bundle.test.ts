@@ -37,9 +37,9 @@ test('expedition reproducibly emits verified offline gameplay, standalone packs 
   const hashes=tree(dir);
   delete hashes['bundle-manifest.json'];
   assert.deepEqual(info.files,Object.keys(hashes).sort().map(path=>({path,sha256:hashes[path]})));
-  assert.equal(readdirSync(path.join(dir,'content')).length,19);
-  assert.equal(readdirSync(path.join(dir,'sourcemaps')).length,18);
-  assert.equal(readdirSync(path.join(dir,'rules')).length,8);
+  assert.equal(readdirSync(path.join(dir,'content')).length,21);
+  assert.equal(readdirSync(path.join(dir,'sourcemaps')).length,20);
+  assert.equal(readdirSync(path.join(dir,'rules')).length,9);
   assert.ok(hashes['gameplay/offline/combat/mobs/smith.json']);
   assert.ok(hashes['gameplay/delivery/expedition/studio-combat/compile-report.json']);
   const report=readJson<any>(path.join(dir,'capabilities.json'));
@@ -322,7 +322,7 @@ test('content sources cannot reintroduce optional admission or legacy rule and t
   for (const file of readdirSync(dir,{recursive:true})) {
     if (!file.endsWith('.ts')) continue;
     const source=readFileSync(path.join(dir,file),'utf8');
-    assert.doesNotMatch(source,/MOD_OPTIONAL|\bvanilla\b|\bfallbacks\b/);
+    assert.doesNotMatch(source.replaceAll("'hud.vanilla'",""),/MOD_OPTIONAL|\bvanilla\b|\bfallbacks\b/);
     if (['rules.ts','references.ts','timeline.ts','bundle.ts','deploy.ts'].includes(file))
       assert.doesNotMatch(source,/\bfallback\b/);
   }

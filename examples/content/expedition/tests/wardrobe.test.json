@@ -1,0 +1,17 @@
+{
+  "steps": [
+    {"action":"showHud","hud":"expedition.hud"},
+    {"action":"expectVisible","id":"#pulse"},
+    {"action":"open","screen":"expedition.wardrobe"},
+    {"action":"expectNotClipped","id":"#wings"},
+    {"action":"expectVisible","id":"#amulet"},
+    {"action":"click","id":"#unlock"},
+    {"action":"expectEnabled","id":"#wear"},
+    {"action":"click","id":"#wear"},
+    {"action":"expectEnabled","id":"#remove"},
+    {"action":"click","id":"#remove"},
+    {"action":"expectDisabled","id":"#remove"},
+    {"action":"click","id":"#wear"},
+    {"action":"close"}
+  ]
+}

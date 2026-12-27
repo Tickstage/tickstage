@@ -1,6 +1,7 @@
 <template>
-  <Hud id="expedition.hud" provider="expedition" anchor="top-left" offset-x="10" offset-y="6">
+  <Hud hide="health,food,armor,xp,hotbar" id="expedition.hud" provider="expedition" anchor="top-left" offset-x="10" offset-y="6">
     <Label id="expeditionTitle">EXPEDITION</Label>
+    <Image id="pulse" src="astral_badge" />
     <Image id="walletIcon" src="coin" />
     <Label id="wallet" :text="gold + ' gold'" />
     <Label id="objective" :text="objective" />
@@ -9,7 +10,8 @@
   </Hud>
 </template>
 <style scoped>
-Hud { width: 158px; height: 49px; background: linear-gradient(#F4203047, #F410192B); border: 1px solid #BA9A64; border-radius: 6px; }
+Hud { width: 204px; height: 49px; background: linear-gradient(#F4203047, #F410192B); border: 1px solid #BA9A64; border-radius: 6px; }
+#pulse { left: 155px; top: 3px; width: 43px; height: 43px; }
 Label { left: 10px; top: 6px; width: 86px; height: 12px; color: #FFDA91; }
 #walletIcon { left: 90px; top: 5px; width: 14px; height: 14px; }
 #wallet { left: 105px; width: 44px; text-align: right; }

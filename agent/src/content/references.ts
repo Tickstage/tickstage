@@ -27,6 +27,15 @@ export function references(root:string, config:{assets:string;gameplay?:string},
       if (row.op==='start') check(at([...p,'id']),'RULE_GAME',row.id,pack.games.some(g=>g.id===row.id));
       if (row.op==='accept'||row.op==='advance')
         check(at([...p,'id']),'RULE_QUEST',row.id,pack.quests.some(q=>q.id===row.id));
+      if (row.op==='wardrobe.unlock'||row.op==='wardrobe.equip'||row.kind==='wardrobe.unlocked') {
+        const key=row.kind==='wardrobe.unlocked'?'key':'id';
+        check(at([...p,key]),'WARDROBE_REFERENCE',row[key],Object.hasOwn(players?.catalog?.catalog??{},row[key]));
+      }
+      if (row.op==='wardrobe.unequip'||row.kind==='wardrobe.slot') {
+        const key=row.kind==='wardrobe.slot'?'key':'id';
+        check(at([...p,key]),'WARDROBE_CATEGORY',row[key],Object.hasOwn(players?.catalog?.slots??{},row[key]) ||
+          Object.values(players?.catalog?.catalog??{}).some(item=>item.category===row[key]));
+      }
       if (row.op==='equip'||row.op==='mount')
         check(at([...p,'id']),'RULE_PLAYER',row.id,Object.hasOwn((row.op==='equip'?players?.looks:players?.mounts)??{},row.id));
       for (const [k,child] of Object.entries(row)) visit(child,[...p,k]);
@@ -112,7 +121,7 @@ export function references(root:string, config:{assets:string;gameplay?:string},
   }
   for (const mob of Object.values(mobs)) {
     const name=mob.model?.id;
-    if (name) check(at(mob.model,'id'),'MOB_MODEL',name,['bbmodel','glb','gltf','tmdl'].some(ext=>assets.has('blueprints/'+name+'.'+ext)));
+    if (name) check(at(mob.model,'id'),'MOB_MODEL',name,['geo.json','bbmodel','glb','gltf','tmdl'].some(ext=>assets.has('blueprints/'+name+'.'+ext)));
     const m=name?model(name):undefined;
     if (m) for (const [key,id] of Object.entries<string>(mob.model.animations??{}))
       check(at(mob.model.animations,key),'MOB_CLIP',id,!!clip(m,id));

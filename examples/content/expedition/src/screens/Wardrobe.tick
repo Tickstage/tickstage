@@ -1,0 +1,31 @@
+<template>
+  <Container version="2" id="expedition.wardrobe" title="ASTRAL   /   WARDROBE" provider="wardrobe" inventory-x="87" inventory-y="169">
+    <Label id="heading">ASTRAL   /   WARDROBE</Label>
+    <Image id="crest" src="astral_badge" />
+    <Panel id="bag" />
+    <ItemSlot id="amulet" slot="wardrobe:amulet" label="Amulet" style="left: 55px; top: 63px; color: #EAC67E;" />
+    <ItemSlot id="ring_l" slot="wardrobe:ring_l" label="Ring" style="left: 124px; top: 63px; color: #EAC67E;" />
+    <ItemSlot id="wings" slot="wardrobe:wings" label="Wings" style="left: 193px; top: 63px; color: #EAC67E;" />
+    <ItemSlot id="cape" slot="wardrobe:cape" label="Cape" style="left: 262px; top: 63px; color: #EAC67E;" />
+    <Button id="unlock" @click="unlock" :disabled="unlocked">{{unlocked ? 'Unlocked' : 'Unlock'}}</Button>
+    <Button id="wear" @click="wear" :enabled="unlocked">{{wearing ? 'Equipped' : 'Wear crown'}}</Button>
+    <Button id="remove" @click="remove" :enabled="wearing">Remove</Button>
+    <Label id="hint">{{wings ? 'Zephyr wings equipped' : 'Place a feather in Wings'}}</Label>
+  </Container>
+</template>
+<style scoped>
+Container { width: 336px; height: 258px; background-image: url("theme/window"); border-image-slice: 10; }
+#heading { left: 21px; top: 15px; width: 244px; height: 14px; color: #F6D288; }
+#crest { left: 281px; top: 6px; width: 34px; height: 34px; }
+#bag { left: 79px; top: 161px; width: 178px; height: 90px; background-image: url("theme/slot"); border-image-slice: 9; }
+Button { top: 111px; width: 85px; height: 25px; background-image: url("theme/btn_normal"); border-image-slice: 7; color: #FFF1CC; text-align: center; }
+#unlock { left: 30px; }
+#wear { left: 125px; }
+#remove { left: 220px; }
+#hint { left: 35px; top: 142px; width: 266px; height: 13px; color: #76DBD3; text-align: center; }
+</style>
+<script setup lang="ts">
+const unlock = useAction('unlock')
+const wear = useAction('wear')
+const remove = useAction('remove')
+</script>

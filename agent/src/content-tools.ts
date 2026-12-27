@@ -112,7 +112,7 @@ function compileEntries(root:string, patterns?:string[], write=true) {
         const last=i===parts.length-1;
         file=path.join(file,part+(last?'.png':''));
         const info=lstatSync(file,{throwIfNoEntry:false});
-        return last?info?.isFile():info?.isDirectory();
+        return last?info?.isFile() || ['gif','webp'].some(ext=>lstatSync(file.slice(0,-3)+ext,{throwIfNoEntry:false})?.isFile()):info?.isDirectory();
       });
       if (!valid) diagnostics.push({...ref,severity:'error',code:'MISSING_ASSET',message:'缺少贴图 '+ref.id,
         hint:'检查 assets/textures 或 assets/art/art.json'});
@@ -273,6 +273,11 @@ export function validateBundle(root:string) {
 
 const buildBundle:ToolDef['handler']=(args,env)=>bundle(realish(path.resolve(env.cwd,args.project)),compileEntries);
 export const CONTENT_TOOLS: ToolDef[] = [
+  {
+    name:'content_validate',title:'校验 RPG 工程资源与引用',writes:'none',inputSchema:schema({project}),
+    description:'校验内容、模型、贴图与玩法引用，不发布构建产物。',
+    handler:(args,env)=>validateBundle(realish(path.resolve(env.cwd,args.project))),
+  },
   {
     name:'content_bundle', title:'统一编译 RPG 工程', writes:'outputs', inputSchema:schema({project}),
     description:'读取 tickstage.content.json，静态编译界面、资源和声明式玩法，生成 dist/bundle 与能力降级报告。',
