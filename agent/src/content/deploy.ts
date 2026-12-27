@@ -104,29 +104,43 @@ function install(root:string,server:string,cwd:string|undefined,dryRun:boolean) 
   const plan={server,id,bundleSha256,operations,commands:commands.map(c=>c[1])};
   if (dryRun) return {exitCode:EXIT.OK,data:{ok:true,status:'planned',dryRun:true,...plan}};
   const applied:string[]=[];
+  undo.set(receipt,previous);
+  function restore() {
+    for (const key of applied.reverse()) {
+      const data=undo.get(key),dest=path.join(server,key);
+      if (data) writeAtomic(dest,data);
+      else unlinkSync(dest);
+    }
+  }
   try {
     for (const op of operations) {
       const dest=path.join(server,op.path);
       if (op.action==='delete') unlinkSync(dest);
       else {
         const data=op.source?readFileSync(path.join(bundle.dir,op.source)):record;
-        requireStage(sha256(data)===op.sha256,'bundle_integrity','构建产物已变化');
+        requireStage(sha256(data)===op.sha256,'bundle_integrity','构建产物已变化 '+op.source);
         writeAtomic(dest,data);
       }
       applied.push(op.path);
     }
   } catch (e) {
-    for (const key of applied.reverse()) {
-      const data=undo.get(key),dest=path.join(server,key);
-      if (data) writeAtomic(dest,data);
-      else unlinkSync(dest);
-    }
+    restore();
     throw e;
   }
-  const reloads=commands.map(([,command,expected])=>{
+  function run([,command,expected]:string[]) {
     try { return reload(cwd!,command,expected); }
     catch (e) { return {command,ok:false,error:String(e)}; }
-  });
-  const ok=reloads.every(r=>r.ok);
-  return {exitCode:ok?EXIT.OK:EXIT.RUNTIME,data:{ok,status:ok?'deployed':'reload_failed',installed:true,...plan,reloads}};
+  }
+  const reloads:ReturnType<typeof run>[]=[];
+  for (const command of commands) {
+    const result=run(command);
+    reloads.push(result);
+    if (!result.ok) {
+      restore();
+      const rejected=command[0]===link && 'output' in result && result.output.some(line=>line.includes('success=false'));
+      const recovery=commands.slice(0,reloads.length-(rejected?1:0)).map(run);
+      return {exitCode:EXIT.RUNTIME,data:{ok:false,status:'reload_failed',installed:false,...plan,reloads,recovery}};
+    }
+  }
+  return {exitCode:EXIT.OK,data:{ok:true,status:'deployed',installed:true,...plan,reloads}};
 }

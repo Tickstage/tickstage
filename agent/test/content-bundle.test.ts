@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, renameSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { toolchain } from '../src/backend.ts';
@@ -94,6 +94,31 @@ test('no author code execution, no symlinks, no deployment of a corrupt bundle',
   writeFileSync(path.join(dir,'content/market.main.screen.json'),'{}');
   assert.equal(deploy().errors[0].code,'bundle_integrity');
   assert.deepEqual(readdirSync(server),[]);
+});
+
+test('runtime rejection restores both managed bytes and receipt',()=>{
+  const {root,build,server,deploy}=fixture();
+  assert.ok(build().ok);
+  assert.ok(deploy().ok);
+  const before=tree(server);
+  const rule=path.join(root,'src/rules/expedition.ts');
+  writeFileSync(rule,readFileSync(rule,'utf8').replaceAll('owned.tide','owned.coral'));
+  assert.ok(build().ok);
+  assert.ok(deploy(true).operations.some((op:any)=>op.action==='update'));
+  writeJson(path.join(root,'mct.json'),{defaultProfile:'qa',profiles:{qa:{servers:['paper']}}});
+  const run=path.join(root,'run');
+  mkdirSync(run);
+  const target=path.join(run,'paper');
+  renameSync(server,target);
+  symlinkSync('/usr/bin/false',path.join(root,'mct'));
+  const old=process.env.PATH;
+  try {
+    process.env.PATH=root+path.delimiter+old;
+    const result=tool(root,'content_deploy',{project:'.',server:target,mctProject:root}).data;
+    assert.equal(result.status,'reload_failed');
+    assert.equal(result.installed,false);
+    assert.deepEqual(tree(target),before);
+  } finally { process.env.PATH=old; }
 });
 
 test('dry run matches real deploy and only unmodified project files can be updated or pruned',()=>{

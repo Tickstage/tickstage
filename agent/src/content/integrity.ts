@@ -27,12 +27,17 @@ export function checkedBundle(root:string) {
   requireStage(local(root,'dist/bundle/bundle-manifest.json'),'missing_bundle','请先执行 content_bundle');
   const dir=path.join(root,'dist/bundle');
   const parsed=manifest.safeParse(readJson(path.join(dir,'bundle-manifest.json')));
-  requireStage(parsed.success,'bundle_manifest','包清单格式错误');
+  requireStage(parsed.success,'bundle_manifest','bundle-manifest.json 清单格式错误');
   const {bundleSha256,...info}=parsed.data;
   const hashes=tree(dir);
   delete hashes['bundle-manifest.json'];
   const keys=Object.keys(hashes).sort();
-  requireStage(bundleSha256===digest(info) && keys.length===info.files.length &&
-    info.files.every((f,i)=>f.path===keys[i] && hashes[f.path]===f.sha256),'bundle_integrity','包文件、清单或哈希不匹配');
+  requireStage(bundleSha256===digest(info),'bundle_integrity','bundle-manifest.json 摘要不匹配');
+  for (const [i,f] of info.files.entries()) {
+    requireStage(Object.hasOwn(hashes,f.path),'bundle_integrity','包文件缺失 '+f.path);
+    requireStage(hashes[f.path]===f.sha256,'bundle_integrity','包文件哈希不匹配 '+f.path);
+    requireStage(keys[i]===f.path,'bundle_integrity','清单顺序或额外文件异常 '+(keys[i]??f.path));
+  }
+  requireStage(keys.length===info.files.length,'bundle_integrity','包中存在额外文件 '+keys[info.files.length]);
   return {dir,...parsed.data};
 }
