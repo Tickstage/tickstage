@@ -1,3 +1,4 @@
+import { compileModels, modelIcons } from './models.ts';
 import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { themes } from './themes/index.ts';
@@ -23,7 +24,7 @@ const manifest=z.strictObject({
 export const bundleGuide={
   manifest:'tickstage.content.json', schema:z.toJSONSchema(manifest),
   example:'examples/content/expedition',
-  assets:'blueprints/*.bbmodel、textures/**/*.png、particles/**/*.particle.json、sounds/*.ogg。引用省略扩展名。动态绑定须在 dynamicAssets 中按 屏幕id.节点id 列出全部候选。effects.play 使用 bedrock:粒子名、burst 或贴图名。',
+  assets:'blueprints/*.{bbmodel,glb,gltf,tmdl}、*.motion.json、art/model-icons.json、textures/**/*.png、particles/**/*.particle.json、sounds/*.ogg。引用省略扩展名。动态绑定须在 dynamicAssets 中按 屏幕id.节点id 列出全部候选。effects.play 使用 bedrock:粒子名、burst 或贴图名。',
   gameplay:'可选 src/main.ts。仅解析相对 TS 导入、常量、静态对象、数组、字段访问及默认 project 声明。使用现有 studio-combat 后端。可另导出 packs = {skills:{名称:技能定义},mobs:{名称:怪物定义}}，生成 JSON 兼容 YAML。',
   deployment:'只部署已校验的内容、资源和独立技能、怪物文件。已有同名文件及手工改动会中止部署。MCP 的 server 与 mctProject 须在宿主授权根目录内。',
   commands:['content_bundle --project examples/content/expedition','content_deploy --project examples/content/expedition --server <Paper目录> --dry-run',
@@ -33,7 +34,7 @@ export const bundleGuide={
 type Compiled=Compilation & {screen:Screen;entry:string};
 type Compile=(root:string,patterns:string[])=>{compiled:Compiled[];diagnostics:Diagnostic[];art:Art[]};
 const suffix={textures:'.png',blueprints:'.bbmodel',particles:'.particle.json',sounds:'.ogg'};
-export const assetPath=/^(?:blueprints\/[\w.-]+\.bbmodel|sounds\/[\w.-]+\.ogg|particles\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.particle\.json|textures\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.png)$/;
+export const assetPath=/^(?:blueprints\/(?:[\w.-]+\.(?:bbmodel|glb|gltf|tmdl|motion\.json)|(?:[\w.-]+\/){0,7}[\w.-]+\.(?:png|jpe?g|bin))|sounds\/[\w.-]+\.ogg|particles\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.particle\.json|textures\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.png)$/;
 
 function capabilities(compiled:Compiled[],assets:string[],skills:boolean,tests:boolean) {
   const capabilities:{name:string;bit:number;mask:number;mod:string;vanilla:string}[]=[];
@@ -56,6 +57,7 @@ function capabilities(compiled:Compiled[],assets:string[],skills:boolean,tests:b
   add(compiled.some(c=>c.screen.widgets.some(w=>w.kind==='RING'||w.style?.nineSlice||w.style?.repeat||
     w.style?.textOverflow && w.style.textOverflow!=='CLIP')),18,'UI_NINE_SLICE','九宫格、平铺、冷却环和文本换行','不开放使用扩展样式的界面');
   add(compiled.some(c=>!!c.screen.host),19,'UI_WORLD_HOSTS','世界面板、轮盘、通知、字幕与节奏条','由服务端提供聊天、标题和原版 BossBar');
+  add(assets.some(f=>/\.(glb|gltf|tmdl|motion\.json)$/.test(f)),20,'MODEL_EXTENDED','蒙皮、材质、弹簧和动画状态','使用资源包刚体部件或原版宿主');
   return {version:1,capabilities,requiredMask:capabilities.filter(c=>c.name!=='UI_INSPECTOR').reduce((v,c)=>v|c.mask,0),
     testMask:tests?2**17:0,server:'技能、库存、货币与掉落由服务端插件控制。离线工程和测试不会部署到服务器。'};
 }
@@ -70,13 +72,15 @@ export function bundle(root:string,compile:Compile) {
     const {compiled,diagnostics,art}=compile(root,config.content);
     if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
     const source=path.join(root,config.assets);
-    const raw=existsSync(source)?Object.keys(tree(source)).filter(k=>!(config.assets==='assets' && /^art\/(?:art\.json|[\w.-]+\.svg)$/.test(k))):[];
-    const generated=new Map(art.map(a=>['textures/'+a.id+'.png',a]));
-    for (const key of raw) requireStage(!generated.has(key.toLowerCase()),'asset_collision','重复纹理 '+key);
-    const assets=[...raw,...generated.keys()].sort();
+    const raw=existsSync(source)?Object.keys(tree(source)).filter(k=>!(config.assets==='assets' && /^art\/(?:art\.json|model-icons\.json|[\w.-]+\.svg)$/.test(k))):[];
+    const icons=modelIcons(root,config.assets);
+    const outputs=[...art,...icons].map(a=>'textures/'+a.id+'.png');
+    for (const key of raw) requireStage(!outputs.includes(key.toLowerCase()),'asset_collision','重复纹理 '+key);
+    const assets=[...raw,...outputs].sort();
     const available=new Set(assets);
     for (const key of assets) requireStage(assetPath.test(key),'asset_path','不支持的资源路径 '+key);
     const missing=(at:Where,key:string)=>{
+      if (key.endsWith('.bbmodel') && ['.glb','.gltf','.tmdl'].some(ext=>available.has(key.slice(0,-8)+ext))) return;
       if (!available.has(key)) diagnostics.push({...at,code:'MISSING_ASSET',severity:'error',message:'缺少资源 '+config.assets+'/'+key});
     };
     for (const c of compiled) for (const ref of c.assets??[]) {
@@ -99,6 +103,8 @@ export function bundle(root:string,compile:Compile) {
       }
     }
     if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
+    art.push(...compileModels(root,true,config.assets,icons));
+    const generated=new Map(art.map(a=>['textures/'+a.id+'.png',a]));
     const dist=directory(root,'dist');
     const scratch=mkdtempSync(path.join(dist,'.compile-'));
     try {

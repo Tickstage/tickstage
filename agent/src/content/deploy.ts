@@ -18,7 +18,7 @@ function targets(source:string,id:string,hasModel:boolean) {
   if (/^content\/[a-zA-Z_][\w.-]*\.(screen|hud|tooltip)\.json$/.test(source)) return [link+source];
   if (source.startsWith('assets/') && assetPath.test(source.slice(7))) {
     const asset=source.slice(7);
-    return [link+asset,...(hasModel && asset.startsWith('blueprints/')?[model+asset]:[])];
+    return [link+asset,...(hasModel && asset.startsWith('blueprints/') && /\.(bbmodel|motion\.json)$/.test(asset)?[model+asset]:[])];
   }
   if (source==='gameplay/mobs/'+id+'.yml') return [mobs+source.slice(9)];
   const prefix='gameplay/skills/'+id+'-';

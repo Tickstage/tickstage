@@ -1,0 +1,113 @@
+{
+  "initial": "hover",
+  "states": {
+    "hover": [
+      {
+        "clip": "float",
+        "mode": "LOOP"
+      }
+    ]
+  },
+  "events": [
+    {
+      "clip": "float",
+      "tick": 0,
+      "kind": "PARTICLE",
+      "value": "spark",
+      "socket": "tip"
+    },
+    {
+      "clip": "float",
+      "tick": 5,
+      "kind": "PARTICLE",
+      "value": "spark",
+      "socket": "tip"
+    },
+    {
+      "clip": "float",
+      "tick": 10,
+      "kind": "PARTICLE",
+      "value": "spark",
+      "socket": "tip"
+    },
+    {
+      "clip": "float",
+      "tick": 15,
+      "kind": "PARTICLE",
+      "value": "spark",
+      "socket": "tip"
+    },
+    {
+      "clip": "float",
+      "tick": 20,
+      "kind": "PARTICLE",
+      "value": "spark",
+      "socket": "tip"
+    },
+    {
+      "clip": "float",
+      "tick": 25,
+      "kind": "PARTICLE",
+      "value": "spark",
+      "socket": "tip"
+    },
+    {
+      "clip": "float",
+      "tick": 30,
+      "kind": "PARTICLE",
+      "value": "spark",
+      "socket": "tip"
+    },
+    {
+      "clip": "float",
+      "tick": 35,
+      "kind": "PARTICLE",
+      "value": "spark",
+      "socket": "tip"
+    }
+  ],
+  "materials": [
+    {
+      "texture": 0,
+      "period": 40,
+      "keys": [
+        {
+          "tick": 0,
+          "u": 0,
+          "v": 0,
+          "tint": {
+            "x": 1,
+            "y": 0.38,
+            "z": 0.65
+          },
+          "opacity": 0.86,
+          "emissive": 0
+        },
+        {
+          "tick": 20,
+          "u": 0,
+          "v": 0.5,
+          "tint": {
+            "x": 0.44,
+            "y": 1,
+            "z": 1
+          },
+          "opacity": 1,
+          "emissive": 1
+        },
+        {
+          "tick": 40,
+          "u": 0,
+          "v": 1,
+          "tint": {
+            "x": 1,
+            "y": 0.38,
+            "z": 0.65
+          },
+          "opacity": 0.86,
+          "emissive": 0
+        }
+      ]
+    }
+  ]
+}

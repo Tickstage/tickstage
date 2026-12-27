@@ -1,3 +1,5 @@
+import { compileModels } from './content/models.ts';
+import { CompileError } from './content/source.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -205,10 +207,11 @@ export const CONTENT_TEST:ToolDef={
     if (!statSync(path.join(cwd,'mct.json'),{throwIfNoEntry:false})?.isFile())
       throw new ToolError('missing_bench','请指定 mct 工程目录',EXIT.INVALID);
     try {
+      compileModels(root,false);
       const data=JSON.parse(projectReader(root)(file,{file:'.',line:1,column:1}).text);
       const {driver,player}=mctDriver(cwd,args.player);
       const result=runContentTest(data,driver,player);
       return {exitCode:result.ok?EXIT.OK:EXIT.RUNTIME,data:{...result,player,status:result.ok?'passed':'failed'}};
-    } catch (error) { throw new ToolError('content_test',String(error),EXIT.INVALID); }
+    } catch (error) { if (error instanceof CompileError) return {exitCode:EXIT.INVALID,data:{ok:false,diagnostics:[error.diagnostic]}}; throw new ToolError('content_test',String(error),EXIT.INVALID); }
   },
 };

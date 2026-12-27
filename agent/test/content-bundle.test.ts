@@ -37,14 +37,14 @@ test('expedition reproducibly emits verified offline gameplay, standalone packs 
   const hashes=tree(dir);
   delete hashes['bundle-manifest.json'];
   assert.deepEqual(info.files,Object.keys(hashes).sort().map(path=>({path,sha256:hashes[path]})));
-  assert.equal(readdirSync(path.join(dir,'content')).length,14);
-  assert.equal(readdirSync(path.join(dir,'sourcemaps')).length,14);
+  assert.equal(readdirSync(path.join(dir,'content')).length,15);
+  assert.equal(readdirSync(path.join(dir,'sourcemaps')).length,15);
   assert.ok(hashes['gameplay/offline/combat/mobs/smith.json']);
   assert.ok(hashes['gameplay/delivery/expedition/studio-combat/compile-report.json']);
   const report=readJson<any>(path.join(dir,'capabilities.json'));
   assert.deepEqual(report.capabilities.map((c:any)=>[c.name,c.bit]),[
     ['MODELS',0],['PARTICLES',1],['SPATIAL_FX',2],['CAMERA_SCREEN',3],['HUD_UI',5],['CUSTOM_AUDIO',7],
-    ['WORLD_OVERLAYS',8],['BEDROCK_PARTICLES',9],['CONTAINER_UI',12],['RICH_UI_V2',16],['UI_INSPECTOR',17],['UI_NINE_SLICE',18],['UI_WORLD_HOSTS',19],
+    ['WORLD_OVERLAYS',8],['BEDROCK_PARTICLES',9],['CONTAINER_UI',12],['RICH_UI_V2',16],['UI_INSPECTOR',17],['UI_NINE_SLICE',18],['UI_WORLD_HOSTS',19],['MODEL_EXTENDED',20],
   ]);
   for (const c of report.capabilities) assert.ok(c.mod && c.vanilla && (c.mask & (report.requiredMask|report.testMask)));
   assert.ok(deploy().ok);
@@ -106,9 +106,13 @@ test('dry run matches real deploy and only unmodified project files can be updat
   project.content=project.content.filter((x:string)=>!x.includes('/hud/'));
   writeJson(config,project);
   rmSync(path.join(root,'assets/blueprints/kiln.bbmodel'));
+  rmSync(path.join(root,'assets/blueprints/kiln.motion.json'));
+  rmSync(path.join(root,'src/screens/Bestiary.tick'));
+  const iconFile=path.join(root,'assets/art/model-icons.json');
+  writeJson(iconFile,readJson<any[]>(iconFile).filter(icon=>icon.source!=='kiln.bbmodel'));
   assert.ok(build().ok);
   const stale=deploy(true);
-  assert.equal(stale.operations.filter((o:any)=>o.action==='delete').length,3);
+  assert.equal(stale.operations.filter((o:any)=>o.action==='delete').length,7);
   assert.ok(existsSync(hud)&&existsSync(model));
   assert.deepEqual(deploy().operations,stale.operations);
   assert.ok(!existsSync(hud)&&!existsSync(model));
@@ -173,4 +177,28 @@ test('bare particle references and constant model bindings resolve against the c
   const d=build().diagnostics[0];
   assert.equal(d.code,'MISSING_ASSET');
   assert.equal(src.split('\n')[d.line-1].slice(d.column-1,d.column+5),'aurora');
+});
+
+test('model diagnostics reject bad skin primitives before bundle or live actions',()=>{
+  const {root,build}=fixture();
+  const glb=path.join(root,'assets/blueprints/solstice.glb');
+  const source=readFileSync(glb);
+  const s=source.toString('utf8',20,20+source.readUInt32LE(12));
+  const changed=s.replace('"material":0','"mode":1    ');
+  assert.notEqual(changed,s);
+  assert.equal(changed.length,s.length);
+  source.write(changed,20,'utf8');
+  writeFileSync(glb,source);
+  const icons=path.join(root,'assets/art/model-icons.json');
+  const list=readJson<any[]>(icons);
+  writeJson(icons,[list[1],list[0],...list.slice(2)]);
+  writeJson(path.join(root,'mct.json'),{});
+  for (const result of [build(),tool(root,'content_test',{project:'.',test:'tests/expedition.test.json'}).data]) {
+    assert.equal(result.ok,false);
+    const d=result.diagnostics[0];
+    assert.equal(d.file,'assets/blueprints/solstice.glb');
+    assert.equal(d.line,1);
+    assert.equal(d.code,'GLTF_NON_TRIANGLES');
+    assert.match(d.message,/\/nodes\/\d+\/primitives\/0/);
+  }
 });

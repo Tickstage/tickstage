@@ -569,7 +569,21 @@ impl Renderer {
     }
 
     pub fn render_into(&mut self, frame: &Frame, out: &mut Image) -> Result<()> {
-        self.render_impl(frame, None, out)
+        self.render_impl(frame, None, out, false)
+    }
+
+    pub fn render_transparent(&mut self, frame: &Frame) -> Result<Image> {
+        let mut image = Image::default();
+        self.render_impl(frame, None, &mut image, true)?;
+        for pixel in image.data.chunks_exact_mut(4) {
+            let alpha = pixel[3] as u32;
+            if alpha > 0 && alpha < 255 {
+                for channel in &mut pixel[..3] {
+                    *channel = ((*channel as u32 * 255 + alpha / 2) / alpha).min(255) as u8;
+                }
+            }
+        }
+        Ok(image)
     }
 
     fn render_impl(
@@ -577,6 +591,7 @@ impl Renderer {
         frame: &Frame,
         ext: Option<&crate::ext::ExtFrame>,
         out: &mut Image,
+        transparent: bool,
     ) -> Result<()> {
         frame.camera.validate().map_err(RenderError::InvalidInput)?;
         self.prepare(frame)?;
@@ -592,7 +607,7 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
-        self.encode_pass(&mut enc);
+        self.encode_pass(&mut enc, transparent);
         let size = wgpu::Extent3d {
             width: self.width,
             height: self.height,
@@ -921,7 +936,7 @@ impl Renderer {
         }
     }
 
-    fn encode_pass(&self, enc: &mut wgpu::CommandEncoder) {
+    fn encode_pass(&self, enc: &mut wgpu::CommandEncoder, transparent: bool) {
         let t = &self.targets;
         let (view, resolve) = match &t.msaa_view {
             Some(ms) => (ms, Some(&t.color_view)),
@@ -933,7 +948,7 @@ impl Renderer {
                 view,
                 resolve_target: resolve,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                     store: if resolve.is_some() {
                         wgpu::StoreOp::Discard
                     } else {
@@ -953,8 +968,10 @@ impl Renderer {
             occlusion_query_set: None,
         });
         pass.set_bind_group(0, &self.globals_bg, &[]);
-        pass.set_pipeline(&self.pipelines.sky);
-        pass.draw(0..3, 0..1);
+        if !transparent {
+            pass.set_pipeline(&self.pipelines.sky);
+            pass.draw(0..3, 0..1);
+        }
 
         let s = &self.scratch;
         let batches = &s.batches;
@@ -1311,11 +1328,7 @@ fn create_pipelines(
             dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
             operation: wgpu::BlendOperation::Add,
         },
-        alpha: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::Zero,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        },
+        alpha: wgpu::BlendComponent::OVER,
     };
     let additive = wgpu::BlendState {
         color: wgpu::BlendComponent {

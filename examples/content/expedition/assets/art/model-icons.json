@@ -1,0 +1,9 @@
+[
+  {"id":"icons/kiln","source":"kiln.bbmodel","clip":"idle","tick":8,"size":256,"outline":true},
+  {"id":"icons/solstice","source":"solstice.glb","clip":"float","tick":10,"size":192,"camera":"front","outline":true},
+  {"id":"icons/ember","source":"ember.bbmodel","size":128,"camera":"portrait","outline":true},
+  {"id":"icons/aurora","source":"aurora.bbmodel","size":128,"camera":"portrait","outline":true},
+  {"id":"icons/pedestal_cyan","source":"pedestal_cyan.bbmodel","size":128,"camera":"portrait","outline":true},
+  {"id":"icons/pedestal_dusk","source":"pedestal_dusk.bbmodel","size":128,"camera":"portrait","outline":true},
+  {"id":"icons/pedestal_solar","source":"pedestal_solar.bbmodel","size":128,"camera":"portrait","outline":true}
+]

@@ -1,0 +1,145 @@
+{
+  "initial": "idle",
+  "states": {
+    "idle": [
+      {
+        "clip": "idle",
+        "mode": "LOOP"
+      }
+    ],
+    "walk": [
+      {
+        "clip": "walk",
+        "mode": "LOOP",
+        "group": "stride"
+      }
+    ],
+    "cast": [
+      {
+        "clip": "walk",
+        "mode": "LOOP",
+        "group": "stride"
+      },
+      {
+        "clip": "cast_up",
+        "mode": "HOLD",
+        "slot": 1,
+        "mask": "body",
+        "group": "spell"
+      }
+    ],
+    "phase2": [
+      {
+        "clip": "taunt",
+        "mode": "HOLD"
+      }
+    ],
+    "death": [
+      {
+        "clip": "dead",
+        "mode": "HOLD"
+      }
+    ]
+  },
+  "transitions": [
+    {
+      "from": "*",
+      "to": "death",
+      "param": "hp",
+      "test": "LT",
+      "value": 0,
+      "fade": 3
+    },
+    {
+      "from": "idle",
+      "to": "walk",
+      "exit": 26,
+      "fade": 4
+    },
+    {
+      "from": "walk",
+      "to": "cast",
+      "exit": 34,
+      "fade": 4
+    },
+    {
+      "from": "cast",
+      "to": "phase2",
+      "exit": 35,
+      "fade": 4
+    },
+    {
+      "from": "phase2",
+      "to": "death",
+      "exit": 31,
+      "fade": 4
+    }
+  ],
+  "events": [
+    {
+      "clip": "cast_up",
+      "tick": 9,
+      "kind": "PARTICLE",
+      "value": "spark",
+      "socket": "hand_r"
+    },
+    {
+      "clip": "cast_up",
+      "tick": 11,
+      "kind": "SOUND",
+      "value": "minecraft:block.amethyst_block.chime",
+      "socket": "hand_r"
+    },
+    {
+      "clip": "cast_up",
+      "tick": 12,
+      "kind": "CALLBACK",
+      "value": "strike",
+      "socket": "hand_r"
+    },
+    {
+      "clip": "taunt",
+      "tick": 8,
+      "kind": "PARTICLE",
+      "value": "spark",
+      "socket": "chest"
+    },
+    {
+      "clip": "taunt",
+      "tick": 12,
+      "kind": "SOUND",
+      "value": "minecraft:entity.blaze.shoot",
+      "socket": "chest"
+    },
+    {
+      "clip": "dead",
+      "tick": 15,
+      "kind": "PARTICLE",
+      "value": "spark",
+      "socket": "feet"
+    }
+  ],
+  "springs": [
+    {
+      "bone": "hammer",
+      "frequency": 1.25,
+      "gain": 1.1
+    },
+    {
+      "bone": "chimney",
+      "frequency": 1.5,
+      "gain": 0.6
+    },
+    {
+      "bone": "scarf",
+      "frequency": 1.1,
+      "gain": 2.75
+    }
+  ],
+  "mixes": {
+    "cast_up": {
+      "weight": 1,
+      "override": true
+    }
+  }
+}

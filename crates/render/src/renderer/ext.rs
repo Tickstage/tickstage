@@ -509,7 +509,7 @@ impl Renderer {
         ext: &ExtFrame,
         out: &mut crate::Image,
     ) -> Result<()> {
-        self.render_impl(frame, Some(ext), out)
+        self.render_impl(frame, Some(ext), out, false)
     }
 
     pub fn render_video_ext(

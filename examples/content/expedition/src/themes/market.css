@@ -27,3 +27,4 @@ ListCard { top: 61px; height: 173px; }
 #cost { left: 6px; top: 112px; width: 109px; height: 13px; text-align: center; color: var(--ink); }
 #owned { left: 8px; top: 99px; width: 105px; height: 11px; text-align: center; color: var(--on-accent); }
 #purchase { left: 9px; top: 135px; width: 103px; height: 28px; }
+.relicIcon { left: 7px; top: 7px; width: 28px; height: 28px; }

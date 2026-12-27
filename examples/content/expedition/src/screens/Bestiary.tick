@@ -1,0 +1,42 @@
+<template>
+  <Window id="expedition.bestiary" provider="market" version="2" title="ASTRAL / BESTIARY" modal>
+    <Label id="heading">FIELD GUIDE    /    远征图鉴</Label>
+    <Label id="index">01    /    THE FOUNDRY</Label>
+    <ListCard id="portrait">
+      <Image id="guardian" src="icons/kiln" />
+      <Label id="name">KILN    ·    熔炉守卫</Label>
+    </ListCard>
+    <Label id="lore">守卫举起战锤时，绕到盾牌一侧。</Label>
+    <Label id="tell">锤头亮起后离开落点。第二阶段留意炉火。</Label>
+    <Label id="drops">RELICS    /    遗物</Label>
+    <ListCard id="weapon">
+      <Image id="sword" src="icons/solstice" />
+      <Label id="blade">Solstice</Label>
+    </ListCard>
+    <ListCard id="relic">
+      <Image id="gem" src="icons/ember" />
+      <Label id="fire">Ember</Label>
+    </ListCard>
+  </Window>
+</template>
+<style scoped>
+Window { width: 404px; height: 233px; }
+#heading { left: 16px; top: 12px; width: 218px; height: 14px; color: var(--headline); }
+#index { left: 261px; top: 12px; width: 132px; height: 14px; color: var(--muted); }
+#portrait { left: 12px; top: 36px; width: 164px; height: 183px; }
+#guardian { left: 4px; top: 1px; width: 156px; height: 156px; }
+#name { left: 4px; top: 157px; width: 156px; height: 14px; color: var(--headline); text-align: center; }
+#lore, #tell, #drops { left: 190px; width: 207px; height: 17px; color: var(--ink); }
+#lore { top: 42px; }
+#tell { top: 62px; }
+#drops { top: 92px; color: var(--headline); }
+#weapon, #relic { top: 113px; width: 95px; height: 106px; }
+#weapon { left: 190px; }
+#relic { left: 297px; }
+#sword, #gem { left: 8px; top: 2px; width: 79px; height: 79px; }
+#blade, #fire { top: 84px; width: 95px; height: 12px; text-align: center; color: var(--ink); }
+</style>
+<script setup lang="ts">
+import Window from '../components/Window.tick'
+import ListCard from '../components/ListCard.tick'
+</script>

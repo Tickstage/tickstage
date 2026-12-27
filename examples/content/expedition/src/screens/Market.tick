@@ -21,6 +21,11 @@
     <ListCard id="display">
       <Image id="orbit" src="orbit" />
       <ModelView id="preview" :model="chosen.model.toLowerCase()" auto-rotate yaw="20" pitch="-12" scale="1.06" />
+      <Image id="icon0" class="relicIcon" v-if="chosen.model.toLowerCase() === 'aurora'" src="icons/aurora" />
+      <Image id="icon1" class="relicIcon" v-if="chosen.model.toLowerCase() === 'ember'" src="icons/ember" />
+      <Image id="icon2" class="relicIcon" v-if="chosen.model.toLowerCase() === 'pedestal_cyan'" src="icons/pedestal_cyan" />
+      <Image id="icon3" class="relicIcon" v-if="chosen.model.toLowerCase() === 'pedestal_dusk'" src="icons/pedestal_dusk" />
+      <Image id="icon4" class="relicIcon" v-if="chosen.model.toLowerCase() === 'pedestal_solar'" src="icons/pedestal_solar" />
       <Label id="title" :text="chosen.name" />
       <Label id="tier" :text="chosen.rarity" />
     </ListCard>

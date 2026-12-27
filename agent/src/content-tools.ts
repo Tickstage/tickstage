@@ -1,3 +1,4 @@
+import { compileModels } from './content/models.ts';
 import { previewBounds } from './content/preview-layout.ts';
 import { compileArt, artGuide } from './content/art.ts';
 import type { Art } from './content/art.ts';
@@ -84,7 +85,7 @@ function compileEntries(root:string, patterns?:string[], write=true) {
     compiled.push({ ...result, screen: result.screen, provider: result.provider, entry });
   }
   let art:Art[]=[];
-  try { art=compileArt(root,write); }
+  try { art=compileArt(root,write); if (!patterns) art.push(...compileModels(root,write)); }
   catch (e) {
     if (!(e instanceof CompileError)) throw e;
     diagnostics.push(e.diagnostic);
