@@ -1,0 +1,19 @@
+<template>
+  <Overlay id="lagoon.cast" provider="lagoon" key="G" ttl="96">
+    <Label id="sky">M O O N L I T     /     L A G O O N</Label>
+    <Label id="hook">Press G when the float crosses gold</Label>
+    <StrikeMeter id="float" />
+    <Label id="catch" :text="grades" />
+  </Overlay>
+</template>
+<style scoped>
+Overlay { width: 284px; height: 93px; background: #EF092738; border-width: 1px; border-color: #71D7C7; border-radius: 7px; }
+Label { width: 100%; height: 13px; text-align: center; color: #FDF6DF; }
+#sky { top: 10px; color: #85EBCE; }
+#hook { top: 27px; }
+#float { left: 22px; top: 48px; }
+#catch { top: 69px; color: #FFD889; }
+</style>
+<script setup lang="ts">
+import StrikeMeter from '../components/TimingBar.tick'
+</script>

@@ -11,7 +11,7 @@ import { projectReader, fail, scriptPosition } from './source.ts';
 import type { Source } from './source.ts';
 import { literal } from './expr.ts';
 
-function definitions(root:string,entry:string) {
+export function definitions(root:string,entry:string,locations?:Map<object,Map<string,Source | ReturnType<typeof scriptPosition>>>) {
   const read=projectReader(root);
   const modules=new Map<string,Map<string,unknown>>();
   const active=new Set<string>();
@@ -30,14 +30,22 @@ function definitions(root:string,entry:string) {
         if (obj && typeof obj==='object' && Object.hasOwn(obj,n.property.name)) return Reflect.get(obj,n.property.name);
         fail(loc(n),'GAMEPLAY_FIELD','未知字段 '+n.property.name);
       }
-      if (n.type==='ArrayExpression') return n.elements.map(e=>e?value(e):fail(loc(n),'GAMEPLAY_ARRAY','数组不能留空'));
+      if (locations && n.type==='CallExpression' && n.callee.type==='Identifier' &&
+          ['defineQuest','defineMinigame'].includes(n.callee.name) && n.arguments.length===1) return value(n.arguments[0]);
+      if (n.type==='ArrayExpression') {
+        const items=n.elements.map(e=>e?value(e):fail(loc(n),'GAMEPLAY_ARRAY','数组不能留空'));
+        locations?.set(items,new Map(n.elements.map((e,i)=>[String(i),loc(e!)])));
+        return items;
+      }
       if (n.type==='ObjectExpression') {
         const record:Record<string,unknown>=Object.create(null);
+        locations?.set(record,new Map());
         for (const p of n.properties) {
           if (p.type!=='ObjectProperty'||p.computed||p.key.type!=='Identifier' && p.key.type!=='StringLiteral')
             fail(loc(p),'GAMEPLAY_OBJECT','只支持静态字段');
           const key=p.key.type==='Identifier'?p.key.name:p.key.value;
           if (Object.hasOwn(record,key)||key==='__proto__') fail(loc(p),'GAMEPLAY_FIELD','非法或重复字段 '+key);
+          locations?.get(record)?.set(key,loc(p.value));
           record[key]=value(p.value);
         }
         return record;
@@ -50,6 +58,9 @@ function definitions(root:string,entry:string) {
     for (const statement of body) {
       if (statement.type==='ImportDeclaration') {
         if (statement.importKind==='type') continue;
+        if (locations && statement.source.value==='#stage' && statement.specifiers.every(s=>s.type==='ImportSpecifier' &&
+            s.imported.type==='Identifier' && s.local.name===s.imported.name &&
+            ['defineRules','defineQuest','defineMinigame'].includes(s.local.name))) continue;
         if (statement.source.value==='#stage' && statement.specifiers.length===1 && statement.specifiers[0].type==='ImportSpecifier' &&
             statement.specifiers[0].imported.type==='Identifier' && statement.specifiers[0].imported.name==='project' &&
             statement.specifiers[0].local.name==='project') {
@@ -79,8 +90,7 @@ function definitions(root:string,entry:string) {
       }
       if (n?.type==='ExportDefaultDeclaration') {
         const c=n.declaration;
-        if (c.type==='CallExpression' && c.callee.type==='Identifier' && c.callee.name==='project' &&
-            scope.get('project')===null && c.arguments.length===1) {
+        if (c.type==='CallExpression' && c.callee.type==='Identifier' && (locations?c.callee.name==='defineRules':c.callee.name==='project' && scope.get('project')===null) && c.arguments.length===1) {
           exports.set('default',value(c.arguments[0]));
           continue;
         }

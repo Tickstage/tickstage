@@ -12,7 +12,7 @@ import { compileScreen } from '../src/content/compiler.ts';
 const repo = path.resolve(import.meta.dirname,'../..');
 const example = path.join(repo,'examples/content/expedition');
 function installExample(root: string) {
-  for (const dir of ['src','providers','tickstage.content.json']) cpSync(path.join(example,dir),path.join(root,dir),{recursive:true});
+  for (const dir of ['src','tickstage.content.json']) cpSync(path.join(example,dir),path.join(root,dir),{recursive:true});
 }
 
 const native = toolchain();

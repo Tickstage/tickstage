@@ -1,3 +1,5 @@
+import { ruleGuide } from './rules.ts';
+import type { compileRules } from './rules.ts';
 import { compilePlayers, playerSchemas } from './players.ts';
 import { compileModels, modelIcons } from './models.ts';
 import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
@@ -23,6 +25,7 @@ const manifest=z.strictObject({
   tests:z.array(z.string().regex(/^tests\/.+\.test\.json$/)).default([]),
 });
 export const bundleGuide={
+  rules:ruleGuide,
   players:{entry:'players/loadouts.json',...playerSchemas},manifest:'tickstage.content.json', schema:z.toJSONSchema(manifest),
   example:'examples/content/expedition',
   assets:'blueprints/*.{bbmodel,glb,gltf,tmdl}、*.motion.json、art/model-icons.json、textures/**/*.png、particles/**/*.particle.json、sounds/*.ogg。引用省略扩展名。动态绑定须在 dynamicAssets 中按 屏幕id.节点id 列出全部候选。effects.play 使用 bedrock:粒子名、burst 或贴图名。',
@@ -33,7 +36,7 @@ export const bundleGuide={
 };
 
 type Compiled=Compilation & {screen:Screen;entry:string};
-type Compile=(root:string,patterns:string[])=>{compiled:Compiled[];diagnostics:Diagnostic[];art:Art[]};
+type Compile=(root:string,patterns:string[])=>{compiled:Compiled[];diagnostics:Diagnostic[];art:Art[];rules:ReturnType<typeof compileRules>};
 const suffix={textures:'.png',blueprints:'.bbmodel',particles:'.particle.json',sounds:'.ogg'};
 export const assetPath=/^(?:blueprints\/(?:[\w.-]+\.(?:bbmodel|glb|gltf|tmdl|motion\.json)|(?:[\w.-]+\/){0,7}[\w.-]+\.(?:png|jpe?g|bin))|sounds\/[\w.-]+\.ogg|particles\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.particle\.json|textures\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.png)$/;
 
@@ -73,7 +76,7 @@ export function bundle(root:string,compile:Compile) {
   try {
     const read=projectReader(root);
     const config=manifest.parse(JSON.parse(read(file,start).text));
-    const {compiled,diagnostics,art}=compile(root,config.content);
+    const {compiled,diagnostics,art,rules}=compile(root,config.content);
     if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
     const source=path.join(root,config.assets);
     const raw=existsSync(source)?Object.keys(tree(source)).filter(k=>!(config.assets==='assets' && /^art\/(?:art\.json|model-icons\.json|[\w.-]+\.svg)$/.test(k))):[];
@@ -114,6 +117,7 @@ export function bundle(root:string,compile:Compile) {
     const scratch=mkdtempSync(path.join(dist,'.compile-'));
     try {
       const dir=directory(scratch,'bundle');
+      for (const {pack} of rules.values()) writeJson(path.join(dir,'rules',config.id+'.'+pack.id+'.json'),pack);
       if (players) writeJson(path.join(dir,'content',config.id+'.players.json'),players);
       for (const {screen,sourceMap} of compiled) {
         const name=screen.id+'.'+(screen.anchor?'hud':screen.matchRarity?'tooltip':'screen')+'.json';

@@ -1,4 +1,0 @@
-{
-  "states": { "gold": "number", "relics": "number", "objective": "string" },
-  "actions": []
-}

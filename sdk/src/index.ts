@@ -47,3 +47,4 @@ export { arcPath, type PathPose } from './motion/path.ts';
 export { follow, trail, type FollowOptions } from './motion/follow.ts';
 export { timeline } from './motion/timeline.ts';
 export { optimizeModel, type OptimizationStats } from './author/optimize.ts';
+export { defineRules, defineQuest, defineMinigame } from './author/rules.ts';

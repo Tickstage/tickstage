@@ -15,6 +15,7 @@ const link='plugins/TickstageLink/', model='plugins/TickstageModel/';
 const skill='plugins/TickstageSkill/', mobs='plugins/TickstageMobs/';
 
 function targets(source:string,id:string,hasModel:boolean) {
+  if (source.startsWith('rules/'+id+'.') && /^[a-zA-Z_][\w.-]{0,47}\.json$/.test(source.slice(id.length+7))) return [link+source];
   if (source==='content/'+id+'.players.json') return [link+source];
   if (/^content\/[a-zA-Z_][\w.-]*\.(screen|hud|tooltip)\.json$/.test(source)) return [link+source];
   if (source.startsWith('assets/') && assetPath.test(source.slice(7))) {
@@ -101,7 +102,7 @@ function install(root:string,server:string,cwd:string|undefined,dryRun:boolean) 
     requireStage(parsed.success && parsed.data.id===id,'deploy_state','部署记录不匹配');
     for (const f of parsed.data.files) {
       const source=f.path.startsWith(link)?f.path.slice(link.length):f.path.startsWith(model)?f.path.slice(model.length):'';
-      const key=source?(source.startsWith('content/')?source:'assets/'+source):'gameplay/'+f.path.split('/').slice(2).join('/');
+      const key=source?(source.startsWith('content/')||source.startsWith('rules/')?source:'assets/'+source):'gameplay/'+f.path.split('/').slice(2).join('/');
       requireStage(targets(key,id,true).includes(f.path) && !old.has(f.path),'deploy_state','非法受管路径 '+f.path);
       old.set(f.path,f.sha256);
     }

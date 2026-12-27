@@ -1,3 +1,4 @@
+import { compileRules } from './content/rules.ts';
 import { compilePlayers } from './content/players.ts';
 import { compileModels } from './content/models.ts';
 import { previewBounds } from './content/preview-layout.ts';
@@ -60,6 +61,12 @@ function compileEntries(root:string, patterns?:string[], write=true) {
   const diagnostics: Diagnostic[] = [];
   const compiled: Compiled[] = [];
   const names = new Map<string, string>();
+  let rules:ReturnType<typeof compileRules>=new Map();
+  try { rules=compileRules(root); }
+  catch (e) {
+    if (!(e instanceof CompileError)) throw e;
+    return {compiled,diagnostics:[e.diagnostic],art:[] as Art[],rules};
+  }
   const all=entries(root);
   const selected=patterns ? [...new Set(patterns.flatMap(pattern=>{
     const matches=all.filter(entry=>path.matchesGlob(entry,pattern));
@@ -67,7 +74,7 @@ function compileEntries(root:string, patterns?:string[], write=true) {
     return matches;
   }))].sort() : all;
   for (const entry of selected) {
-    const result = compileScreen(root, entry);
+    const result = compileScreen(root, entry,rules);
     diagnostics.push(...result.diagnostics);
     if (!result.screen || !result.provider) {
       if (!result.diagnostics.some(d => d.severity === 'error'))
@@ -108,12 +115,12 @@ function compileEntries(root:string, patterns?:string[], write=true) {
         hint:'检查 assets/textures 或 assets/art/art.json'});
     }
   }
-  return { compiled, diagnostics, art };
+  return { compiled, diagnostics, art, rules };
 }
 
 function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: ToolEnv): ToolOutput {
   const root = realish(path.resolve(env.cwd, args.project));
-  const {compiled,diagnostics,art}=compileEntries(root,undefined,mode==='preview'||mode==='build');
+  const {compiled,diagnostics,art,rules}=compileEntries(root,undefined,mode==='preview'||mode==='build');
   const screens = compiled.map(({ screen, entry }) => ({ id: screen.id, provider: screen.provider, entry,
     kind:screen.host?.kind??(screen.anchor?'hud':screen.matchRarity?'tooltip':'screen') }));
   const base = { screens, diagnostics, ...(art.length?{art}:{}), inGameVerified: false };
@@ -128,7 +135,7 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
   }
   function preview(view: View) {
     const { screen, provider } = select(view);
-    const bound = bindScreen(screen, provider.states, view.state ?? {});
+    const bound = bindScreen(screen, provider.states, view.state ?? rules.get(screen.provider)?.preview as State ?? {});
     const generated=new Set(art.map(a=>a.id));
     const sizes=view.sizes?.split(',') ?? [];
     if (sizes.length>6 || sizes.some(s=>!/^\d{2,4}x\d{2,4}$/.test(s) || s.split('x').some(n=>+n<64 || +n>4096)))
@@ -149,7 +156,7 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
   }
   if (mode === 'build') {
     const image = args.preview ? preview(args.preview).image : undefined;
-    const revision = keyOf({ ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
+    const revision = keyOf({ rules:[...rules.values()].map(r=>r.pack), ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
     const sourceMaps:string[]=[];
     const files = compiled.map(({ screen, sourceMap }) => {
       const file = `out/content/${revision}/${screen.id}.${screen.anchor?'hud':screen.matchRarity?'tooltip':'screen'}.json`;
@@ -159,7 +166,12 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
       sourceMaps.push(map);
       return file;
     });
-    return success({ status: 'built', revision, files, sourceMaps, ...(image ? { image } : {}) });
+    const ruleFiles=[...rules.values()].map(({pack})=>{
+      const file='out/content/'+revision+'/rules/'+pack.id+'.json';
+      writeJson(path.join(root,file),pack);
+      return file;
+    });
+    return success({ status: 'built', revision, files, ruleFiles, sourceMaps, ...(image ? { image } : {}) });
   }
   if (mode === 'inspect') {
     const { screen, provider, sourceMap } = select(args);
@@ -255,9 +267,9 @@ export const CONTENT_TOOLS: ToolDef[] = [
   {
     name: 'content_schema', title: '查询 .tick 组件和样式', writes: 'none',
     description: '查看屏幕模板支持的标签、属性、CSS 子集、类型契约和开发步骤。可指定单个 component 或使用 topic=guide 获取可运行的文件和预览状态。',
-    inputSchema: schema({ topic: { enum: ['guide', 'schema','bundle','art'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
+    inputSchema: schema({ topic: { enum: ['guide', 'schema','bundle','art','rules'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
     handler: ({ topic, component }) => ({ exitCode: EXIT.OK, data: {
-      ...(topic === 'art' ? {art:artGuide} : topic === 'guide' ? guide() : topic === 'bundle' ? {bundle:bundleGuide} : {}),
+      ...(topic==='rules'?{rules:bundleGuide.rules}:topic === 'art' ? {art:artGuide} : topic === 'guide' ? guide() : topic === 'bundle' ? {bundle:bundleGuide} : {}),
       ok: true, version: 2, versions: [1,2], richExample: "examples/content/armory", components: component ? { [component]: COMPONENTS[component] } : COMPONENTS,
       themes:{names:['fantasy','pixel','modern'],usage:'在 tickstage.content.json 设置 theme，使用 theme/window、theme/panel、theme/slot、theme/rarity_frame、theme/btn_normal、theme/btn_hover 和 theme/btn_disabled。参考 expedition/src/components。',slice:'border-image-slice 支持一个或上右下左四个整数。background-repeat 支持 repeat 和 stretch。单控件超过 4096 块时退回拉伸。',text:'white-space: normal 启用换行，nowrap 可配 text-overflow: clip 或 ellipsis。guiScale 1–4 配合 sizes 输出预览 GUI 坐标。'},
       css: { properties: CSS_PROPERTIES, selectors: ['tag', '.class', '#id', ':root', '*', ':hover', ':active', ':disabled'],

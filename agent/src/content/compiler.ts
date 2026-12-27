@@ -1,3 +1,4 @@
+import { compileRules } from './rules.ts';
 import { CompileError, fail, projectReader } from './source.ts';
 import type { Diagnostic, Source, Where } from './source.ts';
 import { projectTheme, tokens } from './themes/index.ts';
@@ -240,7 +241,7 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
   return {screen,diagnostics,provider,sourceMap};
 }
 
-export function compileScreen(root: string, entry: string): Compilation {
+export function compileScreen(root: string, entry: string, rules?:ReturnType<typeof compileRules>): Compilation {
   const start = { file:'.',line:1,column:1 };
   try {
     const read = projectReader(root);
@@ -256,7 +257,10 @@ export function compileScreen(root: string, entry: string): Compilation {
       if (view.tag==='Tooltip') view.attrs.provider='tooltip';
     }
     if (!validId(view.attrs.provider)) fail(view.loc,'UI_PROVIDER','需要有效的 provider 标识');
-    const provider = view.tag==='Tooltip' ? tooltipProvider : contract(read('providers/' + view.attrs.provider + '.json',start));
+    const rule=(rules??compileRules(root)).get(view.attrs.provider);
+    const game=rule?.pack.games.find(g=>g.screen===view.attrs.id);
+    if (game) view.attrs.key=game.key;
+    const provider = view.tag==='Tooltip' ? tooltipProvider : rule?.contract??contract(read('providers/' + view.attrs.provider + '.json',start));
     for (const action of actions) {
       if (!provider.actions.includes(action.id))
         fail(action.loc,'UI_ACTION','契约未声明动作 ' + action.id, '可用动作：' + provider.actions.join(', '));

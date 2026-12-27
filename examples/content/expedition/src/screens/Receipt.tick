@@ -1,0 +1,12 @@
+<template>
+  <Overlay id="lagoon.receipt" provider="lagoon" ttl="65">
+    <Label id="landed" :text="notice" />
+    <Label id="purse" :text="'Balance   /   ' + wallet" />
+  </Overlay>
+</template>
+<style scoped>
+Overlay { width: 208px; height: 51px; background: #F0092738; border-width: 1px; border-color: #71D7C7; border-radius: 6px; }
+Label { width: 100%; height: 14px; text-align: center; color: #FFD889; }
+#landed { top: 10px; }
+#purse { top: 28px; color: #85EBCE; }
+</style>

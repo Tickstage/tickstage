@@ -35,7 +35,7 @@
     {"action":"expectNotClipped","id":"#mythic.tooltip"},
     {"action":"screenshot","path":"market-tooltip.png"},
     {"action":"close"},
-    {"action":"serverCmd","cmd":"forgekit {player}"},
+    {"action":"runRule","rule":"forgekit"},
     {"action":"open","screen":"expedition.foundry"},
     {"action":"expectText","id":"#rank","equals":"LEGENDARY +10"},
     {"action":"expectEnabled","id":"#temper"},

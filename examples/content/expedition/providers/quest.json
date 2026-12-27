@@ -1,7 +1,0 @@
-{
-  "states": {
-    "quests": {"type":"list","item":{"type":"object","fields":{"id":"string","name":"string","description":"string","progress":"number"}}},
-    "status":"string","gold":"number","available":"boolean","remaining":"number","timer":"string"
-  },
-  "actions":["quest.resolve"]
-}

@@ -51,7 +51,7 @@ test('expressions enforce finite arithmetic, lexical binding and short circuit',
 test('unknown list fields, action code and dynamic calls produce located errors without execution',t=>{
   const dir=mkdtempSync(path.join(tmpdir(),'market-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  for (const folder of ['src','providers']) cpSync(path.join(root,folder),path.join(dir,folder),{recursive:true});
+  cpSync(path.join(root,'src'),path.join(dir,'src'),{recursive:true});
   for (const [file,before,after] of [
     [entry,'stat.label','stat.typo'],[entry,'item.id','item.costly'],[entry,'v-model="query"','v-model="gold"'],
     [entry,'audio.play','process.exit'],[entry,':key="item.id"',''],[entry,'chosen.model','chosen.price'],
@@ -70,7 +70,7 @@ test('unknown list fields, action code and dynamic calls produce located errors 
 test('conditional grid flow keeps hidden cells and collapses absent cells',t=>{
   const dir=mkdtempSync(path.join(tmpdir(),'market-grid-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  cpSync(path.join(root,'providers'),path.join(dir,'providers'),{recursive:true});
+  cpSync(path.join(root,'src/rules'),path.join(dir,'src/rules'),{recursive:true});
   writeFileSync(path.join(dir,'grid.tick'),`<template>
     <Screen modal id="grid" provider="market" title="Grid" style="width:180px;height:180px">
       <div id="rows" style="top:30px;width:150px;height:140px;display:grid;grid-template-columns:repeat(2, 1fr);gap:4px">
@@ -87,7 +87,7 @@ test('conditional grid flow keeps hidden cells and collapses absent cells',t=>{
 test('script action options accept only declarative steps and typed local updates',t=>{
   const dir=mkdtempSync(path.join(tmpdir(),'market-chain-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  cpSync(path.join(root,'providers'),path.join(dir,'providers'),{recursive:true});
+  cpSync(path.join(root,'src/rules'),path.join(dir,'src/rules'),{recursive:true});
   const source=`<template>
     <Screen modal id="shop" provider="market" title="Shop" style="width:180px;height:180px">
       <Button id="buyNow" @click="buy.execute({id:selected})" style="top:30px;width:80px;height:20px">Buy</Button>

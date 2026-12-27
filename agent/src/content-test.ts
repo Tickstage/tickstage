@@ -20,6 +20,7 @@ const step=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('scroll'),id,delta:z.number().min(-100).max(100)}),
   z.strictObject({action:z.literal('waitTicks'),n:z.int().min(0).max(1200)}),
   z.strictObject({action:z.literal('serverCmd'),cmd}),
+  z.strictObject({action:z.literal('runRule'),rule:name}),
   z.strictObject({action:z.literal('screenshot'),path:z.string().regex(/^[\w.-]+(?:\/[\w.-]+)*\.png$/).refine(p=>!p.split('/').includes('..'))}),
   z.strictObject({action:z.literal('expectServerOutput'),cmd,contains:z.string().min(1)}),
   z.strictObject({action:z.literal('expectText'),id,contains:z.string().optional(),equals:z.string().optional()})
@@ -65,6 +66,12 @@ export function runContentTest(raw:unknown,driver:Driver,player:string) {
         }
         case 'close': case 'inventory': driver.input('key','press',s.action==='close'?'esc':'e'); break;
         case 'serverCmd': result.output=execute(s.cmd); break;
+        case 'runRule': {
+          const output=execute('tlink run '+player+' '+s.rule);
+          if (!output.includes('Applied '+s.rule)) throw Error(output || '服务端未确认规则');
+          result.rule=s.rule;
+          break;
+        }
         case 'expectServerOutput': {
           const output=execute(s.cmd);
           if (!output.includes(s.contains)) throw Error('未找到 '+s.contains+'，实际输出 '+output);

@@ -37,8 +37,9 @@ test('expedition reproducibly emits verified offline gameplay, standalone packs 
   const hashes=tree(dir);
   delete hashes['bundle-manifest.json'];
   assert.deepEqual(info.files,Object.keys(hashes).sort().map(path=>({path,sha256:hashes[path]})));
-  assert.equal(readdirSync(path.join(dir,'content')).length,16);
-  assert.equal(readdirSync(path.join(dir,'sourcemaps')).length,15);
+  assert.equal(readdirSync(path.join(dir,'content')).length,19);
+  assert.equal(readdirSync(path.join(dir,'sourcemaps')).length,18);
+  assert.equal(readdirSync(path.join(dir,'rules')).length,8);
   assert.ok(hashes['gameplay/offline/combat/mobs/smith.json']);
   assert.ok(hashes['gameplay/delivery/expedition/studio-combat/compile-report.json']);
   const report=readJson<any>(path.join(dir,'capabilities.json'));
@@ -49,6 +50,7 @@ test('expedition reproducibly emits verified offline gameplay, standalone packs 
   for (const c of report.capabilities) assert.ok(c.mod && c.vanilla && (c.mask & (report.requiredMask|report.testMask)));
   assert.ok(deploy().ok);
   const installed=tree(server);
+  assert.equal(installed['plugins/TickstageLink/rules/expedition.lagoon.json'],hashes['rules/expedition.lagoon.json']);
   assert.equal(installed['plugins/TickstageSkill/skills/expedition-hammer.yml'],hashes['gameplay/skills/expedition-hammer.yml']);
   assert.equal(installed['plugins/TickstageMobs/mobs/expedition.yml'],hashes['gameplay/mobs/expedition.yml']);
   assert.ok(!Object.keys(installed).some(f=>f.includes('offline')||f.includes('sourcemaps')||f.includes('TickstageModel')));
@@ -62,11 +64,12 @@ test('asset diagnostics point at exact attribute and feedback values, preserving
     rmSync(path.join(root,'assets',file));
   const result=build();
   assert.equal(result.ok,false);
-  assert.equal(result.diagnostics.length,4);
-  const values:Record<string,string>={orbit:'orbit',preview:'chosen.model',purchase:'coin_chime'};
+  assert.equal(result.diagnostics.length,6);
+  assert.equal(result.diagnostics.filter((d:any)=>d.file==='src/screens/Market.tick').length,4);
+  const values:Record<string,string>={blade:'aurora',orbit:'orbit',preview:'chosen.model',purchase:'coin_chime'};
   for (const d of result.diagnostics) {
     assert.equal(d.code,'MISSING_ASSET');
-    assert.equal(d.file,'src/screens/Market.tick');
+    assert.ok(['src/screens/Market.tick','src/screens/armory.tick'].includes(d.file));
     const line=readFileSync(path.join(root,d.file),'utf8').split('\n')[d.line-1];
     assert.ok(line.slice(d.column-1).startsWith(d.message.includes('embers')?'bedrock:embers':values[d.node]),JSON.stringify(d));
   }

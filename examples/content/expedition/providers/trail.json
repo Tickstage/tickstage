@@ -1,4 +1,0 @@
-{
-  "states": {"objective":"string","progress":"number","grades":"string","reward":"string","button":"string","caption":"string"},
-  "actions": ["trail.track","trail.forge","trail.guide","trail.journal","trail.market"]
-}

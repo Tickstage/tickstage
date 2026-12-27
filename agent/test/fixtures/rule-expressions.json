@@ -1,0 +1,12 @@
+[
+  ["gold>=6 && !owned",["&&",[">=",["get","gold"],6],["!",["get","owned"]]],true],
+  ["gold==8?'ok':'no'",["?:",["==",["get","gold"],8],"ok","no"],"ok"],
+  ["gold/0+3",["+",["/",["get","gold"],0],3],3],
+  ["round(-1.5)",["round",["neg",1.5]],-1],
+  ["clamp(gold*3,2,20)",["clamp",["*",["get","gold"],3],2,20],20],
+  ["'  星 A '.trim().toLowerCase()",["lower",["trim","  星 A "]],"星 a"],
+  ["'x'+gold",["+", "x",["get","gold"]],"x8"],
+  ["'abcd'.includes('bc')",["contains","abcd","bc"],true],
+  ["min(gold,5)%3",["%",["min",["get","gold"],5],3],2],
+  ["gold-1 < 8 || owned",["||",["<",["-",["get","gold"],1],8],["get","owned"]],true]
+]

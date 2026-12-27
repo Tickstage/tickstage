@@ -1,0 +1,11 @@
+{
+  "steps": [
+    {"action":"serverCmd","cmd":"clear {player}"},
+    {"action":"runRule","rule":"ember_knight"},
+    {"action":"expectServerOutput","cmd":"data get entity {player} BukkitValues","contains":"ember_knight"},
+    {"action":"expectServerOutput","cmd":"data get entity {player} Inventory","contains":"solstice"},
+    {"action":"runRule","rule":"fire_drake"},
+    {"action":"runRule","rule":"dismount"},
+    {"action":"runRule","rule":"clear"}
+  ]
+}
