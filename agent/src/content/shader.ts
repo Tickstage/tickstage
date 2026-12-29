@@ -13,7 +13,7 @@ export function validateShader(file:string,source:string) {
   const banned=/#|\\|\b(?:for|while|do|discard|buffer|shared|layout|atomic\w*|image\w*|[iu]image\w*|barrier|memoryBarrier\w*|gl_FragDepth|gl_SampleMask|subroutine|coherent|volatile)\b/.exec(code);
   if (banned) invalid(banned.index,'禁用的 GLSL 标记 '+banned[0]);
   for (const m of code.matchAll(/\buniform\b/g)) {
-    if (!/^uniform\s+(?:float\s+u(?:Time|Progress|Intensity)|vec2\s+uResolution|vec4\s+uColor|sampler2D\s+uTex)\s*;/.test(code.slice(m.index)))
+    if (!/^uniform\s+(?:float\s+u(?:Time|Progress|Intensity|Hover|Press)|vec2\s+u(?:Resolution|Mouse)|vec4\s+uColor|sampler2D\s+uTex)\s*;/.test(code.slice(m.index)))
       invalid(m.index,'uniform 名称或类型未授权');
   }
   if (!/\bvoid\s+main\s*\(\s*(?:void)?\s*\)/.test(code)) invalid(0,'缺少 main');

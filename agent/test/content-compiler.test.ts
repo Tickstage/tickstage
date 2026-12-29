@@ -181,3 +181,44 @@ test('v2 armory has a static asset-backed preview and server-owned action bindin
   assert.equal(widgets.filter(w=>w.scrollParentId==='list').length,10);
   assert.equal(widgets.find(w=>w.id==='purchase')?.action,'buy');
 });
+
+test('decorated buttons validate pixel bounds, sounds and shader inputs',async t=>{
+  const {compile}=fixture(t);
+  const source=`<template><Screen modal id="shop" provider="forge" title="Shop">
+    <Button id="buy" shader="satin" @click="go">Buy</Button>
+  </Screen></template>
+  <style scoped>
+  Screen {width:200px;height:90px}
+  Button {top:30px;width:90px;height:30px;border:1px solid #FFEEDD;border-gradient-end:#887733;
+    corner-color:#FFEEDD;corner-size:3px;shadow-color:#BB000000;shadow-offset-x:-16px;shadow-offset-y:4px;
+    shadow-spread:9px;hover-sound:ui/hover;click-sound:"ui:click"}
+  </style><script setup lang="ts">const go=useAction('forge.upgrade')</script>`;
+  const result=compile(source);
+  assert.deepEqual(result.diagnostics,[]);
+  const s=result.screen!.widgets[0].style!;
+  assert.deepEqual([s.shader,s.borderGradientEndArgb,s.cornerColorArgb,s.cornerSize,s.shadowArgb,s.shadowOffsetX,
+    s.shadowOffsetY,s.shadowSpread,s.hoverSound,s.clickSound],['satin','#887733','#FFEEDD',3,'#BB000000',-16,4,9,'ui/hover','ui:click']);
+  const {renderLayout,bindScreen}=await import('../src/content-preview.ts');
+  assert.ok(renderLayout(bindScreen(result.screen!,{},{})).length>100);
+  for (const [from,to] of [['-16px','-17px'],['3px','17px'],['9px','17px'],['ui/hover','../bad'],['ui:click','x::y']])
+    assert.equal(compile(source.replace(from,to)).diagnostics[0].code,'CSS_VALUE');
+  const {validateShader}=await import('../src/content/shader.ts');
+  const shader='uniform vec2 uMouse; uniform vec2 uResolution; uniform float uHover; uniform float uPress; uniform vec4 uColor; void main(){}';
+  validateShader('satin.fsh',shader);
+  for (const value of ['vec4 uMouse','float uUnknown','vec2 uPress'])
+    assert.throws(()=>validateShader('satin.fsh',shader.replace('vec2 uMouse',value)));
+});
+
+test('tooltip providers accept one comparison and up to twelve detail rows',async t=>{
+  const {compile}=fixture(t);
+  const result=compile(`<template><Tooltip id="tip" match-rarity="*">
+    <Label id="hint" :text="item.detailHint"/><Label id="other" :text="item.compare.title"/>
+  </Tooltip></template><style scoped>Tooltip{width:184px;height:90px} Label{width:100px;height:12px} #other{top:16px}</style>`);
+  assert.deepEqual(result.diagnostics,[]);
+  const {bindScreen}=await import('../src/content-preview.ts');
+  const bind=(item:unknown)=>bindScreen(result.screen!,result.provider!.states,{item});
+  assert.equal(bind({title:'Test'}).widgets[1].text,'[Shift] 详情');
+  assert.equal(bind({compare:{title:'Equipped',details:Array(12).fill('ok')}}).widgets[2].text,'Equipped');
+  for (const item of [{details:Array(13).fill('bad')},{compare:{compare:{}}},{compare:{stats:Array(9).fill('bad')}}])
+    assert.throws(()=>bind(item));
+});

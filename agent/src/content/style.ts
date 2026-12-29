@@ -4,7 +4,8 @@ import type { Source, Where } from './source.ts';
 
 export const CSS_PROPERTIES = ['left','top','width','height','color','position','display','flex-direction','gap',
   'justify-content','align-items','padding','margin','flex-grow','grid-template-columns','background-image','background','background-color',
-  'border-image-slice','background-repeat','text-overflow','white-space','border','border-width','border-color','border-radius','opacity','text-align','transform','transition','animation'];
+  'border-gradient-end','corner-color','corner-size','shadow-color','shadow-offset-x','shadow-offset-y','shadow-spread',
+  'hover-sound','click-sound','border-image-slice','background-repeat','text-overflow','white-space','border','border-width','border-color','border-radius','opacity','text-align','transform','transition','animation'];
 export const ANIMATIONS = ['fade-in','slide-up','scale-in','pulse'];
 type Value = { value: string; loc: Where };
 export type Declarations = Map<string, Value>;
@@ -33,6 +34,10 @@ function duration(value:string) {
   const m = /(?:^|\s)(\d*\.?\d+)(ms|s)(?:\s|$)/.exec(value);
   return m ? Math.round(+m[1]*(m[2] === 's' ? 1000 : 1)) : -1;
 }
+function soundId(value:string) {
+  const id=value.replace(/^(['"])(.*)\1$/,'$2');
+  return id.length<=256 && !id.includes('..') && /^(?:[\w.-]+:)?[\w.-]+(?:\/[\w.-]+)*$/.test(id)?id:undefined;
+}
 function valid(key:string,v:string):boolean {
   if (Object.hasOwn(choices,key)) return choices[key].includes(v);
   switch (key) {
@@ -44,6 +49,11 @@ function valid(key:string,v:string):boolean {
       return cols.length > 0 && cols.length <= 64 && cols.every(s=>s === '1fr' || length(s) && parseInt(s)>0);
     }
     case 'color': return /^#[a-f\d]{6}$/i.test(v);
+    case 'corner-size': case 'shadow-spread': return length(v,16);
+    case 'shadow-offset-x': case 'shadow-offset-y': return length(v.replace(/^-/,''),16);
+    case 'hover-sound': case 'click-sound':
+      return !!soundId(v);
+    case 'border-gradient-end': case 'corner-color': case 'shadow-color':
     case 'border-color': case 'background-color': return color.test(v);
     case 'border-image-slice': return /^(?:\d+|\d+(?:\s+\d+){3})$/.test(v) && v.split(/\s+/).every(n=>+n<=4096);
     case 'background-image': return !!textureId(v);
@@ -179,6 +189,8 @@ export function resolveStyle(decls:Declarations,parent?:Declarations) {
 
 export function visual(css:Declarations) {
   const v = (k:string) => css.get(k)?.value;
+  const pixels=(key:string)=>v(key)===undefined?undefined:parseInt(v(key)!);
+  const sound=(key:string)=>v(key)==='none'?undefined:soundId(v(key)??'');
   const background = v('background');
   const image=(key:string)=>textureId(v(key+'background-image')??'');
   const colors = gradient.exec(background ?? '');
@@ -191,6 +203,9 @@ export function visual(css:Declarations) {
   };
   const slice=v('border-image-slice')?.split(/\s+/).map(Number);
   return {
+    borderGradientEndArgb:v('border-gradient-end'),cornerColorArgb:v('corner-color'),cornerSize:pixels('corner-size'),
+    shadowArgb:v('shadow-color'),shadowOffsetX:pixels('shadow-offset-x'),shadowOffsetY:pixels('shadow-offset-y'),
+    shadowSpread:pixels('shadow-spread'),hoverSound:sound('hover-sound'),clickSound:sound('click-sound'),
     nineSlice:slice?.length===1?Array<number>(4).fill(slice[0]):slice,
     repeat:v('background-repeat')==='repeat'||undefined,
     textOverflow:v('white-space')==='normal'?'WRAP':v('text-overflow')?.toUpperCase(),
@@ -205,6 +220,9 @@ export function visual(css:Declarations) {
 type Interaction = {bgArgb?:string; borderArgb?:string; textColorArgb?:string; scale:number};
 export interface Visual {
   shader?:string;
+  borderGradientEndArgb?:string; cornerColorArgb?:string; cornerSize?:number;
+  shadowArgb?:string; shadowOffsetX?:number; shadowOffsetY?:number; shadowSpread?:number;
+  hoverSound?:string; clickSound?:string;
   nineSlice?:number[]; repeat?:boolean; textOverflow?:string;
   bgTexture?:string; hoverTexture?:string; disabledTexture?:string;
   hoverStyle?:Interaction; activeStyle?:Interaction;

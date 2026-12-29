@@ -12,6 +12,19 @@ import { expandWidgets, matches } from './content/evaluate.ts';
 export type State = Record<string, unknown>;
 
 export function bindScreen(screen: Screen, types: Record<string, Shape>, state: State) {
+  if (screen.matchRarity && state.item && typeof state.item==='object') {
+    const defaults={title:'',subtitle:'',rarity:'',badge:'',flavor:'',stats:[],details:[],detailHint:'[Shift] 详情',compareTitle:'当前装备'};
+    const item={...defaults,...state.item} as Record<string,unknown>;
+    const other=item.compare;
+    if (other!==undefined && (!other || typeof other!=='object' || Array.isArray(other) || 'compare' in other))
+      throw new ToolError('invalid_preview_state','对比卡只能嵌套一层',EXIT.INVALID);
+    const compare={...defaults,...(other as Record<string,unknown>)};
+    for (const card of [item,compare]) {
+      if (Array.isArray(card.stats) && card.stats.length>8 || Array.isArray(card.details) && card.details.length>12)
+        throw new ToolError('invalid_preview_state','属性最多 8 行，详情最多 12 行',EXIT.INVALID);
+    }
+    state={...state,item:{...item,compare}};
+  }
   if (screen.reactive) {
     types={...types,...Object.fromEntries(Object.entries(screen.reactive.refs).map(([k,v])=>[k,typeof v as Shape]))};
     state={...screen.reactive.refs,...state};
@@ -123,6 +136,15 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
       const clipId = w.kind==='SCROLL'?w.id:id;
       const opacity = s.opacity*(w.enabled===false?s.disabledOpacity:1);
       if (parent) parts.push('<g clip-path="url(#clip-'+parent.id+')">');
+      if (s.shadowArgb) {
+        const spread=s.shadowSpread??0, layers=Math.min(6,spread+1);
+        for (let i=layers-1;i>=0;i--) {
+          const d=layers===1?0:Math.round(i*spread/(layers-1));
+          parts.push('<rect x="'+(x+(s.shadowOffsetX??0)-d)+'" y="'+(y+(s.shadowOffsetY??0)-d)+'" width="'+(width+2*d)+
+            '" height="'+(height+2*d)+'" rx="'+(s.borderRadius+d)+'" fill="'+cssColor(s.shadowArgb)+'" opacity="'+
+            opacity*2*(layers-i)/(layers*(layers+1))+'"/>');
+        }
+      }
       parts.push('<clipPath id="clip-'+clipId+'"><rect x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'"/></clipPath>');
       parts.push('<g opacity="'+opacity+'" clip-path="url(#clip-'+clipId+')">');
       let fill = cssColor(s.bgArgb ?? (['PANEL','BUTTON'].includes(w.kind)&&!s.bgTexture?'#1B273D':
@@ -131,8 +153,13 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
         parts.push('<linearGradient id="'+id+'" x2="0%" y2="100%"><stop stop-color="'+fill+'"/><stop offset="1" stop-color="'+cssColor(s.bgGradientEndArgb)+'"/></linearGradient>');
         fill = 'url(#'+id+')';
       }
+      let edge=cssColor(s.borderArgb??'#445570');
+      if (s.borderGradientEndArgb && s.borderGradientEndArgb!=='#00000000') {
+        parts.push('<linearGradient id="edge-'+id+'" x2="0%" y2="100%"><stop stop-color="'+edge+'"/><stop offset="1" stop-color="'+cssColor(s.borderGradientEndArgb)+'"/></linearGradient>');
+        edge='url(#edge-'+id+')';
+      }
       parts.push('<rect x="'+(x+b/2)+'" y="'+(y+b/2)+'" width="'+Math.max(0,width-b)+'" height="'+Math.max(0,height-b)+
-        '" rx="'+Math.max(0,s.borderRadius-b/2)+'" fill="'+fill+'" stroke="'+cssColor(s.borderArgb ?? '#445570')+'" stroke-width="'+b+'"/>');
+        '" rx="'+Math.max(0,s.borderRadius-b/2)+'" fill="'+fill+'" stroke="'+edge+'" stroke-width="'+b+'"/>');
       const background=w.enabled===false?s.disabledTexture??s.bgTexture:s.bgTexture;
       const image=w.kind==='IMAGE'?w.textureAssetId:w.kind==='RING'?w.textureId:background;
       if (image) {
@@ -161,6 +188,14 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
             parts.push(`<image x="${x+(width-dw)/2}" y="${y+(height-dh)/2}" width="${dw}" height="${dh}" preserveAspectRatio="${aspect}" ${filter}xlink:href="data:image/png;base64,${data}"/>`);
           }
         } else label(x+width/2,y+(height-9)/2,image,'#91C0CE',true);
+      }
+      if (s.cornerColorArgb && s.cornerSize) {
+        const radius=Math.min(s.cornerSize,Math.floor(Math.min(width,height)/4));
+        for (const cx of [x+radius,x+width-radius-1]) for (const cy of [y+radius,y+height-radius-1])
+          for (let dy=-radius;dy<=radius;dy++) {
+            const half=radius-Math.abs(dy);
+            rect(cx-half,cy+dy,2*half+1,1,cssColor(s.cornerColorArgb));
+          }
       }
       if (w.kind==='RING') {
         const d=Math.min(width,height),t=Math.min(d/2,w.thickness!),r=(d-t)/2,c=2*Math.PI*r;

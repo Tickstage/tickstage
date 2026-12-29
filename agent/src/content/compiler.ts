@@ -39,8 +39,12 @@ export interface Widget {
 }
 export const anchors = ['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right'];
 export const rarities = ['MYTHIC','LEGENDARY','EPIC','RARE','*'];
-export const tooltipProvider: Provider = { actions:[], states:{ item:{ type:'object', fields:{
-  title:'string', subtitle:'string', rarity:'string', badge:'string', flavor:'string', stats:{type:'list',item:'string'},
+const tooltipFields:Record<string,Shape> = {
+  title:'string',subtitle:'string',rarity:'string',badge:'string',flavor:'string',stats:{type:'list',item:'string'},
+  details:{type:'list',item:'string'},detailHint:'string',compareTitle:'string',
+};
+export const tooltipProvider:Provider = { actions:[], states:{ item:{ type:'object', fields:{
+  ...tooltipFields,compare:{type:'object',fields:tooltipFields},
 } } } };
 export interface Screen {
   hide?:string[]; skin?:{title:string;sizes:number[];types:string[]};
