@@ -237,6 +237,8 @@ fn segments_override_and_weight() {
     assert!(near(hand(&ov, 20.0), hand(&full, 20.0)));
     let half = Playback { layers: vec![Layer::new(0, 0.0).weight(0.5)], ..Default::default() };
     assert!(near(hand(&half, 20.0), hand(&full, 10.0)));
+    let blended = Playback { layers: vec![Layer::new(0, 0.0), Layer::new(0, 0.0).overriding(true).weight(0.5)], ..Default::default() };
+    assert!(near(hand(&blended, 20.0), hand(&full, 20.0)));
     let stop = Playback { layers: vec![Layer::new(0, 0.0).stop_at(15.0)], ..Default::default() };
     assert!(near(hand(&stop, 15.0), [0.75, 9.0 / 16.0, 0.0]));
 }

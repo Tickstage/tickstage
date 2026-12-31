@@ -1,3 +1,4 @@
+import { designPack } from './design-pack.ts';
 import { clips } from "./clips.ts";
 import { checkShaders } from './shader.ts';
 import { compileTimelines,timelineSchema,assetPosition } from './timeline.ts';
@@ -63,6 +64,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
     const {compiled,diagnostics,art,rules,timelines}=compile(root,config.content);
     if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
     const source=path.join(root,config.assets);
+    const pack=designPack(source,compiled.flatMap(c=>c.design?[c.design]:[]));
     const raw=existsSync(source)?Object.keys(tree(source)).filter(k=>!(config.assets==='assets' && /^art\/(?:art\.json|model-icons\.json|[\w.-]+\.svg)$/.test(k))):[];
     const icons=modelIcons(root,config.assets);
     const outputs=[...art,...icons].map(a=>'textures/'+a.id+'.png');
@@ -118,6 +120,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
     const scratch=mkdtempSync(path.join(dist,'.compile-'));
     try {
       const dir=directory(scratch,'bundle');
+      if(pack)writeFileSync(path.join(dir,'TickDesign.zip'),pack);
       for (const t of timelines.values()) writeJson(path.join(dir,'timelines',config.id+'.'+t.id+'.timeline.json'),t);
       for (const {pack} of rules.values()) writeJson(path.join(dir,'rules',config.id+'.'+pack.id+'.json'),pack);
       if (players) writeJson(path.join(dir,'content',config.id+'.players.json'),players);
@@ -163,7 +166,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
       }
       try { renameSync(dir,dest); }
       catch (e) { if (existsSync(previous)) renameSync(previous,dest); throw e; }
-      return {exitCode:EXIT.OK,data:{ok:true,status:'bundled',...(art.length?{art}:{}),bundle:'dist/bundle',bundleSha256,files,warnings:game?.warnings??[],inGameVerified:false}};
+      return {exitCode:EXIT.OK,data:{ok:true,status:'bundled',...(pack?{clientPack:'dist/bundle/TickDesign.zip',clientPackSha256:hashes['TickDesign.zip']}:{}),...(art.length?{art}:{}),bundle:'dist/bundle',bundleSha256,files,warnings:game?.warnings??[],inGameVerified:false}};
     } finally { rmSync(scratch,{recursive:true,force:true}); }
   } catch (e) {
     if (e instanceof CompileError) return invalid([e.diagnostic]);

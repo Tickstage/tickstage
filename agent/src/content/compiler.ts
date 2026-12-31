@@ -1,3 +1,5 @@
+import { designPlan } from './design.ts';
+import type { Design } from './design.ts';
 import { compileRules, hudElements } from './rules.ts';
 import { CompileError, fail, projectReader } from './source.ts';
 import type { Diagnostic, Source, Where } from './source.ts';
@@ -54,6 +56,7 @@ export interface Screen {
   inventory: { x: number; y: number }|null; slots: Slot[]; widgets: Widget[];
 }
 export interface Compilation {
+  design?:Design;
   diagnostics: Diagnostic[];
   assets?: AssetRef[];
   screen?: Screen;
@@ -214,7 +217,7 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
       if (overlap) fail(loc,'UI_OVERLAP','交互区域与 ' + overlap.name + ' 重叠');
       hits.push({x,y,width,height,name:id,parent,guards});
     }
-    if (!overlay && tag !== 'Screen' && tag !== 'div' && !parent && y < 25 && !root.style.has('background-image'))
+    if ((!root.attrs.design || root.attrs.title) && !overlay && tag !== 'Screen' && tag !== 'div' && !parent && y < 25 && !root.style.has('background-image'))
       diagnostics.push({...loc,severity:'warning',code:'UI_HEADER',message:'控件进入标题栏区域',hint:'建议移到 y ≥ 25'});
     for (const c of children(view,css,width,contentHeight)) {
       const {child,s,dx,dy,m} = c;
@@ -265,9 +268,11 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
     if (!rarities.includes(root.attrs['match-rarity'])) fail(root.loc,'UI_RARITY','无效稀有度，可选 '+rarities.join(', '));
     screen.matchRarity=root.attrs['match-rarity'];
   }
+  const design=designPlan(root,screen,provider);
+  if (design) sourceMap['design_'+design.key]=root.loc;
   if (Buffer.byteLength(JSON.stringify(screen,null,2)) >= 128*1024)
     fail(root.loc,'CONTENT_LIMIT','屏幕文件超过 128 KiB','减少节点数量或缩短文本');
-  return {screen,diagnostics,provider,sourceMap};
+  return {screen,diagnostics,provider,sourceMap,...(design?{design}:{})};
 }
 
 export function compileScreen(root: string, entry: string, rules?:ReturnType<typeof compileRules>): Compilation {

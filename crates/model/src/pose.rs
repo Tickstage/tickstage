@@ -199,10 +199,21 @@ impl Model {
                     if ch.kind.is_material() && w <= 0.0 {
                         continue;
                     }
-                    if ov {
-                        a.reset(ch.kind);
+                    let value = ch.sample(&ctx);
+                    if ov && !ch.kind.is_material() {
+                        let base = match ch.kind {
+                            ChannelKind::Position => &mut a.pos,
+                            ChannelKind::Rotation => &mut a.rot,
+                            ChannelKind::Scale => &mut a.scale,
+                            _ => unreachable!(),
+                        };
+                        for i in 0..3 {
+                            base[i] += (value[i] - base[i]) * w;
+                        }
+                    } else {
+                        if ov { a.reset(ch.kind); }
+                        a.apply(ch.kind, value, w);
                     }
-                    a.apply(ch.kind, ch.sample(&ctx), w);
                 }
             }
         }

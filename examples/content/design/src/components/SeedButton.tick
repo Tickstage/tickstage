@@ -1,0 +1,11 @@
+<template>
+  <Button design-size="28" design-spacing="2"><slot /></Button>
+</template>
+<style scoped>
+Button {
+  width: 116px; height: 28px; color: #0A2323;
+  background: var(--chip);
+  border-radius: 14px; transition: all 180ms ease-in-out;
+}
+Button:hover { background: #44FFF9D4; }
+</style>

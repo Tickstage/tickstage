@@ -1,3 +1,4 @@
+import { designNode, designRoot } from './design.ts';
 import { parse as parseVue, NodeTypes } from '@vue/compiler-dom';
 import type { ElementNode, TemplateChildNode } from '@vue/compiler-dom';
 import { parse as parseTs } from '@babel/parser';
@@ -32,6 +33,9 @@ export const COMPONENTS: Record<string,string[]> = {
   Button: [...common,'shader',':disabled',':text','@click',':enabled'],
   ProgressBar: [...common,':progress','progress'],
 };
+
+for (const tag of ['Screen','Radial','Hud']) COMPONENTS[tag].push(...designRoot);
+for (const tag of ['Panel','Button','TextInput','Image','Label']) COMPONENTS[tag].push(...designNode);
 
 export type View = {
   tag: string;
