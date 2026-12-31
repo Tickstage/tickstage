@@ -38,8 +38,9 @@ web/test/evidence/
 .idea/
 .vscode/
 
-/docs/
+/docs/*
 *.md
+!/docs/ui-engine-convergence.md
 !/README.md
 !/README.zh-CN.md
 /fixtures/core/preview/

@@ -1,3 +1,4 @@
+import { textures } from './textures.ts';
 import { designPack } from './design-pack.ts';
 import { clips } from "./clips.ts";
 import { checkShaders } from './shader.ts';
@@ -64,7 +65,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
     const {compiled,diagnostics,art,rules,timelines}=compile(root,config.content);
     if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
     const source=path.join(root,config.assets);
-    const pack=designPack(source,compiled.flatMap(c=>c.design?[c.design]:[]));
+    const pack=designPack(textures(source,art),compiled.flatMap(c=>c.design?[c.design]:[]));
     const raw=existsSync(source)?Object.keys(tree(source)).filter(k=>!(config.assets==='assets' && /^art\/(?:art\.json|model-icons\.json|[\w.-]+\.svg)$/.test(k))):[];
     const icons=modelIcons(root,config.assets);
     const outputs=[...art,...icons].map(a=>'textures/'+a.id+'.png');
@@ -106,6 +107,11 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
       }
     }
     if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
+    const byId=new Map(compiled.map(c=>[c.screen.id,c.screen] as const));
+    for (const c of compiled) for (const n of c.screen.reactive?.nodes??[]) {
+      if (n.confirmHost && !byId.get(n.confirmHost)?.anchor || n.handoff && byId.get(n.handoff)?.host?.kind!=='OVERLAY')
+        diagnostics.push({...(c.sourceMap?.[n.id]??start),code:'UI_MOTION',severity:'error',message:'目标 HUD 或 Overlay 不存在'});
+    }
     const players=compilePlayers(root,config.assets);
     for (const c of compiled) for (const slot of c.screen.slots) if (slot.wardrobe && !Object.hasOwn(players?.catalog?.slots??{},slot.wardrobe))
       diagnostics.push({...(c.sourceMap?.[slot.id]??start),code:'WARDROBE_SLOT',severity:'error',message:'未知衣柜槽 '+slot.wardrobe});
@@ -115,7 +121,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
     art.push(...compileModels(root,!validateOnly,config.assets,icons,sheets.generated));
     if (validateOnly) return {exitCode:EXIT.OK,data:{ok:true,status:'validated'}};
 
-    const generated=new Map(art.map(a=>['textures/'+a.id+'.png',a]));
+    const resolver=textures(source,art);
     const dist=directory(root,'dist');
     const scratch=mkdtempSync(path.join(dist,'.compile-'));
     try {
@@ -135,9 +141,9 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
         ensureDir(path.dirname(dest));
         const sheet=sheets.generated.get(key);
         if (sheet) { writeFileSync(dest,sheet); continue; }
-        const png=generated.get(key);
-        copyFileSync(png?path.join(root,png.file):path.join(source,key),dest);
-        if (png) requireStage(fileSha256(dest)===png.sha256,'art_changed','美术文件已变动，请重新构建');
+        if (key.startsWith('textures/') && key.endsWith('.png'))
+          resolver.copy(key.slice(9,-4),dest,start);
+        else copyFileSync(path.join(source,key),dest);
       }
       for (const test of config.tests) {
         const src=read(test,start);

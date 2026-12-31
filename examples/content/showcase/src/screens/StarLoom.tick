@@ -1,0 +1,93 @@
+<template>
+  <Screen id="loom" provider="harbor" modal anchor="center" safe-area="10">
+    <Panel id="pixelShadow" v-if="pixel" style="left:4px;top:5px;width:384px;height:243px;background:#724D39"/>
+    <Panel id="surface" motion="change:theme wipe 0 1 0 580 smooth; change:theme sweep 0 1 0 680" :style="{ background: surface, borderColor: pixel ? '#4C3027' : glass ? '#CCFFFFFF' : '#CEEFCE8F', borderWidth: pixel ? 3 : 1, borderRadius: radius, backdropBlur: pixel ? 0 : glass ? 18 : 14, iridescence: glass ? 0.55 : 0, innerBorderColor: pixel ? '#DC7742' : '#49ACFFF3' }" style="left:0px;top:0px;width:384px;height:243px"/>
+    <Svg id="fret" width="370" height="229" style="left:7px;top:7px" v-if="theme === 'porcelain'">
+      <g v-for="i in 2" :transform="'rotate(' + i * 180 + ' 185 114.5)'" stroke="var(--gold)" fill="none" stroke-width=".8">
+        <path d="M0 40V8H15V15H8V0H59 M0 23L4 27 0 31 M23 0L27 4 31 0 M370 40V8H355V15H362V0H311 M370 23L366 27 370 31 M347 0L343 4 339 0"/>
+      </g>
+    </Svg>
+    <Svg id="aura" width="182" height="182" style="left:9px;top:5px" v-if="!pixel">
+      <defs><radialGradient id="mist"><stop stop-color="#3C9998" stop-opacity=".68"/><stop offset="1" stop-color="#3C9998" stop-opacity="0"/></radialGradient></defs>
+      <rect width="100%" height="100%" fill="url(#mist)"/>
+    </Svg>
+    <Svg id="pixelSeal" v-if="pixel" width="166" height="166" style="left:17px;top:12px">
+      <path d="M40 3H126V12H144V22H154V40H163V126H154V144H144V154H126V163H40V154H22V144H12V126H3V40H12V22H22V12H40Z" fill="#FFE29D" stroke="#724D39" stroke-width="4"/>
+      <path d="M36 19H130V36H147V130H130V147H36V130H19V36H36Z" fill="#FFC975" stroke="#DC7742" stroke-width="3"/>
+      <path v-for="i in 4" :transform="'rotate(' + i * 90 + ' 83 83)'" d="M79 8H87V15H94V23H87V30H79V23H72V15H79Z" fill="#A84B29"/>
+    </Svg>
+    <Orbit v-if="!pixel" id="dial" motion="enter spin 0 360 0 46000" style="left:13px;top:9px;width:174px;height:174px"/>
+    <Arcs v-if="!pixel" id="arcs" motion="enter spin 0 -360 0 29000" style="left:13px;top:9px;width:174px;height:174px"/>
+    <ModelView id="weapon" src="moonbow" auto-rotate motion="enter wave 0 4 0 2800" style="left:32px;top:30px;width:136px;height:125px"/>
+    <Svg id="anchor0" width="18" height="18" style="left:33px;top:43px">
+      <path d="M9 0L18 9 9 18 0 9Z" fill="#14293B" stroke="#F3CE83"/>
+    </Svg>
+    <Svg id="light0" width="14" height="14" :style="{ opacity: fill >= 0.25 ? 1 : 0.1 }" motion="change:fill scale 1.4 1 0 400 smooth" style="left:35px;top:45px;width:14px;height:14px"><path d="M7 0L9 5 14 7 9 9 7 14 5 9 0 7 5 5Z" fill="var(--ice)"/></Svg>
+    <Svg id="anchor1" width="18" height="18" style="left:18px;top:101px">
+      <path d="M9 0L18 9 9 18 0 9Z" fill="#14293B" stroke="#F3CE83"/>
+    </Svg>
+    <Svg id="light1" width="14" height="14" :style="{ opacity: fill >= 0.5 ? 1 : 0.1 }" motion="change:fill scale 1.4 1 0 400 smooth" style="left:20px;top:103px;width:14px;height:14px"><path d="M7 0L9 5 14 7 9 9 7 14 5 9 0 7 5 5Z" fill="var(--ice)"/></Svg>
+    <Svg id="anchor2" width="18" height="18" style="left:55px;top:156px">
+      <path d="M9 0L18 9 9 18 0 9Z" fill="#14293B" stroke="#F3CE83"/>
+    </Svg>
+    <Svg id="light2" width="14" height="14" :style="{ opacity: fill >= 1 ? 1 : 0.1 }" motion="change:fill scale 1.4 1 0 400 smooth" style="left:57px;top:158px;width:14px;height:14px"><path d="M7 0L9 5 14 7 9 9 7 14 5 9 0 7 5 5Z" fill="var(--ice)"/></Svg>
+    <Panel id="details" :style="{ background: pixel ? '#FFE6AD' : glass ? '#68356286' : '#CB081B2D', borderColor: pixel ? '#4C3027' : '#638BC7C6', borderWidth: pixel ? 2 : 1, borderRadius: radius }" style="left:193px;top:15px;width:175px;height:166px"/>
+    <Label id="heading" :style="{ color: accent }" style="left:207px;top:21px;width:142px;height:14px;letter-spacing:1.8px">武器共鸣</Label>
+    <Label id="name" :style="{ color: ink }" style="left:206px;top:36px;width:150px;height:26px;font-size:16px;letter-spacing:1px">溯星月弓</Label>
+    <Rating id="stars" style="left:208px;top:65px;width:63px;height:11px"/>
+    <Rule id="rule" style="left:201px;top:79px;width:158px;height:5px"/>
+    <Label id="skill" :style="{ color: ink }" style="left:207px;top:85px;width:86px;height:15px">月华斩</Label>
+    <Label id="element" :style="{ color: accent }" style="left:294px;top:85px;width:59px;height:15px;text-align:right">水属性</Label>
+    <Label id="progress" :style="{ color: ink }" style="left:207px;top:103px;width:86px;height:15px">共鸣进度</Label>
+    <Label id="status" :style="{ color: accent }" style="left:291px;top:103px;width:62px;height:15px;text-align:right">{{fill * 100 + '%'}}</Label>
+    <ProgressBar id="infusion"  :progress="fill" v-if="!pixel" motion="enter clipX 0 1 0 440; change:fill sweep 0 1 120 660" style="left:207px;top:121px;width:146px;height:6px;border-gradient:linear-gradient(90deg,#4FDCCB,#AAFFF3,#FFDA86);border-radius:4px;glow-radius:5px;glow-color:#AA67F6E3;background:#CA041625;color:#95F3E3"/>
+    <ProgressBar id="pixelFill" v-if="pixel" :progress="fill" style="left:207px;top:121px;width:146px;height:6px;background:#BD885C;color:#DC7742"/>
+    <Svg id="segments" width="146" height="6" style="left:207px;top:121px">
+      <path d="M36 0V6 M73 0V6 M110 0V6" stroke="#273439" stroke-width="1.5"/>
+    </Svg>
+    <Panel id="ctaGold" v-if="!pixel && !glass" class="cta"/>
+    <Panel id="ctaGlass" v-if="glass" class="cta" style="background:linear-gradient(90deg,#7BF3F9,#F8FFFF,#AFF5FF);iridescence:0.55"/>
+    <Panel id="ctaPixel" v-if="pixel" style="left:207px;top:140px;width:146px;height:26px;background:#FFAF56;border:2px solid #4C3027;shadow-color:#724D39;shadow-offset-y:3px"/>
+    <Button id="infuse" @click="fill = fill >= 1 ? 0 : fill + 0.25" style="left:207px;top:140px;width:146px;height:26px;background:transparent;text-align:center;font-family:'minecraft:aether_sans';font-size:9px;font-weight:700;color:#122433">{{fill >= 1 ? '✓ 共鸣完成' : '注入星辉'}}</Button>
+    <Button id="theme0" @click="theme = 'porcelain'" :style="{ borderColor: theme === 'porcelain' ? '#FFD583' : pixel ? '#865639' : '#607C9DAB', borderWidth: theme === 'porcelain' ? 2 : 1, borderRadius: pixel ? 0 : glass ? 18 : 7, background: pixel ? '#FFDEA4' : theme === 'porcelain' ? '#AD295552' : '#930B2134' }" style="left:16px;top:191px;width:113px;height:38px"/>
+    <Svg id="swatch0" width="28" height="28" style="left:23px;top:196px">
+      <path d="M14 0L28 14 14 28 0 14Z M14 5L23 14 14 23 5 14Z" fill="#144142" stroke="#F3D186"/><path d="M14 6L16 12 22 14 16 16 14 22 12 16 6 14 12 12Z" fill="#F3D186"/>
+    </Svg>
+    <Label id="caption0" :style="{ color: ink }" style="left:55px;top:194px;width:72px;height:17px;font-size:7.5px">国风青瓷流金</Label>
+    <Label id="active0" :style="{ color: accent }" style="left:55px;top:210px;width:70px;height:14px;font-size:7px">{{theme === 'porcelain' ? '✓ 已应用' : '切换风格'}}</Label>
+    <Button id="theme1" @click="theme = 'pixel'" :style="{ borderColor: theme === 'pixel' ? '#FFD583' : pixel ? '#865639' : '#607C9DAB', borderWidth: theme === 'pixel' ? 2 : 1, borderRadius: pixel ? 0 : glass ? 18 : 7, background: pixel ? '#FFDEA4' : theme === 'pixel' ? '#AD295552' : '#930B2134' }" style="left:135px;top:191px;width:113px;height:38px"/>
+    <Svg id="swatch1" width="28" height="28" style="left:142px;top:196px">
+      <path d="M4 4H24V24H4Z" fill="#FFDB87" stroke="#653422" stroke-width="3"/><path d="M8 8H13V13H8Z M15 15H20V20H15Z" fill="#BB5636"/>
+    </Svg>
+    <Label id="caption1" :style="{ color: ink }" style="left:174px;top:194px;width:72px;height:17px;font-size:7.5px">像素手绘</Label>
+    <Label id="active1" :style="{ color: accent }" style="left:174px;top:210px;width:70px;height:14px;font-size:7px">{{theme === 'pixel' ? '✓ 已应用' : '切换风格'}}</Label>
+    <Button id="theme2" @click="theme = 'glass'" :style="{ borderColor: theme === 'glass' ? '#FFD583' : pixel ? '#865639' : '#607C9DAB', borderWidth: theme === 'glass' ? 2 : 1, borderRadius: pixel ? 0 : glass ? 18 : 7, background: pixel ? '#FFDEA4' : theme === 'glass' ? '#AD295552' : '#930B2134' }" style="left:254px;top:191px;width:113px;height:38px"/>
+    <Svg id="swatch2" width="28" height="28" style="left:261px;top:196px">
+      <circle cx="14" cy="14" r="12" fill="#7BD9FD" fill-opacity=".5" stroke="#E1FFFF"/><path d="M6 13Q7 6 14 6" stroke="#FFFFFF" stroke-width="2" fill="none"/>
+    </Svg>
+    <Label id="caption2" :style="{ color: ink }" style="left:293px;top:194px;width:72px;height:17px;font-size:7.5px">极简液态玻璃</Label>
+    <Label id="active2" :style="{ color: accent }" style="left:293px;top:210px;width:70px;height:14px;font-size:7px">{{theme === 'glass' ? '✓ 已应用' : '切换风格'}}</Label>
+  </Screen>
+</template>
+<script setup lang="ts">
+import Orbit from '../components/Orbit.tick'
+import Arcs from '../components/Arcs.tick'
+import Rating from '../components/Rating.tick'
+import Rule from '../components/Rule.tick'
+const theme = ref('porcelain')
+const fill = ref(0.5)
+const pixel = computed(() => theme === 'pixel')
+const glass = computed(() => theme === 'glass')
+const radius = computed(() => pixel ? 0 : glass ? 20 : 9)
+const surface = computed(() => pixel ? '#FFF6DB' : glass ? '#70306994' : '#EB092D34')
+const ink = computed(() => pixel ? '#4C3027' : '#FFF6D9')
+const accent = computed(() => pixel ? '#934323' : glass ? '#CBFAFF' : '#95F6DE')
+</script>
+<style scoped>
+Screen { width:388px;height:248px;background:transparent }
+Label { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF }
+#name { font-family:"minecraft:aether_serif" }
+Button { transition:180ms }
+Button:hover { transform:scale(1.025) }
+.cta { left:207px;top:140px;width:146px;height:26px;background:linear-gradient(90deg,#83F8E3,#FFF6D9,#FFD28A);border:1px solid #DEFFF4DB;glow-radius:7px;glow-color:#758FF1CD;iridescence:0.2;font-family:"minecraft:aether_sans";font-size:9px;font-weight:700;letter-spacing:1px;color:#0A1C27;text-align:center;border-radius:13px;transition:160ms }
+</style>

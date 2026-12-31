@@ -1,14 +1,15 @@
 import { designPlan } from './design.ts';
 import type { Design } from './design.ts';
 import { compileRules, hudElements } from './rules.ts';
-import { CompileError, fail, projectReader } from './source.ts';
+import { DiagnosticBag, CompileError, fail, projectReader } from './source.ts';
 import type { Diagnostic, Source, Where } from './source.ts';
 import { projectTheme, tokens } from './themes/index.ts';
 import { hosts, hostSpec } from './hosts.ts';
 import { expand } from './template.ts';
 import type { View } from './template.ts';
-import { children } from './layout.ts';
-import { rich } from './rich.ts';
+import { bindVisual } from './dynamic-style.ts';
+import { children, constrain, edges } from './layout.ts';
+import { rich, hitPadding, transformBox } from './rich.ts';
 import type { Visual } from './style.ts';
 import { reactive } from './reactive.ts';
 import type { Template, AssetRef } from './reactive.ts';
@@ -91,7 +92,7 @@ function integer(view: View, key: string, max = 4096) {
   return +text;
 }
 
-function layout(root: View, provider: Provider, assets:AssetRef[], template?:Template): Compilation {
+function layout(root: View, provider: Provider, assets:AssetRef[], bag:DiagnosticBag, template?:Template): Compilation {
   const diagnostics: Diagnostic[] = [];
   const sourceMap: Record<string,Where> = Object.create(null);
   const slots: Slot[] = [];
@@ -125,15 +126,21 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
     sourceMap[id] = loc;
     const value = (k:string) => css.get(k)?.value;
     const px = (k:string) => parseInt(value(k) ?? '0',10);
-    if (version==='1' && (['CooldownRing','Image','TextInput','ScrollList','ModelView'].includes(tag) ||
+    if (version==='1' && ('toggle' in attrs || ['CooldownRing','Image','TextInput','ScrollList','ModelView'].includes(tag) ||
         [...css.keys()].some(k=>!k.startsWith('--') && !['left','top','width','height','gap','color','position','display','flex-direction'].includes(k))
         || value('display')==='grid' || value('width')?.endsWith('%')))
       fail(loc,'UI_VERSION','富控件和扩展样式需要 version="2"');
-    if (view===root && value('width')?.endsWith('%')) fail(loc,'UI_SIZE','根节点必须指定整数 px 尺寸');
-    const width = box?.width ?? (px('width') || (tag === 'ItemSlot' && !css.has('width') ? 18 : 0));
-    const height = box?.height ?? (px('height') || (tag === 'ItemSlot' && !css.has('height') ? 18 : 0));
+    if ((view===root || version==='1') && (value('width')?.endsWith('%') || value('height')?.endsWith('%'))) fail(loc,'UI_SIZE','根节点必须指定整数 px 尺寸');
+    const width = box?.width ?? constrain(css,'width',px('width') || (tag === 'ItemSlot' && !css.has('width') ? 18 : 0));
+    const height = box?.height ?? constrain(css,'height',px('height') || (tag === 'ItemSlot' && !css.has('height') ? 18 : 0));
     if (width<=0 || height<=0 || width>4096 || height>4096) fail(loc,'UI_SIZE','需要正整数 width 和 height','在样式中设置宽高，如 width: 72px; height: 23px');
     if (view.binding) {
+      bindVisual(view,css);
+      if (view===root && ('safe-area' in attrs || tag==='Screen' && 'anchor' in attrs)) {
+        if ('anchor' in attrs && !anchors.includes(attrs.anchor) && !/^center(?:-(left|right))?$/.test(attrs.anchor)) fail(loc,'UI_ANCHOR','无效锚点');
+        view.binding.anchor=attrs.anchor??'center';
+        view.binding.safeArea='safe-area' in attrs?integer(view,'safe-area',4096):8;
+      }
       Object.assign(view.binding,flowStyle(css));
       if (tag==='div'||tag==='Screen') Object.assign(view.binding,{group:true,x,y,width,height});
     }
@@ -156,11 +163,15 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
     let contentHeight = height;
     if (tag === 'Screen') {
       const style=visual(css);
-      if (style.bgTexture || style.hoverTexture || style.disabledTexture) {
+      if (style.bgTexture || style.hoverTexture || style.disabledTexture || !root.attrs.design && version==='2' && (view.dynamic || style.bgArgb || style.backdropBlur || style.glowRadius || style.borderArgb)) {
         const backdrop='_screenBackground';
         sourceMap[backdrop]=loc;
         widgets.push({id:backdrop,kind:'PANEL',x:0,y:0,width,height,text:'',color,style});
-        template?.nodes.unshift({id:backdrop});
+        if (template && view.binding) {
+          template.nodes.unshift({id:backdrop,style:view.binding.style,color:view.binding.color});
+          delete view.binding.style;
+          delete view.binding.color;
+        }
       }
       if (view !== root || px('left') || px('top')) fail(loc,'UI_ROOT','Screen 只能作为原点处的根节点');
       if (inventory && (inventory.x + 162 > width || inventory.y + 76 > height)) fail(loc,'UI_INVENTORY','玩家背包超出界面','背包需要 162×76 GUI px');
@@ -177,6 +188,13 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
       const locked = 'locked' in attrs && attrs.locked !== 'false';
       if (wardrobe && locked) fail(loc,'UI_SLOT','衣柜槽不能锁定');
       if (!wardrobe && provider.slots && provider.slots[index] !== locked) fail(loc,'UI_SLOT_CONTRACT','槽位未注册或锁定状态不一致');
+      if (version==='2' && [...css.keys()].some(k=>/^(hover:|background|border|inner-border|shadow|glow|hairline|backdrop|iridescence|opacity)/.test(k))) {
+        const frame='_slotFrame'+index;
+        if (sourceMap[frame] || widgets.length>=64) fail(loc,'UI_LIMIT','槽位样式面板超出预算或重名');
+        sourceMap[frame]=loc;
+        widgets.push({id:frame,kind:'PANEL',x,y,width,height,text:'',color,style:visual(css)});
+        template?.nodes.push({id:frame});
+      }
       slots.push({ ...(wardrobe?{wardrobe}:{}),id,index,x,y,label:bounded(attrs.label ?? '',128,loc,'槽位名称'),color,locked });
     } else if (tag !== 'div') {
       const kinds:Record<string,Widget['kind']> = {Label:'LABEL',Button:'BUTTON',ProgressBar:'BAR',CooldownRing:'RING',Panel:'PANEL',
@@ -212,27 +230,43 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
     }
 
     if (['ItemSlot','Button','TextInput','ScrollList'].includes(tag)) {
-      const overlap = hits.find(h=>h.parent===parent && x < h.x+h.width && x+width > h.x && y < h.y+h.height && y+height > h.y
+      const {padX,padY}=hitPadding(view,css,width,height);
+      const overlap = hits.find(h=>h.parent===parent && x-padX < h.x+h.width && x+width+padX > h.x && y-padY < h.y+h.height && y+height+padY > h.y
         && ![...guards].some(([key,value])=>h.guards.get(key)===!value));
       if (overlap) fail(loc,'UI_OVERLAP','交互区域与 ' + overlap.name + ' 重叠');
-      hits.push({x,y,width,height,name:id,parent,guards});
+      hits.push({x:x-padX,y:y-padY,width:width+2*padX,height:height+2*padY,name:id,parent,guards});
     }
-    if ((!root.attrs.design || root.attrs.title) && !overlay && tag !== 'Screen' && tag !== 'div' && !parent && y < 25 && !root.style.has('background-image'))
+    if ((root.attrs.title || !widgets.some(w=>w.id==='_screenBackground')) && (!root.attrs.design || root.attrs.title) && !overlay && tag !== 'Screen' && tag !== 'div' && !parent && y < 25 && !root.style.has('background-image'))
       diagnostics.push({...loc,severity:'warning',code:'UI_HEADER',message:'控件进入标题栏区域',hint:'建议移到 y ≥ 25'});
-    for (const c of children(view,css,width,contentHeight)) {
-      const {child,s,dx,dy,m} = c;
-      if (child.binding && c.flow && view.binding?.children?.some(n=>n.listExpr!==undefined||n.visibleExpr!==undefined))
-        child.binding.flow=true;
-      const scroll = tag==='ScrollList';
-      if (dx<0 || dy<0 || dx+c.width+m.r>c.limitX || dy+c.height+m.b>c.limitY)
-        fail(child.loc,'UI_BOUNDS','控件超出父容器 '+id,'检查尺寸、位置、间距与滚动内容高度');
-      place(child,(scroll?0:x)+dx,(scroll?0:y)+dy,s,scroll?id:parent,c,guards);
+    for (const c of children(view,css,width,contentHeight,bag)) {
+      const {child,s,m} = c;
+      if (child.invalid) continue;
+      bag.recover(()=>{
+        if (child.binding && c.flow && view.binding?.children?.some(n=>n.listExpr!==undefined||n.visibleExpr!==undefined))
+          child.binding.flow=true;
+        const {dx,dy,width,height}=transformBox(child,s,c);
+        const scroll = tag==='ScrollList';
+        if (view.binding?.rowHeight && (height>view.binding.rowHeight || dy!==0))
+          fail(child.loc,'UI_LIST','虚拟行须从 y=0 开始且不能高于 row-height');
+        if (child.binding?.flow) {
+          const pad=edges(css,'padding');
+          child.binding.flowBox=[(scroll?0:x)+pad.l,(scroll?0:y)+pad.t,
+            m.l+parseInt(s.get('left')?.value??'0')+dx-c.dx,m.t+parseInt(s.get('top')?.value??'0')+dy-c.dy,
+            c.width+m.l+m.r,c.height+m.t+m.b];
+        }
+        const {padX,padY}=hitPadding(child,s,width,height);
+        if (dx<padX || dy<padY || dx+width+padX+m.r>c.limitX || dy+height+padY+m.b>c.limitY)
+          fail(child.loc,'UI_BOUNDS','控件超出父容器 '+id,'检查尺寸、位置、间距与滚动内容高度');
+        place(child,(scroll?0:x)+dx,(scroll?0:y)+dy,s,scroll?id:parent,{width,height},guards);
+      });
     }
     return {width,height};
   }
 
+  if (root.style.has('transform')) fail(root.loc,'CSS_TRANSFORM','宿主不能变换');
   const {width,height} = place(root,0,0);
-  if (provider.slots && Object.keys(provider.slots).length !== slots.filter(s=>!s.wardrobe).length)
+  if (bag.errors.length) return {diagnostics:bag.errors};
+  if (!hosts.includes(root.tag) && provider.slots && Object.keys(provider.slots).length !== slots.filter(s=>!s.wardrobe).length)
     fail(root.loc,'UI_SLOT_CONTRACT','界面缺少契约中声明的槽位');
   const screen: Screen = { version:version==='2'?2:1, ...(modal?{modal:true}:{}), id:root.attrs.id, provider:root.attrs.provider,
     title:bounded(root.attrs.title,256,root.loc,'标题'),width,height,inventory,slots,widgets,...(template?{reactive:template}:{}) };
@@ -275,11 +309,17 @@ function layout(root: View, provider: Provider, assets:AssetRef[], template?:Tem
   return {screen,diagnostics,provider,sourceMap,...(design?{design}:{})};
 }
 
-export function compileScreen(root: string, entry: string, rules?:ReturnType<typeof compileRules>): Compilation {
+export function compileScreen(root: string, entry: string, rules?:ReturnType<typeof compileRules>,vectors?:import("./inline-svg.ts").Vectors,deps?:Set<string>): Compilation {
   const start = { file:'.',line:1,column:1 };
+  const bag=new DiagnosticBag();
   try {
-    const read = projectReader(root);
-    const {view,actions,defs} = expand(read(entry,start),read);
+    const reader=projectReader(root);
+    const read:typeof reader=(file,from)=>{
+      const source=reader(file,from);
+      deps?.add(source.file);
+      return source;
+    };
+    const {view,actions,hasDefs} = expand(read(entry,start),read,bag,vectors);
     const theme=projectTheme(root);
     if (theme) for (const [key,value] of Object.entries(tokens(theme))) {
       if (!view.style.has('--'+key)) view.style.set('--'+key,{value,loc:view.loc});
@@ -291,6 +331,7 @@ export function compileScreen(root: string, entry: string, rules?:ReturnType<typ
       view.attrs.title ??= '';
       view.attrs.version ??= '2';
     }
+    if (view.tag==='Screen' && (view.attrs.version==='2'||'modal' in view.attrs)) view.attrs.title??='';
     if (view.tag!=='Screen') {
       view.attrs.version ??= '2';
       view.attrs.title = '';
@@ -298,34 +339,39 @@ export function compileScreen(root: string, entry: string, rules?:ReturnType<typ
     }
     if (!validId(view.attrs.provider)) fail(view.loc,'UI_PROVIDER','需要有效的 provider 标识');
     const rule=(rules??compileRules(root)).get(view.attrs.provider);
+    if (rule) deps?.add(rule.file);
     const game=rule?.pack.games.find(g=>g.screen===view.attrs.id);
     if (game) view.attrs.key=game.key;
     const provider:Provider = view.attrs.provider==='skin' ? {actions:[],states:{}} : view.tag==='Tooltip' ? tooltipProvider : rule?.contract??contract(read('providers/' + view.attrs.provider + '.json',start));
-    for (const action of actions) {
+    for (const action of actions) bag.recover(()=>{
       if (!provider.actions.includes(action.id))
         fail(action.loc,'UI_ACTION','契约未声明动作 ' + action.id, '可用动作：' + provider.actions.join(', '));
-    }
+    });
     const assets:AssetRef[]=[];
+    const template=reactive(view,hasDefs,provider,assets,bag);
     function collect(v:View) {
+      if (v.invalid) return;
       if (v.tag==='Image' || v.tag==='ModelView' || v.tag==='CooldownRing') {
         const image=v.tag!=='ModelView', kind=image?'textures':'blueprints';
         const id=v.attrs.src??v.attrs['texture-id']??v.attrs[image?'texture-asset-id':'model-id'];
         if (v.attrs.audio) assets.push({...v.loc,kind:'sounds',id:v.attrs.audio.slice(6)});
-        if (id) assets.push({...(v.positions.get('asset:'+id)??v.loc),kind,id});
+        if (id && !(id==='dynamic' && (v.binding?.textureId!==undefined || v.binding?.modelId!==undefined))) assets.push({...(v.positions.get('asset:'+id)??v.loc),kind,id});
         const binding=v.attrs[image?':texture':':model'];
         if (binding) {
           const pos=v.positions.get(binding)??v.loc;
           const expr=parse(binding,pos);
+          const ir=image?v.binding?.textureId:v.binding?.modelId;
           if (expr.type==='StringLiteral') assets.push({...pos,column:pos.column+1,kind,id:expr.value});
+          else if (typeof ir==='string') assets.push({...pos,kind,id:ir});
           else assets.push({...pos,kind});
         }
       }
       v.children.forEach(collect);
     }
     collect(view);
-    return {...layout(view,provider,assets,reactive(view,defs,provider,assets)),assets};
+    return {...layout(view,provider,assets,bag,template),assets};
   } catch (e) {
-    if (e instanceof CompileError) return { diagnostics:[e.diagnostic] };
+    if (e instanceof CompileError) return { diagnostics:[...new Set([...bag.errors,e.diagnostic])] };
     if (e instanceof Error && 'code' in e && e.code === 'ENOENT')
       return { diagnostics:[{ ...start, file:entry, severity:'error', code:'CONTENT_READ', message:'找不到项目根目录' }] };
     if (e instanceof RangeError) return { diagnostics:[{ ...start, file:entry, severity:'error', code:'CONTENT_LIMIT', message:'源文件嵌套过深' }] };

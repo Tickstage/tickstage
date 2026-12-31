@@ -1,0 +1,10 @@
+<template>
+  <Svg width="172" height="172">
+    <g fill="none" stroke="var(--gold)" stroke-width=".65">
+      <circle cx="86" cy="86" r="84" opacity=".65"/>
+      <circle cx="86" cy="86" r="76"/>
+      <line v-for="i in 60" x1="86" y1="4" x2="86" y2="8" :transform="'rotate(' + i * 6 + ' 86 86)'"/>
+      <path v-for="i in 12" d="M86 2 L88.3 6 86 13 83.7 6 Z" :transform="'rotate(' + i * 30 + ' 86 86)'"/>
+    </g>
+  </Svg>
+</template>

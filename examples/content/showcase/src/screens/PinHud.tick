@@ -1,0 +1,18 @@
+<template>
+  <Hud id="pin" provider="harbor" anchor="top-right" offset-x="-9" offset-y="9">
+    <Star id="pinMark" ink="var(--gold)" style="left:9px;top:11px;width:24px;height:24px"/>
+    <Label id="type" style="left:43px;top:4px;width:85px;height:15px;color:#9CF6E6;font-size:7px;letter-spacing:1px">讨伐委托</Label>
+    <Label id="objective" motion="enter x 20 0 0 500 ease-out" style="left:42px;top:17px;width:87px;height:22px">星穹织者</Label>
+    <Svg id="check" width="17" height="17" style="left:124px;top:14px">
+      <circle cx="8.5" cy="8.5" r="7.5" fill="#184B49" stroke="var(--ice)"/><path d="M4 8L7 11 13 5" stroke="var(--ice)" fill="none" stroke-width="1.6"/>
+    </Svg>
+  </Hud>
+</template>
+<script setup lang="ts">
+import Star from '../components/Star.tick'
+</script>
+<style scoped>
+Hud { width:152px;height:45px;background:linear-gradient(145deg,#E4153946,#E60C2131,#F0061221);border-gradient:linear-gradient(145deg,#BE9FF6E5,#8BDCC693,#EDF5D599);hairline-width:0.8px;border-radius:12px;inner-border-color:#26FFFFFF;backdrop-filter:blur(14px);shadow-color:#A005101D;shadow-offset-y:4px;shadow-spread:12px }
+Label { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF }
+#objective { font-family:"minecraft:aether_serif";color:#FFF6D9;text-shadow:0 1px 1px #B003111D;font-size:10.5px;letter-spacing:1px }
+</style>

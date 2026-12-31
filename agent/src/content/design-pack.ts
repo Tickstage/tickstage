@@ -1,7 +1,5 @@
-import { lstatSync, readFileSync } from 'node:fs';
-import path from 'node:path';
+import { textures } from './textures.ts';
 import { createRequire } from 'node:module';
-import { crc32 } from 'node:zlib';
 import { zipSync } from 'fflate';
 import { sha256 } from '../util.ts';
 import { CompileError, fail } from './source.ts';
@@ -64,35 +62,14 @@ function atlas(chars:string,face:string,stroke:number) {
     svg:'<g font-family="'+family+'" font-size="48" font-weight="'+(face==='serif'?700:600)+'" fill="#fff" text-anchor="middle"'+(stroke?' stroke="#fff" stroke-width="'+stroke+'" stroke-linejoin="round"':'')+'>'+svg+'</g>'};
 }
 
-function png(root:string,item:DesignItem) {
+function png(resolver:ReturnType<typeof textures>,item:DesignItem) {
   const id=item.widget.textureAssetId!;
   if(!/^(?:[\w-]+\/){0,7}[\w-]+$/.test(id))fail(item.loc,'DESIGN_IMAGE','只接受本地 PNG 纹理名称');
-  if(!lstatSync(root,{throwIfNoEntry:false})?.isDirectory())fail(item.loc,'DESIGN_IMAGE','资源根目录不存在或是链接');
-  let file=root;
-  for(const part of ['textures',...((id+'.png').split('/'))]) {
-    file=path.join(file,part);
-    const stat=lstatSync(file,{throwIfNoEntry:false});
-    if(!stat||stat.isSymbolicLink()||(part.endsWith('.png')?(!stat.isFile()||stat.size>4*1024*1024):!stat.isDirectory()))
-      fail(item.loc,'DESIGN_IMAGE','无法读取普通 PNG 纹理 '+id);
-  }
-  const raw=readFileSync(file);
-  if(raw.length<32||raw.toString('hex',0,8)!=='89504e470d0a1a0a'||raw.readUInt32BE(16)>4096||raw.readUInt32BE(20)>4096)
-    fail(item.loc,'DESIGN_IMAGE','PNG 无效或过大 '+id);
-  let offset=8,end=false,data=false;
-  for(let n=0;offset+12<=raw.length&&n<4096;n++){
-    const len=raw.readUInt32BE(offset),next=offset+len+12;
-    if(next>raw.length||crc32(raw.subarray(offset+4,next-4))!==raw.readUInt32BE(next-4))break;
-    const kind=raw.toString('ascii',offset+4,offset+8);
-    if(n===0 && (kind!=='IHDR'||len!==13))break;
-    if(kind==='IDAT' && len>0)data=true;
-    offset=next;
-    if(kind==='IEND'){end=len===0;break;}
-  }
-  if(!end||!data||offset!==raw.length)fail(item.loc,'DESIGN_IMAGE','PNG 不完整或校验失败 '+id);
+  const raw=resolver.read(id,item.loc,'design');
   return '<image width="'+item.w+'" height="'+item.h+'" preserveAspectRatio="'+(item.widget.fit==='STRETCH'?'none':item.widget.fit==='COVER'?'xMidYMid slice':'xMidYMid meet')+'" xlink:href="data:image/png;base64,'+raw.toString('base64')+'"/>';
 }
 
-export function designPack(assets:string, designs:Design[]) {
+export function designPack(assets:ReturnType<typeof textures>, designs:Design[]) {
   if(!designs.length)return;
   const {Resvg}:typeof import('@resvg/resvg-js')=require('@resvg/resvg-js');
   const files: Record<string,Uint8Array>={};

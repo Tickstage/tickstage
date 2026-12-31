@@ -1,0 +1,19 @@
+{
+  "slots": {},
+  "catalog": {
+    "crown": {
+      "category": "head",
+      "preview": "sun_helm",
+      "part": {
+        "id": "crown",
+        "priority": 30,
+        "armor": "HEAD",
+        "spec": {
+          "slot": "HEAD",
+          "modelId": "sun_helm",
+          "rotY": 180
+        }
+      }
+    }
+  }
+}

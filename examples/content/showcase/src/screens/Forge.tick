@@ -1,0 +1,37 @@
+<template>
+  <Container id="forge" provider="foundry" version="2" inventory-x="39" inventory-y="161" handoff="cadence">
+    <Panel id="bench" style="left:3px;top:80px;width:234px;height:166px;background:linear-gradient(145deg,#E4153946,#E60C2131,#F0061221);border-gradient:linear-gradient(145deg,#BE9FF6E5,#8BDCC693,#EDF5D599);hairline-width:0.8px;border-radius:12px;inner-border-color:#26FFFFFF;backdrop-filter:blur(14px);shadow-color:#A005101D;shadow-offset-y:4px;shadow-spread:12px"/>
+    <Svg id="core" width="108" height="108" style="left:66px;top:2px">
+      <defs><radialGradient id="mist"><stop stop-color="#6BFFDE" stop-opacity=".68"/><stop offset="1" stop-color="#6BFFDE" stop-opacity="0"/></radialGradient></defs>
+      <rect width="100%" height="100%" fill="url(#mist)"/>
+    </Svg>
+    <Orbit id="dial" motion="enter spin 0 360 0 46000" style="left:65px;top:1px;width:110px;height:110px"/>
+    <Arcs id="arcs" motion="enter spin 0 -360 0 29000" style="left:65px;top:1px;width:110px;height:110px"/>
+    <Star id="guide" ink="var(--gold)" motion="leave scale 1 2 0 300 smooth" style="left:100px;top:36px;width:40px;height:40px"/>
+    <Label id="title" style="left:12px;top:104px;width:216px;height:22px;text-align:center">星轨共鸣容器</Label>
+    <Label id="guideText" style="left:12px;top:126px;width:216px;height:15px;text-align:center;color:#9CF6E6">放入紫水晶碎片，启动共鸣</Label>
+    <Svg id="phase0" width="12" height="12" style="left:96px;top:142px">
+      <path d="M6 0L12 6 6 12 0 6Z" fill="#102B3A" stroke="var(--gold)"/><path d="M6 2L10 6 6 10 2 6Z" fill="var(--ice)"/>
+    </Svg>
+    <Svg id="phase1" width="12" height="12" style="left:114px;top:142px">
+      <path d="M6 0L12 6 6 12 0 6Z" fill="#102B3A" stroke="var(--gold)"/><path d="M6 2L10 6 6 10 2 6Z" fill="var(--ice)"/>
+    </Svg>
+    <Svg id="phase2" width="12" height="12" style="left:132px;top:142px">
+      <path d="M6 0L12 6 6 12 0 6Z" fill="#102B3A" stroke="var(--gold)"/><path d="M6 2L10 6 6 10 2 6Z" fill="var(--ice)"/>
+    </Svg>
+    <Svg id="socketRim" width="50" height="50" style="left:95px;top:31px">
+      <path d="M25 1L49 25 25 49 1 25Z M25 5L45 25 25 45 5 25Z" fill="none" stroke="var(--gold)" stroke-width=".9"/>
+    </Svg>
+    <ItemSlot id="socket" index="0" style="left:111px;top:47px;width:18px;height:18px;background:#EE143146;border:1px solid #FFE6A3;border-radius:3px;glow-color:#DFF7CC88;glow-radius:8px"/>
+  </Container>
+</template>
+<script setup lang="ts">
+import Star from '../components/Star.tick'
+import Orbit from '../components/Orbit.tick'
+import Arcs from '../components/Arcs.tick'
+</script>
+<style scoped>
+Container { width:240px;height:248px;background:transparent }
+Label { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF }
+#title { font-family:"minecraft:aether_serif";color:#FFF6D9;text-shadow:0 1px 1px #B003111D;font-size:12px;letter-spacing:1px }
+</style>

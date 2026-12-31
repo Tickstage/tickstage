@@ -1,0 +1,30 @@
+<template>
+  <Overlay id="cadence" provider="foundry" key="G" ttl="180">
+    <Panel id="base" style="left:26px;top:17px;width:168px;height:168px;background:#CB081C31;border-radius:84px;glow-color:#987BD7DF;glow-radius:8px;backdrop-filter:blur(8px)"/>
+    <Orbit id="dial" motion="enter spin 0 360 0 46000" style="left:25px;top:16px;width:170px;height:170px"/>
+    <Arcs id="arcs" motion="enter spin 0 -360 0 29000" style="left:25px;top:16px;width:170px;height:170px"/>
+    <TimingBar id="meter" style="left:47px;top:38px;width:126px;height:126px;color:#F2CD85"/>
+    <Star id="impact" ink="var(--ice)" motion="timing:approach scale 0.7 1.1 0 1; timing:impact ripple 0 1 0 450; timing:grade:PERFECT spin 0 360 0 1600" style="left:98px;top:89px;width:24px;height:24px"/>
+    <Svg id="phase0" width="12" height="12" style="left:86px;top:2px" :style="{ opacity: rounds > 0 ? 1 : 0.36 }" motion="timing:resolved:1 scale 1.8 1 0 400 smooth">
+      <path d="M6 0L12 6 6 12 0 6Z" fill="#102B3A" stroke="var(--gold)"/><path d="M6 2L10 6 6 10 2 6Z" fill="var(--ice)"/>
+    </Svg>
+    <Svg id="phase1" width="12" height="12" style="left:104px;top:2px" :style="{ opacity: rounds > 1 ? 1 : 0.36 }" motion="timing:resolved:2 scale 1.8 1 0 400 smooth">
+      <path d="M6 0L12 6 6 12 0 6Z" fill="#102B3A" stroke="var(--gold)"/><path d="M6 2L10 6 6 10 2 6Z" fill="var(--ice)"/>
+    </Svg>
+    <Svg id="phase2" width="12" height="12" style="left:122px;top:2px" :style="{ opacity: rounds > 2 ? 1 : 0.36 }" motion="timing:resolved:3 scale 1.8 1 0 400 smooth">
+      <path d="M6 0L12 6 6 12 0 6Z" fill="#102B3A" stroke="var(--gold)"/><path d="M6 2L10 6 6 10 2 6Z" fill="var(--ice)"/>
+    </Svg>
+    <Label id="hint" style="left:4px;top:186px;width:212px;height:21px;text-align:center">进入金区按 G · 共三轮</Label>
+    <Label id="grades" :text="grades" style="left:2px;top:207px;width:216px;height:15px;text-align:center;color:#F2CD85;text-shadow:0 1px 2px #FF031926"/>
+  </Overlay>
+</template>
+<script setup lang="ts">
+import Star from '../components/Star.tick'
+import Orbit from '../components/Orbit.tick'
+import Arcs from '../components/Arcs.tick'
+</script>
+<style scoped>
+Overlay { width:220px;height:224px;background:transparent }
+Label { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF }
+#hint { font-family:"minecraft:aether_serif";color:#FFF6D9;text-shadow:0 1px 1px #B003111D;font-size:11px }
+</style>

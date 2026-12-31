@@ -1,7 +1,7 @@
 import { fail } from './source.ts';
 import type { View } from './template.ts';
 import type { Widget } from './compiler.ts';
-import { visual } from './style.ts';
+import { baseScale, visual } from './style.ts';
 import type { Declarations } from './style.ts';
 
 export function rich(view:View,css:Declarations,w:Widget) {
@@ -29,6 +29,18 @@ export function rich(view:View,css:Declarations,w:Widget) {
     return v;
   };
   w.style = visual(css);
+  // A transparent label has no box to shade. Reuse the existing wire shadow fields.
+  const shadow=css.get('text-shadow');
+  if (shadow) {
+    if (w.kind!=='LABEL' || w.style.bgArgb && w.style.bgArgb!=='#00000000' || w.style.shadowArgb)
+      fail(shadow.loc,'CSS_VALUE','text-shadow 仅适用于无底色且无盒阴影的 Label');
+    const [x,y,blur,ink]=shadow.value.split(/\s+/);
+    Object.assign(w.style,{shadowArgb:ink,shadowOffsetX:parseInt(x),shadowOffsetY:parseInt(y),shadowSpread:parseInt(blur)});
+  }
+  if ('toggle' in a) {
+    if (!['','true','false'].includes(a.toggle)) error('toggle');
+    Object.assign(w.style,{toggle:a.toggle!=='false'});
+  }
   if (a.shader) w.style.shader=a.shader;
   switch (w.kind) {
     case 'RING':
@@ -75,4 +87,22 @@ export function rich(view:View,css:Declarations,w:Widget) {
       w.scale = num('scale',.01,16,1);
       break;
   }
+}
+
+// Static scale changes the leaf box around its center. ModelView.scale stays in model space.
+type Box={dx:number;dy:number;width:number;height:number};
+export function transformBox(view:View,css:Declarations,box:Box):Box {
+  if (!css.has('transform')) return box;
+  if (['ItemSlot','ScrollList','TextInput','div'].includes(view.tag) || view.children.length)
+    fail(view.loc,'CSS_TRANSFORM','基础变换仅支持独立叶控件，不能变换容器、输入框或槽位');
+  const factor=baseScale(css);
+  const width=Math.round(box.width*factor),height=Math.round(box.height*factor);
+  return {width,height,dx:box.dx+Math.round((box.width-width)/2),dy:box.dy+Math.round((box.height-height)/2)};
+}
+
+// UiMotion.contains uses the inverse shear. Reserve its full AABB during static placement.
+export function hitPadding(view:View,css:Declarations,width:number,height:number) {
+  if (view.tag!=='Button' || !css.has('transform')) return {padX:0,padY:0};
+  const {skewX=0,skewY=0}=visual(css);
+  return {padX:Math.ceil(Math.abs(skewX)*height/2),padY:Math.ceil(Math.abs(skewY)*width/2)};
 }

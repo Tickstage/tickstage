@@ -7,6 +7,17 @@ export type Viewport={width:number;height:number;guiScale?:number};
 export function placement(screen:Screen|Bound,viewport:Viewport) {
   const guiScale=viewport.guiScale??3;
   const gw=Math.ceil(viewport.width/guiScale),gh=Math.ceil(viewport.height/guiScale);
+  const root=screen.reactive?.nodes.find(n=>n.safeArea!==undefined);
+  if (root) {
+    const margin=Math.min(root.safeArea!,Math.floor((Math.min(gw,gh)-1)/2));
+    const scale=Math.fround(Math.min(1,(gw-2*margin)/screen.width,(gh-2*margin)/screen.height));
+    const dx=gw-Math.round(Math.fround(screen.width*scale)),dy=gh-Math.round(Math.fround(screen.height*scale));
+    const anchor=root.anchor!;
+    const clamp=(v:number,max:number)=>Math.max(margin,Math.min(max-margin,v));
+    const x=clamp((anchor.endsWith('left')?0:anchor.endsWith('right')?dx:Math.floor(dx/2))+(screen.offsetX??0),dx);
+    const y=clamp((anchor.startsWith('top')?0:anchor.startsWith('bottom')?dy:Math.floor(dy/2))+(screen.offsetY??0),dy);
+    return {x,y,scale,guiScale};
+  }
   const margin=Math.min(screen.anchor || screen.matchRarity?4:8,Math.floor((Math.min(gw,gh)-1)/2));
   const scale=Math.min(1,(gw-2*margin)/screen.width,(gh-2*margin)/screen.height);
   const dx=gw-screen.width*scale,dy=gh-screen.height*scale;
@@ -18,6 +29,12 @@ export function placement(screen:Screen|Bound,viewport:Viewport) {
   if (screen.host?.kind==='TOAST') return {x:clamp(dx-10,dx),y:10,scale,guiScale};
   if (screen.host?.kind==='OVERLAY') return {x,y:clamp(screen.host.timingId?gh*.683-screen.height/2:dy-48,dy),scale,guiScale};
   return {x,y,scale,guiScale};
+}
+
+export function contains(x:number,y:number,w:number,h:number,skewX:number,skewY:number,scale=1) {
+  const px=(x-w/2)/scale,py=(y-h/2)/scale,det=1-skewX*skewY;
+  const a=(px-skewX*py)/det+w/2,b=(py-skewY*px)/det+h/2;
+  return a>=0 && a<w && b>=0 && b<h;
 }
 
 export function previewBounds(screen:Bound,viewport:Viewport) {

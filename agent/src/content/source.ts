@@ -67,3 +67,23 @@ export type Reader = ReturnType<typeof projectReader>;
 export function scriptPosition(source:Where,pos:{line:number;column:number}) {
   return at(source,{line:pos.line,column:pos.column+1},source.node);
 }
+
+// Recovery boundaries are opt-in. Parsing, filesystem and budget failures always unwind.
+export class DiagnosticBag {
+  errors: Diagnostic[] = [];
+  private seen = new Set<string>();
+  recover<T>(work:()=>T):T|undefined {
+    try { return work(); }
+    catch (e) {
+      if (!(e instanceof CompileError) || !/^(UI_|CSS_)/.test(e.diagnostic.code) ||
+          ['CSS_PARSE','UI_LIMIT'].includes(e.diagnostic.code)) throw e;
+      const {file,line,column,code,message}=e.diagnostic;
+      const key=JSON.stringify([file,line,column,code,message]);
+      if (!this.seen.has(key)) {
+        this.seen.add(key);
+        this.errors.push(e.diagnostic);
+        if (this.errors.length>=64) throw e;
+      }
+    }
+  }
+}

@@ -1,0 +1,38 @@
+<template>
+  <Screen id="contract" provider="harbor" confirm-host="pin" motion="enter y 30 0 0 400 ease-out; leave scale 1 0.14 0 510 smooth" modal anchor="center" safe-area="10">
+    <Panel id="card"/>
+    <Svg id="trim" width="180" height="16" style="left:22px;top:16px">
+      <defs>
+        <linearGradient id="fade" gradientUnits="userSpaceOnUse" x2="56">
+          <stop stop-color="#F2CD85"/>
+          <stop offset="1" stop-color="#F2CD85" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <g v-for="i in 2" :transform="'rotate(' + i * 180 + ' 90 8)'">
+        <path d="M0 8H56" stroke="url(#fade)" stroke-width=".8"/>
+        <path d="M1 8L8 2 15 8 8 14Z" fill="#102D37" stroke="var(--gold)" stroke-width=".7"/>
+        <path d="M5 8L8 5 11 8 8 11Z M18 8L20 6 22 8 20 10Z" fill="var(--gold)"/>
+      </g>
+    </Svg>
+    <Label id="heading">讨伐委托</Label>
+    <Label id="name">星穹织者</Label>
+    <Label id="detail" style="top:73px;letter-spacing:1px">推荐 1–4 人</Label>
+    <Label id="danger" style="left:39px;top:94px;width:68px;color:#FFE5AD">危险等级</Label>
+    <Rating id="stars" style="left:111px;top:97px"/>
+    <Label id="task" style="top:113px;color:#A8CDC9;font-size:7.5px">前往琉璃阁，收集一枚紫水晶碎片</Label>
+    <Button id="sign" @click="sign" :disabled="accepted" motion="hover scale 1 1.04 0 160 smooth">接受委托</Button>
+  </Screen>
+</template>
+<script setup lang="ts">
+import Rating from '../components/Rating.tick'
+const sign = useAction('accept')
+</script>
+<style scoped>
+Screen { width:224px; height:192px; background:transparent }
+#card { left:5px;top:3px;width:214px;height:186px;transform:skew(-2.8deg);background:linear-gradient(155deg,#EA0F2D3A,#F0091A25,#F506101A);backdrop-filter:blur(14px);border-gradient:linear-gradient(155deg,#B89AFCEB,#88E8E4B5,#C8F0CE7D);hairline-width:0.9px;inner-border-color:#24FFFFFF;border-radius:11px;shadow-color:#97011017;shadow-offset-y:4px;shadow-spread:12px }
+Label { left:12px;width:200px;height:18px;text-align:center;font-family:"minecraft:aether_sans";font-size:9px;color:#E1FAFF }
+#heading { top:15px;font-size:7.5px;letter-spacing:2px;color:#9CF6E6 }
+#name { top:37px;height:32px;font-family:"minecraft:aether_serif";font-size:16.5px;letter-spacing:1.8px;color:#FFF5D1;text-shadow:0 1px 2px #BE041119 }
+Button { left:27px;top:140px;width:170px;height:30px;border-radius:15px;background:linear-gradient(90deg,#83F8E3,#FFF6D9,#FFD28A);border:1px solid #D7FFF3D7;glow-radius:10px;glow-color:#858FF1CD;iridescence:0.22;font-family:"minecraft:aether_sans";font-size:10px;font-weight:700;letter-spacing:1px;color:#0A1C27;text-align:center;transition:160ms }
+Button:hover { background:#FFF1C9 }
+</style>

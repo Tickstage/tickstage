@@ -1,0 +1,12 @@
+<template>
+  <Button :text="label" @click="count = count + 1" />
+</template>
+<script setup lang="ts">
+const { title } = defineProps<{ title: string }>()
+const count = ref(0)
+const label = computed(() => title + ' / ' + count)
+</script>
+<style scoped>
+Button { width:100%; height:22px; background:#70152F45; border-radius:5px; transition:140ms }
+Button:hover { background:#AA376778 }
+</style>

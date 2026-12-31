@@ -1,0 +1,20 @@
+<template>
+  <Hud id="parried" provider="harbor" anchor="top-center" offset-y="68">
+    <Svg id="wings" width="300" height="26" style="left:0px;top:7px">
+      <defs>
+        <linearGradient id="gold"><stop stop-color="#FDE8A7" stop-opacity="0"/><stop offset="1" stop-color="#FDE8A7"/></linearGradient>
+      </defs>
+      <g v-for="i in 2" :transform="'rotate(' + i * 180 + ' 150 13)'">
+        <path d="M0 13H87 M21 9H66L76 13 M38 17H65" stroke="url(#gold)" stroke-width=".8" fill="none"/>
+        <path d="M77 13L83 7 89 13 83 19Z" fill="#183943" stroke="var(--gold)"/>
+        <path d="M56 13L64 11 66 4 68 11 76 13 68 15 66 22 64 15Z" fill="var(--gold)"/>
+      </g>
+    </Svg>
+    <Label id="notice" :text="message" motion="enter scale 1.6 1 0 290 ease-out; enter ripple 0 1 0 520" style="left:90px;top:1px;width:120px;height:38px;text-align:center;transform:skew(-9deg);letter-spacing:1.6px"/>
+  </Hud>
+</template>
+<style scoped>
+Hud { width:300px;height:40px;background:transparent }
+Label { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF }
+#notice { font-family:"minecraft:aether_serif";color:#FFF2C4;text-shadow:0 2px 2px #FF061421;font-size:18px }
+</style>

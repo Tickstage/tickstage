@@ -1,0 +1,112 @@
+<template>
+  <Screen id="shop" provider="harbor" modal anchor="center" safe-area="10">
+    <Panel id="surface" style="left:0px;top:0px;width:364px;height:218px"/>
+    <Star id="spark" ink="var(--gold)" style="left:14px;top:9px;width:21px;height:21px"/>
+    <Label id="title" style="left:40px;top:7px;width:129px;height:25px">星港琉璃阁</Label>
+    <Svg id="coin" width="15" height="15" style="left:256px;top:12px">
+      <circle cx="7.5" cy="7.5" r="6.6" stroke="#F3CE83" fill="#664629"/><path d="M7.5 2L11 7.5 7.5 13 4 7.5Z" fill="#FFDE93"/>
+    </Svg>
+    <Label id="currency" style="left:276px;top:10px;width:28px;height:18px;color:#F5D092">金币</Label>
+    <Label id="balance" :text="coins + ''" motion="state:coins number 0 1 0 520 smooth" style="left:298px;top:10px;width:50px;height:18px;font-size:10px;text-align:right;color:#FFDC97"/>
+    <Rule id="line" style="left:12px;top:34px;width:340px;height:6px"/>
+    <Panel id="searchRail" style="left:14px;top:46px;width:153px;height:23px;background:#A3041422;border-radius:12px;hairline-width:0.7px;border-color:#7775DCD8"/>
+    <Svg id="lens" width="13" height="13" style="left:22px;top:51px">
+      <circle cx="5.5" cy="5.5" r="4.2" fill="none" stroke="#98F8E8" stroke-width="1.4"/><path d="M9 9L12 12" stroke="#98F8E8" stroke-width="1.6"/>
+    </Svg>
+    <TextInput id="search" v-model="query" placeholder="搜索藏品" max-length="24" focused-color="#90E8DD" style="left:36px;top:47px;width:129px;height:21px;background:transparent;border-radius:11px;hairline-width:0.6px;border-color:#00000000;color:#D7F9F3"/>
+    <Svg id="divider" width="8" height="161" style="left:174px;top:43px">
+      <defs><linearGradient id="fade" gradientUnits="userSpaceOnUse" x2="0" y2="161"><stop stop-color="#99F6EA" stop-opacity="0"/><stop offset=".5" stop-color="#99F6EA"/><stop offset="1" stop-color="#FEDD99" stop-opacity="0"/></linearGradient></defs><path d="M4 0V161" stroke="url(#fade)"/><path d="M4 73L7 80 4 87 1 80Z" fill="var(--gold)"/>
+    </Svg>
+    <Button id="amethyst" :class="{ dimmed: dimmed }" :disabled="paid || dimmed" @click="selection = 0" :style="{ borderColor: selection === 0 ? '#95FBE5' : '#496C919A', background: selection === 0 ? '#96326668' : '#55142D41', glowRadius: selection === 0 ? 4 : 0 }" style="left:14px;top:76px;width:153px;height:39px"/>
+    <Svg id="stone0" width="30" height="30" style="left:21px;top:80px" :class="{ dimmed: dimmed }">
+      <path d="M15 1L29 15 15 29 1 15Z" fill="#11283C" stroke="#C99AFF" stroke-width=".8"/>
+      <path d="M15 5L21 12 17 23 10 19 9 12Z" fill="#C99AFF"/>
+      <path d="M15 5L13 14 17 23 10 19 9 12Z" fill="#142642" opacity=".38"/>
+      <path d="M15 5L13 14 21 12Z" fill="white" opacity=".75"/>
+    </Svg>
+    <Label id="product0" :class="{ dimmed: dimmed }" style="left:58px;top:79px;width:102px;height:17px;font-size:9px">紫水晶碎片</Label>
+    <Label id="price0" :class="{ dimmed: dimmed }" style="left:58px;top:96px;width:93px;height:14px;color:#92F7DC">12 金币</Label>
+    <Button id="quartz" :class="{ dimmed: noQuartz }" :disabled="paid || noQuartz" @click="selection = 1" :style="{ borderColor: selection === 1 ? '#95FBE5' : '#496C919A', background: selection === 1 ? '#96326668' : '#55142D41', glowRadius: selection === 1 ? 4 : 0 }" style="left:14px;top:120px;width:153px;height:39px"/>
+    <Svg id="stone1" width="30" height="30" style="left:21px;top:124px" :class="{ dimmed: noQuartz }">
+      <path d="M15 1L29 15 15 29 1 15Z" fill="#11283C" stroke="#FFF0CF" stroke-width=".8"/>
+      <path d="M15 5L21 12 17 23 10 19 9 12Z" fill="#FFF0CF"/>
+      <path d="M15 5L13 14 17 23 10 19 9 12Z" fill="#142642" opacity=".38"/>
+      <path d="M15 5L13 14 21 12Z" fill="white" opacity=".75"/>
+    </Svg>
+    <Label id="product1" :class="{ dimmed: noQuartz }" style="left:58px;top:123px;width:102px;height:17px;font-size:9px">石英</Label>
+    <Label id="price1" :class="{ dimmed: noQuartz }" style="left:58px;top:140px;width:93px;height:14px;color:#92F7DC">8 金币</Label>
+    <Button id="prism" :class="{ dimmed: noPrism }" :disabled="paid || noPrism" @click="selection = 2" :style="{ borderColor: selection === 2 ? '#95FBE5' : '#496C919A', background: selection === 2 ? '#96326668' : '#55142D41', glowRadius: selection === 2 ? 4 : 0 }" style="left:14px;top:164px;width:153px;height:39px"/>
+    <Svg id="stone2" width="30" height="30" style="left:21px;top:168px" :class="{ dimmed: noPrism }">
+      <path d="M15 1L29 15 15 29 1 15Z" fill="#11283C" stroke="#65EAD4" stroke-width=".8"/>
+      <path d="M15 5L21 12 17 23 10 19 9 12Z" fill="#65EAD4"/>
+      <path d="M15 5L13 14 17 23 10 19 9 12Z" fill="#142642" opacity=".38"/>
+      <path d="M15 5L13 14 21 12Z" fill="white" opacity=".75"/>
+    </Svg>
+    <Label id="product2" :class="{ dimmed: noPrism }" style="left:58px;top:167px;width:102px;height:17px;font-size:9px">海晶碎片</Label>
+    <Label id="price2" :class="{ dimmed: noPrism }" style="left:58px;top:184px;width:93px;height:14px;color:#92F7DC">6 金币</Label>
+    <Orbit id="dial" motion="enter spin 0 360 0 46000" style="left:213px;top:39px;width:111px;height:111px"/>
+    <Arcs id="arcs" motion="enter spin 0 -360 0 29000" style="left:213px;top:39px;width:111px;height:111px"/>
+    <Svg id="plinth" width="133" height="32" style="left:202px;top:118px">
+      <defs><radialGradient id="mist"><stop stop-color="#6BFFDE" stop-opacity=".68"/><stop offset="1" stop-color="#6BFFDE" stop-opacity="0"/></radialGradient></defs>
+      <rect width="100%" height="100%" fill="url(#mist)"/>
+      <ellipse cx="66.5" cy="16" rx="51" ry="8" stroke="var(--gold)" fill="none" stroke-width=".7"/><ellipse cx="66.5" cy="16" rx="42" ry="5" stroke="var(--ice)" fill="none"/>
+    </Svg>
+    <ModelView id="gem" v-if="selection === 0" src="amethyst" auto-rotate :class="{ dimmed: dimmed }" style="left:225px;top:49px;width:87px;height:87px;transition:240ms"/>
+    <Svg id="display1" v-if="selection === 1" width="65" height="65" viewBox="0 0 30 30" motion="enter wave 0 3 0 2400" style="left:236px;top:62px;width:65px;height:65px" :class="{ dimmed: noQuartz }">
+      <path d="M15 1L29 15 15 29 1 15Z" fill="#11283C" stroke="#FFF0CF" stroke-width=".8"/>
+      <path d="M15 5L21 12 17 23 10 19 9 12Z" fill="#FFF0CF"/>
+      <path d="M15 5L13 14 17 23 10 19 9 12Z" fill="#142642" opacity=".38"/>
+      <path d="M15 5L13 14 21 12Z" fill="white" opacity=".75"/>
+    </Svg>
+    <Svg id="display2" v-if="selection === 2" width="65" height="65" viewBox="0 0 30 30" motion="enter wave 0 3 0 2400" style="left:236px;top:62px;width:65px;height:65px" :class="{ dimmed: noPrism }">
+      <path d="M15 1L29 15 15 29 1 15Z" fill="#11283C" stroke="#65EAD4" stroke-width=".8"/>
+      <path d="M15 5L21 12 17 23 10 19 9 12Z" fill="#65EAD4"/>
+      <path d="M15 5L13 14 17 23 10 19 9 12Z" fill="#142642" opacity=".38"/>
+      <path d="M15 5L13 14 21 12Z" fill="white" opacity=".75"/>
+    </Svg>
+    <Label id="item" :class="{ dimmed: unavailable }" style="left:187px;top:146px;width:164px;height:23px;text-align:center">{{selection === 0 ? '紫水晶碎片' : selection === 1 ? '石英' : '海晶碎片'}}</Label>
+    <Button id="buy" v-if="selection === 0" class="purchase" :class="{ dimmed: dimmed }" :disabled="paid || dimmed" @click="buy" style="left:201px;top:173px">{{paid ? '已购入' : '购买'}}</Button>
+    <div id="alternate" v-if="selection !== 0" style="left:201px;top:173px;width:111px;height:26px">
+      <Button id="buyQuartz" v-if="selection === 1" class="purchase" :disabled="paid || noQuartz" @click="quartz">{{paid ? '已购入' : '购买'}}</Button>
+      <Button id="buyPrism" v-if="selection !== 1" class="purchase" :disabled="paid || noPrism" @click="prism">{{paid ? '已购入' : '购买'}}</Button>
+    </div>
+    <Panel id="bag" style="left:321px;top:174px;width:24px;height:24px;background:#CB13283B;border:1px solid #D6BC7D;border-radius:5px"/>
+    <Svg id="pouch" width="16" height="16" style="left:325px;top:178px">
+      <path d="M2 6H14V14H2Z M5 6V3H11V6 M2 9H14 M8 8V11" fill="none" stroke="var(--gold)" stroke-width="1.2"/>
+    </Svg>
+    <Label id="limit" style="left:191px;top:200px;width:158px;height:14px;text-align:center;font-size:7px;color:#B7D3D6">{{paid ? '已入背包' : '每次进入限购一件'}}</Label>
+    <Label id="matches" style="left:142px;top:10px;width:92px;height:19px;color:#96DED9;text-align:center">{{matches.length + ' 件藏品'}}</Label>
+    <Label id="empty" v-if="matches.length === 0" style="left:17px;top:120px;width:146px;height:33px;text-align:center;background:#E90A1B28;border-radius:7px">未找到藏品</Label>
+    <Star id="flight" ink="var(--gold)" motion="confirmed opacity 0 1 0 60; confirmed x 0 65 0 540 smooth; confirmed y 0 88 0 540 smooth; confirmed arc 0 48 0 540 smooth; confirmed ripple 0 1 540 900" style="left:259px;top:89px;width:18px;height:18px"/>
+  </Screen>
+</template>
+<script setup lang="ts">
+import Star from '../components/Star.tick'
+import Rule from '../components/Rule.tick'
+import Orbit from '../components/Orbit.tick'
+import Arcs from '../components/Arcs.tick'
+const query = ref('')
+const selection = ref(0)
+const matches = computed(() => catalog.filter(name => name.includes(query.trim())))
+const dimmed = computed(() => !'紫水晶碎片'.includes(query.trim()))
+const noQuartz = computed(() => !'石英'.includes(query.trim()))
+const noPrism = computed(() => !'海晶碎片'.includes(query.trim()))
+const unavailable = computed(() => selection === 0 ? dimmed : selection === 1 ? noQuartz : noPrism)
+const quartz = useAction('quartz')
+const prism = useAction('prism')
+const buy = useAction('buy')
+</script>
+<style scoped>
+Screen { width:364px;height:218px;background:transparent }
+Label { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF }
+#surface { background:linear-gradient(145deg,#E4153946,#E60C2131,#F0061221);border-gradient:linear-gradient(145deg,#BE9FF6E5,#8BDCC693,#EDF5D599);hairline-width:0.8px;border-radius:12px;inner-border-color:#26FFFFFF;backdrop-filter:blur(14px);shadow-color:#A005101D;shadow-offset-y:4px;shadow-spread:12px }
+#title { font-family:"minecraft:aether_serif";color:#FFF6D9;text-shadow:0 1px 1px #B003111D;font-size:13px;letter-spacing:1px }
+#item { font-family:"minecraft:aether_serif";color:#FFF6D9;text-shadow:0 1px 1px #B003111D;font-size:12px }
+TextInput { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF }
+Button { glow-color:#4A85EFD9;background:#66142D41;border:1px solid #496C919A;border-radius:7px;transition:200ms }
+
+Button:hover { border-color:#FFF1BA;transform:scale(1.02) }
+.purchase { width:111px;height:26px;background:linear-gradient(90deg,#83F8E3,#FFF6D9,#FFD28A);border:1px solid #DEFFF4DB;glow-radius:7px;glow-color:#758FF1CD;iridescence:0.2;font-family:"minecraft:aether_sans";font-size:9px;font-weight:700;letter-spacing:1px;color:#0A1C27;text-align:center;border-radius:13px;transition:160ms }
+Label, Image { transition:240ms }
+.dimmed { opacity:0.18 }
+</style>

@@ -1,3 +1,4 @@
+import { registerRaster } from './textures.ts';
 import { isUtf8 } from 'node:buffer';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -81,7 +82,7 @@ function raster(src:Source,svg:string,width:number,height:number,scale:number) {
   }
 }
 
-export function compileArt(root:string,write:boolean):Art[] {
+export function compileArt(root:string,write:boolean,vectors:import("./inline-svg.ts").Vectors=new Map()):Art[] {
   const local=(file:string,dir=false)=>{
     const info=stat(path.join(root,file));
     if (info && !(dir?info.isDirectory():info.isFile()))
@@ -90,10 +91,14 @@ export function compileArt(root:string,write:boolean):Art[] {
   };
   const builtin=projectTheme(root);
   const hasArt=local('assets',true) && local('assets/art',true) && local(origin.file);
-  if (!builtin && !hasArt) return [];
+  if (!builtin && !hasArt && !vectors.size) return [];
   const read=projectReader(root);
-  const items=hasArt?parseManifest(read('art.json',origin)):[];
+  const items:Array<Omit<ReturnType<typeof parseManifest>[number],"scale">&{scale:number}>=hasArt?parseManifest(read('art.json',origin)):[];
   const generated=new Map<string,string>();
+  for (const [id,{svg,width,height,scale,loc,themeVars}] of vectors) {
+    generated.set(id,svg);
+    items.push({id,source:loc.file,width,height,themeVars,scale,pos:()=>loc});
+  }
   if (builtin) for (const {id,svg} of themeArt(builtin)) {
     generated.set(id,svg);
     items.push({id,source:id+'.svg',width:40,height:40,scale:1,pos:()=>({...origin,file:'tickstage.content.json'})});
@@ -133,12 +138,12 @@ export function compileArt(root:string,write:boolean):Art[] {
     const file='out/'+id+'.png', dest=path.join(root,file);
     const input='assets/art/'+source;
     const inline=generated.get(id);
-    const info=inline?{size:inline.length}:local(input);
+    const info=inline?{size:Buffer.byteLength(inline)}:local(input);
     if (!info) fail(pos('source'),'ART_SOURCE','找不到 '+input,'检查本地 SVG 文件名和大小写');
     if (info.size>512*1024)
       fail({...origin,file:input},'CONTENT_LIMIT','SVG 超过 512 KiB','精简路径或拆分图层');
     const bytes=inline?Buffer.from(inline):readFileSync(path.join(root,input));
-    const svg={...origin,file:input,text:bytes.toString('utf8')};
+    const svg={...(vectors.get(id)?.loc??{...origin,file:input}),text:bytes.toString('utf8')};
     if (!isUtf8(bytes)) fail(location(svg,svg.text.indexOf('\uFFFD')),'ART_ENCODING','SVG 编码无效','请使用 UTF-8');
     safeSvg(svg);
     const vars=new Map(theme);
@@ -167,13 +172,16 @@ export function compileArt(root:string,write:boolean):Art[] {
     const old=previous?.[id];
     const hit=!!local(file) && old?.key===key && fileSha256(dest)===old.sha256;
     let hash=old?.sha256;
+    let png:Buffer|undefined;
     if (!hit) {
-      const png=raster(svg,resolved,width*scale,height*scale,scale);
+      png=raster(svg,resolved,width*scale,height*scale,scale);
       hash=sha256(png);
       if (write) pending.set(dest,png);
     }
     next[id]={key,sha256:hash,tokens};
-    return {id,file,hit,...next[id]};
+    const result={id,file,hit,...next[id]};
+    if (!write && png) registerRaster(result,png);
+    return result;
   });
   if (write) {
     for (const [dest,png] of pending) writeAtomic(dest,png);

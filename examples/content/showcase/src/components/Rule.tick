@@ -1,0 +1,14 @@
+<template>
+  <Svg width="340" height="6" fit="stretch">
+    <defs>
+      <linearGradient id="line" gradientUnits="userSpaceOnUse" x2="340">
+        <stop stop-color="#8CF8E6" stop-opacity="0"/>
+        <stop offset=".24" stop-color="#8CF8E6"/>
+        <stop offset=".76" stop-color="#F3D298"/>
+        <stop offset="1" stop-color="#F3D298" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <path d="M0 3H340" stroke="url(#line)" stroke-width=".7"/>
+    <path d="M164 3L170 0 176 3 170 6Z" fill="var(--gold)"/>
+  </Svg>
+</template>

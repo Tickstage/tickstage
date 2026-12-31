@@ -1,0 +1,32 @@
+<template>
+  <Hud id="guard" provider="harbor" anchor="top-center" offset-y="6">
+    <Svg id="eclipse" width="300" height="62" style="left:0px;top:0px">
+      <defs><radialGradient id="mist"><stop stop-color="#020A16" stop-opacity=".98"/><stop offset="1" stop-color="#020A16" stop-opacity="0"/></radialGradient></defs>
+      <rect width="100%" height="100%" fill="url(#mist)"/>
+    </Svg>
+    <Svg id="wings" width="300" height="26" style="left:0px;top:10px">
+      <defs>
+        <linearGradient id="gold"><stop stop-color="#FDE8A7" stop-opacity="0"/><stop offset="1" stop-color="#FDE8A7"/></linearGradient>
+      </defs>
+      <g v-for="i in 2" :transform="'rotate(' + i * 180 + ' 150 13)'">
+        <path d="M0 13H87 M21 9H66L76 13 M38 17H65" stroke="url(#gold)" stroke-width=".8" fill="none"/>
+        <path d="M77 13L83 7 89 13 83 19Z" fill="#183943" stroke="var(--ice)"/>
+        <path d="M80 13L83 10 86 13 83 16Z" fill="var(--gold)"/>
+      </g>
+    </Svg>
+    <Label id="target" style="left:54px;top:0px;width:192px;height:15px;text-align:center;letter-spacing:1px;font-size:7px;color:#96F4E4;text-shadow:0 1px 2px #FA011721">镜月圣殿守护者</Label>
+    <Label id="boss" style="left:86px;top:12px;width:128px;height:21px;text-align:center">星穹守望者</Label>
+    <ProgressBar id="meter" :progress="progress" motion="enter clipX 0 1 0 500 ease-out" style="left:33px;top:36px;width:234px;height:5px;border-gradient:linear-gradient(90deg,#DE8C4D,#FFD98C,#FFF4CD);border-radius:4px;glow-radius:5px;glow-color:#C5FFE6A1;background:#CA041625;color:#FFDC9D"/>
+    <Svg id="armor" width="126" height="13" style="left:87px;top:43px">
+      <g v-for="i in 9" :transform="'translate(' + (i - 1) * 14 + ' 0)'">
+        <path d="M3 4H14L11 9H0Z" fill="#66FFE0" opacity=".25" stroke="#84FDE6" stroke-width="3"/>
+        <path d="M3 4H14L11 9H0Z" fill="#A9FFEB"/>
+      </g>
+    </Svg>
+  </Hud>
+</template>
+<style scoped>
+Hud { width:300px;height:62px;background:transparent }
+Label { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF }
+#boss { font-family:"minecraft:aether_serif";color:#FFF6D9;text-shadow:0 1px 1px #B003111D;font-size:12px;letter-spacing:1px }
+</style>

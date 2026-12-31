@@ -1,3 +1,5 @@
+import { dynamicFields } from './content/dynamic-style.ts';
+import { textures } from './content/textures.ts';
 import { designGuide } from './content/design.ts';
 import { designPack } from './content/design-pack.ts';
 import { checkShaders } from './content/shader.ts';
@@ -6,12 +8,13 @@ import { compileRules } from './content/rules.ts';
 import { compilePlayers } from './content/players.ts';
 import { compileModels } from './content/models.ts';
 import { previewBounds } from './content/preview-layout.ts';
+import { motionGuide } from './content/motion.ts';
 import { compileArt, artGuide } from './content/art.ts';
 import type { Art } from './content/art.ts';
 import { CompileError } from './content/source.ts';
 import { bundle, bundleGuide } from './content/bundle.ts';
 import { deploy } from './content/deploy.ts';
-import { lstatSync, readdirSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { anchors, rarities, tooltipProvider, compileScreen, COMPONENTS, CSS_PROPERTIES } from './content/compiler.ts';
 import type { Diagnostic, Screen, Provider } from './content/compiler.ts';
@@ -61,18 +64,23 @@ function entries(root: string, timelines:boolean) {
   return files;
 }
 
-function compileEntries(root:string, patterns?:string[], write=true) {
+type Vectors=import('./content/inline-svg.ts').Vectors;
+type CachedEntry={result:ReturnType<typeof compileScreen>;vectors:Vectors;deps:Set<string>};
+type Increment={rules:ReturnType<typeof compileRules>;old:Map<string,CachedEntry>;next:Map<string,CachedEntry>;changes:Set<string>;rebuilt:string[];ms:number};
+
+function compileEntries(root:string, patterns?:string[], write=true,dev?:Increment) {
   const diagnostics: Diagnostic[] = [];
   const compiled: Compiled[] = [];
   const names = new Map<string, string>();
   const designs = new Set<string>();
   let rules:ReturnType<typeof compileRules>=new Map();
   let timelines:ReturnType<typeof compileTimelines>=new Map();
-  try { if (!patterns) checkShaders(root); rules=compileRules(root); timelines=compileTimelines(root); }
+  try { if (!patterns) checkShaders(root); rules=compileRules(root,dev?.rules,dev?.changes); timelines=compileTimelines(root); }
   catch (e) {
     if (!(e instanceof CompileError)) throw e;
     return {compiled,diagnostics:[e.diagnostic],art:[] as Art[],rules,timelines};
   }
+  if(dev) dev.rules=rules;
   const all=entries(root,timelines.size>0);
   if (patterns?.length===0 && !timelines.size) throw new ToolError("content_entry","需要界面或时间轴入口",EXIT.INVALID);
   const selected=patterns ? [...new Set(patterns.flatMap(pattern=>{
@@ -80,8 +88,26 @@ function compileEntries(root:string, patterns?:string[], write=true) {
     if (!matches.length) throw new ToolError('content_entry','没有匹配的入口 '+pattern,EXIT.INVALID);
     return matches;
   }))].sort() : all;
+  const vectors:import('./content/inline-svg.ts').Vectors=new Map();
   for (const entry of selected) {
-    const result = compileScreen(root, entry,rules);
+    let cached=dev?.old.get(entry);
+    if (cached?.result.screen && rules.get(cached.result.screen.provider)?.file &&
+        !cached.deps.has(rules.get(cached.result.screen.provider)!.file)) cached=undefined;
+    if (!cached || [...cached.deps].some(file=>dev!.changes.has(file))) {
+      const start=performance.now(),deps=new Set<string>(),local:Vectors=new Map();
+      const result=compileScreen(root,entry,rules,local,deps);
+      cached={result,vectors:local,deps};
+      if(dev) { dev.rebuilt.push(entry); dev.ms+=performance.now()-start; }
+    }
+    dev?.next.set(entry,cached);
+    for (const [key,v] of cached.vectors) {
+      if (!vectors.has(key) && vectors.size>=96) {
+        diagnostics.push({...v.loc,code:'ART_SIZE',severity:'error',message:'内联 SVG 超出 96 项'});
+        break;
+      }
+      vectors.set(key,v);
+    }
+    const {result}=cached;
     diagnostics.push(...result.diagnostics);
     if (!result.screen || !result.provider) {
       if (!result.diagnostics.some(d => d.severity === 'error'))
@@ -104,34 +130,25 @@ function compileEntries(root:string, patterns?:string[], write=true) {
     compiled.push({ ...result, screen: result.screen, provider: result.provider, entry });
   }
   let art:Art[]=[];
-  try { art=compileArt(root,write); if (!patterns) { compilePlayers(root); art.push(...compileModels(root,write)); } }
+  try { art=compileArt(root,write,vectors); if (!patterns) { compilePlayers(root); art.push(...compileModels(root,write)); } }
   catch (e) {
     if (!(e instanceof CompileError)) throw e;
     diagnostics.push(e.diagnostic);
   }
   if (!patterns && !diagnostics.some(d=>d.severity==='error')) {
-    const generated=new Set(art.map(a=>a.id));
+    const resolver=textures(path.join(root,'assets'),art);
     for (const c of compiled) for (const ref of c.assets??[]) {
-      if (!ref.id || !(ref.background || ref.kind==='textures' && ref.id.startsWith('art/')) || generated.has(ref.id)) continue;
-      let file=root;
-      const parts=['assets','textures',...ref.id.split('/')];
-      const valid=parts.every((part,i)=>{
-        if (!part || part==='.' || part==='..') return false;
-        const last=i===parts.length-1;
-        file=path.join(file,part+(last?'.png':''));
-        const info=lstatSync(file,{throwIfNoEntry:false});
-        return last?info?.isFile() || ['gif','webp'].some(ext=>lstatSync(file.slice(0,-3)+ext,{throwIfNoEntry:false})?.isFile()):info?.isDirectory();
-      });
-      if (!valid) diagnostics.push({...ref,severity:'error',code:'MISSING_ASSET',message:'缺少贴图 '+ref.id,
+      if (!ref.id || !(ref.background || ref.kind==='textures' && ref.id.startsWith('art/'))) continue;
+      if (!resolver.has(ref.id)) diagnostics.push({...ref,severity:'error',code:'MISSING_ASSET',message:'缺少贴图 '+ref.id,
         hint:'检查 assets/textures 或 assets/art/art.json'});
     }
   }
   return { compiled, diagnostics, art, rules, timelines };
 }
 
-function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: ToolEnv): ToolOutput {
+function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: ToolEnv,dev?:Increment): ToolOutput {
   const root = realish(path.resolve(env.cwd, args.project));
-  const {compiled,diagnostics,art,rules,timelines}=compileEntries(root,undefined,mode==='preview'||mode==='build');
+  const {compiled,diagnostics,art,rules,timelines}=compileEntries(root,undefined,mode==='preview'||mode==='build',dev);
   const screens = compiled.map(({ screen, entry }) => ({ id: screen.id, provider: screen.provider, entry,
     kind:screen.host?.kind??(screen.anchor?'hud':screen.matchRarity?'tooltip':'screen') }));
   const base = { timelines:[...timelines.keys()], screens, diagnostics, ...(art.length?{art}:{}), inGameVerified: false };
@@ -147,7 +164,7 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
   }
   let pack:Buffer|undefined;
   if(mode==='check'||mode==='build'){
-    try { pack=designPack(path.join(root,'assets'),compiled.flatMap(c=>c.design?[c.design]:[])); }
+    try { pack=designPack(textures(path.join(root,'assets'),art),compiled.flatMap(c=>c.design?[c.design]:[])); }
     catch (e) {
       if (!(e instanceof CompileError)) throw e;
       return {exitCode:EXIT.INVALID,data:{...base,ok:false,status:'invalid',diagnostics:[...diagnostics,e.diagnostic]}};
@@ -163,26 +180,27 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
   function preview(view: View) {
     const { screen, provider } = select(view);
     const bound = bindScreen(screen, provider.states, view.state ?? rules.get(screen.provider)?.preview as State ?? {});
-    const generated=new Set(art.map(a=>a.id));
+    const resolver=textures(path.join(root,'assets'),art);
     const sizes=view.sizes?.split(',') ?? [];
     if (sizes.length>6 || sizes.some(s=>!/^\d{2,4}x\d{2,4}$/.test(s) || s.split('x').some(n=>+n<64 || +n>4096)))
       throw new ToolError('invalid_sizes','最多六组 64..4096 像素宽高，如 1280x720,1920x1080',EXIT.INVALID);
     const previews=sizes.map(size=>{
       const [width,height]=size.split('x').map(Number);
       const viewport={width,height,guiScale:view.guiScale};
-      const bytes=renderLayout(bound,root,viewport,generated);
+      const bytes=renderLayout(bound,root,viewport,resolver);
       const image='out/content-preview/'+screen.id+'/'+sha256(bytes)+'.png';
       writeAtomic(path.join(root,image),bytes);
       return {width,height,image,bytes,guiScale:view.guiScale??3,bounds:previewBounds(bound,viewport)};
     });
     if (previews.length) return {image:previews[0].image,screen:bound,bytes:previews[0].bytes,previews};
-    const bytes=renderLayout(bound,root,undefined,generated);
+    const bytes=renderLayout(bound,root,undefined,resolver);
     const image = `out/content-preview/${screen.id}/${sha256(bytes)}.png`;
     writeAtomic(path.join(root, image), bytes);
     return { image, screen: bound, bytes, previews };
   }
   if (mode === 'build') {
-    const image = args.preview ? preview(args.preview).image : undefined;
+    const auto=dev && !args.preview && (compiled.length===1 || compiled.filter(c=>!c.screen.anchor && !c.screen.matchRarity).length===1);
+    const image = args.preview || auto ? preview(args.preview??{}).image : undefined;
     const revision = keyOf({ ...(pack?{design:sha256(pack)}:{}), timelines:[...timelines.values()], rules:[...rules.values()].map(r=>r.pack), ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
     const clientPack='out/content/'+revision+'/TickDesign.zip';
     if(pack)writeAtomic(path.join(root,clientPack),pack);
@@ -312,14 +330,18 @@ export const CONTENT_TOOLS: ToolDef[] = [
   {
     name: 'content_schema', title: '查询 .tick 组件和样式', writes: 'none',
     description: '查看屏幕模板支持的标签、属性、CSS 子集、类型契约和开发步骤。可指定单个 component 或使用 topic=guide 获取可运行的文件和预览状态。',
-    inputSchema: schema({ topic: { enum: ['guide', 'schema','bundle','art','rules','design'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
+    inputSchema: schema({ topic: { enum: ['guide', 'schema','bundle','art','rules','design','motion','svg'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
     handler: ({ topic, component }) => ({ exitCode: EXIT.OK, data: {
       ...(topic==='rules'?{rules:bundleGuide.rules}:topic === 'art' ? {art:artGuide} : topic === 'guide' ? guide() : topic === 'bundle' ? {bundle:bundleGuide} : {}),
-      design:designGuide, ok: true, version: 2, versions: [1,2], richExample: "examples/content/armory", components: component ? { [component]: COMPONENTS[component] } : COMPONENTS,
+      virtualList:'ScrollList virtual row-height="18" overscan="2" 使用一个带 :key 的 v-for 子节点，过滤请用 computed。',
+      motion:motionGuide,svg:'Svg width/height 为烘焙像素，支持静态 prop、var(--token)、v-for 和 :属性',design:designGuide, ok: true, version: 2, versions: [1,2], richExample: "examples/content/armory", components: component ? { [component]: COMPONENTS[component] } : COMPONENTS,
       themes:{names:['fantasy','pixel','modern'],usage:'在 tickstage.content.json 设置 theme，使用 theme/window、theme/panel、theme/slot、theme/rarity_frame、theme/btn_normal、theme/btn_hover 和 theme/btn_disabled。参考 expedition/src/components。',slice:'border-image-slice 支持一个或上右下左四个整数。background-repeat 支持 repeat 和 stretch。单控件超过 4096 块时退回拉伸。',text:'white-space: normal 启用换行，nowrap 可配 text-overflow: clip 或 ellipsis。guiScale 1–4 配合 sizes 输出预览 GUI 坐标。'},
       css: { properties: CSS_PROPERTIES, selectors: ['tag', '.class', '#id', ':root', '*', ':hover', ':active', ':disabled'],
-        layout: ['flex','grid'], units: '整数 GUI px，子节点宽度可用 %', color: '#RRGGBB 或 #AARRGGBB 背景和边框',
-        gradient: 'linear-gradient(to bottom, #112233, #445566)', keyframes: ['fade-in','slide-up','scale-in','pulse'],
+        layout: ['flex','grid'], units: '整数 GUI px，子节点宽高可用 %，min/max-width/height 使用整数 px', color: '#RRGGBB 或 #AARRGGBB 背景和边框',
+        gradient: 'background / border-gradient: linear-gradient(135deg, #112233, #445566, #778899)，两到三色，共用 CSS 角度 ±360deg',
+        glass:'backdrop-filter: blur(0..32px)、hairline-width: 0..32px、inner-border-color、glow-color、glow-radius: 0..64px、iridescence: 0..1',
+        typography:'font-size: (0,256]px、font-family: "minecraft:default"、letter-spacing: -8..64px、font-weight: normal/bold/100..900，600 起加粗',
+        transform:'独立叶控件 scale(.25..4) 居中缩放并对尺寸取整，skew(10deg, -3deg) 转为剪切系数 ±0.8。按钮逆变换命中，包围盒防重叠。', keyframes: ['fade-in','slide-up','scale-in','pulse'],
         states: {hover:['background-image','background','color','border-color','transform: scale()'],active:'颜色和 scale',disabled:'opacity、background-image'},
         decoration:'border-gradient-end、corner-color、shadow-color 使用 #RRGGBB 或 #AARRGGBB。corner-size、shadow-spread 为 0..16px，shadow-offset-x/y 为 -16..16px。',
         sound:'hover-sound、click-sound 使用 sounds 资源名，带命名空间时加引号。none 表示静音。',
@@ -329,10 +351,13 @@ export const CONTENT_TOOLS: ToolDef[] = [
         scroll:'content-height 单位为 px，子节点坐标相对内容区，禁止嵌套滚动区',
         deployment:'content_build 生成屏幕 JSON 和 out/art 和 out/theme 贴图。使用 content_bundle 打包屏幕、生成贴图和本地资源，再用 content_deploy 部署。' },
       reactive: {
+        components:'const props = defineProps<{ title: string }>() 或 const { count = 1 } = defineProps<{ count?: number }>()。支持 withDefaults 和 :count 表达式。<slot/>、<slot name="header"/> 对应 <template #header>。局部状态按静态实例隔离，列表组件按调用点和稳定 key 隔离 ref。删除或 v-if 销毁，v-show 隐藏保留。上限 256 个有状态列表实例、1024 个局部值。示例见 examples/content/gallery。',
         example:'examples/content/market', script:["const tab = ref('all')","const visible = computed(() => items.filter(i => tab === 'all' || i.category === tab))","const buy = useAction('market.buy')"],
         states:{items:{type:'list',item:{type:'object',fields:{id:'string',category:'string',cost:'number'}}}},
         expressions:'只解析 AST。按声明顺序计算 computed，支持点访问、!、负号、算术、比较、&&、||、三目、lower/trim/contains/len、Math.min/max/floor/round、clamp、filter/find/count、includes/toLowerCase。列表最多 256 项，表达式深度 24，除零返回 0。',
-        directives:['v-if','v-show','v-for="item in visible" :key="item.id"','v-model="query"',':text',':enabled',':disabled',':model',':texture',':progress',':active'],
+        dynamicStyle:{fields:Object.keys(dynamicFields),syntax:':style="{ background: surface, color: accent }" 和 :class="{ dimmed: !show }"。按对象顺序合并当前 scoped 类，内联动态值最后覆盖。使用 computed 绑定主题。'},
+        window:'v2 空标题加 background:transparent 或玻璃底板去框。Screen / Container 使用 anchor 和 safe-area 整数，Hud 保留原锚点。ItemSlot 可用玻璃与 hover 样式，槽位固定 18×18。Button toggle 配合 :active。',
+        directives:[':class',':style','v-if','v-show','v-for="item in visible" :key="item.id"','v-model="query"',':text',':enabled',':disabled',':model',':texture',':progress',':active'],
         events:["@click=\"tab = 'blades'\"","@click=\"buy.execute({id: item.id}, {onSuccess: [audio.play('minecraft:entity.player.levelup'), effects.play('burst'), camera.shake(0.4), toast(), setRef(tab, 'all'), close()], onFailure: [toast()]})\""],
         feedback:'execute 的第二个参数或 useAction 的第二个参数声明 onSuccess/onFailure，支持调用数组和无参箭头函数。toast() 使用提供方的返回消息。setRef 仅接受 ref 名和同类型字面量。',
         layout:'循环支持 Panel、div、Button、Label、Image、ProgressBar、CooldownRing、ModelView，展开后最多 8 个模型。flex 和 grid 按编译尺寸重新排列。v-if 移除位置，v-show 保留位置。输入框绑定字符串 ref。',
@@ -377,3 +402,35 @@ export const CONTENT_TOOLS: ToolDef[] = [
     handler: (args, env) => args.bundle ? buildBundle(args,env) : run('build', args, env),
   },
 ];
+
+// Per watcher, never shared with stateless CLI/MCP calls. Promote only successful builds.
+export function devCompiler(root:string,env:ToolEnv) {
+  let rules:ReturnType<typeof compileRules>=new Map();
+  let cache=new Map<string,CachedEntry>(), hashes=new Map<string,string>(), base:string|undefined;
+  const dirty=new Set<string>();
+  return (changes:string[],preview?:View)=>{
+    const start=performance.now();
+    for(const file of changes) dirty.add(path.normalize(file));
+    const full=[...dirty].some(f=>f==='*'||f==='tickstage.content.json');
+    const dev:Increment={rules:full?new Map():rules,old:full?new Map():cache,next:new Map(),changes:dirty,rebuilt:[],ms:0};
+    const {data}=run('build',{project:root,preview},env,dev);
+    if(!data.ok) return data;
+    const built=performance.now();
+    const outputs=[...data.files,...data.sourceMaps,...data.ruleFiles,...data.timelineFiles,
+      ...(data.art??[]).map((a:Art)=>a.file),...(data.clientPack?[data.clientPack]:[])];
+    const next=new Map<string,string>(),files=[];
+    for(const file of outputs) {
+      const name=file.replace('out/content/'+data.revision+'/','');
+      const bytes=readFileSync(path.join(root,file)),hash=sha256(bytes);
+      next.set(name,hash);
+      if(hashes.get(name)!==hash) files.push({name,sha256:hash,bytes:bytes.length,data:bytes.toString('base64')});
+    }
+    const removed=[...hashes.keys()].filter(k=>!next.has(k));
+    const delta='out/content-dev/delta.json';
+    writeJson(path.join(root,delta),{base:base??null,revision:data.revision,files,removed});
+    rules=dev.rules; cache=dev.next; hashes=next; base=data.revision; dirty.clear();
+    return {...data,delta,rebuilt:dev.rebuilt,dependencies:Object.fromEntries([...cache].map(([k,v])=>[k,[...v.deps]])),
+      changed:files.map(({name,bytes})=>({name,bytes})),removed,
+      timingMs:{entries:dev.ms,buildAndPreview:built-start,delta:performance.now()-built}};
+  };
+}

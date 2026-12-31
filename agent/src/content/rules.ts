@@ -58,13 +58,13 @@ const quest=z.strictObject({
 });
 const grade=z.enum(['GOOD','PERFECT','MISS']);
 const game=z.strictObject({
-  id,screen:id,key:z.string().regex(/^[A-Z0-9]$/),rounds:z.int().min(1).max(64),period:z.int().min(10).max(1200),
+  mode:z.enum(['LINEAR','RING']).optional(),id,screen:id,key:z.string().regex(/^[A-Z0-9]$/),rounds:z.int().min(1).max(64),period:z.int().min(10).max(1200),
   easing:z.enum(['SMOOTH','LINEAR']).default('LINEAR'),
   zones:z.array(z.tuple([z.number().min(0).max(1),z.number().min(0).max(1),grade])).min(1).max(16),
   points:z.record(grade,z.int().min(0).max(1000000)),rewards:chain
 });
 const rule=z.strictObject({
-  on:z.enum(['ui','command','admin','open','kill','block','entity','custom','mob','score','round']),id,
+  on:z.enum(['slot','ui','command','admin','open','kill','block','entity','custom','mob','score','round']),id,
   params:fields.default({}),when:text.optional(),checks:z.array(z.tuple([text,text])).max(32).default([]),
   actions:chain,message:text.default('')
 });
@@ -185,6 +185,7 @@ function compile(root:string,file:string) {
   }
   pack.rules.forEach((r,i)=>{
     const p=['rules',i];
+    if (r.on==='slot' && (!/^slot(0|[1-9]\d?)$/.test(r.id)||!Object.hasOwn(pack.slots,r.id.slice(4)))) error([...p,'id'],'需要已声明的 slotN');
     if (r.when!==undefined) r.when=condition(r.when,[...p,'when']);
     r.checks.forEach((pair,j)=>pair[0]=condition(pair[0],[...p,'checks',j,0]));
     steps(r.actions,[...p,'actions']);
@@ -204,13 +205,15 @@ function compile(root:string,file:string) {
   return {file,pack,contract,preview,at};
 }
 
-export function compileRules(root:string) {
+export function compileRules(root:string,prior?:Map<string,ReturnType<typeof compile>>,dirty?:Set<string>) {
   const dir=path.join(root,'src/rules');
   const out=new Map<string,ReturnType<typeof compile>>();
   if (!lstatSync(dir,{throwIfNoEntry:false})) return out;
   if (!lstatSync(dir).isDirectory()) fail({file:'src/rules',line:1,column:1},'RULE_PATH','规则目录不能是链接');
   for (const name of readdirSync(dir).sort().filter(n=>n.endsWith('.ts'))) {
-    const r=compile(root,'src/rules/'+name);
+    const file='src/rules/'+name;
+    const cached=prior && !dirty?.has(file)?[...prior.values()].find(r=>r.file===file):undefined;
+    const r=cached??compile(root,file);
     if ([...out.keys()].some(id=>id.toLowerCase()===r.pack.id.toLowerCase())||out.size>=64) fail({file:r.file,line:1,column:1},'RULE_ID','重复或过多规则集');
     out.set(r.pack.id,r);
   }

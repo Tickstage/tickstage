@@ -1,0 +1,9 @@
+<template>
+  <Svg width="48" height="48">
+    <path d="M24 1 L29 18 L47 24 L29 30 L24 47 L19 30 L1 24 L19 18 Z" :fill="ink"/>
+    <path d="M24 15 L30 24 L24 33 L18 24 Z" fill="#152B46"/>
+  </Svg>
+</template>
+<script setup lang="ts">
+const { ink } = defineProps<{ ink: string }>()
+</script>

@@ -1,0 +1,15 @@
+<template>
+  <Hud id="harborHud" provider="harbor" anchor="top-left" offset-x="9" offset-y="9">
+    <Star id="beacon" ink="var(--gold)" motion="enter spin 0 360 0 18000" style="left:8px;top:7px;width:25px;height:25px"/>
+    <Label id="port" style="left:41px;top:2px;width:95px;height:20px;letter-spacing:2px">星港</Label>
+    <Label id="address" style="left:41px;top:20px;width:100px;height:14px;color:#9CF6E6;font-size:6px;letter-spacing:0.7px">ASTRAL HAVEN</Label>
+  </Hud>
+</template>
+<script setup lang="ts">
+import Star from '../components/Star.tick'
+</script>
+<style scoped>
+Hud { width:145px;height:39px;background:linear-gradient(145deg,#E4153946,#E60C2131,#F0061221);border-gradient:linear-gradient(145deg,#BE9FF6E5,#8BDCC693,#EDF5D599);hairline-width:0.8px;border-radius:12px;inner-border-color:#26FFFFFF;backdrop-filter:blur(14px);shadow-color:#A005101D;shadow-offset-y:4px;shadow-spread:12px }
+Label { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF }
+#port { font-family:"minecraft:aether_serif";color:#FFF6D9;text-shadow:0 1px 1px #B003111D;font-size:10px }
+</style>

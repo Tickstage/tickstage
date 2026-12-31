@@ -1,6 +1,6 @@
 import { patches, placement, textLines } from './content/preview-layout.ts';
 import type { Viewport } from './content/preview-layout.ts';
-import { lstatSync, readFileSync } from 'node:fs';
+import { textures } from './content/textures.ts';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Screen } from './content/compiler.ts';
@@ -63,29 +63,12 @@ function escapeXml(text: string) {
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-function texture(root:string,id:string,generated:boolean) {
-  const names = generated ? ['out',...id.split('/')] : ['assets','textures',...id.split('/')];
-  names[names.length-1] += '.png';
-  let file = root;
-  for (const name of names) {
-    if (!name || name==='.' || name==='..' || !/^[\w.:-]+$/.test(name)) return;
-    file = path.join(file,name);
-    const stat = lstatSync(file,{throwIfNoEntry:false});
-    if (!stat || stat.isSymbolicLink()) return;
-  }
-  const stat = lstatSync(file);
-  if (!stat.isFile() || stat.size>(generated?16777216:4194304) || stat.size<24) return;
-  const bytes = readFileSync(file);
-  if (bytes.readUInt32BE(0)!==0x89504e47 || bytes.readUInt32BE(16)*bytes.readUInt32BE(20)>4194304) return;
-  return bytes.toString('base64');
-}
-
 function cssColor(value:string) {
   return value.length===9 ? '#'+value.slice(3)+value.slice(1,3) : value;
 }
 
 export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,viewport?:Viewport,
-    generated:ReadonlySet<string>=new Set()): Buffer {
+    resolver=root?textures(path.join(root,'assets')):undefined): Buffer {
   const { width, height, inventory } = screen;
   const parts: string[] = [];
   function rect(x: number, y: number, w: number, h: number, fill: string, edge?: string) {
@@ -101,7 +84,7 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
     rect(0,0,viewport.width,viewport.height,'#172636');
     parts.push(`<g transform="scale(${guiScale}) translate(${x} ${y}) scale(${scale})">`);
   }
-  if (!screen.host && !screen.anchor && !screen.matchRarity) {
+  if (!screen.host && !screen.anchor && !screen.matchRarity && (screen.title || !screen.widgets.some(w=>w.id==='_screenBackground'))) {
     rect(0, 0, width, height, '#0c1221', '#b49262');
     rect(1, 1, width - 2, 24, '#251f32');
     parts.push('<path fill="#ffce85" d="M16 8l6 6-6 6-6-6Z"/><path fill="#0c1221" d="M16 11l3 3-3 3-3-3Z"/>');
@@ -163,7 +146,7 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
       const background=w.enabled===false?s.disabledTexture??s.bgTexture:s.bgTexture;
       const image=w.kind==='IMAGE'?w.textureAssetId:w.kind==='RING'?w.textureId:background;
       if (image) {
-        if (root && !images.has(image)) images.set(image,texture(root,image,generated.has(image)));
+        if (root && !images.has(image)) images.set(image,resolver?.preview(image));
         const data = images.get(image);
         if (data) {
           embedded += data.length;
@@ -201,7 +184,11 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
         const d=Math.min(width,height),t=Math.min(d/2,w.thickness!),r=(d-t)/2,c=2*Math.PI*r;
         parts.push(`<g transform="translate(${x+width/2} ${y+height/2}) rotate(-90)" fill="none" stroke-width="${t}"><circle r="${r}" stroke="${cssColor(w.trackColorArgb!)}"/><circle r="${r}" stroke="${cssColor(w.ringColorArgb!)}" stroke-dasharray="${c*Number(w.progress)} ${c}"/></g>`);
       }
-      if (w.kind==='MODEL_VIEW') {
+      if (s.toggle && w.kind==='BUTTON') {
+        const on='on' in w && w.on;
+        const radius=Math.min(width/4,height/2);
+        parts.push(`<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${radius}" fill="${on?'#62D9C7':'#43505C'}"/><circle cx="${x+(on?width-radius:radius)}" cy="${y+height/2}" r="${Math.max(0,radius-2)}" fill="#FFFFFF"/>`);
+      } else if (w.kind==='MODEL_VIEW') {
         parts.push('<g transform="translate('+(x+width/2)+' '+(y+height/2)+')" stroke="#A2F7ED" fill="#163649" stroke-width="1">'+
           '<path d="M0 -18L17 -8V10L0 20L-17 10V-8Z M-17 -8L0 2L17 -8 M0 2V20"/></g>');
         label(x+width/2,y+height/2+23,w.modelId!+' / 3D','#ABCFDB',true);
@@ -219,7 +206,7 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
         const tx = x+(align==='CENTER'?width/2:align==='RIGHT'?width-pad:pad);
         const value = w.kind==='INPUT'?w.value||w.placeholder||'':w.text;
         const lines=textLines(value,width-pad*2,height,s.textOverflow);
-        lines.forEach((line,i)=>parts.push('<text x="'+tx+'" y="'+(y+(height+7)/2+(i-(lines.length-1)/2)*9)+'" fill="'+w.color+'" opacity="'+(w.kind==='INPUT'&&!w.value ? .55 : 1)+
+        lines.forEach((line,i)=>parts.push('<text x="'+tx+'" y="'+(y+(height+7)/2+(i-(lines.length-1)/2)*9)+'" fill="'+cssColor(w.color)+'" opacity="'+(w.kind==='INPUT'&&!w.value ? .55 : 1)+
           '" text-anchor="'+anchor+'">'+escapeXml(line)+'</text>'));
       }
       parts.push('</g>');
@@ -241,7 +228,8 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
       }
     }
   }
-  for (const { x, y, label: name, color, locked } of screen.slots) {
+  for (const { index,x, y, label: name, color, locked } of screen.slots) {
+    if (screen.widgets.some(w=>w.id==='_slotFrame'+index)) continue;
     rect(x - 6, y - 6, 28, 28, '#111727', '#454256');
     rect(x - 4, y - 4, 24, 24, '#080d19', color);
     if (locked) rect(x + 17, y - 3, 7, 5, color);

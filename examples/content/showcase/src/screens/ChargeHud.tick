@@ -1,0 +1,30 @@
+<template>
+  <Hud id="charge" provider="harbor" anchor="bottom-center" offset-y="-54">
+    <Panel id="rail" style="left:0px;top:0px;width:240px;height:39px;background:linear-gradient(145deg,#E4153946,#E60C2131,#F0061221);border-gradient:linear-gradient(145deg,#BE9FF6E5,#8BDCC693,#EDF5D599);hairline-width:0.8px;border-radius:12px;inner-border-color:#26FFFFFF;backdrop-filter:blur(14px);shadow-color:#A005101D;shadow-offset-y:4px;shadow-spread:12px"/>
+    <Label id="target" style="left:15px;top:3px;width:150px;height:19px;font-size:9px;letter-spacing:1px">协同共鸣</Label>
+    <Label id="amount" style="left:166px;top:3px;width:59px;height:19px;font-size:10px;text-align:right;color:#FFDA97">{{Math.round(power * 100) + '%'}}</Label>
+    <ProgressBar id="meter" :progress="power" motion="enter clipX 0 1 0 500 ease-out" style="left:16px;top:25px;width:208px;height:5px;border-gradient:linear-gradient(90deg,#4FDCCB,#AAFFF3,#FFDA86);border-radius:4px;glow-radius:5px;glow-color:#AA67F6E3;background:#CA041625;color:#95F3E3"/>
+    <Svg id="tip" width="11" height="11" style="left:220px;top:22px">
+      <path d="M0 5.5L5.5 0 11 5.5 5.5 11Z" fill="#FFE199"/>
+    </Svg>
+    <Panel id="tag0" style="left:0px;top:45px;width:78px;height:20px;background:#E8102534;border-radius:10px;hairline-width:0.7px;border-color:#FFDA94"/>
+    <Svg id="icon0" width="14" height="14" style="left:7px;top:48px">
+      <path d="M2 12L12 2 11 6 5 11 M2 7L7 12" fill="none" stroke="#FFDA94" stroke-width="1.4"/>
+    </Svg>
+    <Label id="job0" style="left:25px;top:46px;width:51px;height:17px;color:#FFDA94">溯星剑客</Label>
+    <Panel id="tag1" style="left:81px;top:45px;width:78px;height:20px;background:#E8102534;border-radius:10px;hairline-width:0.7px;border-color:#8EF9D8"/>
+    <Svg id="icon1" width="14" height="14" style="left:88px;top:48px">
+      <path d="M7 12Q1 12 1 5L5 7 7 1 9 7 13 5Q13 12 7 12Z" fill="none" stroke="#8EF9D8" stroke-width="1.4"/>
+    </Svg>
+    <Label id="job1" style="left:106px;top:46px;width:51px;height:17px;color:#8EF9D8">青莲星使</Label>
+    <Panel id="tag2" style="left:162px;top:45px;width:78px;height:20px;background:#E8102534;border-radius:10px;hairline-width:0.7px;border-color:#C6BCFF"/>
+    <Svg id="icon2" width="14" height="14" style="left:169px;top:48px">
+      <path d="M2 1H12L3 13H11Z M2 7H12" fill="none" stroke="#C6BCFF" stroke-width="1.4"/>
+    </Svg>
+    <Label id="job2" style="left:187px;top:46px;width:51px;height:17px;color:#C6BCFF">司时游侠</Label>
+  </Hud>
+</template>
+<style scoped>
+Hud { width:240px;height:66px;background:transparent }
+Label { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF }
+</style>

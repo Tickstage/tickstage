@@ -1,0 +1,36 @@
+<template>
+  <Screen id="closet" provider="harbor" modal anchor="center-right" safe-area="10" motion="enter x 180 0 0 380 ease-out; leave x 0 180 0 320 smooth">
+    <Panel id="drawer" style="left:0px;top:0px;width:206px;height:268px;background:linear-gradient(145deg,#E4153946,#E60C2131,#F0061221);border-gradient:linear-gradient(145deg,#BE9FF6E5,#8BDCC693,#EDF5D599);hairline-width:0.8px;border-radius:12px;inner-border-color:#26FFFFFF;backdrop-filter:blur(14px);shadow-color:#A005101D;shadow-offset-y:4px;shadow-spread:12px"/>
+    <Star id="spark" ink="var(--gold)" style="left:16px;top:12px;width:19px;height:19px"/>
+    <Label id="heading" style="left:42px;top:8px;width:136px;height:26px">外观衣柜</Label>
+    <Rule id="rule" style="left:9px;top:36px;width:188px;height:6px"/>
+    <Panel id="aura" style="left:15px;top:49px;width:176px;height:134px;background:linear-gradient(155deg,#6245BFB9,#33294162,#68152641);border-radius:15px;hairline-width:0.7px;border-color:#7B99DDD7;iridescence:0.27"/>
+    <Svg id="light" width="160" height="119" style="left:23px;top:59px">
+      <defs><radialGradient id="mist"><stop stop-color="#FFDC88" stop-opacity=".68"/><stop offset="1" stop-color="#FFDC88" stop-opacity="0"/></radialGradient></defs>
+      <rect width="100%" height="100%" fill="url(#mist)"/>
+    </Svg>
+    <Orbit id="dial" motion="enter spin 0 360 0 46000" style="left:42px;top:55px;width:122px;height:122px"/>
+    <Arcs id="arcs" motion="enter spin 0 -360 0 29000" style="left:42px;top:55px;width:122px;height:122px"/>
+    <ModelView id="crown" src="sun_helm" auto-rotate style="left:38px;top:55px;width:130px;height:120px"/>
+    <Panel id="row" style="left:15px;top:195px;width:176px;height:56px;background:#77102936;border-radius:9px;hairline-width:0.6px;border-color:#657AC8BB"/>
+    <Svg id="badge" width="30" height="30" style="left:23px;top:208px">
+      <path d="M1 15L15 1 29 15 15 29Z" stroke="var(--gold)" fill="#18293C"/><path d="M7 11L12 14 15 8 18 14 23 11 20 20H10Z" fill="var(--gold)"/>
+    </Svg>
+    <Label id="slot" style="left:59px;top:203px;width:76px;height:15px;color:#90F1DE;font-size:7px">头部饰品</Label>
+    <Label id="caption" style="left:59px;top:219px;width:81px;height:22px;font-size:10px">曜日星冠</Label>
+    <Button id="wear" :active="wearing" @click="wear" toggle style="left:141px;top:207px;width:39px;height:18px"/>
+    <Label id="state" style="left:129px;top:227px;width:59px;height:15px;text-align:center;color:#9CF6E6;font-size:7px">{{wearing ? '✓ 已装备' : '未装备'}}</Label>
+  </Screen>
+</template>
+<script setup lang="ts">
+import Star from '../components/Star.tick'
+import Rule from '../components/Rule.tick'
+import Orbit from '../components/Orbit.tick'
+import Arcs from '../components/Arcs.tick'
+const wear = useAction('wear')
+</script>
+<style scoped>
+Screen { width:206px;height:268px;background:transparent }
+Label { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF }
+#heading { font-family:"minecraft:aether_serif";color:#FFF6D9;text-shadow:0 1px 1px #B003111D;font-size:12px;letter-spacing:1px }
+</style>

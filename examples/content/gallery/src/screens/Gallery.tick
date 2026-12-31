@@ -1,0 +1,27 @@
+<template>
+  <Screen id="gallery" provider="gallery" version="2" title="" inventory-x="69" inventory-y="154">
+    <Card id="left" :title="caption" style="left:12px;top:30px">
+      <template #header><Label id="first" class="caption">01 / CYAN</Label></template>
+      <ModelView id="sample" src="pedestal_cyan" auto-rotate />
+    </Card>
+    <Card id="right" title="Collection" :initial="2" style="left:156px;top:30px">
+      <template #header><Label id="second" class="caption">02 / TAGS</Label></template>
+      <div id="tags">
+        <Label id="tag" v-for="tag in tags" :key="tag" :text="tag" />
+      </div>
+    </Card>
+    <ItemSlot id="sampleSlot" index="0" />
+  </Screen>
+</template>
+<script setup lang="ts">
+import Card from '../components/Card.tick'
+</script>
+<style scoped>
+Screen { width:300px; height:238px; background:transparent }
+.caption { left:8px; top:5px; width:112px; height:14px; color:#A2FFFF; font-size:10px; font-family:"minecraft:default"; letter-spacing:.5px; font-weight:700 }
+#sample { left:34px; top:20px; width:64px; height:42px }
+#tags { left:12px; top:21px; width:110px; height:42px; display:flex; flex-direction:column }
+#tag { width:105px; height:12px }
+#sampleSlot { left:141px; top:133px; background:linear-gradient(135deg,#80345166,#C00D1E31); border:1px solid #95D9EC; border-radius:4px; inner-border-color:#30FFFFFF; glow-color:#7073EFFA; glow-radius:4px; backdrop-filter:blur(4px); transition:160ms }
+#sampleSlot:hover { background:#AC307386; border-color:#FFFFFF }
+</style>

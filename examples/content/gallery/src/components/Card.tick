@@ -1,0 +1,23 @@
+<template>
+  <Panel>
+    <slot name="header" />
+    <slot />
+    <Button id="step" :text="label" @click="count = count + 1" />
+  </Panel>
+</template>
+<script setup lang="ts">
+const { title, initial = 0 } = defineProps<{ title: string; initial?: number }>()
+const count = ref(initial)
+const label = computed(() => title + ' / ' + count)
+</script>
+<style scoped>
+Panel {
+  width:132px; height:96px; border-radius:8px; backdrop-filter:blur(8px);
+  background:linear-gradient(135deg,#B0183854,#A0204861,#B009192A);
+  border-gradient:linear-gradient(135deg,#AAEAFFFF,#5F68C5F8,#9398FFD7);
+  hairline-width:.75px; inner-border-color:#20FFFFFF; glow-color:#406ADDFB; glow-radius:6px; iridescence:.28;
+}
+#step { left:12px; top:68px; width:108px; height:20px; background:#DD224655; transform:skew(-5deg,0deg) scale(.95) }
+#step:hover { background:#345D74 }
+.caption { color:#FF0000 }
+</style>

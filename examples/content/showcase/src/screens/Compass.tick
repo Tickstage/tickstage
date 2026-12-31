@@ -1,0 +1,39 @@
+<template>
+  <Radial id="compass" provider="harbor" key="V">
+    <Svg id="sectors" width="236" height="236" style="left:0px;top:0px">
+      <circle cx="118" cy="118" r="116" fill="#071E2D" fill-opacity=".84" stroke="#ABDDDC"/>
+      <circle cx="118" cy="118" r="49" fill="#0A192B" stroke="var(--gold)" stroke-width=".7"/>
+      <path v-for="i in 6" d="M118 69V18" :transform="'rotate(' + (i * 60 + 30) + ' 118 118)'" stroke="#86D8CE" stroke-width=".7" opacity=".65"/>
+    </Svg>
+    <Svg id="dial" width="236" height="236" style="left:0px;top:0px" motion="enter spin 0 360 0 46000">
+      <line v-for="i in 60" x1="118" y1="5" x2="118" y2="11" stroke="var(--gold)" :transform="'rotate(' + i * 6 + ' 118 118)'"/>
+    </Svg>
+    <Arcs id="arcs" motion="enter spin 0 -360 0 29000" style="left:48px;top:48px;width:140px;height:140px"/>
+    <Star id="spark" ink="var(--gold)" style="left:108px;top:84px;width:20px;height:20px"/>
+    <Label id="hub" style="left:73px;top:106px;width:90px;height:22px;text-align:center">星港琉璃阁</Label>
+    <Label id="hint" style="left:76px;top:129px;width:84px;height:16px;text-align:center;letter-spacing:1px;color:#9CF6E6">星盘导航</Label>
+    <Button id="choice0" @click="contract" motion="radial:selected:0 scale 1 1.13 0 150 smooth; radial:selected:0 sweep 0 1 0 420" style="left:92px;top:23px;width:52px;height:28px">委托</Button>
+    <Button id="choice1" @click="shop" motion="radial:selected:1 scale 1 1.13 0 150 smooth; radial:selected:1 sweep 0 1 0 420" style="left:161px;top:64px;width:52px;height:28px">琉璃阁</Button>
+    <Button id="choice2" @click="forge" motion="radial:selected:2 scale 1 1.13 0 150 smooth; radial:selected:2 sweep 0 1 0 420" style="left:161px;top:144px;width:52px;height:28px">熔炉</Button>
+    <Button id="choice3" @click="closet" motion="radial:selected:3 scale 1 1.13 0 150 smooth; radial:selected:3 sweep 0 1 0 420" style="left:92px;top:185px;width:52px;height:28px">衣柜</Button>
+    <Button id="choice4" @click="loom" motion="radial:selected:4 scale 1 1.13 0 150 smooth; radial:selected:4 sweep 0 1 0 420" style="left:23px;top:144px;width:52px;height:28px">星织</Button>
+    <Button id="choice5" @click="rally" motion="radial:selected:5 scale 1 1.13 0 150 smooth; radial:selected:5 sweep 0 1 0 420" style="left:23px;top:64px;width:52px;height:28px">集结</Button>
+  </Radial>
+</template>
+<script setup lang="ts">
+import Star from '../components/Star.tick'
+import Arcs from '../components/Arcs.tick'
+const contract = useAction('contract')
+const shop = useAction('shop')
+const forge = useAction('forge')
+const closet = useAction('closet')
+const loom = useAction('loom')
+const rally = useAction('rally')
+</script>
+<style scoped>
+Radial { width:236px;height:236px;background:transparent }
+Label { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF }
+#hub { font-family:"minecraft:aether_serif";color:#FFF6D9;text-shadow:0 1px 1px #B003111D;font-size:10.5px;letter-spacing:0.6px }
+Button { font-family:"minecraft:aether_sans";font-size:8px;color:#E1FAFF;background:linear-gradient(135deg,#E6316267,#E1143044);border:1px solid #B5F2CD85;border-radius:11px;text-align:center;glow-color:#7F68CEC7;glow-radius:5px;transition:160ms }
+Button:hover { background:#357676;border-color:#FFF2CD }
+</style>
