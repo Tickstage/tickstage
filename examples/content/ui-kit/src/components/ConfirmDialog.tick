@@ -1,0 +1,13 @@
+<template>
+  <Panel>
+    <Label id="prompt" :text="question" />
+    <slot />
+  </Panel>
+</template>
+<script setup lang="ts">
+const { question } = defineProps<{question:string}>()
+</script>
+<style scoped>
+Panel { width:148px; height:58px; background:#FA233D52; border-radius:9px; border:1px solid #70AEF2DE }
+#prompt { left:10px; top:6px; width:128px; height:16px; text-align:center; font-weight:600 }
+</style>

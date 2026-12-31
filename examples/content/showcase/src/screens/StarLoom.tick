@@ -48,25 +48,29 @@
     <Panel id="ctaGold" v-if="!pixel && !glass" class="cta"/>
     <Panel id="ctaGlass" v-if="glass" class="cta" style="background:linear-gradient(90deg,#7BF3F9,#F8FFFF,#AFF5FF);iridescence:0.55"/>
     <Panel id="ctaPixel" v-if="pixel" style="left:207px;top:140px;width:146px;height:26px;background:#FFAF56;border:2px solid #4C3027;shadow-color:#724D39;shadow-offset-y:3px"/>
-    <Button id="infuse" @click="fill = fill >= 1 ? 0 : fill + 0.25" style="left:207px;top:140px;width:146px;height:26px;background:transparent;text-align:center;font-family:'minecraft:aether_sans';font-size:9px;font-weight:700;color:#122433">{{fill >= 1 ? '✓ 共鸣完成' : '注入星辉'}}</Button>
+    <Button id="infuse" @click="fill = fill >= 1 ? 0 : fill + 0.25" style="left:207px;top:140px;width:146px;height:26px;background:transparent;text-align:center;font-family:'minecraft:aether_sans';font-size:9px;font-weight:700;color:#122433">{{fill >= 1 ? '共鸣完成' : '注入星辉'}}</Button>
+    <Svg id="infuseMark" v-if="fill >= 1" width="9" height="9" style="left:248px;top:148px"><path d="M1 4L3.5 7L8 1.5" fill="none" stroke="#122433" stroke-width="1.5"/></Svg>
     <Button id="theme0" @click="theme = 'porcelain'" :style="{ borderColor: theme === 'porcelain' ? '#FFD583' : pixel ? '#865639' : '#607C9DAB', borderWidth: theme === 'porcelain' ? 2 : 1, borderRadius: pixel ? 0 : glass ? 18 : 7, background: pixel ? '#FFDEA4' : theme === 'porcelain' ? '#AD295552' : '#930B2134' }" style="left:16px;top:191px;width:113px;height:38px"/>
     <Svg id="swatch0" width="28" height="28" style="left:23px;top:196px">
       <path d="M14 0L28 14 14 28 0 14Z M14 5L23 14 14 23 5 14Z" fill="#144142" stroke="#F3D186"/><path d="M14 6L16 12 22 14 16 16 14 22 12 16 6 14 12 12Z" fill="#F3D186"/>
     </Svg>
     <Label id="caption0" :style="{ color: ink }" style="left:55px;top:194px;width:72px;height:17px;font-size:7.5px">国风青瓷流金</Label>
-    <Label id="active0" :style="{ color: accent }" style="left:55px;top:210px;width:70px;height:14px;font-size:7px">{{theme === 'porcelain' ? '✓ 已应用' : '切换风格'}}</Label>
+    <Label id="active0" :style="{ color: accent }" style="left:55px;top:210px;width:70px;height:14px;font-size:7px">{{theme === 'porcelain' ? '已应用' : '切换风格'}}</Label>
+    <Svg id="active0Mark" v-if="theme === 'porcelain'" width="9" height="9" style="left:82px;top:212px"><path d="M1 4L3.5 7L8 1.5" fill="none" stroke="#95F6DE" stroke-width="1.5"/></Svg>
     <Button id="theme1" @click="theme = 'pixel'" :style="{ borderColor: theme === 'pixel' ? '#FFD583' : pixel ? '#865639' : '#607C9DAB', borderWidth: theme === 'pixel' ? 2 : 1, borderRadius: pixel ? 0 : glass ? 18 : 7, background: pixel ? '#FFDEA4' : theme === 'pixel' ? '#AD295552' : '#930B2134' }" style="left:135px;top:191px;width:113px;height:38px"/>
     <Svg id="swatch1" width="28" height="28" style="left:142px;top:196px">
       <path d="M4 4H24V24H4Z" fill="#FFDB87" stroke="#653422" stroke-width="3"/><path d="M8 8H13V13H8Z M15 15H20V20H15Z" fill="#BB5636"/>
     </Svg>
     <Label id="caption1" :style="{ color: ink }" style="left:174px;top:194px;width:72px;height:17px;font-size:7.5px">像素手绘</Label>
-    <Label id="active1" :style="{ color: accent }" style="left:174px;top:210px;width:70px;height:14px;font-size:7px">{{theme === 'pixel' ? '✓ 已应用' : '切换风格'}}</Label>
+    <Label id="active1" :style="{ color: accent }" style="left:174px;top:210px;width:70px;height:14px;font-size:7px">{{theme === 'pixel' ? '已应用' : '切换风格'}}</Label>
+    <Svg id="active1Mark" v-if="theme === 'pixel'" width="9" height="9" style="left:201px;top:212px"><path d="M1 4L3.5 7L8 1.5" fill="none" stroke="#934323" stroke-width="1.5"/></Svg>
     <Button id="theme2" @click="theme = 'glass'" :style="{ borderColor: theme === 'glass' ? '#FFD583' : pixel ? '#865639' : '#607C9DAB', borderWidth: theme === 'glass' ? 2 : 1, borderRadius: pixel ? 0 : glass ? 18 : 7, background: pixel ? '#FFDEA4' : theme === 'glass' ? '#AD295552' : '#930B2134' }" style="left:254px;top:191px;width:113px;height:38px"/>
     <Svg id="swatch2" width="28" height="28" style="left:261px;top:196px">
       <circle cx="14" cy="14" r="12" fill="#7BD9FD" fill-opacity=".5" stroke="#E1FFFF"/><path d="M6 13Q7 6 14 6" stroke="#FFFFFF" stroke-width="2" fill="none"/>
     </Svg>
     <Label id="caption2" :style="{ color: ink }" style="left:293px;top:194px;width:72px;height:17px;font-size:7.5px">极简液态玻璃</Label>
-    <Label id="active2" :style="{ color: accent }" style="left:293px;top:210px;width:70px;height:14px;font-size:7px">{{theme === 'glass' ? '✓ 已应用' : '切换风格'}}</Label>
+    <Label id="active2" :style="{ color: accent }" style="left:293px;top:210px;width:70px;height:14px;font-size:7px">{{theme === 'glass' ? '已应用' : '切换风格'}}</Label>
+    <Svg id="active2Mark" v-if="theme === 'glass'" width="9" height="9" style="left:320px;top:212px"><path d="M1 4L3.5 7L8 1.5" fill="none" stroke="#CBFAFF" stroke-width="1.5"/></Svg>
   </Screen>
 </template>
 <script setup lang="ts">

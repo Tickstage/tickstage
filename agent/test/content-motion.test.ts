@@ -36,7 +36,9 @@ test('showcase compiles all hosts and evaluates search, purchase, toggle and thr
   const lanes=pages.get('loom').reactive.nodes.find((n:any)=>n.id==='loom').children.find((n:any)=>n.id==='surface').motion;
   assert.deepEqual(lanes.map((t:any)=>[t.signal,t.track]),[['change:theme','wipe'],['change:theme','sweep']]);
   assert.equal(widget('loom','status',{fill:1}).text,'100%');
-  assert.equal(widget('loom','infuse',{fill:1}).text,'✓ 共鸣完成');
+  assert.equal(widget('loom','infuse',{fill:1}).text,'共鸣完成');
+  assert.equal(widget('loom','infuseMark',{fill:1}).kind,'IMAGE');
+  assert.equal(widget('loom','infuseMark',{fill:.5}),undefined);
   assert.equal(widget('loom','light2',{fill:1}).style.opacity,1);
   assert.equal(widget('loom','light2',{fill:0.5}).style.opacity,0.1);
   assert.equal(widget('loom','surface',{theme:'pixel'}).style.borderRadius,0);

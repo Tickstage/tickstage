@@ -1,3 +1,4 @@
+import { fontPack } from './content/font-pack.ts';
 import { dynamicFields } from './content/dynamic-style.ts';
 import { textures } from './content/textures.ts';
 import { checkShaders } from './content/shader.ts';
@@ -78,7 +79,7 @@ function compileEntries(root:string, patterns?:string[], write=true,dev?:Increme
     return {compiled,diagnostics:[e.diagnostic],art:[] as Art[],rules,timelines};
   }
   if(dev) dev.rules=rules;
-  const all=entries(root,timelines.size>0);
+  const all=entries(root,timelines.size>0 || !!dev?.old.size);
   if (patterns?.length===0 && !timelines.size) throw new ToolError("content_entry","需要界面或时间轴入口",EXIT.INVALID);
   const selected=patterns ? [...new Set(patterns.flatMap(pattern=>{
     const matches=all.filter(entry=>path.matchesGlob(entry,pattern));
@@ -201,12 +202,19 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
       writeJson(path.join(root,file),pack);
       return file;
     });
+    const players=dev && compilePlayers(root);
+    const playerFiles:string[]=[];
+    if (players) {
+      const file='out/content/'+revision+'/dev.players.json';
+      writeJson(path.join(root,file),players);
+      playerFiles.push(file);
+    }
     const timelineFiles=[...timelines.values()].map(t=>{
       const file='out/content/'+revision+'/timelines/'+t.id+'.timeline.json';
       writeJson(path.join(root,file),t);
       return file;
     });
-    return success({ status: 'built', revision, files, ruleFiles, timelineFiles, sourceMaps, ...(image ? { image } : {}) });
+    return success({ status: 'built', revision, files, ruleFiles, timelineFiles, sourceMaps, ...(playerFiles.length?{playerFiles}:{}), ...(image ? { image } : {}) });
   }
   if (mode === 'inspect') {
     const { screen, provider, sourceMap } = select(args);
@@ -291,7 +299,15 @@ export function validateBundle(root:string) {
 }
 
 const buildBundle:ToolDef['handler']=(args,env)=>bundle(realish(path.resolve(env.cwd,args.project)),compileEntries);
+const fileArg={type:'string',minLength:1};
 export const CONTENT_TOOLS: ToolDef[] = [
+  {
+    name:'content_font_pack',title:'生成多字重字体资源包',writes:'outputs',
+    description:'从本地 TTF 生成 Minecraft 资源包及客户端 SHA-256 白名单。',
+    inputSchema:schema({out:fileArg,family:{type:'string',pattern:'^[a-z0-9_-]+:[a-z0-9_-]+$'},
+      regular:fileArg,medium:fileArg,semibold:fileArg,bold:fileArg},['out','family','regular']),
+    handler:fontPack,
+  },
   {
     name:'content_validate',title:'校验 RPG 工程资源与引用',writes:'none',inputSchema:schema({project}),
     description:'校验内容、模型、贴图与玩法引用，不发布构建产物。',
@@ -321,7 +337,7 @@ export const CONTENT_TOOLS: ToolDef[] = [
         layout: ['flex','grid'], units: '整数 GUI px，子节点宽高可用 %，min/max-width/height 使用整数 px', color: '#RRGGBB 或 #AARRGGBB 背景和边框',
         gradient: 'background / border-gradient: linear-gradient(135deg, #112233, #445566, #778899)，两到三色，共用 CSS 角度 ±360deg',
         glass:'backdrop-filter: blur(0..32px)、hairline-width: 0..32px、inner-border-color、glow-color、glow-radius: 0..64px、iridescence: 0..1',
-        typography:'font-size: (0,256]px、font-family: "minecraft:default"、letter-spacing: -8..64px、font-weight: normal/bold/100..900，600 起加粗',
+        typography:'font-size: (0,256]px、font-family: "minecraft:default"、letter-spacing: -8..64px、font-weight: normal/bold/100..900，步长 100，动态 fontWeight 同步 bold（600 起）',
         transform:'独立叶控件 scale(.25..4) 居中缩放并对尺寸取整，skew(10deg, -3deg) 转为剪切系数 ±0.8。按钮逆变换命中，包围盒防重叠。', keyframes: ['fade-in','slide-up','scale-in','pulse'],
         states: {hover:['background-image','background','color','border-color','transform: scale()'],active:'颜色和 scale',disabled:'opacity、background-image'},
         decoration:'border-gradient-end、corner-color、shadow-color 使用 #RRGGBB 或 #AARRGGBB。corner-size、shadow-spread 为 0..16px，shadow-offset-x/y 为 -16..16px。',
@@ -397,7 +413,7 @@ export function devCompiler(root:string,env:ToolEnv) {
     const {data}=run('build',{project:root,preview},env,dev);
     if(!data.ok) return data;
     const built=performance.now();
-    const outputs=[...data.files,...data.sourceMaps,...data.ruleFiles,...data.timelineFiles,
+    const outputs=[...data.files,...(data.playerFiles??[]),...data.sourceMaps,...data.ruleFiles,...data.timelineFiles,
       ...(data.art??[]).map((a:Art)=>a.file)];
     const next=new Map<string,string>(),files=[];
     for(const file of outputs) {

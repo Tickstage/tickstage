@@ -19,7 +19,8 @@
     <Label id="slot" style="left:59px;top:203px;width:76px;height:15px;color:#90F1DE;font-size:7px">头部饰品</Label>
     <Label id="caption" style="left:59px;top:219px;width:81px;height:22px;font-size:10px">曜日星冠</Label>
     <Button id="wear" :active="wearing" @click="wear" toggle style="left:141px;top:207px;width:39px;height:18px"/>
-    <Label id="state" style="left:129px;top:227px;width:59px;height:15px;text-align:center;color:#9CF6E6;font-size:7px">{{wearing ? '✓ 已装备' : '未装备'}}</Label>
+    <Label id="state" style="left:129px;top:227px;width:59px;height:15px;text-align:center;color:#9CF6E6;font-size:7px">{{wearing ? '已装备' : '未装备'}}</Label>
+    <Svg id="stateMark" v-if="wearing" width="9" height="9" style="left:133px;top:230px"><path d="M1 4L3.5 7L8 1.5" fill="none" stroke="#9CF6E6" stroke-width="1.5"/></Svg>
   </Screen>
 </template>
 <script setup lang="ts">

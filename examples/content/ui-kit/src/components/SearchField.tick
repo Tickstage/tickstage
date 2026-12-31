@@ -1,0 +1,6 @@
+<template>
+  <TextInput placeholder="Search" max-length="40" focused-color="#94E9D9" />
+</template>
+<style scoped>
+TextInput { width:124px; height:20px; color:#F6FCFF; background:#80101D2A; border-radius:5px; border:1px solid #557399; font-weight:400 }
+</style>

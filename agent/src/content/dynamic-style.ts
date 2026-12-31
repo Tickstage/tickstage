@@ -4,7 +4,7 @@ import { resolveStyle, visual, type Declarations } from './style.ts';
 import { fail } from './source.ts';
 
 export const dynamicFields={
-  opacity:'opacity',background:'bgArgb',borderColor:'borderArgb',glowRadius:'glowRadius',
+  fontWeight:'fontWeight',opacity:'opacity',background:'bgArgb',borderColor:'borderArgb',glowRadius:'glowRadius',
   backdropBlur:'backdropBlur',iridescence:'iridescence',skewX:'skewX',skewY:'skewY',color:'color',
   glowColor:'glowArgb',borderWidth:'borderWidth',borderRadius:'borderRadius',innerBorderColor:'innerBorderArgb'
 };
@@ -13,6 +13,9 @@ const ranges:Record<string,[number,number]>={
   borderRadius:[0,256],borderWidth:[0,32]
 };
 export function visualValue(field:string,value:unknown) {
+  if (field==='bold' && typeof value==='boolean') return value;
+  if (field==='fontWeight') return value==='normal'?400:value==='bold'?700:
+    typeof value==='number' && value>=100 && value<=900 && value%100===0?value:undefined;
   if (field==='color' || field.endsWith('Argb')) {
     if (typeof value==='string' && /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(value)) return value;
     if (typeof value==='number' && Number.isInteger(value) && value>=-2147483648 && value<=4294967295)
@@ -39,11 +42,15 @@ export function bindVisual(v:View,css:Declarations) {
     if (!Object.hasOwn(dynamicFields,key)) fail(loc,'UI_STYLE','不支持动态属性 '+key);
     const field=dynamicFields[key as keyof typeof dynamicFields];
     const color=field.endsWith('Argb')||field==='color';
-    if (value.type!=='number' && !(color && value.type==='string')) fail(loc,'UI_STYLE','动态属性类型错误 '+key);
+    if (value.type!=='number' && !((color || field==='fontWeight') && value.type==='string')) fail(loc,'UI_STYLE','动态属性类型错误 '+key);
     if (!Array.isArray(value.ir) && visualValue(field,value.ir)===undefined) fail(loc,'UI_STYLE','视觉值越界 '+key);
     if (field.startsWith('skew') && (v.children.length || ['Screen','TextInput','ScrollList','Hud'].includes(v.tag)))
       fail(loc,'CSS_TRANSFORM','剪切仅支持独立叶控件');
-    out[field]=condition===undefined?value.ir:['?:',condition,value.ir,out[field]??base[field]??(color?'#00000000':field==='opacity'?1:0)] as Expr;
+    if (field==='fontWeight' && value.type==='string') {
+      const ir=Array.isArray(value.ir)?['?:',['==',value.ir,'bold'],700,['?:',['==',value.ir,'normal'],400,0]] as Expr:visualValue(field,value.ir) as number;
+      value={ir,type:'number'};
+    }
+    out[field]=condition===undefined?value.ir:['?:',condition,value.ir,out[field]??base[field]??(color?'#00000000':field==='opacity'?1:field==='fontWeight'?400:0)] as Expr;
   }
   for (const [name,condition] of v.dynamic.classes) {
     const rules=v.sheet.filter(r=>r.selector==='.'+name);
@@ -60,6 +67,7 @@ export function bindVisual(v:View,css:Declarations) {
     }
   }
   for (const [key,value] of v.dynamic.style) put(key,value);
+  if ('fontWeight' in out) out.bold=['>=',out.fontWeight,600];
   function checkDepth(ir:Expr,depth=0) {
     if (depth>24) fail(loc,'CONTENT_LIMIT','动态样式表达式深度超过 24');
     if (Array.isArray(ir)) for (const child of ir.slice(1)) checkDepth(child,depth+1);

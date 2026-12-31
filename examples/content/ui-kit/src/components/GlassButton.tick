@@ -1,0 +1,12 @@
+<template>
+  <Button :text="selected ? activeLabel : label" :active="selected" @click="selected = !selected" />
+</template>
+<script setup lang="ts">
+const { label, activeLabel } = defineProps<{label:string; activeLabel:string}>()
+const selected = ref(false)
+</script>
+<style scoped>
+Button { width:116px; height:22px; font-weight:600; background:#AEF2DE; color:#103836; border-radius:6px; transition:150ms }
+Button:hover { background:#D3FFF3; transform:scale(1.03) }
+Button:active { background:#80C9C3 }
+</style>

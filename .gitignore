@@ -40,6 +40,7 @@ web/test/evidence/
 
 /docs/*
 *.md
+!/.agents/skills/tickstage-ui/SKILL.md
 !/docs/ui-engine-convergence.md
 !/README.md
 !/README.zh-CN.md

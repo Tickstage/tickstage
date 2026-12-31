@@ -1,0 +1,9 @@
+<template>
+  <Label :text="label" />
+</template>
+<script setup lang="ts">
+const { label } = defineProps<{label:string}>()
+</script>
+<style scoped>
+Label { width:58px; height:16px; background:#304DE4BE; color:#AEF2DE; text-align:center; font-size:8px; font-weight:600; border-radius:8px }
+</style>

@@ -265,7 +265,8 @@ export function visual(css:Declarations) {
     hairlineWidth:decimal('hairline-width'),innerBorderArgb:v('inner-border-color'),
     glowArgb:v('glow-color'),glowRadius:decimal('glow-radius'),iridescence:decimal('iridescence'),
     fontSize:decimal('font-size'),fontFamily:v('font-family')?font(v('font-family')!):undefined,
-    letterSpacing:decimal('letter-spacing'),bold:v('font-weight')?v('font-weight')==='bold'||Number(v('font-weight'))>=600:undefined,
+    letterSpacing:decimal('letter-spacing'),fontWeight:v('font-weight')==='normal'?400:v('font-weight')==='bold'?700:Number(v('font-weight'))||undefined,
+    bold:v('font-weight')?v('font-weight')==='bold'||Number(v('font-weight'))>=600:undefined,
     skewX:affine?.skewX,skewY:affine?.skewY,gradientAngle:colors?.angle??edge?.angle,
     bgMidArgb:colors?.mid,borderMidArgb:edge?.mid,
     borderGradientEndArgb:edge?.end??v('border-gradient-end'),cornerColorArgb:v('corner-color'),cornerSize:pixels('corner-size'),
@@ -286,7 +287,7 @@ type Interaction = {bgArgb?:string; borderArgb?:string; textColorArgb?:string; s
 export interface Visual {
   toggle?:boolean;
   backdropBlur?:number; hairlineWidth?:number; innerBorderArgb?:string; glowArgb?:string; glowRadius?:number;
-  iridescence?:number; fontSize?:number; fontFamily?:string; letterSpacing?:number; bold?:boolean;
+  iridescence?:number; fontSize?:number; fontFamily?:string; letterSpacing?:number; fontWeight?:number; bold?:boolean;
   skewX?:number; skewY?:number; gradientAngle?:number; bgMidArgb?:string; borderMidArgb?:string;
   shader?:string;
   borderGradientEndArgb?:string; cornerColorArgb?:string; cornerSize?:number;

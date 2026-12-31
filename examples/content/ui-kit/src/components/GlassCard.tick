@@ -1,0 +1,6 @@
+<template>
+  <Panel><slot /></Panel>
+</template>
+<style scoped>
+Panel { width:148px; height:146px; background:#A01C3349; backdrop-filter:blur(9px); border:1px solid #425E819B; border-radius:10px; inner-border-color:#1EFFFFFF }
+</style>

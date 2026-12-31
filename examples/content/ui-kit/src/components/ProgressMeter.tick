@@ -1,0 +1,9 @@
+<template>
+  <ProgressBar :progress="value" />
+</template>
+<script setup lang="ts">
+const { value } = defineProps<{value:number}>()
+</script>
+<style scoped>
+ProgressBar { width:116px; height:5px; background:#2D485F; color:#94E9D9; border-radius:3px }
+</style>

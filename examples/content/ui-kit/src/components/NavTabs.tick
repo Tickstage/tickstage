@@ -1,0 +1,16 @@
+<template>
+  <Panel>
+    <Button id="first" :active="!second" @click="second = false" :text="left" />
+    <Button id="last" :active="second" @click="second = true" :text="right" />
+  </Panel>
+</template>
+<script setup lang="ts">
+const { left, right } = defineProps<{left:string;right:string}>()
+const second = ref(false)
+</script>
+<style scoped>
+Panel { width:116px; height:20px; background:#85101D2A; border-radius:6px }
+Button { width:58px; height:20px; background:transparent; color:#9FBACC; font-weight:500; border-radius:6px }
+#last { left:58px }
+Button:active { background:#406278; color:#FFFFFF }
+</style>
