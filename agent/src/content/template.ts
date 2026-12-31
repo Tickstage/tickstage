@@ -168,7 +168,7 @@ function readUnit(file: Source, read: Reader, bag:DiagnosticBag) {
 
 type Unit = ReturnType<typeof readUnit>;
 
-export function expand(file: Source, read: Reader, bag=new DiagnosticBag(),vectors:Vectors=new Map()) {
+export function expand(file: Source, read: Reader, bag=new DiagnosticBag(),vectors:Vectors=new Map(),defaults:Record<string,string>={}) {
   const units = new Map<ComponentDefId,Unit>();
   const visiting = new Set<string>();
   let count = 0, instances=0, states=0;
@@ -324,6 +324,8 @@ export function expand(file: Source, read: Reader, bag=new DiagnosticBag(),vecto
   }
 
   const view = unit(file);
+  for (const [key,value] of Object.entries(defaults))
+    if (!view.style.has('--'+key)) view.style.set('--'+key,{value,loc:view.loc});
   // Component roots inherit the caller's static custom properties.
   function bake(node:View,inherited:Map<string,string>) {
     const vars=new Map(inherited);

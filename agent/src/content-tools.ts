@@ -65,7 +65,7 @@ function entries(root: string, timelines:boolean) {
 
 type Vectors=import('./content/inline-svg.ts').Vectors;
 type CachedEntry={result:ReturnType<typeof compileScreen>;vectors:Vectors;deps:Set<string>};
-type Increment={rules:ReturnType<typeof compileRules>;old:Map<string,CachedEntry>;next:Map<string,CachedEntry>;changes:Set<string>;rebuilt:string[];ms:number};
+type Increment={autoPreview:boolean;rules:ReturnType<typeof compileRules>;old:Map<string,CachedEntry>;next:Map<string,CachedEntry>;changes:Set<string>;rebuilt:string[];ms:number};
 
 function compileEntries(root:string, patterns?:string[], write=true,dev?:Increment) {
   const diagnostics: Diagnostic[] = [];
@@ -123,8 +123,9 @@ function compileEntries(root:string, patterns?:string[], write=true,dev?:Increme
     names.set(normalized, entry);
     compiled.push({ ...result, screen: result.screen, provider: result.provider, entry });
   }
+  let players:ReturnType<typeof compilePlayers>|undefined;
   let art:Art[]=[];
-  try { art=compileArt(root,write,vectors); if (!patterns) { compilePlayers(root); art.push(...compileModels(root,write)); } }
+  try { art=compileArt(root,write,vectors); if (!patterns) { players=compilePlayers(root); art.push(...compileModels(root,write)); } }
   catch (e) {
     if (!(e instanceof CompileError)) throw e;
     diagnostics.push(e.diagnostic);
@@ -137,12 +138,12 @@ function compileEntries(root:string, patterns?:string[], write=true,dev?:Increme
         hint:'检查 assets/textures 或 assets/art/art.json'});
     }
   }
-  return { compiled, diagnostics, art, rules, timelines };
+  return { compiled, diagnostics, art, rules, timelines, players };
 }
 
 function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: ToolEnv,dev?:Increment): ToolOutput {
   const root = realish(path.resolve(env.cwd, args.project));
-  const {compiled,diagnostics,art,rules,timelines}=compileEntries(root,undefined,mode==='preview'||mode==='build',dev);
+  const {compiled,diagnostics,art,rules,timelines,players}=compileEntries(root,undefined,mode==='preview'||mode==='build',dev);
   const screens = compiled.map(({ screen, entry }) => ({ id: screen.id, provider: screen.provider, entry,
     kind:screen.host?.kind??(screen.anchor?'hud':screen.matchRarity?'tooltip':'screen') }));
   const base = { timelines:[...timelines.keys()], screens, diagnostics, ...(art.length?{art}:{}), inGameVerified: false };
@@ -185,7 +186,7 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
     return { image, screen: bound, bytes, previews };
   }
   if (mode === 'build') {
-    const auto=dev && !args.preview && (compiled.length===1 || compiled.filter(c=>!c.screen.anchor && !c.screen.matchRarity).length===1);
+    const auto=dev?.autoPreview && !args.preview && (compiled.length===1 || compiled.filter(c=>!c.screen.anchor && !c.screen.matchRarity).length===1);
     const image = args.preview || auto ? preview(args.preview??{}).image : undefined;
     const revision = keyOf({ timelines:[...timelines.values()], rules:[...rules.values()].map(r=>r.pack), ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
     const sourceMaps:string[]=[];
@@ -202,9 +203,8 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
       writeJson(path.join(root,file),pack);
       return file;
     });
-    const players=dev && compilePlayers(root);
     const playerFiles:string[]=[];
-    if (players) {
+    if (dev && players) {
       const file='out/content/'+revision+'/dev.players.json';
       writeJson(path.join(root,file),players);
       playerFiles.push(file);
@@ -401,7 +401,7 @@ export const CONTENT_TOOLS: ToolDef[] = [
 ];
 
 // Per watcher, never shared with stateless CLI/MCP calls. Promote only successful builds.
-export function devCompiler(root:string,env:ToolEnv) {
+export function devCompiler(root:string,env:ToolEnv,options:{preview?:boolean;delta?:boolean}={}) {
   let rules:ReturnType<typeof compileRules>=new Map();
   let cache=new Map<string,CachedEntry>(), hashes=new Map<string,string>(), base:string|undefined;
   const dirty=new Set<string>();
@@ -409,10 +409,14 @@ export function devCompiler(root:string,env:ToolEnv) {
     const start=performance.now();
     for(const file of changes) dirty.add(path.normalize(file));
     const full=[...dirty].some(f=>f==='*'||f==='tickstage.content.json');
-    const dev:Increment={rules:full?new Map():rules,old:full?new Map():cache,next:new Map(),changes:dirty,rebuilt:[],ms:0};
+    const dev:Increment={autoPreview:options.preview!==false,rules:full?new Map():rules,old:full?new Map():cache,next:new Map(),changes:dirty,rebuilt:[],ms:0};
     const {data}=run('build',{project:root,preview},env,dev);
     if(!data.ok) return data;
     const built=performance.now();
+    const result={...data,rebuilt:dev.rebuilt,dependencies:Object.fromEntries([...dev.next].map(([k,v])=>[k,[...v.deps]])),
+      timingMs:{entries:dev.ms,buildAndPreview:built-start,delta:0}};
+    function accept() { rules=dev.rules; cache=dev.next; dirty.clear(); }
+    if (options.delta===false) { accept(); return result; }
     const outputs=[...data.files,...(data.playerFiles??[]),...data.sourceMaps,...data.ruleFiles,...data.timelineFiles,
       ...(data.art??[]).map((a:Art)=>a.file)];
     const next=new Map<string,string>(),files=[];
@@ -425,9 +429,8 @@ export function devCompiler(root:string,env:ToolEnv) {
     const removed=[...hashes.keys()].filter(k=>!next.has(k));
     const delta='out/content-dev/delta.json';
     writeJson(path.join(root,delta),{base:base??null,revision:data.revision,files,removed});
-    rules=dev.rules; cache=dev.next; hashes=next; base=data.revision; dirty.clear();
-    return {...data,delta,rebuilt:dev.rebuilt,dependencies:Object.fromEntries([...cache].map(([k,v])=>[k,[...v.deps]])),
-      changed:files.map(({name,bytes})=>({name,bytes})),removed,
-      timingMs:{entries:dev.ms,buildAndPreview:built-start,delta:performance.now()-built}};
+    accept(); hashes=next; base=data.revision;
+    result.timingMs.delta=performance.now()-built;
+    return {...result,delta,changed:files.map(({name,bytes})=>({name,bytes})),removed};
   };
 }

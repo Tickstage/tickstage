@@ -6,7 +6,7 @@ import { directory,digest } from '../revisions.ts';
 import { fileSha256,sha256,writeAtomic } from '../util.ts';
 import { fail } from './source.ts';
 
-const spec=z.strictObject({
+export const spec=z.strictObject({
   source:z.union([z.string().regex(/^[\w-]+\.(gif|webp)$/),z.array(z.string().regex(/^[\w-]+\.png$/)).min(1).max(256)]),
   fps:z.int().min(1).max(60),cols:z.int().min(1).max(256).optional(),
   loop:z.boolean().default(false),audio:z.string().regex(/^sound\/[\w-]{1,64}$/).optional()

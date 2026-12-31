@@ -144,7 +144,8 @@ export function renderLayout(screen: ReturnType<typeof bindScreen>,root?:string,
       parts.push('<rect x="'+(x+b/2)+'" y="'+(y+b/2)+'" width="'+Math.max(0,width-b)+'" height="'+Math.max(0,height-b)+
         '" rx="'+Math.max(0,s.borderRadius-b/2)+'" fill="'+fill+'" stroke="'+edge+'" stroke-width="'+b+'"/>');
       const background=w.enabled===false?s.disabledTexture??s.bgTexture:s.bgTexture;
-      const image=w.kind==='IMAGE'?w.textureAssetId:w.kind==='RING'?w.textureId:background;
+      const ref=w.kind==='IMAGE'?w.textureAssetId:w.kind==='RING'?w.textureId:background;
+      const image=ref?.replace(/^(clip\/[\w-]{1,64}):[01]:(?:auto|[01]):[\w-]{0,64}$/,'$1');
       if (image) {
         if (root && !images.has(image)) images.set(image,resolver?.preview(image));
         const data = images.get(image);

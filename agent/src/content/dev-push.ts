@@ -4,7 +4,15 @@ import { realish,sha256,writeAtomic,writeJson } from '../util.ts';
 import { assetPath } from './bundle.ts';
 import type { Art } from './art.ts';
 
-type Build={files:string[];playerFiles?:string[];sourceMaps:string[];ruleFiles:string[];art?:Art[]};
+function identity(file:string) {
+  const s=lstatSync(file,{bigint:true,throwIfNoEntry:false});
+  if (!s?.isFile() || !s.ino || !s.ctimeNs || !s.mtimeNs) return;
+  return JSON.stringify([file,...[s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].map(String)]);
+}
+type Verified={source:string;destination:string;hash:string};
+let verified=new Map<string,Verified>();
+
+type Build={timelineFiles?:string[];files:string[];playerFiles?:string[];sourceMaps:string[];ruleFiles:string[];art?:Art[]};
 export function pushBuild(root:string,directory:string,build:Build) {
   const target=realish(directory);
   const manifest=path.join(target,'.tickstage-dev-'+sha256(root).slice(0,16)+'.json');
@@ -13,6 +21,7 @@ export function pushBuild(root:string,directory:string,build:Build) {
   const sources=new Map<string,string>();
   for (const file of [...build.files,...(build.playerFiles??[]),...build.sourceMaps,...build.ruleFiles])
     sources.set((build.ruleFiles.includes(file)?'rules/':'content/')+path.basename(file),file);
+  for (const file of build.timelineFiles??[]) sources.set('timelines/'+path.basename(file),file);
   for (const kind of ['blueprints','textures']) {
     const dir=path.join(root,'assets',kind);
     if (!existsSync(dir)) continue;
@@ -25,18 +34,31 @@ export function pushBuild(root:string,directory:string,build:Build) {
   for (const art of build.art??[]) sources.set('textures/'+art.id+'.png',art.file);
   function destination(key:string) {
     const file=path.join(target,key);
-    if ((!assetPath.test(key) && !/^(content|rules)\/[\w.-]+\.json$/.test(key)) ||
-        !/^(content|rules|textures|blueprints)\//.test(key) || key.split('/').includes('..') || realish(file)!==file)
+    if ((!assetPath.test(key) && !/^(content|rules|timelines)\/[\w.-]+\.json$/.test(key)) ||
+        !/^(content|rules|timelines|textures|blueprints)\//.test(key) || key.split('/').includes('..') || realish(file)!==file)
       throw Error('非法推送路径 '+key);
     return file;
   }
   const changed=[],removed=[];
+  const checked=new Map<string,Verified>();
   for (const [key,src] of sources) {
-    const bytes=readFileSync(path.join(root,src)),file=destination(key);
-    next[key]=sha256(bytes);
-    if (existsSync(file) && sha256(readFileSync(file))===next[key]) continue;
-    writeAtomic(file,bytes);
-    changed.push(key);
+    const input=path.join(root,src),file=destination(key);
+    const source=identity(input),dest=identity(file),old=verified.get(file);
+    if (source && dest && old?.source===source && old.destination===dest && previous[key]===old.hash) {
+      next[key]=old.hash;
+      checked.set(file,old);
+      continue;
+    }
+    const bytes=readFileSync(input),hash=next[key]=sha256(bytes);
+    if (!existsSync(file) || sha256(readFileSync(file))!==hash) {
+      writeAtomic(file,bytes);
+      changed.push(key);
+      // Verify newly installed files before trusting their identity on subsequent pushes.
+      const installed=identity(file);
+      if (source && installed && identity(input)===source && sha256(readFileSync(file))===hash && identity(file)===installed)
+        checked.set(file,{source,destination:installed,hash});
+    } else if (source && dest && identity(input)===source && identity(file)===dest)
+      checked.set(file,{source,destination:dest,hash});
   }
   for (const [key,hash] of Object.entries(previous)) {
     if (key in next) continue;
@@ -47,6 +69,7 @@ export function pushBuild(root:string,directory:string,build:Build) {
     }
   }
   writeJson(manifest,next);
+  verified=checked;
   return {changed,removed};
 }
 

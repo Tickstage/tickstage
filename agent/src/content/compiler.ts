@@ -314,11 +314,8 @@ export function compileScreen(root: string, entry: string, rules?:ReturnType<typ
       deps?.add(source.file);
       return source;
     };
-    const {view,actions,hasDefs} = expand(read(entry,start),read,bag,vectors);
     const theme=projectTheme(root);
-    if (theme) for (const [key,value] of Object.entries(tokens(theme))) {
-      if (!view.style.has('--'+key)) view.style.set('--'+key,{value,loc:view.loc});
-    }
+    const {view,actions,hasDefs} = expand(read(entry,start),read,bag,vectors,theme?tokens(theme):{});
     if (![...hosts,'Screen','Hud','Tooltip'].includes(view.tag)) fail(view.loc,'UI_ROOT','入口模板需要 Screen、Hud、Tooltip、WorldPanel、Radial、Toast 或 Overlay 根节点');
     if ('match-title' in view.attrs) {
       if (view.attrs.provider && view.attrs.provider!=='skin') fail(view.loc,'UI_MATCH','换皮窗口由原插件处理业务');

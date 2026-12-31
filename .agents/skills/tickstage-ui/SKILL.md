@@ -31,6 +31,8 @@ node agent/src/cli.ts content_font_pack --out out/kit-font --family kit:sans --r
 node agent/src/content-dev.ts --project "$p" --push "$PAPER/plugins/TickstageLink" --reload-url http://127.0.0.1:18765/reload --reload-token "$TOKEN"
 ```
 
+使用 `--push` 或 `--reload-url` 时默认跳过离线 PNG 和 delta.json。加 `--preview` 恢复预览和增量文件，多屏项目用 `--screen <id>` 指定界面，`--state-file` 也会启用预览。
+
 检查每行 JSON 的 `ok`、`pushed`、`reloaded`、`timingMs`。也可手动 `/tlink reload`。在客户端确认界面、HUD 和交互，离线预览无法验证实际字体或同步。
 
 插件在 Paper 主线程通过 ServicesManager 获取 `LinkContentService`。外部 provider 先 `register(owner,id,provider)`，再 `registerModule(owner,namespace,bundlePath,Set.of())`，传入 `dist/bundle` 和清单中的 namespace。异步检查 `ReloadResult.success()`，用 `open(player,id)`、`showHud(player,id)`、`refresh(player)`。同一 owner 重新注册可替换，`unregisterModule(owner,namespace)` 会连同依赖它的模块一起卸载。

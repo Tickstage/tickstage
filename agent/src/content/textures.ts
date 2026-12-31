@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { spec as clipSpec } from './clips.ts';
 import { copyFileSync, lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileSha256, sha256 } from '../util.ts';
@@ -48,9 +50,36 @@ export function textures(assets:string,art:Art[]=[]) {
     if (entry && sha256(raw)!==entry.sha256) fail(loc,'ART_CHANGED','生成纹理已变动 '+id);
     return raw;
   }
+  function firstFrame(id:string) {
+    const packed=local(assets,'textures/'+id+'.png');
+    const grid:string[]=[];
+    let input=packed;
+    if (packed && packed.size<=16<<20) {
+      // clip-worker emits the tsCl chunk immediately after IHDR.
+      const bytes=readFileSync(packed.file);
+      if (bytes.length<48 || bytes.toString('ascii',37,41)!=='tsCl') return bytes;
+      const cols=bytes.readUInt16BE(42),frames=bytes.readUInt16BE(44);
+      if (bytes[41]!==1 || !cols || cols>frames || frames>256) return;
+      grid.push(String(cols),String(Math.ceil(frames/cols)));
+    } else if (!packed) {
+      const descriptor=local(assets,'clips/'+id.slice(5)+'.clip.json');
+      if (!descriptor || descriptor.size>16384) return;
+      let source;
+      try { source=clipSpec.parse(JSON.parse(readFileSync(descriptor.file,'utf8'))).source; }
+      catch { return; }
+      input=local(assets,'clips/'+(Array.isArray(source)?source[0]:source));
+      if (Array.isArray(source) && input && input.size<=4194304) return readFileSync(input.file);
+    }
+    if (!input || input.size>16<<20) return;
+    const worker=path.join(import.meta.dirname,'clip-preview-worker.ts');
+    const result=spawnSync(process.execPath,[worker,input.file,...grid],{timeout:15000,maxBuffer:16<<20});
+    return result.status===0?result.stdout:undefined;
+  }
   function preview(id:string) {
     try {
-      const bytes=read(id,{file:id,line:1,column:1});
+      const bytes=/^clip\/[\w-]{1,64}$/.test(id)
+        ? firstFrame(id) : read(id,{file:id,line:1,column:1});
+      if (!bytes) return;
       if (bytes.length<24 || bytes.readUInt32BE(0)!==0x89504e47 || bytes.readUInt32BE(16)*bytes.readUInt32BE(20)>4194304) return;
       return bytes.toString('base64');
     } catch (e) {
