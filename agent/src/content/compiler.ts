@@ -8,7 +8,8 @@ import type { View } from './template.ts';
 import { bindVisual } from './dynamic-style.ts';
 import { children, constrain, edges } from './layout.ts';
 import { rich, hitPadding, transformBox } from './rich.ts';
-import type { Visual } from './style.ts';
+import type { Provider } from './provider-contract.ts';
+import type { Screen, Slot, Widget } from './screen-contract.ts';
 import { reactive } from './reactive.ts';
 import type { Template, AssetRef } from './reactive.ts';
 import { validShape, parse } from './expr.ts';
@@ -17,27 +18,10 @@ import { resolveStyle, flowStyle, textureId, visual } from './style.ts';
 
 export { COMPONENTS } from './template.ts';
 export { CSS_PROPERTIES } from './style.ts';
+export type { Provider } from './provider-contract.ts';
+export type { Screen, Slot, Widget } from './screen-contract.ts';
 export type { Diagnostic } from './source.ts';
 
-export interface Provider {
-  states: Record<string, Shape>;
-  actions: string[];
-  slots?: Record<string,boolean>;
-}
-export interface Slot {
-  wardrobe?:string; id: string; index: number; x: number; y: number; label: string; color: string; locked: boolean;
-}
-export interface Widget {
-  id: string; kind: 'BUTTON'|'LABEL'|'BAR'|'RING'|'PANEL'|'IMAGE'|'INPUT'|'SCROLL'|'MODEL_VIEW'; x: number; y: number;
-  width: number; height: number; text: string; color: string;
-  style?:Visual; scrollParentId?:string;
-  ringColorArgb?:string; trackColorArgb?:string; thickness?:number; textureId?:string;
-  textureAssetId?:string; fit?:string; tintArgb?:string;
-  placeholder?:string; value?:string; maxLength?:number; focusedColorArgb?:string;
-  contentHeight?:number; scrollBarColorArgb?:string;
-  modelId?:string; animClip?:string; autoRotate?:boolean; yaw?:number; pitch?:number; scale?:number;
-  action?: string; enabled?: string; progress?: number|string;
-}
 export const anchors = ['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right'];
 export const rarities = ['MYTHIC','LEGENDARY','EPIC','RARE','*'];
 const tooltipFields:Record<string,Shape> = {
@@ -47,13 +31,6 @@ const tooltipFields:Record<string,Shape> = {
 export const tooltipProvider:Provider = { actions:[], states:{ item:{ type:'object', fields:{
   ...tooltipFields,compare:{type:'object',fields:tooltipFields},
 } } } };
-export interface Screen {
-  hide?:string[]; skin?:{title:string;sizes:number[];types:string[]};
-  host?: ReturnType<typeof hostSpec>;
-  anchor?:string; offsetX?:number; offsetY?:number; matchRarity?:string;
-  reactive?:Template; version: 1|2; modal?:boolean; id: string; provider: string; title: string; width: number; height: number;
-  inventory: { x: number; y: number }|null; slots: Slot[]; widgets: Widget[];
-}
 export interface Compilation {
   diagnostics: Diagnostic[];
   assets?: AssetRef[];

@@ -1,28 +1,16 @@
 import { motion } from './motion.ts';
 import type { Node } from '@babel/types';
 import { fail, scriptPosition } from './source.ts';
-import type { Where, Source } from './source.ts';
-import type { Provider } from './compiler.ts';
+import type { Where } from './source.ts';
+import type { Provider } from './provider-contract.ts';
 import type { Instance } from './instance.ts';
 import type { DiagnosticBag } from './source.ts';
 import type { View } from './template.ts';
 import { compileExpr, literal, parse, pathOf, identifier } from './expr.ts';
-import type { Expr, Scalar, Shape, Typed } from './expr.ts';
+import type { Expr, Shape, Typed } from './expr.ts';
 
-export type Definition = {name:string;kind:string;init:Node;loc:Where;source:Source};
-export type AssetRef = Where & {background?:boolean;kind:'sounds'|'particles'|'textures'|'blueprints'|'shaders';id?:string};
-export type Step = {kind:string;name?:string;value?:Scalar};
-export type Binding = {
-  motion?:ReturnType<typeof motion>;confirmHost?:string;handoff?:string;
-  id:string; children?:Binding[]; group?:boolean; flow?:boolean; x?:number;y?:number;width?:number;height?:number;
-  style?:Record<string,Expr>;color?:Expr;locals?:string[];anchor?:string;safeArea?:number;
-  flowBox?:number[]; rowHeight?:number; overscan?:number;
-  direction?:string;gap?:number;gridCols?:number;columns?:number[];
-  visibleExpr?:Expr;showExpr?:Expr;listExpr?:Expr;itemVar?:string;keyExpr?:Expr;refName?:string;
-  enabled?:Expr;active?:Expr;text?:Expr;progress?:Expr;modelId?:Expr;textureId?:Expr;
-  setRef?:string;value?:Expr;params?:Record<string,Expr>;
-};
-export type Template = {refs:Record<string,Scalar>;computed:Record<string,Expr>;nodes:Binding[];actionChains:Record<string,Record<string,Step[]>>};
+import type { AssetRef, Step, Binding, Template } from './reactive-contract.ts';
+export type { Definition, AssetRef, Step, Binding, Template } from './reactive-contract.ts';
 
 function properties(n:Node,loc:Where) {
   if (n.type!=='ObjectExpression') fail(loc,'UI_ACTION','需要静态对象');

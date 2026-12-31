@@ -101,10 +101,12 @@ test('push verifies changed destinations and retains edited orphan timelines',()
 });
 test('content static runtime imports have zero cyclic SCCs',()=>{
   const dir=path.join(AGENT,'src/content');
-  const graph=new Map<string,string[]>();
+  const graph=new Map<string,string[]>(),all=new Map<string,string[]>();
   for(const file of readdirSync(dir,{recursive:true,encoding:'utf8'}).filter(f=>f.endsWith('.ts'))) {
-    const edges:string[]=[];
+    const edges:string[]=[],imports:string[]=[];
     for(const n of parse(readFileSync(path.join(dir,file),'utf8'),{sourceType:'module',plugins:['typescript']}).program.body) {
+      if('source' in n && n.source?.type==='StringLiteral' && n.source.value.startsWith('.'))
+        imports.push(path.join(path.dirname(file),n.source.value));
       if(n.type==='ImportDeclaration') {
         if(n.importKind==='type'||n.specifiers.length && n.specifiers.every(s=>s.type==='ImportSpecifier' && s.importKind==='type')) continue;
       } else if(n.type==='ExportNamedDeclaration'||n.type==='ExportAllDeclaration') {
@@ -113,6 +115,7 @@ test('content static runtime imports have zero cyclic SCCs',()=>{
       if(n.source?.value.startsWith('.')) edges.push(path.join(path.dirname(file),n.source.value));
     }
     graph.set(file,edges);
+    all.set(file,imports);
   }
   const done=new Set<string>(),stack=new Set<string>();
   function visit(file:string) {
@@ -124,4 +127,18 @@ test('content static runtime imports have zero cyclic SCCs',()=>{
     done.add(file);
   }
   for(const file of graph.keys()) visit(file);
+  // With type imports included, pin each mutually reachable component separately.
+  function reachable(file:string,seen=new Set<string>()) {
+    if(!seen.has(file)) {
+      seen.add(file);
+      all.get(file)?.forEach(dep=>reachable(dep,seen));
+    }
+    return seen;
+  }
+  const components=new Set<string>();
+  for(const file of all.keys()) {
+    const group=[...reachable(file)].filter(dep=>reachable(dep).has(file));
+    if(group.length>1) components.add(group.sort().join(','));
+  }
+  assert.deepEqual([...components].sort(),['art.ts,textures.ts','dynamic-style.ts,evaluate.ts,inline-svg.ts,template.ts']);
 });

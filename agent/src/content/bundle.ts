@@ -19,7 +19,8 @@ import { gameplay } from './gameplay.ts';
 import { CompileError, projectReader } from './source.ts';
 import type { Diagnostic, Where } from './source.ts';
 import type { Art } from './art.ts';
-import type { Compilation, Screen } from './compiler.ts';
+import type { Compilation } from './compiler.ts';
+import type { Screen } from './screen-contract.ts';
 
 import { projectId } from './integrity.ts';
 export { projectId };

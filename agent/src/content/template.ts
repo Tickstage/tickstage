@@ -9,7 +9,7 @@ import { at, fail, DiagnosticBag } from './source.ts';
 import type { Where, Source, Reader } from './source.ts';
 import { parseCss, select } from './style.ts';
 
-import type { Definition, Binding } from './reactive.ts';
+import type { Definition, Binding } from './reactive-contract.ts';
 
 import { hosts } from './hosts.ts';
 

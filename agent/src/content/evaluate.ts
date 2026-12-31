@@ -1,7 +1,7 @@
 import { visualValue } from './dynamic-style.ts';
 import type { Expr, Shape } from './expr.ts';
-import type { Binding } from './reactive.ts';
-import type { Screen, Widget } from './compiler.ts';
+import type { Binding } from './reactive-contract.ts';
+import type { Screen, Widget } from './screen-contract.ts';
 import { ToolError, EXIT } from '../util.ts';
 
 export function matches(type:Shape,value:unknown):boolean {

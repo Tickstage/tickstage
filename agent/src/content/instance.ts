@@ -4,7 +4,7 @@ import { fail } from './source.ts';
 import type { Where } from './source.ts';
 import { identifier, literal, parse } from './expr.ts';
 import type { Scalar, Typed } from './expr.ts';
-import type { Definition } from './reactive.ts';
+import type { Definition } from './reactive-contract.ts';
 
 export type ComponentDefId = string;
 export type ComponentInstanceId = string;

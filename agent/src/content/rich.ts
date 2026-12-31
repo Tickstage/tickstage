@@ -1,6 +1,6 @@
 import { fail } from './source.ts';
 import type { View } from './template.ts';
-import type { Widget } from './compiler.ts';
+import type { Widget } from './screen-contract.ts';
 import { baseScale, visual } from './style.ts';
 import type { Declarations } from './style.ts';
 

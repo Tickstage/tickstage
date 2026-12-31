@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "defaults": {"borderWidth":0,"borderRadius":0,"opacity":1,"disabledOpacity":0.45,"transitionMs":0,"animDurationMs":0},
+  "ranges": {
+    "fontWeight":[100,900,100],"opacity":[0,1],"iridescence":[0,1],"glowRadius":[0,64],
+    "backdropBlur":[0,32],"skewX":[-0.8,0.8],"skewY":[-0.8,0.8],"borderRadius":[0,256,1],"borderWidth":[0,32,1]
+  },
+  "bindings": {
+    "fontWeight":"fontWeight","opacity":"opacity","background":"bgArgb","borderColor":"borderArgb",
+    "glowRadius":"glowRadius","backdropBlur":"backdropBlur","iridescence":"iridescence","skewX":"skewX",
+    "skewY":"skewY","color":"color","glowColor":"glowArgb","borderWidth":"borderWidth",
+    "borderRadius":"borderRadius","innerBorderColor":"innerBorderArgb"
+  },
+  "dynamic":{"fontWeight":["?:",["get","active"],600,400],"opacity":["?:",["get","active"],1,0.5]}
+}

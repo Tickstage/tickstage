@@ -1,5 +1,5 @@
 import {fail,type Where} from './source.ts';
-import type {Provider} from './compiler.ts';
+import type {Provider} from './provider-contract.ts';
 export const motionGuide={
   syntax:'motion="enter y 24 0 0 400 ease-out; hover scale 1 1.1 0 180 smooth"。每段为信号、属性、起值、终值、起止毫秒、缓动。最多 16 段。',
   signal:'enter|leave|hover|active|focus|confirmed|change:变量|state:变量|timing:approach|timing:impact|timing:grade:PERFECT|GOOD|MISS|timing:resolved:n|radial:selected:n',

@@ -1,4 +1,4 @@
-import type { Screen } from './compiler.ts';
+import type { Screen } from './screen-contract.ts';
 import type { bindScreen } from '../content-preview.ts';
 
 type Bound=ReturnType<typeof bindScreen>;

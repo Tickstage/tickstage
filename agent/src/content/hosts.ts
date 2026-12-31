@@ -1,10 +1,10 @@
-import type { View } from './template.ts';
+import type { Where } from './source.ts';
 import { fail } from './source.ts';
 
 export const hosts = ['WorldPanel','Radial','Toast','Overlay'];
 const kinds:Record<string,string>={WorldPanel:'WORLD_PANEL',Radial:'RADIAL',Toast:'TOAST',Overlay:'OVERLAY'};
 
-export function hostSpec(root:View,timingId:string) {
+export function hostSpec(root:{attrs:Record<string,string>;tag:string;loc:Where},timingId:string) {
   const {attrs:a,tag,loc}=root;
   const invalid=(field:string):never=>fail(loc,'UI_HOST','无效宿主属性 '+field);
   const number=(key:string,value:number,min:number,max:number,integer=true)=>{
