@@ -1,7 +1,5 @@
 import { dynamicFields } from './content/dynamic-style.ts';
 import { textures } from './content/textures.ts';
-import { designGuide } from './content/design.ts';
-import { designPack } from './content/design-pack.ts';
 import { checkShaders } from './content/shader.ts';
 import { compileTimelines, lanes } from './content/timeline.ts';
 import { compileRules } from './content/rules.ts';
@@ -72,7 +70,6 @@ function compileEntries(root:string, patterns?:string[], write=true,dev?:Increme
   const diagnostics: Diagnostic[] = [];
   const compiled: Compiled[] = [];
   const names = new Map<string, string>();
-  const designs = new Set<string>();
   let rules:ReturnType<typeof compileRules>=new Map();
   let timelines:ReturnType<typeof compileTimelines>=new Map();
   try { if (!patterns) checkShaders(root); rules=compileRules(root,dev?.rules,dev?.changes); timelines=compileTimelines(root); }
@@ -113,10 +110,6 @@ function compileEntries(root:string, patterns?:string[], write=true,dev?:Increme
       if (!result.diagnostics.some(d => d.severity === 'error'))
         throw new ToolError('missing_compilation', '未生成完整的屏幕定义 ' + entry, EXIT.RUNTIME);
       continue;
-    }
-    if (result.design) {
-      if (designs.has(result.design.key)) diagnostics.push({...result.design.loc,code:'DESIGN_DUPLICATE',severity:'error',message:'重复设计名 '+result.design.key});
-      designs.add(result.design.key);
     }
     const id = result.screen.id;
     if (result.screen.matchRarity && compiled.some(c=>c.screen.matchRarity===result.screen!.matchRarity))
@@ -162,14 +155,6 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
     writeAtomic(path.join(root,image),bytes);
     return {...success({status:'previewed',image,timeline}),imageBytes:[bytes]};
   }
-  let pack:Buffer|undefined;
-  if(mode==='check'||mode==='build'){
-    try { pack=designPack(textures(path.join(root,'assets'),art),compiled.flatMap(c=>c.design?[c.design]:[])); }
-    catch (e) {
-      if (!(e instanceof CompileError)) throw e;
-      return {exitCode:EXIT.INVALID,data:{...base,ok:false,status:'invalid',diagnostics:[...diagnostics,e.diagnostic]}};
-    }
-  }
   if (mode === 'check') return success({ status: 'checked' });
   function select(view: View) {
     const defaults=compiled.filter(c=>!c.screen.anchor && !c.screen.matchRarity);
@@ -201,9 +186,7 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
   if (mode === 'build') {
     const auto=dev && !args.preview && (compiled.length===1 || compiled.filter(c=>!c.screen.anchor && !c.screen.matchRarity).length===1);
     const image = args.preview || auto ? preview(args.preview??{}).image : undefined;
-    const revision = keyOf({ ...(pack?{design:sha256(pack)}:{}), timelines:[...timelines.values()], rules:[...rules.values()].map(r=>r.pack), ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
-    const clientPack='out/content/'+revision+'/TickDesign.zip';
-    if(pack)writeAtomic(path.join(root,clientPack),pack);
+    const revision = keyOf({ timelines:[...timelines.values()], rules:[...rules.values()].map(r=>r.pack), ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
     const sourceMaps:string[]=[];
     const files = compiled.map(({ screen, sourceMap }) => {
       const file = `out/content/${revision}/${screen.id}.${screen.anchor?'hud':screen.matchRarity?'tooltip':'screen'}.json`;
@@ -223,13 +206,11 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
       writeJson(path.join(root,file),t);
       return file;
     });
-    return success({ status: 'built', ...(pack?{clientPack,clientPackSha256:sha256(pack)}:{}), revision, files, ruleFiles, timelineFiles, sourceMaps, ...(image ? { image } : {}) });
+    return success({ status: 'built', revision, files, ruleFiles, timelineFiles, sourceMaps, ...(image ? { image } : {}) });
   }
   if (mode === 'inspect') {
     const { screen, provider, sourceMap } = select(args);
-    const plan=select(args).design;
-    return success({ status: 'inspected', provider, sourceMap, screen,
-      ...(plan?{design:{key:plan.key,skin:plan.skin,layout:plan.items.map(i=>({id:i.widget.id,x:i.x,y:i.y,w:i.w,h:i.h}))}}:{}) });
+    return success({ status: 'inspected', provider, sourceMap, screen });
   }
   const { image, screen, bytes, previews } = preview(args);
   return { ...success({ status: 'previewed', screen, image, previews:previews.map(({bytes,...p})=>p),
@@ -330,11 +311,11 @@ export const CONTENT_TOOLS: ToolDef[] = [
   {
     name: 'content_schema', title: '查询 .tick 组件和样式', writes: 'none',
     description: '查看屏幕模板支持的标签、属性、CSS 子集、类型契约和开发步骤。可指定单个 component 或使用 topic=guide 获取可运行的文件和预览状态。',
-    inputSchema: schema({ topic: { enum: ['guide', 'schema','bundle','art','rules','design','motion','svg'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
+    inputSchema: schema({ topic: { enum: ['guide', 'schema','bundle','art','rules','motion','svg'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
     handler: ({ topic, component }) => ({ exitCode: EXIT.OK, data: {
       ...(topic==='rules'?{rules:bundleGuide.rules}:topic === 'art' ? {art:artGuide} : topic === 'guide' ? guide() : topic === 'bundle' ? {bundle:bundleGuide} : {}),
       virtualList:'ScrollList virtual row-height="18" overscan="2" 使用一个带 :key 的 v-for 子节点，过滤请用 computed。',
-      motion:motionGuide,svg:'Svg width/height 为烘焙像素，支持静态 prop、var(--token)、v-for 和 :属性',design:designGuide, ok: true, version: 2, versions: [1,2], richExample: "examples/content/armory", components: component ? { [component]: COMPONENTS[component] } : COMPONENTS,
+      motion:motionGuide,svg:'Svg width/height 为烘焙像素，支持静态 prop、var(--token)、v-for 和 :属性',ok: true, version: 2, versions: [1,2], richExample: "examples/content/armory", components: component ? { [component]: COMPONENTS[component] } : COMPONENTS,
       themes:{names:['fantasy','pixel','modern'],usage:'在 tickstage.content.json 设置 theme，使用 theme/window、theme/panel、theme/slot、theme/rarity_frame、theme/btn_normal、theme/btn_hover 和 theme/btn_disabled。参考 expedition/src/components。',slice:'border-image-slice 支持一个或上右下左四个整数。background-repeat 支持 repeat 和 stretch。单控件超过 4096 块时退回拉伸。',text:'white-space: normal 启用换行，nowrap 可配 text-overflow: clip 或 ellipsis。guiScale 1–4 配合 sizes 输出预览 GUI 坐标。'},
       css: { properties: CSS_PROPERTIES, selectors: ['tag', '.class', '#id', ':root', '*', ':hover', ':active', ':disabled'],
         layout: ['flex','grid'], units: '整数 GUI px，子节点宽高可用 %，min/max-width/height 使用整数 px', color: '#RRGGBB 或 #AARRGGBB 背景和边框',
@@ -398,7 +379,7 @@ export const CONTENT_TOOLS: ToolDef[] = [
   },
   {
     name: 'content_build', title: '构建 .tick 内容包', writes: 'outputs', inputSchema: schema({ project, bundle:{type:'boolean'}, preview: schema({ screen, state }, []) }),
-    description: '全项目通过后输出 out/content/<revision>/*.{screen,hud,tooltip}.json。部署时复制 files，调试时可另复制 sourceMaps。设计模式同时输出独立的 clientPack。工具不部署。',
+    description: '全项目通过后输出 out/content/<revision>/*.{screen,hud,tooltip}.json。部署时复制 files，调试时可另复制 sourceMaps。工具不部署。',
     handler: (args, env) => args.bundle ? buildBundle(args,env) : run('build', args, env),
   },
 ];
@@ -417,7 +398,7 @@ export function devCompiler(root:string,env:ToolEnv) {
     if(!data.ok) return data;
     const built=performance.now();
     const outputs=[...data.files,...data.sourceMaps,...data.ruleFiles,...data.timelineFiles,
-      ...(data.art??[]).map((a:Art)=>a.file),...(data.clientPack?[data.clientPack]:[])];
+      ...(data.art??[]).map((a:Art)=>a.file)];
     const next=new Map<string,string>(),files=[];
     for(const file of outputs) {
       const name=file.replace('out/content/'+data.revision+'/','');

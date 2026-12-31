@@ -1,5 +1,3 @@
-import { designPlan } from './design.ts';
-import type { Design } from './design.ts';
 import { compileRules, hudElements } from './rules.ts';
 import { DiagnosticBag, CompileError, fail, projectReader } from './source.ts';
 import type { Diagnostic, Source, Where } from './source.ts';
@@ -57,7 +55,6 @@ export interface Screen {
   inventory: { x: number; y: number }|null; slots: Slot[]; widgets: Widget[];
 }
 export interface Compilation {
-  design?:Design;
   diagnostics: Diagnostic[];
   assets?: AssetRef[];
   screen?: Screen;
@@ -163,7 +160,7 @@ function layout(root: View, provider: Provider, assets:AssetRef[], bag:Diagnosti
     let contentHeight = height;
     if (tag === 'Screen') {
       const style=visual(css);
-      if (style.bgTexture || style.hoverTexture || style.disabledTexture || !root.attrs.design && version==='2' && (view.dynamic || style.bgArgb || style.backdropBlur || style.glowRadius || style.borderArgb)) {
+      if (style.bgTexture || style.hoverTexture || style.disabledTexture || version==='2' && (view.dynamic || style.bgArgb || style.backdropBlur || style.glowRadius || style.borderArgb)) {
         const backdrop='_screenBackground';
         sourceMap[backdrop]=loc;
         widgets.push({id:backdrop,kind:'PANEL',x:0,y:0,width,height,text:'',color,style});
@@ -236,7 +233,7 @@ function layout(root: View, provider: Provider, assets:AssetRef[], bag:Diagnosti
       if (overlap) fail(loc,'UI_OVERLAP','交互区域与 ' + overlap.name + ' 重叠');
       hits.push({x:x-padX,y:y-padY,width:width+2*padX,height:height+2*padY,name:id,parent,guards});
     }
-    if ((root.attrs.title || !widgets.some(w=>w.id==='_screenBackground')) && (!root.attrs.design || root.attrs.title) && !overlay && tag !== 'Screen' && tag !== 'div' && !parent && y < 25 && !root.style.has('background-image'))
+    if ((root.attrs.title || !widgets.some(w=>w.id==='_screenBackground')) && !overlay && tag !== 'Screen' && tag !== 'div' && !parent && y < 25 && !root.style.has('background-image'))
       diagnostics.push({...loc,severity:'warning',code:'UI_HEADER',message:'控件进入标题栏区域',hint:'建议移到 y ≥ 25'});
     for (const c of children(view,css,width,contentHeight,bag)) {
       const {child,s,m} = c;
@@ -302,11 +299,9 @@ function layout(root: View, provider: Provider, assets:AssetRef[], bag:Diagnosti
     if (!rarities.includes(root.attrs['match-rarity'])) fail(root.loc,'UI_RARITY','无效稀有度，可选 '+rarities.join(', '));
     screen.matchRarity=root.attrs['match-rarity'];
   }
-  const design=designPlan(root,screen,provider);
-  if (design) sourceMap['design_'+design.key]=root.loc;
   if (Buffer.byteLength(JSON.stringify(screen,null,2)) >= 128*1024)
     fail(root.loc,'CONTENT_LIMIT','屏幕文件超过 128 KiB','减少节点数量或缩短文本');
-  return {screen,diagnostics,provider,sourceMap,...(design?{design}:{})};
+  return {screen,diagnostics,provider,sourceMap};
 }
 
 export function compileScreen(root: string, entry: string, rules?:ReturnType<typeof compileRules>,vectors?:import("./inline-svg.ts").Vectors,deps?:Set<string>): Compilation {

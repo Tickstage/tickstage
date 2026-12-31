@@ -1,6 +1,5 @@
 import { vector, type Vectors } from './inline-svg.ts';
 import { literal } from './expr.ts';
-import { designNode, designRoot } from './design.ts';
 import { parse as parseVue, NodeTypes } from '@vue/compiler-dom';
 import type { ElementNode, TemplateChildNode } from '@vue/compiler-dom';
 import { parse as parseTs } from '@babel/parser';
@@ -42,8 +41,6 @@ export const COMPONENTS: Record<string,string[]> = {
 for (const tag of ['Screen','Container','Hud']) COMPONENTS[tag].push(':style',':class','safe-area');
 for (const tag of ['Screen','Container']) COMPONENTS[tag].push('anchor','confirm-host','handoff');
 COMPONENTS.Screen.push('motion');
-for (const tag of ['Screen','Radial','Hud']) COMPONENTS[tag].push(...designRoot);
-for (const tag of ['Panel','Button','TextInput','Image','Label']) COMPONENTS[tag].push(...designNode);
 
 export type View = {
   tag: string;

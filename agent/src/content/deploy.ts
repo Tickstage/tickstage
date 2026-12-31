@@ -11,7 +11,6 @@ const link='plugins/TickstageLink/', model='plugins/TickstageModel/';
 const skill='plugins/TickstageSkill/', mobs='plugins/TickstageMobs/';
 
 function targets(source:string,id:string,hasModel:boolean) {
-  if (source==='TickDesign.zip') return [];
   if (source.startsWith('timelines/'+id+'.') && /^[a-zA-Z_][\w.-]{0,47}\.timeline\.json$/.test(source.slice(id.length+11))) return [link+source];
   if (source.startsWith('rules/'+id+'.') && /^[a-zA-Z_][\w.-]{0,47}\.json$/.test(source.slice(id.length+7))) return [link+source];
   if (source==='content/'+id+'.players.json') return [link+source];

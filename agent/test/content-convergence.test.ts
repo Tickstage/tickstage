@@ -89,9 +89,9 @@ test('content_check collects independent diagnostics without publishing a partia
   assert.deepEqual(data.screens.map((s:any)=>s.id),['palette']);
 });
 
-test('a generated SVG texture works on cold check and in both design pack paths',()=>{
-  const dir=fixture('design');
-  const file='src/screens/Garden.tick';
+test('a generated SVG texture works on cold check and in build and bundle',()=>{
+  const dir=fixture();
+  const file=entry;
   put(dir,file,read(dir,file).replace('</Screen>','<Image id="badge" src="art/icon" style="width:8px;height:8px"/></Screen>'));
   mkdirSync(path.join(dir,'assets/art'),{recursive:true});
   put(dir,'assets/art/art.json','[{"id":"art/icon","source":"icon.svg","width":8,"height":8}]');
@@ -103,7 +103,9 @@ test('a generated SVG texture works on cold check and in both design pack paths'
   };
   run('content_check');
   assert.equal(existsSync(path.join(dir,'out/art/icon.png')),false);
-  assert.equal(run('content_build').clientPackSha256,run('content_bundle').clientPackSha256);
+  run('content_build');
+  run('content_bundle');
+  assert.deepEqual(readFileSync(path.join(dir,'dist/bundle/assets/textures/art/icon.png')),readFileSync(path.join(dir,'out/art/icon.png')));
 });
 
 test('withDefaults, static attributes, caller-scoped slots and list props',()=>{
