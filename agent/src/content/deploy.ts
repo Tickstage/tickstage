@@ -13,7 +13,7 @@ const skill='plugins/TickstageSkill/', mobs='plugins/TickstageMobs/';
 function targets(source:string,id:string,hasModel:boolean) {
   if (source.startsWith('timelines/'+id+'.') && /^[a-zA-Z_][\w.-]{0,47}\.timeline\.json$/.test(source.slice(id.length+11))) return [link+source];
   if (source.startsWith('rules/'+id+'.') && /^[a-zA-Z_][\w.-]{0,47}\.json$/.test(source.slice(id.length+7))) return [link+source];
-  if (source==='content/'+id+'.players.json') return [link+source];
+  if (source==='content/'+id+'.players.json' || source==='content/'+id+'.props.json') return [link+source];
   if (/^content\/[a-zA-Z_][\w.-]*\.(screen|hud|tooltip)\.json$/.test(source)) return [link+source];
   if (source.startsWith('assets/') && assetPath.test(source.slice(7))) {
     const asset=source.slice(7);

@@ -36,3 +36,19 @@ node agent/src/content-dev.ts --project "$p" --push "$PAPER/plugins/TickstageLin
 检查每行 JSON 的 `ok`、`pushed`、`reloaded`、`timingMs`。也可手动 `/tlink reload`。在客户端确认界面、HUD 和交互，离线预览无法验证实际字体或同步。
 
 插件在 Paper 主线程通过 ServicesManager 获取 `LinkContentService`。外部 provider 先 `register(owner,id,provider)`，再 `registerModule(owner,namespace,bundlePath,Set.of())`，传入 `dist/bundle` 和清单中的 namespace。异步检查 `ReloadResult.success()`，用 `open(player,id)`、`showHud(player,id)`、`refresh(player)`。同一 owner 重新注册可替换，`unregisterModule(owner,namespace)` 会连同依赖它的模块一起卸载。
+
+### 世界道具与时间线
+
+- 在 `src/props.ts` 从 `#stage` 导入 `defineProps`，写 `export default defineProps([{id:'lamp',world:'world',x:2,y:65,z:2,model:'lamp',clip:'idle',interactTag:'inspect'}])`。也可只写根目录 `props.json` 数组。模型放在 `assets/blueprints/`，省略扩展名。道具 id 唯一，clip 可省略，yaw 默认 0，scale 默认 1（0.05–32）。
+- `interactTag` 开启骨骼射线点击，maxDistance 默认 6（0–32，0 关闭）。在 rules 数组加 `{on:'model',id:'inspect',actions:[{op:'timeline.play',id:'glow'}]}`。id 匹配标签，事件可读 action、instanceId 和 interactTag。
+- 在 `src/timelines/glow.ts` 从 `#stage` 导入 `defineTimeline`。示例见 `showcase/src/timelines/crystal.ts`。HUD 的 value 指向本项目 HUD。残影与过渡作用于 caster 或 target 的模型。颜色支持 #RRGGBB、#AARRGGBB 或整数。查 `content_schema --topic timelines` 和 `--topic props`。
+
+```ts
+export default defineTimeline({id:'glow',duration:60,tracks:[
+  {kind:'hud',value:'hint'},
+  {kind:'decal',shape:'SIGIL',radius:2,tintArgb:'#80FFF0AA'},
+  {kind:'afterimage',count:4,length:12,strength:1},
+  {kind:'model_transition',at:20,value:'ASSEMBLE',length:20,count:32,upward:0.1,spread:1},
+  {kind:'hud_hide',at:50,value:'hint'}
+]});
+```

@@ -118,3 +118,12 @@ function bakeModels(root:string,write:boolean,assets:string,items:ReturnType<typ
   if (cache && digest(previous)!==digest(next)) writeJson(cache,next);
   return result;
 }
+
+// Use the same importer and clip names as Paper for binary and multi-file formats.
+export function checkModelClip(file:string,clip:string) {
+  const dir=mkdtempSync(path.join(tmpdir(),'tickstage-clip-'));
+  try {
+    invoke(file,'java',['-Xmx384m','-cp',path.join(tools,'*'),'dev.tickstage.link.paper.ModelTools',
+      file,path.join(dir,'mesh'),clip,'0']);
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+}

@@ -64,7 +64,7 @@ const game=z.strictObject({
   points:z.record(grade,z.int().min(0).max(1000000)),rewards:chain
 });
 const rule=z.strictObject({
-  on:z.enum(['slot','ui','command','admin','open','kill','block','entity','custom','mob','score','round']),id,
+  on:z.enum(['slot','ui','command','admin','open','kill','block','entity','model','custom','mob','score','round']),id,
   params:fields.default({}),when:text.optional(),checks:z.array(z.tuple([text,text])).max(32).default([]),
   actions:chain,message:text.default('')
 });
@@ -77,7 +77,7 @@ const rules=z.strictObject({
 export const defineRules=(data:z.input<typeof rules>)=>rules.parse(data);
 export const defineQuest=(data:z.input<typeof quest>)=>quest.parse(data);
 export const defineMinigame=(data:z.input<typeof game>)=>game.parse(data);
-export const ruleGuide={entry:'src/rules/*.ts',syntax:'export default defineRules({...})。quests / games 支持 defineQuest / defineMinigame。以 = 起始的值和条件使用 .tick 表达式。',schema:z.toJSONSchema(rules)};
+export const ruleGuide={entry:'src/rules/*.ts',syntax:'export default defineRules({...})。quests / games 支持 defineQuest / defineMinigame。on: model 的 id 匹配 interactTag。以 = 起始的值和条件使用 .tick 表达式。',schema:z.toJSONSchema(rules)};
 
 function compile(root:string,file:string) {
   const positions=new Map<object,Map<string,Where>>();

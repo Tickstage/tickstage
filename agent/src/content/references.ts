@@ -174,3 +174,16 @@ export function references(root:string, config:{assets:string;gameplay?:string},
     }
   }
 }
+
+export function stageReferences(timelines:ReturnType<typeof compileTimelines>,huds:Set<string>,
+  rules:ReturnType<typeof compileRules>,props:import('./props.ts').Props,diagnostics:Diagnostic[]) {
+  for (const t of timelines.values()) for (const k of t.tracks)
+    if ((k.kind==='hud'||k.kind==='hud_hide') && !huds.has(k.value))
+      diagnostics.push({...assetPosition(k,'value'),severity:'error',code:'TIMELINE_HUD',symbol:k.value,message:'找不到 HUD '+k.value});
+  // External plugins can also supply interactable ModelHandles.
+  const tags=new Set(props.map(p=>p.interactTag).filter(Boolean));
+  for (const {pack,at} of rules.values()) pack.rules.forEach((r,i)=>{
+    if (r.on==='model' && tags.size && !tags.has(r.id))
+      diagnostics.push({...at(['rules',i,'id']),severity:'warning',code:'MODEL_TAG',symbol:r.id,message:'需外部模型提供 interactTag '+r.id});
+  });
+}

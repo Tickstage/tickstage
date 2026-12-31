@@ -12,10 +12,13 @@ const marker=z.enum(['release','hit','end']);
 const frame=z.strictObject({tick:z.int().min(0).max(72000),x:z.number(),y:z.number(),z:z.number(),
   yaw:z.number(),pitch:z.number().min(-90).max(90),fov:z.number().min(1).max(170)});
 const track=z.strictObject({
-  kind:z.enum(['anim','state','event','hit','modelFx','bedrock','decal','ribbon','number','camera','shake','fov','flash','vignette','post','sfx','music','cue','ground_shatter','hitstop','model_shader']),
+  kind:z.enum(['anim','state','event','hit','modelFx','bedrock','decal','ribbon','number','camera','shake','fov','flash','vignette','post','sfx','music','cue','ground_shatter','hitstop','model_shader','model_transition','afterimage','hud','hud_hide']),
   at:z.number().min(0).max(72000).optional(),duration:z.int().min(1).max(1200).optional(),
-  radius:z.number().min(.1).max(32).optional(),count:z.int().min(1).max(256).optional(),
-  upward:z.number().min(0).max(3).optional(),spread:z.number().min(0).max(2).optional(),
+  radius:z.number().min(.1).max(32).optional(),shape:z.enum(['CIRCLE','SIGIL']).optional(),
+  tintArgb:z.union([z.int().min(-2147483648).max(4294967295),z.string().regex(/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i)])
+    .transform(v=>(typeof v==='number'?v:parseInt((v.length===7?'ff':'')+v.slice(1),16))|0).optional(),
+  count:z.int().min(1).max(512).optional(),
+  upward:z.number().min(0).max(3).optional(),spread:z.number().min(0).max(32).optional(),
   gravity:z.number().min(.01).max(1).optional(),waveSpeed:z.number().min(.1).max(16).optional(),
   tilt:z.number().min(0).max(90).optional(),shake:z.number().min(0).max(.5).optional(),shader:id.optional(),
   tick:z.number().min(-72000).max(72000).default(0),marker:marker.optional(),anchor:z.enum(['caster','target','socket','world']).default('caster'),
@@ -37,6 +40,17 @@ export const timelineSchema=z.strictObject({
   s.tracks.forEach((k,i)=>{
     const bad=(field:string,msg:string)=>issue(['tracks',i,field],msg);
     if (k.at!==undefined && (k.tick || k.marker)) bad('at','绝对时间与相对时间冲突');
+    if (k.shape && k.kind!=='decal') bad('shape','仅 decal 支持形状');
+    if (k.shader && k.kind!=='model_shader') bad('shader','仅 model_shader 支持 shader');
+    if (k.kind==='afterimage') {
+      if ((k.duration??k.length)>120) bad('length','残影时长超限');
+      if (k.strength<.5 || k.strength>2) bad('strength','残影强度超限');
+    }
+    if (k.kind!=='model_transition') {
+      if ((k.count??1)>(['afterimage','ribbon'].includes(k.kind)?16:256)) bad('count','数量超限');
+      if ((k.spread??0)>2) bad('spread','扩散范围超限');
+    } else if (!['DISSOLVE','ASSEMBLE'].includes(k.value)) bad('value','未知模型过渡');
+    if ((k.kind==='hud'||k.kind==='hud_hide') && !id.safeParse(k.value).success) bad('value','需要 HUD 名称');
     if (k.kind==='hitstop' && (k.duration??4)>12) bad('duration','顿帧时长超限');
     if (k.kind==='model_shader' && !id.safeParse(k.shader??k.value).success) bad('shader','需要着色器名称');
     const at=(k.at??k.tick)+(k.marker?s.markers[k.marker]??NaN:0);
@@ -53,6 +67,8 @@ export const timelineSchema=z.strictObject({
   });
 }).transform(s=>({...s,tracks:s.tracks.map(({at,duration,shader,...k})=>({
   ...k,tick:at??k.tick,length:duration??(k.kind==='hitstop'?4:k.length),value:shader??k.value,
+  ...(k.kind==='afterimage'?{count:k.count??4,tintArgb:k.tintArgb??-1}:{}),
+  ...(k.kind==='model_transition'?{count:k.count??32,tintArgb:k.tintArgb??-1,upward:k.upward??.1,spread:k.spread??1}:{}),
   ...(k.kind==='ground_shatter'?{radius:k.radius??4,count:k.count??48,upward:k.upward??.55,spread:k.spread??.17,
     gravity:k.gravity??.07,waveSpeed:k.waveSpeed??1,tilt:k.tilt??28}:{}),
   ...(k.kind==='hitstop'?{shake:k.shake??.035,radius:k.radius??16}:{}),

@@ -2,6 +2,8 @@ import { fontPack } from './content/font-pack.ts';
 import { dynamicFields } from './content/dynamic-style.ts';
 import { textures } from './content/textures.ts';
 import { checkShaders } from './content/shader.ts';
+import { compileProps,type Props } from './content/props.ts';
+import { stageReferences } from './content/references.ts';
 import { compileTimelines, lanes } from './content/timeline.ts';
 import { compileRules } from './content/rules.ts';
 import { compilePlayers } from './content/players.ts';
@@ -36,9 +38,11 @@ type View = { timeline?:string; tick?:number; guiScale?:number; sizes?:string; s
 type Args = View & { project: string; preview?: View };
 type Compiled = ReturnType<typeof compileScreen> & { screen: Screen; provider: Provider; entry: string };
 
-function entries(root: string, timelines:boolean) {
+function entries(root: string, allowEmpty:boolean) {
   const files: string[] = [];
-  if (!lstatSync(path.join(root, 'src'), { throwIfNoEntry: false })?.isDirectory())
+  const src=lstatSync(path.join(root,'src'),{throwIfNoEntry:false});
+  if (!src && allowEmpty) return files;
+  if (!src?.isDirectory())
     throw new ToolError('missing_screens', '需要项目内普通目录 src', EXIT.INVALID);
   let count = 0;
   function walk(dir: string, depth: number) {
@@ -59,7 +63,7 @@ function entries(root: string, timelines:boolean) {
     if (!stat.isDirectory()) throw new ToolError('unsafe_entry','需要普通目录 '+dir,EXIT.INVALID);
     walk(dir,0);
   }
-  if (!files.length && !timelines || files.length > 128) throw new ToolError('screen_count', '内容目录下应有 1–128 个 .tick 入口', EXIT.INVALID);
+  if (!files.length && !allowEmpty || files.length > 128) throw new ToolError('screen_count', '内容目录下应有 1–128 个 .tick 入口', EXIT.INVALID);
   return files;
 }
 
@@ -67,20 +71,23 @@ type Vectors=import('./content/inline-svg.ts').Vectors;
 type CachedEntry={result:ReturnType<typeof compileScreen>;vectors:Vectors;deps:Set<string>};
 type Increment={autoPreview:boolean;rules:ReturnType<typeof compileRules>;old:Map<string,CachedEntry>;next:Map<string,CachedEntry>;changes:Set<string>;rebuilt:string[];ms:number};
 
-function compileEntries(root:string, patterns?:string[], write=true,dev?:Increment) {
+function compileEntries(root:string, patterns?:string[], write=true,dev?:Increment,assets='assets') {
   const diagnostics: Diagnostic[] = [];
   const compiled: Compiled[] = [];
   const names = new Map<string, string>();
   let rules:ReturnType<typeof compileRules>=new Map();
   let timelines:ReturnType<typeof compileTimelines>=new Map();
-  try { if (!patterns) checkShaders(root); rules=compileRules(root,dev?.rules,dev?.changes); timelines=compileTimelines(root); }
+  let props:Props=[];
+  try { props=compileProps(root,assets); if (!patterns) checkShaders(root); rules=compileRules(root,dev?.rules,dev?.changes); timelines=compileTimelines(root); }
   catch (e) {
     if (!(e instanceof CompileError)) throw e;
-    return {compiled,diagnostics:[e.diagnostic],art:[] as Art[],rules,timelines};
+    return {compiled,diagnostics:[e.diagnostic],art:[] as Art[],rules,timelines,props};
   }
   if(dev) dev.rules=rules;
-  const all=entries(root,timelines.size>0 || !!dev?.old.size);
-  if (patterns?.length===0 && !timelines.size) throw new ToolError("content_entry","需要界面或时间轴入口",EXIT.INVALID);
+  const hasProps=props.length>0 || !!lstatSync(path.join(root,'props.json'),{throwIfNoEntry:false}) ||
+    !!lstatSync(path.join(root,'src/props.ts'),{throwIfNoEntry:false});
+  const all=entries(root,hasProps || timelines.size>0 || !!dev?.old.size);
+  if (patterns?.length===0 && !timelines.size && !hasProps) throw new ToolError("content_entry","需要界面、道具或时间轴入口",EXIT.INVALID);
   const selected=patterns ? [...new Set(patterns.flatMap(pattern=>{
     const matches=all.filter(entry=>path.matchesGlob(entry,pattern));
     if (!matches.length) throw new ToolError('content_entry','没有匹配的入口 '+pattern,EXIT.INVALID);
@@ -138,12 +145,13 @@ function compileEntries(root:string, patterns?:string[], write=true,dev?:Increme
         hint:'检查 assets/textures 或 assets/art/art.json'});
     }
   }
-  return { compiled, diagnostics, art, rules, timelines, players };
+  stageReferences(timelines,new Set(compiled.filter(c=>c.screen.anchor).map(c=>c.screen.id)),rules,props,diagnostics);
+  return { compiled, diagnostics, art, rules, timelines, players, props };
 }
 
 function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: ToolEnv,dev?:Increment): ToolOutput {
   const root = realish(path.resolve(env.cwd, args.project));
-  const {compiled,diagnostics,art,rules,timelines,players}=compileEntries(root,undefined,mode==='preview'||mode==='build',dev);
+  const {compiled,diagnostics,art,rules,timelines,players,props}=compileEntries(root,undefined,mode==='preview'||mode==='build',dev);
   const screens = compiled.map(({ screen, entry }) => ({ id: screen.id, provider: screen.provider, entry,
     kind:screen.host?.kind??(screen.anchor?'hud':screen.matchRarity?'tooltip':'screen') }));
   const base = { timelines:[...timelines.keys()], screens, diagnostics, ...(art.length?{art}:{}), inGameVerified: false };
@@ -188,7 +196,7 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
   if (mode === 'build') {
     const auto=dev?.autoPreview && !args.preview && (compiled.length===1 || compiled.filter(c=>!c.screen.anchor && !c.screen.matchRarity).length===1);
     const image = args.preview || auto ? preview(args.preview??{}).image : undefined;
-    const revision = keyOf({ timelines:[...timelines.values()], rules:[...rules.values()].map(r=>r.pack), ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
+    const revision = keyOf({ ...(props.length?{props}:{}), timelines:[...timelines.values()], rules:[...rules.values()].map(r=>r.pack), ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
     const sourceMaps:string[]=[];
     const files = compiled.map(({ screen, sourceMap }) => {
       const file = `out/content/${revision}/${screen.id}.${screen.anchor?'hud':screen.matchRarity?'tooltip':'screen'}.json`;
@@ -203,6 +211,12 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
       writeJson(path.join(root,file),pack);
       return file;
     });
+    const propFiles:string[]=[];
+    if (props.length) {
+      const file='out/content/'+revision+'/props.json';
+      writeJson(path.join(root,file),props);
+      propFiles.push(file);
+    }
     const playerFiles:string[]=[];
     if (dev && players) {
       const file='out/content/'+revision+'/dev.players.json';
@@ -214,7 +228,7 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
       writeJson(path.join(root,file),t);
       return file;
     });
-    return success({ status: 'built', revision, files, ruleFiles, timelineFiles, sourceMaps, ...(playerFiles.length?{playerFiles}:{}), ...(image ? { image } : {}) });
+    return success({ status: 'built', revision, files, propFiles, ruleFiles, timelineFiles, sourceMaps, ...(playerFiles.length?{playerFiles}:{}), ...(image ? { image } : {}) });
   }
   if (mode === 'inspect') {
     const { screen, provider, sourceMap } = select(args);
@@ -295,10 +309,10 @@ const upgrade = useAction('forge.upgrade')
 }
 
 export function validateBundle(root:string) {
-  return bundle(root,(dir,patterns)=>compileEntries(dir,patterns,false),true);
+  return bundle(root,(dir,patterns,assets)=>compileEntries(dir,patterns,false,undefined,assets),true);
 }
 
-const buildBundle:ToolDef['handler']=(args,env)=>bundle(realish(path.resolve(env.cwd,args.project)),compileEntries);
+const buildBundle:ToolDef['handler']=(args,env)=>bundle(realish(path.resolve(env.cwd,args.project)),(dir,patterns,assets)=>compileEntries(dir,patterns,true,undefined,assets));
 const fileArg={type:'string',minLength:1};
 export const CONTENT_TOOLS: ToolDef[] = [
   {
@@ -327,9 +341,9 @@ export const CONTENT_TOOLS: ToolDef[] = [
   {
     name: 'content_schema', title: '查询 .tick 组件和样式', writes: 'none',
     description: '查看屏幕模板支持的标签、属性、CSS 子集、类型契约和开发步骤。可指定单个 component 或使用 topic=guide 获取可运行的文件和预览状态。',
-    inputSchema: schema({ topic: { enum: ['guide', 'schema','bundle','art','rules','motion','svg'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
+    inputSchema: schema({ topic: { enum: ['guide', 'schema','bundle','art','rules','motion','svg','props','timelines'] }, component: { enum: Object.keys(COMPONENTS) } }, []),
     handler: ({ topic, component }) => ({ exitCode: EXIT.OK, data: {
-      ...(topic==='rules'?{rules:bundleGuide.rules}:topic === 'art' ? {art:artGuide} : topic === 'guide' ? guide() : topic === 'bundle' ? {bundle:bundleGuide} : {}),
+      ...(topic==='props'?{props:bundleGuide.props}:topic==='timelines'?{timelines:bundleGuide.timelines}:topic==='rules'?{rules:bundleGuide.rules}:topic === 'art' ? {art:artGuide} : topic === 'guide' ? guide() : topic === 'bundle' ? {bundle:bundleGuide} : {}),
       virtualList:'ScrollList virtual row-height="18" overscan="2" 使用一个带 :key 的 v-for 子节点，过滤请用 computed。',
       motion:motionGuide,svg:'Svg width/height 为烘焙像素，支持静态 prop、var(--token)、v-for 和 :属性',ok: true, version: 2, versions: [1,2], richExample: "examples/content/armory", components: component ? { [component]: COMPONENTS[component] } : COMPONENTS,
       themes:{names:['fantasy','pixel','modern'],usage:'在 tickstage.content.json 设置 theme，使用 theme/window、theme/panel、theme/slot、theme/rarity_frame、theme/btn_normal、theme/btn_hover 和 theme/btn_disabled。参考 expedition/src/components。',slice:'border-image-slice 支持一个或上右下左四个整数。background-repeat 支持 repeat 和 stretch。单控件超过 4096 块时退回拉伸。',text:'white-space: normal 启用换行，nowrap 可配 text-overflow: clip 或 ellipsis。guiScale 1–4 配合 sizes 输出预览 GUI 坐标。'},
@@ -417,7 +431,7 @@ export function devCompiler(root:string,env:ToolEnv,options:{preview?:boolean;de
       timingMs:{entries:dev.ms,buildAndPreview:built-start,delta:0}};
     function accept() { rules=dev.rules; cache=dev.next; dirty.clear(); }
     if (options.delta===false) { accept(); return result; }
-    const outputs=[...data.files,...(data.playerFiles??[]),...data.sourceMaps,...data.ruleFiles,...data.timelineFiles,
+    const outputs=[...data.files,...data.propFiles,...(data.playerFiles??[]),...data.sourceMaps,...data.ruleFiles,...data.timelineFiles,
       ...(data.art??[]).map((a:Art)=>a.file)];
     const next=new Map<string,string>(),files=[];
     for(const file of outputs) {

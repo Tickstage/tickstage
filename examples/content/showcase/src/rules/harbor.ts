@@ -14,6 +14,7 @@ export default defineRules({
   state:{catalog:['紫水晶碎片','石英','海晶碎片'],coins:'=cash',paid:'=bought',wearing:"=wear == 'crown'",power:'=Math.min(1,charge)',progress:'=target',message:'=notice',accepted:'=joined'},
   quests:[defineQuest({id:'patrol',repeatable:true,hud:'pin',steps:[{on:'ui',id:'buy'}],rewards:[{op:'credit',amount:2}]})],
   rules:[
+    {on:'model',id:'inspectCrystal',actions:[{op:'timeline.play',id:'crystal'}]},
     {on:'admin',id:'demoFunds',actions:[{op:'credit',amount:36,currency:'builtin'}]},
     {on:'command',id:'harbor',actions:[{op:'hud',id:'harborHud'},{op:'open',id:'compass'},{op:'open',id:'contract'}]},
     {on:'command',id:'display',actions:[{op:'hud',id:'guard'},{op:'hud',id:'parried'},{op:'hud',id:'charge'}]},

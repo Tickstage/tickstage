@@ -1,6 +1,7 @@
 import { textures } from './textures.ts';
 import { clips } from "./clips.ts";
 import { checkShaders } from './shader.ts';
+import { propsSchema,type Props } from './props.ts';
 import { compileTimelines,timelineSchema,assetPosition } from './timeline.ts';
 import { references } from './references.ts';
 import { ruleGuide } from './rules.ts';
@@ -33,6 +34,7 @@ const manifest=z.strictObject({
   tests:z.array(z.string().regex(/^tests\/.+\.test\.json$/)).default([]),
 });
 export const bundleGuide={
+  props:{entry:'src/props.ts (defineProps) 或 props.json',schema:z.toJSONSchema(propsSchema,{io:'input'})},
   timelines:{entry:'src/timelines/*.ts',schema:z.toJSONSchema(timelineSchema,{io:'input'})},
   rules:ruleGuide,
   players:{entry:'players/loadouts.json',...playerSchemas},manifest:'tickstage.content.json', schema:z.toJSONSchema(manifest),
@@ -45,7 +47,7 @@ export const bundleGuide={
 };
 
 type Compiled=Compilation & {screen:Screen;entry:string};
-type Compile=(root:string,patterns:string[])=>{compiled:Compiled[];diagnostics:Diagnostic[];art:Art[];rules:ReturnType<typeof compileRules>;timelines:ReturnType<typeof compileTimelines>};
+type Compile=(root:string,patterns:string[],assets:string)=>{props:Props;compiled:Compiled[];diagnostics:Diagnostic[];art:Art[];rules:ReturnType<typeof compileRules>;timelines:ReturnType<typeof compileTimelines>};
 const suffix={shaders:'.fsh',textures:'.png',blueprints:'.bbmodel',particles:'.particle.json',sounds:'.ogg'};
 export const assetPath=/^(?:shaders\/[A-Za-z_][\w.-]{0,47}\.fsh|blueprints\/(?:[\w.-]+\.(?:bbmodel|glb|gltf|tmdl|geo\.json|animation\.json|motion\.json)|(?:[\w.-]+\/){0,7}[\w.-]+\.(?:png|jpe?g|bin))|(?:sounds|music)\/[\w.-]+\.ogg|particles\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.particle\.json|textures\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.png)$/;
 
@@ -62,7 +64,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
   try {
     const read=projectReader(root);
     const config=manifest.parse(JSON.parse(read(file,start).text));
-    const {compiled,diagnostics,art,rules,timelines}=compile(root,config.content);
+    const {compiled,diagnostics,art,rules,timelines,props}=compile(root,config.content,config.assets);
     if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
     const source=path.join(root,config.assets);
     const raw=existsSync(source)?Object.keys(tree(source)).filter(k=>!(config.assets==='assets' && /^art\/(?:art\.json|model-icons\.json|[\w.-]+\.svg)$/.test(k))):[];
@@ -127,6 +129,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
       const dir=directory(scratch,'bundle');
       for (const t of timelines.values()) writeJson(path.join(dir,'timelines',config.id+'.'+t.id+'.timeline.json'),t);
       for (const {pack} of rules.values()) writeJson(path.join(dir,'rules',config.id+'.'+pack.id+'.json'),pack);
+      if (props.length) writeJson(path.join(dir,'content',config.id+'.props.json'),props);
       if (players) writeJson(path.join(dir,'content',config.id+'.players.json'),players);
       for (const {screen,sourceMap} of compiled) {
         const name=screen.id+'.'+(screen.anchor?'hud':screen.matchRarity?'tooltip':'screen')+'.json';

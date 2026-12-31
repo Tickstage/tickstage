@@ -1,6 +1,7 @@
 import { existsSync,lstatSync,readFileSync,readdirSync,unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { realish,sha256,writeAtomic,writeJson } from '../util.ts';
+import { compileProps } from './props.ts';
 import { assetPath } from './bundle.ts';
 import type { Art } from './art.ts';
 
@@ -12,17 +13,22 @@ function identity(file:string) {
 type Verified={source:string;destination:string;hash:string};
 let verified=new Map<string,Verified>();
 
-type Build={timelineFiles?:string[];files:string[];playerFiles?:string[];sourceMaps:string[];ruleFiles:string[];art?:Art[]};
+type Build={propFiles?:string[];timelineFiles?:string[];files:string[];playerFiles?:string[];sourceMaps:string[];ruleFiles:string[];art?:Art[]};
 export function pushBuild(root:string,directory:string,build:Build) {
+  if (build.propFiles?.length) {
+    const props=compileProps(root);
+    const built=JSON.parse(readFileSync(path.join(root,build.propFiles[0]),'utf8'));
+    if (JSON.stringify(props)!==JSON.stringify(built)) throw Error('道具已变化，请重新构建');
+  }
   const target=realish(directory);
   const manifest=path.join(target,'.tickstage-dev-'+sha256(root).slice(0,16)+'.json');
   const previous:Record<string,string>=existsSync(manifest)?JSON.parse(readFileSync(manifest,'utf8')):{};
   const next:Record<string,string>=Object.create(null);
   const sources=new Map<string,string>();
-  for (const file of [...build.files,...(build.playerFiles??[]),...build.sourceMaps,...build.ruleFiles])
+  for (const file of [...build.files,...(build.propFiles??[]),...(build.playerFiles??[]),...build.sourceMaps,...build.ruleFiles])
     sources.set((build.ruleFiles.includes(file)?'rules/':'content/')+path.basename(file),file);
   for (const file of build.timelineFiles??[]) sources.set('timelines/'+path.basename(file),file);
-  for (const kind of ['blueprints','textures']) {
+  for (const kind of ['blueprints','textures','sounds','music','particles','shaders']) {
     const dir=path.join(root,'assets',kind);
     if (!existsSync(dir)) continue;
     if (realish(dir)!==dir) throw Error('资源目录不允许链接');
@@ -35,7 +41,7 @@ export function pushBuild(root:string,directory:string,build:Build) {
   function destination(key:string) {
     const file=path.join(target,key);
     if ((!assetPath.test(key) && !/^(content|rules|timelines)\/[\w.-]+\.json$/.test(key)) ||
-        !/^(content|rules|timelines|textures|blueprints)\//.test(key) || key.split('/').includes('..') || realish(file)!==file)
+        !/^(content|rules|timelines|textures|blueprints|sounds|music|particles|shaders)\//.test(key) || key.split('/').includes('..') || realish(file)!==file)
       throw Error('非法推送路径 '+key);
     return file;
   }

@@ -5,3 +5,4 @@ export function defineRules<const T extends Definition & {rules:readonly Data[]}
 export function defineQuest<const T extends Definition & {steps:readonly Data[]}>(quest:T):T { return quest; }
 export function defineMinigame<const T extends Definition & {screen:string;rounds:number;period:number}>(game:T):T { return game; }
 export function defineTimeline<const T extends Definition & {duration:number;tracks:readonly Data[]}>(timeline:T):T { return timeline; }
+export function defineProps<const T extends readonly Definition[]>(props:T):T { return props; }
