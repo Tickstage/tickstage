@@ -1,6 +1,11 @@
 import { existsSync,lstatSync,readFileSync,readdirSync,unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { realish,sha256,writeAtomic,writeJson } from '../util.ts';
+import { compileTimelines } from './timeline.ts';
+import { compilePlayers } from './players.ts';
+import { compilePortals } from './portals.ts';
+import { stagingReferences } from './references.ts';
+import type { Diagnostic } from './source.ts';
 import { compileProps } from './props.ts';
 import { assetPath } from './bundle.ts';
 import type { Art } from './art.ts';
@@ -13,8 +18,21 @@ function identity(file:string) {
 type Verified={source:string;destination:string;hash:string};
 let verified=new Map<string,Verified>();
 
-type Build={propFiles?:string[];timelineFiles?:string[];files:string[];playerFiles?:string[];sourceMaps:string[];ruleFiles:string[];art?:Art[]};
+type Build={revision?:string;portalFiles?:string[];propFiles?:string[];timelineFiles?:string[];files:string[];playerFiles?:string[];sourceMaps:string[];ruleFiles:string[];art?:Art[]};
 export function pushBuild(root:string,directory:string,build:Build) {
+  if (build.revision && (build.timelineFiles?.length || build.portalFiles?.length || build.playerFiles?.length)) {
+    const timelines=compileTimelines(root),diagnostics:Diagnostic[]=[];
+    const players=compilePlayers(root),portals=compilePortals(root,timelines);
+    stagingReferences(root,'assets',players,timelines,diagnostics);
+    if (diagnostics.length) throw Error(diagnostics[0].message);
+    const verify=(files:string[],values:unknown[])=>{
+      const built=files.map(f=>JSON.parse(readFileSync(path.join(root,f),'utf8')));
+      if (JSON.stringify(built)!==JSON.stringify(values)) throw Error('演出数据已变化，请重新构建');
+    };
+    verify(build.timelineFiles??[],[...timelines.values()]);
+    verify(build.portalFiles??[],[...portals.values()]);
+    if (build.playerFiles?.length) verify(build.playerFiles,[players]);
+  }
   if (build.propFiles?.length) {
     const props=compileProps(root);
     const built=JSON.parse(readFileSync(path.join(root,build.propFiles[0]),'utf8'));
@@ -27,6 +45,7 @@ export function pushBuild(root:string,directory:string,build:Build) {
   const sources=new Map<string,string>();
   for (const file of [...build.files,...(build.propFiles??[]),...(build.playerFiles??[]),...build.sourceMaps,...build.ruleFiles])
     sources.set((build.ruleFiles.includes(file)?'rules/':'content/')+path.basename(file),file);
+  for (const file of build.portalFiles??[]) sources.set('portals/'+path.basename(file),file);
   for (const file of build.timelineFiles??[]) sources.set('timelines/'+path.basename(file),file);
   for (const kind of ['blueprints','textures','sounds','music','particles','shaders']) {
     const dir=path.join(root,'assets',kind);
@@ -40,8 +59,8 @@ export function pushBuild(root:string,directory:string,build:Build) {
   for (const art of build.art??[]) sources.set('textures/'+art.id+'.png',art.file);
   function destination(key:string) {
     const file=path.join(target,key);
-    if ((!assetPath.test(key) && !/^(content|rules|timelines)\/[\w.-]+\.json$/.test(key)) ||
-        !/^(content|rules|timelines|textures|blueprints|sounds|music|particles|shaders)\//.test(key) || key.split('/').includes('..') || realish(file)!==file)
+    if ((!assetPath.test(key) && !/^(content|rules|portals|timelines)\/[\w.-]+\.json$/.test(key)) ||
+        !/^(content|rules|portals|timelines|textures|blueprints|sounds|music|particles|shaders)\//.test(key) || key.split('/').includes('..') || realish(file)!==file)
       throw Error('非法推送路径 '+key);
     return file;
   }

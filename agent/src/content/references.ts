@@ -1,11 +1,45 @@
-import { readFileSync } from 'node:fs';
+import { lstatSync,existsSync,readFileSync } from 'node:fs';
 import path from 'node:path';
 import { definitions } from './gameplay.ts';
-import { assetPosition, type compileTimelines } from './timeline.ts';
+import { explicitClip,assetPosition, type compileTimelines } from './timeline.ts';
 import type { compilePlayers } from './players.ts';
 import type { compileRules } from './rules.ts';
 import type { Diagnostic, Where } from './source.ts';
+import { checkModelClip } from './models.ts';
 import { where } from './players.ts';
+
+export function stagingReferences(root:string,assets:string,players:ReturnType<typeof compilePlayers>,
+  timelines:ReturnType<typeof compileTimelines>,diagnostics:Diagnostic[]) {
+  const file=existsSync(path.join(root,'wardrobe.ts'))?'wardrobe.ts':'wardrobe.json';
+  for (const entry of Object.values(players?.catalog?.catalog??{})) for (const name of [entry.equipTimeline,entry.unequipTimeline])
+    if (name&&!timelines.has(name)) diagnostics.push({file,line:1,column:1,severity:'error',code:'WARDROBE_TIMELINE',message:'未知时间轴 '+name,symbol:name});
+  const checked=new Set<string>();
+  for (const t of timelines.values()) for (const a of t.actors??[]) {
+    const base=path.join(root,assets,'blueprints',a.model);
+    const ext=['.bbmodel','.geo.json','.glb','.gltf','.tmdl'].find(e=>lstatSync(base+e,{throwIfNoEntry:false})?.isFile());
+    if ([path.join(root,assets),path.dirname(base)].some(d=>lstatSync(d,{throwIfNoEntry:false})?.isSymbolicLink())) {
+      diagnostics.push({...assetPosition(a,'model'),severity:'error',code:'ACTOR_MODEL',message:'资源目录不能是链接'});
+      continue;
+    }
+    if (!ext) diagnostics.push({...assetPosition(a,'model'),severity:'error',code:'ACTOR_MODEL',symbol:a.model,message:'未知角色模型 '+a.model});
+    if (!ext) continue;
+    const items=[a,...t.tracks.filter(k=>k.kind==='actor_anim'&&k.value===a.id)].filter(explicitClip);
+    if (ext!=='.bbmodel') {
+      for (const item of items) if (item.clip&&!checked.has(base+'/'+item.clip)) {
+        try { checkModelClip(base+ext,item.clip); checked.add(base+'/'+item.clip); }
+        catch { diagnostics.push({...assetPosition(item,'clip'),severity:'error',code:'ACTOR_CLIP',message:'无法验证角色动作 '+item.clip}); }
+      }
+      continue;
+    }
+    let model;
+    try { model=JSON.parse(readFileSync(base+ext,'utf8')); }
+    catch { diagnostics.push({...assetPosition(a,'model'),severity:'error',code:'ACTOR_MODEL',message:'无法读取模型 '+a.model}); continue; }
+    for (const item of items) {
+      if (item.clip&&(!Array.isArray(model?.animations)||!model.animations.some((c:Row)=>c?.name===item.clip)))
+        diagnostics.push({...assetPosition(item,'clip'),severity:'error',code:'ACTOR_CLIP',symbol:item.clip,message:'未知角色动作 '+item.clip});
+    }
+  }
+}
 
 type Row=Record<string,any>;
 

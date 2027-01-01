@@ -38,7 +38,7 @@ const look=z.strictObject({avatar:id.or(z.literal('')).default(''),parts:z.array
 const extra=z.strictObject({materials:z.array(material).default([]),models:z.array(id).default([]),
   tags:z.array(z.string().regex(/^[a-z0-9_.-]+:[a-z0-9_./-]+$/)).default([]),part:part.optional()})
   .refine(s=>s.materials.length+s.models.length+s.tags.length>0);
-const entry=z.strictObject({category:id,unlocked:z.boolean().default(false),preview:id,
+const entry=z.strictObject({category:id,equipTimeline:id.optional(),unequipTimeline:id.optional(),unlocked:z.boolean().default(false),preview:id,
   part:part.optional(),look:id.optional(),weapon:id.optional()}).refine(e=>e.part||e.look||e.weapon);
 const wardrobe=z.strictObject({slots:z.record(id,extra),catalog:z.record(id,entry)});
 export const defineWardrobe=(data:z.input<typeof wardrobe>)=>wardrobe.parse(data);

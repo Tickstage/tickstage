@@ -3,7 +3,8 @@ import { dynamicFields } from './content/dynamic-style.ts';
 import { textures } from './content/textures.ts';
 import { checkShaders } from './content/shader.ts';
 import { compileProps,type Props } from './content/props.ts';
-import { stageReferences } from './content/references.ts';
+import { compilePortals } from './content/portals.ts';
+import { stageReferences,stagingReferences } from './content/references.ts';
 import { compileTimelines, lanes } from './content/timeline.ts';
 import { compileRules } from './content/rules.ts';
 import { compilePlayers } from './content/players.ts';
@@ -78,16 +79,17 @@ function compileEntries(root:string, patterns?:string[], write=true,dev?:Increme
   let rules:ReturnType<typeof compileRules>=new Map();
   let timelines:ReturnType<typeof compileTimelines>=new Map();
   let props:Props=[];
-  try { props=compileProps(root,assets); if (!patterns) checkShaders(root); rules=compileRules(root,dev?.rules,dev?.changes); timelines=compileTimelines(root); }
+  let portals:ReturnType<typeof compilePortals>=new Map();
+  try { props=compileProps(root,assets); if (!patterns) checkShaders(root); rules=compileRules(root,dev?.rules,dev?.changes); timelines=compileTimelines(root); portals=compilePortals(root,timelines); }
   catch (e) {
     if (!(e instanceof CompileError)) throw e;
-    return {compiled,diagnostics:[e.diagnostic],art:[] as Art[],rules,timelines,props};
+    return {compiled,diagnostics:[e.diagnostic],art:[] as Art[],rules,timelines,props,portals};
   }
   if(dev) dev.rules=rules;
   const hasProps=props.length>0 || !!lstatSync(path.join(root,'props.json'),{throwIfNoEntry:false}) ||
     !!lstatSync(path.join(root,'src/props.ts'),{throwIfNoEntry:false});
-  const all=entries(root,hasProps || timelines.size>0 || !!dev?.old.size);
-  if (patterns?.length===0 && !timelines.size && !hasProps) throw new ToolError("content_entry","需要界面、道具或时间轴入口",EXIT.INVALID);
+  const all=entries(root,hasProps || portals.size>0 || timelines.size>0 || !!dev?.old.size);
+  if (patterns?.length===0 && !timelines.size && !portals.size && !hasProps) throw new ToolError("content_entry","需要界面、道具或时间轴入口",EXIT.INVALID);
   const selected=patterns ? [...new Set(patterns.flatMap(pattern=>{
     const matches=all.filter(entry=>path.matchesGlob(entry,pattern));
     if (!matches.length) throw new ToolError('content_entry','没有匹配的入口 '+pattern,EXIT.INVALID);
@@ -145,13 +147,14 @@ function compileEntries(root:string, patterns?:string[], write=true,dev?:Increme
         hint:'检查 assets/textures 或 assets/art/art.json'});
     }
   }
+  if (!patterns) stagingReferences(root,assets,players,timelines,diagnostics);
   stageReferences(timelines,new Set(compiled.filter(c=>c.screen.anchor).map(c=>c.screen.id)),rules,props,diagnostics);
-  return { compiled, diagnostics, art, rules, timelines, players, props };
+  return { compiled, diagnostics, art, rules, timelines, players, props, portals };
 }
 
 function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: ToolEnv,dev?:Increment): ToolOutput {
   const root = realish(path.resolve(env.cwd, args.project));
-  const {compiled,diagnostics,art,rules,timelines,players,props}=compileEntries(root,undefined,mode==='preview'||mode==='build',dev);
+  const {compiled,diagnostics,art,rules,timelines,players,props,portals}=compileEntries(root,undefined,mode==='preview'||mode==='build',dev);
   const screens = compiled.map(({ screen, entry }) => ({ id: screen.id, provider: screen.provider, entry,
     kind:screen.host?.kind??(screen.anchor?'hud':screen.matchRarity?'tooltip':'screen') }));
   const base = { timelines:[...timelines.keys()], screens, diagnostics, ...(art.length?{art}:{}), inGameVerified: false };
@@ -196,7 +199,7 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
   if (mode === 'build') {
     const auto=dev?.autoPreview && !args.preview && (compiled.length===1 || compiled.filter(c=>!c.screen.anchor && !c.screen.matchRarity).length===1);
     const image = args.preview || auto ? preview(args.preview??{}).image : undefined;
-    const revision = keyOf({ ...(props.length?{props}:{}), timelines:[...timelines.values()], rules:[...rules.values()].map(r=>r.pack), ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
+    const revision = keyOf({ players,portals:[...portals.values()], ...(props.length?{props}:{}), timelines:[...timelines.values()], rules:[...rules.values()].map(r=>r.pack), ...(art.length?{art:art.map(a=>[a.id,a.sha256])}:{}), screens: compiled.map(c => c.screen), maps:compiled.map(c=>c.sourceMap) });
     const sourceMaps:string[]=[];
     const files = compiled.map(({ screen, sourceMap }) => {
       const file = `out/content/${revision}/${screen.id}.${screen.anchor?'hud':screen.matchRarity?'tooltip':'screen'}.json`;
@@ -223,12 +226,17 @@ function run(mode: 'check' | 'build' | 'inspect' | 'preview', args: Args, env: T
       writeJson(path.join(root,file),players);
       playerFiles.push(file);
     }
+    const portalFiles=[...portals.values()].map(p=>{
+      const file='out/content/'+revision+'/portals/'+p.id+'.json';
+      writeJson(path.join(root,file),p);
+      return file;
+    });
     const timelineFiles=[...timelines.values()].map(t=>{
       const file='out/content/'+revision+'/timelines/'+t.id+'.timeline.json';
       writeJson(path.join(root,file),t);
       return file;
     });
-    return success({ status: 'built', revision, files, propFiles, ruleFiles, timelineFiles, sourceMaps, ...(playerFiles.length?{playerFiles}:{}), ...(image ? { image } : {}) });
+    return success({ status: 'built', revision, files, propFiles, ruleFiles, timelineFiles, portalFiles, sourceMaps, ...(playerFiles.length?{playerFiles}:{}), ...(image ? { image } : {}) });
   }
   if (mode === 'inspect') {
     const { screen, provider, sourceMap } = select(args);
@@ -431,7 +439,7 @@ export function devCompiler(root:string,env:ToolEnv,options:{preview?:boolean;de
       timingMs:{entries:dev.ms,buildAndPreview:built-start,delta:0}};
     function accept() { rules=dev.rules; cache=dev.next; dirty.clear(); }
     if (options.delta===false) { accept(); return result; }
-    const outputs=[...data.files,...data.propFiles,...(data.playerFiles??[]),...data.sourceMaps,...data.ruleFiles,...data.timelineFiles,
+    const outputs=[...data.files,...data.propFiles,...(data.playerFiles??[]),...data.sourceMaps,...data.ruleFiles,...data.timelineFiles,...data.portalFiles,
       ...(data.art??[]).map((a:Art)=>a.file)];
     const next=new Map<string,string>(),files=[];
     for(const file of outputs) {

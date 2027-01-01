@@ -41,7 +41,11 @@ node agent/src/content-dev.ts --project "$p" --push "$PAPER/plugins/TickstageLin
 
 - 在 `src/props.ts` 从 `#stage` 导入 `defineProps`，写 `export default defineProps([{id:'lamp',world:'world',x:2,y:65,z:2,model:'lamp',clip:'idle',interactTag:'inspect'}])`。也可只写根目录 `props.json` 数组。模型放在 `assets/blueprints/`，省略扩展名。道具 id 唯一，clip 可省略，yaw 默认 0，scale 默认 1（0.05–32）。
 - `interactTag` 开启骨骼射线点击，maxDistance 默认 6（0–32，0 关闭）。在 rules 数组加 `{on:'model',id:'inspect',actions:[{op:'timeline.play',id:'glow'}]}`。id 匹配标签，事件可读 action、instanceId 和 interactTag。
-- 在 `src/timelines/glow.ts` 从 `#stage` 导入 `defineTimeline`。示例见 `showcase/src/timelines/crystal.ts`。HUD 的 value 指向本项目 HUD。残影与过渡作用于 caster 或 target 的模型。颜色支持 #RRGGBB、#AARRGGBB 或整数。查 `content_schema --topic timelines` 和 `--topic props`。
+- 在 `src/timelines/glow.ts` 从 `#stage` 导入 `defineTimeline`。示例见 `showcase/src/timelines/crystal.ts`。HUD 的 value 指向本项目 HUD。残影与过渡可用 actor 指定角色，默认作用于 caster，也可用 anchor 指向 target。颜色支持 #RRGGBB、#AARRGGBB 或整数。查 `content_schema --topic timelines` 和 `--topic props`。
+- 参考 `showcase/src/timelines/arrival.ts`。每条时间轴最多 16 个 `actors`，写 `{id,model,clip:'idle',scale:1,offset:[0,0,0],yaw:0}`，挂接用 `attachTo,attachOffset`。连线和残影自动创建锚点，也可设 `anchored:true`。
+- `actor_move` 的 value 填角色名，frames 写 2–64 个递增的 `{tick,x,y,z,yaw,scale?,ease?}`，坐标相对起点或父角色。切动作写 `{kind:'actor_anim',value:'bow',clip:'idle',loop:true,fade:2}`。
+- ribbon 默认 `ARC_SLASH`，可设 radius、startAngle、endAngle。沿路径用 `PATH_POINTS` 和 points。连线用 `ANCHOR_LINK`，fromActor/toActor 填 caster、target 或角色名，可设 fromSocket、toSocket、pulseSpeed、arcLift。共用 widthStart、widthEnd、tintArgb、endTintArgb、additive、length、fade。
+- `{kind:'hud_value',value:'harborCharge',from:0,to:1,length:36,ease:'smooth'}` 临时覆盖同名 player 源，停止后恢复，ease 默认 linear。衣柜条目可填 equipTimeline、unequipTimeline，`portals/*.json` 可填 enterTimeline，均引用项目时间轴。
 
 ```ts
 export default defineTimeline({id:'glow',duration:60,tracks:[

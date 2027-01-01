@@ -3,6 +3,7 @@
   "catalog": {
     "crown": {
       "category": "head",
+      "equipTimeline": "arrival",
       "preview": "sun_helm",
       "part": {
         "id": "crown",

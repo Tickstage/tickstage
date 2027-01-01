@@ -6,7 +6,7 @@ export default defineRules({
   sources:{
     cash:{kind:'currency'}, bought:{kind:'session',key:'bought',default:false},
     wear:{kind:'wardrobe.slot',key:'head'}, known:{kind:'wardrobe.unlocked',key:'crown'},
-    charge:{kind:'global',key:'harborCharge',default:0.48},
+    charge:{kind:'player',key:'harborCharge',default:0.48},
     target:{kind:'player',key:'harborTarget',default:0.76},
     notice:{kind:'player',key:'harborNotice',default:'完美格挡'},
     joined:{kind:'quest',key:'patrol',field:'active'}

@@ -3,7 +3,8 @@ import { clips } from "./clips.ts";
 import { checkShaders } from './shader.ts';
 import { propsSchema,type Props } from './props.ts';
 import { compileTimelines,timelineSchema,assetPosition } from './timeline.ts';
-import { references } from './references.ts';
+import { portal,type compilePortals } from './portals.ts';
+import { stagingReferences,references } from './references.ts';
 import { ruleGuide } from './rules.ts';
 import type { compileRules } from './rules.ts';
 import { compilePlayers, playerSchemas } from './players.ts';
@@ -35,6 +36,7 @@ const manifest=z.strictObject({
 });
 export const bundleGuide={
   props:{entry:'src/props.ts (defineProps) 或 props.json',schema:z.toJSONSchema(propsSchema,{io:'input'})},
+  portals:{entry:'portals/*.json',schema:z.toJSONSchema(portal)},
   timelines:{entry:'src/timelines/*.ts',schema:z.toJSONSchema(timelineSchema,{io:'input'})},
   rules:ruleGuide,
   players:{entry:'players/loadouts.json',...playerSchemas},manifest:'tickstage.content.json', schema:z.toJSONSchema(manifest),
@@ -47,7 +49,7 @@ export const bundleGuide={
 };
 
 type Compiled=Compilation & {screen:Screen;entry:string};
-type Compile=(root:string,patterns:string[],assets:string)=>{props:Props;compiled:Compiled[];diagnostics:Diagnostic[];art:Art[];rules:ReturnType<typeof compileRules>;timelines:ReturnType<typeof compileTimelines>};
+type Compile=(root:string,patterns:string[],assets:string)=>{portals:ReturnType<typeof compilePortals>;props:Props;compiled:Compiled[];diagnostics:Diagnostic[];art:Art[];rules:ReturnType<typeof compileRules>;timelines:ReturnType<typeof compileTimelines>};
 const suffix={shaders:'.fsh',textures:'.png',blueprints:'.bbmodel',particles:'.particle.json',sounds:'.ogg'};
 export const assetPath=/^(?:shaders\/[A-Za-z_][\w.-]{0,47}\.fsh|blueprints\/(?:[\w.-]+\.(?:bbmodel|glb|gltf|tmdl|geo\.json|animation\.json|motion\.json)|(?:[\w.-]+\/){0,7}[\w.-]+\.(?:png|jpe?g|bin))|(?:sounds|music)\/[\w.-]+\.ogg|particles\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.particle\.json|textures\/(?:[\w-][\w.-]*\/){0,7}[\w.-]+\.png)$/;
 
@@ -64,7 +66,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
   try {
     const read=projectReader(root);
     const config=manifest.parse(JSON.parse(read(file,start).text));
-    const {compiled,diagnostics,art,rules,timelines,props}=compile(root,config.content,config.assets);
+    const {compiled,diagnostics,art,rules,timelines,props,portals}=compile(root,config.content,config.assets);
     if (diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
     const source=path.join(root,config.assets);
     const raw=existsSync(source)?Object.keys(tree(source)).filter(k=>!(config.assets==='assets' && /^art\/(?:art\.json|model-icons\.json|[\w.-]+\.svg)$/.test(k))):[];
@@ -116,6 +118,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
     const players=compilePlayers(root,config.assets);
     for (const c of compiled) for (const slot of c.screen.slots) if (slot.wardrobe && !Object.hasOwn(players?.catalog?.slots??{},slot.wardrobe))
       diagnostics.push({...(c.sourceMap?.[slot.id]??start),code:'WARDROBE_SLOT',severity:'error',message:'未知衣柜槽 '+slot.wardrobe});
+    stagingReferences(root,config.assets,players,timelines,diagnostics);
     references(root,config,available,players,timelines,rules,new Set(compiled.map(c=>c.screen.id)),
       new Set(compiled.filter(c=>c.screen.matchRarity).map(c=>c.screen.id)),diagnostics);
     if (diagnostics.length && diagnostics.some(d=>d.severity==='error')) return invalid(diagnostics);
@@ -127,6 +130,7 @@ export function bundle(root:string,compile:Compile,validateOnly=false) {
     const scratch=mkdtempSync(path.join(dist,'.compile-'));
     try {
       const dir=directory(scratch,'bundle');
+      for (const p of portals.values()) writeJson(path.join(dir,'portals',config.id+'.'+p.id+'.json'),p);
       for (const t of timelines.values()) writeJson(path.join(dir,'timelines',config.id+'.'+t.id+'.timeline.json'),t);
       for (const {pack} of rules.values()) writeJson(path.join(dir,'rules',config.id+'.'+pack.id+'.json'),pack);
       if (props.length) writeJson(path.join(dir,'content',config.id+'.props.json'),props);

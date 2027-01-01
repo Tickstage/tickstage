@@ -77,3 +77,65 @@ test('showcase compiles model trigger and props and rejects missing or non-HUD r
       assert.ok(run(op).diagnostics.some((d:any)=>d.code==='TIMELINE_HUD'));
   }
 });
+
+test('actor references, attachments, ribbon and transient progress bounds',()=>{
+  const actors=[{id:'bow',model:'moonbow'},{id:'gem',model:'gem',attachTo:'bow'}];
+  const frames=[{tick:0,x:1,y:1,z:1,yaw:0},{tick:5,x:0,y:0,z:0,yaw:90}];
+  const make=(tracks:any[],cast=actors)=>defineTimeline({id:'demo',duration:40,actors:cast,tracks});
+  const t=make([{kind:'actor_move',value:'bow',frames},{kind:'actor_anim',value:'gem',clip:'idle'},
+    {kind:'ribbon',mode:'ANCHOR_LINK',fromActor:'caster',toActor:'bow',endTintArgb:'#123456',pulseSpeed:3},
+    {kind:'ribbon',mode:'ARC_SLASH',startAngle:-50,endAngle:75,widthStart:0,additive:false,length:15},
+    {kind:'ribbon',mode:'PATH_POINTS',points:[[0,0,0],[0,1,1]]},
+    {kind:'afterimage',actor:'bow'},{kind:'model_transition',actor:'gem',value:'ASSEMBLE'},
+    {kind:'hud_value',value:'charge',from:0,to:1,ease:'smooth'}]);
+  assert.equal(t.actors?.[0].anchored,true);
+  assert.equal(t.actors?.[0].clip,'idle');
+  assert.equal(t.tracks[1].fade,2);
+  assert.equal(t.tracks[2].endTintArgb,0xff123456|0);
+  assert.equal(t.tracks[3].fade,15);
+  assert.equal(t.tracks[3].additive,false);
+  for (const track of [{kind:'actor_move',value:'bow',frames:[...frames,...frames]},
+    {kind:'actor_anim',value:'missing',clip:'idle'},{kind:'afterimage',actor:'missing'},
+    {kind:'ribbon',mode:'ANCHOR_LINK',fromActor:'missing',toActor:'target'},
+    {kind:'ribbon',mode:'ARC_SLASH',startAngle:4000},{kind:'hud_value',value:'charge',to:1}])
+    assert.throws(()=>make([track]));
+  for (const bad of [[actors[0],actors[0]],[{...actors[0],attachTo:'gem'},actors[1]],
+    [{...actors[0],id:'caster'}],Array.from({length:17},(_,i)=>({id:'a'+i,model:'m'}))])
+    assert.throws(()=>make([{kind:'ribbon'}],bad));
+});
+
+test('stage asset and transition references checked in builds, bundles and dev push',()=>{
+  const root=tmpWorkspace(),target=tmpWorkspace();
+  for (const dir of ['assets/blueprints','src/timelines','portals']) mkdirSync(path.join(root,dir),{recursive:true});
+  const write=(file:string,data:unknown)=>writeFileSync(path.join(root,file),JSON.stringify(data));
+  write('tickstage.content.json',{version:1,id:'stage',namespace:'stage',content:[]});
+  const compile=devCompiler(root,toolEnv(root),{preview:false});
+  const check=(code:string)=>{
+    for (const op of ['content_check','content_build','content_bundle'])
+      assert.equal(tool(root,op,{project:'.'}).data.diagnostics[0].code,code);
+    assert.equal(compile(['*']).ok,false);
+  };
+  writeFileSync(path.join(root,'src/timelines/demo.ts'),"export default defineTimeline({id:'demo',duration:20,actors:[{id:'bow',model:'moonbow'}],tracks:[{kind:'actor_anim',value:'bow',clip:'idle'}]})");
+  check('ACTOR_MODEL');
+  write('assets/blueprints/moonbow.bbmodel',{animations:[]});
+  check('ACTOR_CLIP');
+  cpSync(path.join(STUDIO,'examples/content/showcase/assets/blueprints/moonbow.bbmodel'),path.join(root,'assets/blueprints/moonbow.bbmodel'));
+  const gate={id:'gate',sourceWorld:'world',sx:0,sy:0,sz:0,sYaw:0,sPitch:0,width:2,height:2,shape:'RECT',
+    targetWorld:'world',tx:10,ty:0,tz:0,tYaw:0,tPitch:0,rimColorArgb:-1,swirlSpeed:1,seamlessTeleport:true,maxViewDistance:16};
+  write('portals/gate.json',{...gate,enterTimeline:'bad'});
+  check('PORTAL_TIMELINE');
+  write('portals/gate.json',{...gate,enterTimeline:'demo'});
+  const crown=JSON.parse(readFileSync(path.join(STUDIO,'examples/content/showcase/wardrobe.json'),'utf8')).catalog.crown;
+  crown.preview=crown.part.spec.modelId='moonbow';
+  crown.equipTimeline=crown.unequipTimeline='demo';
+  for (const key of ['equipTimeline','unequipTimeline']) {
+    write('wardrobe.json',{slots:{},catalog:{crown:{...crown,[key]:'bad'}}});
+    check('WARDROBE_TIMELINE');
+  }
+  write('wardrobe.json',{slots:{},catalog:{crown}});
+  assert.equal(tool(root,'content_bundle',{project:'.'}).data.ok,true);
+  const built=compile(['*']);
+  assert.ok(pushBuild(root,target,built).changed.includes('portals/gate.json'));
+  rmSync(path.join(root,'assets/blueprints/moonbow.bbmodel'));
+  assert.throws(()=>pushBuild(root,target,built));
+});
